@@ -24,6 +24,26 @@ import { listenBroker } from '../ipc/ipc.js';
 import {composerAuthority} from './support/composer.js';
 
 const actor=(host:Host,sessionId:string):Actor=>({host,sessionId,callId:'control'});
+
+test('同一毫秒内停启、交还、切回原会话也不能重新使用旧钩子身份',t=>{
+  t.mock.timers.enable({apis:['Date'],now:2000000});
+  const {store,c,x}=fixture(t);
+  for(const peer of [c,x]){
+    const boundary=()=>store.rawSetting('memberHookBoundary:'+peer.id);
+    const initial=boundary();
+    store.updatePeer(peer.id,{enabled:false});
+    const disabled=boundary();
+    store.updatePeer(peer.id,{enabled:true});
+    store.updatePeer(peer.id,{state:'busy'});
+    assert.equal(boundary(),disabled);
+    store.updatePeer(peer.id,{owner:'nxbridge'});
+    store.updatePeer(peer.id,{owner:'user'});
+    const returned=boundary();
+    store.updatePeer(peer.id,{sessionId:'other'});
+    store.updatePeer(peer.id,{sessionId:peer.sessionId});
+    assert.equal(new Set([initial,disabled,returned,boundary()]).size,4);
+  }
+});
 const change=async(broker:Broker,who:Actor,target:'self'|'partner',enabled:boolean,human=false)=>broker.dispatch('member.switch',{...(human&&who.host==='claude'?await composerAuthority(broker,who):{actor:who}),target,enabled,user_requested:true,...(human?{origin:'composer'}:{})});
 
 for(const host of ['codex','claude'] as const)test(host+' 关闭后保留配对和消息，拒绝新发送、窗口退出不恢复，自己开启后继续原消息',async t=>{

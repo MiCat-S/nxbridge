@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {QUESTION_POLL_HOLD_MS} from '../../shared/question-poll-budget.js';
+import {QUIET_MS} from '../../shared/status-visibility.js';
 import {displayTimestamp} from '../../shared/time.js';
 import { Store } from '../../storage/store.js';
 import {waitingQuestion} from '../../storage/question-state.js';
@@ -329,7 +330,7 @@ export class Questions {
     const now=Date.now();
     const rows=this.store.pendingQuestionsInRoom(roomId,true).filter(q=>{
       if(peer&&q.from!==peer.id&&q.to!==peer.id)return false;
-      return (q.expiresAt>now||waitingQuestion(q))&&!this.lostAuthority(q,true);
+      return q.expiresAt>now&&!this.lostAuthority(q,true);
     });
     return peer?rows.map(q=>this.memberView(q)):rows;
   }
@@ -357,24 +358,42 @@ export class Questions {
     }
   }
   expiredStatus(roomId:string,peerId?:string){
-    const expired_user_questions=[],expired_question_notices=[];
+    return this.expiredObservation(roomId,peerId).fields;
+  }
+
+  expiredObservation(roomId:string,peerId?:string,now=Date.now()){
+    const expired_user_questions=[];
+    const expired_question_notices:string[]=[],rows=new Map<string,{member_id:string;since:number;zh:string;en:string}>();
     for(const q of this.store.timedOutUserQuestions(roomId)){
       const origin=userWindow(q);
-      if(!origin||!this.sameContext(q,origin))continue;
+      if(!origin||!this.sameContext(q,origin)||q.expiresAt>now)continue;
       if(peerId===q.from)expired_user_questions.push({request_id:q.id,asked_at:displayTimestamp(q.createdAt),header:q.items[0]!.header});
-      if(q.replaces&&(!peerId||origin.peerId===peerId))
-        expired_question_notices.push(roomMemberName(this.store.peer(q.from))+' 有一个问题没等到你的回答，已过期，需要时会再问你。');
+      if(!q.replaces||peerId&&origin.peerId!==peerId||now-q.expiresAt>=2*QUIET_MS)continue;
+      if(now-q.expiresAt>=QUIET_MS)expired_question_notices.push(roomMemberName(this.store.peer(q.from))+' 的问题「'+q.items[0]!.header+'」已过期。');
+      const previous=rows.get(q.from);
+      if(!previous||previous.since>q.expiresAt)rows.set(q.from,{member_id:q.from,since:q.expiresAt,
+        zh:roomMemberName(this.store.peer(q.from))+' 有问题没等到你的回答，已过期，需要时会再问你。',
+        en:'Unanswered question expired.'});
     }
-    return{...(expired_user_questions.length?{expired_user_questions}:{}),...(expired_question_notices.length?{expired_question_notices}:{})};
+    const expired=[...rows.values()];
+    return{expired,fields:{...(expired_user_questions.length?{expired_user_questions}:{}),...(expired_question_notices.length?{expired_question_notices}:{})}};
+  }
+  replacementAccess(peer:Peer,q:PartnerQuestion){
+    if(q.from!==peer.id||!memberEnabled(this.store,peer)||!this.valid(q)||
+      q.originEpoch&&q.originEpoch!==this.store.bindings.current(peer.id)?.epoch)return 'foreign';
+    if(q.lateUserAnswer||q.status==='answered'||q.withdrawnAt)return 'finished';
+    if(q.status!=='timed_out'||!q.returnEligible)return 'not_expired';
+    return q.replacementId?'replaced':'withdrawable';
   }
   replaceUser(peer:Peer,actor:Actor,input:QuestionInput&{replaces_request_id:string;withdraw?:boolean},
     destinationFor:(origin:UserWindowOrigin)=>UserQuestionDestination):Record<string,unknown>{
     const q=this.get(peer,input.replaces_request_id);
-    if(q.from!==peer.id||!this.valid(q)||q.originEpoch&&q.originEpoch!==this.store.bindings.current(peer.id)?.epoch)
+    const access=this.replacementAccess(peer,q);
+    if(access==='foreign')
       throw new BridgeError('not_question_origin','只有原提问方能撤回或重新提交问题。');
-    if(q.lateUserAnswer||q.status==='answered'||q.withdrawnAt)return{...questionResult(q),
+    if(access==='finished')return{...questionResult(q),
       message:`nxbridge: question ${q.id} was already ${q.withdrawnAt&&!q.lateUserAnswer?'withdrawn':'answered'}; no new form opened.`};
-    if(q.status!=='timed_out'||!q.returnEligible)
+    if(access==='not_expired')
       throw new BridgeError('question_not_expired','只能重新提交已超时的用户问题。');
     if(q.replacementId){
       const next=this.store.question(q.replacementId);

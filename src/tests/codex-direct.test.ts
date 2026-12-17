@@ -217,7 +217,13 @@ test('活动轮次、等待标记或未知状态保留原消息，并去重记�
     t.mock.timers.tick(10000);
     ({type,flags,running}=scenario);assert.equal(threadRegistration((await f.codex.injectionState(f.x,endpoint)).thread,endpoint.address)?.state,scenario.state);
     await run();await run();assert.equal(f.store.message(message.id).state,'accepted');assert.equal(f.store.message(message.id).attempts,0);
-    const view=(f.broker.status() as any).peers.find((peer:any)=>peer.id===f.x.id).delivery_wait;assert.equal(view.reason,'native_thread_state');assert.equal(view.native_status,type);assert.match(view.message,/消息保留/);
+    const view=(f.broker.status() as any).peers.find((peer:any)=>peer.id===f.x.id).delivery_wait;
+    assert.equal(view.reason,'native_thread_state');assert.equal(view.native_status,type);assert.equal(view.pending,1);
+    if(scenario.state==='needsHuman'){
+      assert.equal(view.state,'needs_human');assert.match(view.message,/有审批或问题等你处理.*不会自动批准/);
+    }else{
+      assert.equal(view.state,'waiting_native_interaction');assert.match(view.message,/下一次交互时取件，消息已保留/);
+    }
   }
   assert.equal(f.store.events(0,1000).filter(event=>event.type==='codex.delivery.wait').length,7);assert.equal(f.codex.injected.length,0);assert.equal(f.codex.woken.length,0);
   type='systemError';flags=[];running=false;

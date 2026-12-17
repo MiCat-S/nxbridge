@@ -830,6 +830,56 @@ export function findVerifiedAgyMidturnBatches(transcriptPath:string,conversation
 
 export interface AgyExplicitInput {step:number;text:string;markers:string[]}
 
+export interface AgyInvocationAnchor {file:string;dev:string;ino:string;offset:number;floor?:number}
+
+
+export function anchorAgyInvocation(transcript:string,sessionId:string,root:AgyTranscriptRoot,floor?:number):AgyInvocationAnchor|undefined{
+  const cursor=createTranscriptCursor();
+  initTranscriptCursorAtEnd(transcript,sessionId,cursor,root);
+  if(cursor.file&&cursor.dev!==undefined&&cursor.ino!==undefined)
+    return{file:cursor.file,dev:String(cursor.dev),ino:String(cursor.ino),offset:cursor.offset,floor};
+}
+
+
+
+export function agyInvocationEnded(anchor:AgyInvocationAnchor,sessionId:string,root:AgyTranscriptRoot,
+  admitted:(stamp:string,bytes:number)=>boolean):boolean|undefined{
+  const file=resolveSafeAgyTranscriptPath(anchor.file,sessionId,root);
+  if(!file||file!==anchor.file)return;
+  const opened=openVerifiedTranscriptFd(file);
+  if(!opened)return;
+  const {fd,stat}=opened;
+  try{
+
+    const prefix=anchor.offset>0?1:0,length=Number(stat.size)-anchor.offset+prefix;
+    if(String(stat.dev)!==anchor.dev||String(stat.ino)!==anchor.ino||length<=prefix||length>TURN_END_CHUNK_BYTES||
+      !admitted(stat.size+':'+stat.mtimeNs,length))return;
+    const tail=Buffer.allocUnsafe(length);
+    const bytes=readSync(fd,tail,0,length,anchor.offset-prefix);
+    readBytesByFamily.agyTranscript+=bytes;
+    if(bytes!==length)return;
+    if(prefix&&tail[0]!==10&&tail[1]!==10)return false;
+    const lines=tail.toString('utf8',prefix).trim().split('\n');
+    const row=JSON.parse(lines.pop()!);
+    if(row?.type!=='PLANNER_RESPONSE'||row.source!=='MODEL'||row.status!=='DONE'||row.error!==undefined||
+      typeof row.content!=='string'||!row.content.trim()||!Number.isSafeInteger(row.step_index)||row.step_index<(anchor.floor??0)||
+      row.tool_calls!==undefined&&(!Array.isArray(row.tool_calls)||row.tool_calls.length)||row.toolCalls!==undefined)return false;
+
+    let next=row.step_index;
+    for(const line of lines.reverse()){
+      const prior=JSON.parse(line);
+      if(prior?.type!=='SYSTEM_MESSAGE'||prior.source!=='SYSTEM'&&prior.source!=='SYSTEM_SDK'||
+        prior.status!==undefined&&prior.status!=='DONE'||prior.step_index!==--next||next<(anchor.floor??0))return false;
+    }
+    const end=fstatSync(fd,{bigint:true});
+    if(end.size===stat.size&&end.mtimeNs===stat.mtimeNs)return true;
+  }catch(error){
+
+    if(error instanceof SyntaxError)return false;
+  }
+  finally{closeSync(fd);}
+}
+
 
 function explicitInputText(content:string):string|undefined{
   const open='<USER_REQUEST>',close='</USER_REQUEST>';

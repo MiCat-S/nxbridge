@@ -8,7 +8,7 @@ import { sessionHistoryCandidate } from '../recovery/session-history.js';
 import {sameDirectory} from '../../shared/files.js';
 import { partnerConfigHome } from './partner-home.js';
 import { historyStores, matchesCodexRollout } from '../../hosts/history-layout.js';
-import { claudeAutoKey, claudeAutoPhaseHolds, type ClaudeAutoFallback } from '../../hosts/claude/claude-auto-mode.js';
+import {physicalHold} from '../../storage/claude-resume-state.js';
 import { hostingKey, type HostingRecord } from '../recovery/session-hosting.js';
 import type {Takeover} from '../recovery/takeover.js';
 import type {CooperationMembership} from '../../shared/room-model.js';
@@ -39,7 +39,7 @@ export function ownedPartnerRestoreState(store:Store,peer:Peer,home=partnerConfi
     current&&!(replacement?.kind==='pair'&&store.membershipMatches(peer.id,replacement)))return'ineligible';
   if(!peer.sessionId)return'gone';
   if(store.bindings.current(peer.id)?.transitioning||store.claudeRetirement(peer.id))return'unverified';
-  const hosting=store.setting<HostingRecord>(hostingKey(peer.id)),auto=store.setting<ClaudeAutoFallback>(claudeAutoKey(peer.id));
+  const hosting=store.setting<HostingRecord>(hostingKey(peer.id));
 
   if(hosting?.memberId===peer.id&&hosting.sessionId===peer.sessionId&&hosting.released)return'ineligible';
 
@@ -52,7 +52,7 @@ export function ownedPartnerRestoreState(store:Store,peer:Peer,home=partnerConfi
   const leaseUnverified=!!lease&&(!lease.sessionId||lease.sessionId===peer.sessionId);
   const conflictUnverified=!!conflict&&(!conflict.sessionId||conflict.sessionId===peer.sessionId)&&
     (!conflict.memberId||!!claimant&&claimant.id!==peer.id&&claimant.host===peer.host&&(!claimant.sessionId||claimant.sessionId===peer.sessionId));
-  let uncertain=leaseUnverified||conflictUnverified||!!auto&&(auto.old_session_id===peer.sessionId||auto.session_id===peer.sessionId)&&claudeAutoPhaseHolds(auto.phase);
+  let uncertain=leaseUnverified||conflictUnverified||!!physicalHold(store,peer);
   for(const holder of store.peersForSession(peer.host,peer.sessionId)){
     if(holder.id===peer.id||!store.cooperationFor(holder.id))continue;
     const holderHome=partnerConfigHome(store,holder);

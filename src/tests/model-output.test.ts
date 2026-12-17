@@ -19,6 +19,23 @@ import { temporary } from './support/temporary.js';
 
 const exact='2026-12-07T04:05:06.999Z',second='2026-12-07T04:05:06Z',at=Date.parse(exact);
 
+test('有空投影时不从原始诊断重建静默文案，保留命令、时钟和操作所需的标识',()=>{
+  const stale='不应转述的旧说明',copy={zh:stale,en:stale},diagnostic={message:stale,status_text:copy};
+  const member={member_id:'x',id:'x',name:'成员',host:'codex',partner_profile:{at,tier_notice:{message:stale},warnings:[stale],failure_text:copy},
+    recovery:{state:'recovering',user_step:stale},hosting:{delivery_hold:{code:'held',status:stale}},delivery_wait:{message:stale,since:at,open_command:'nxbridge open codex'},
+    mod_reload_restart:diagnostic,claude_context_hold:copy,claude_auto_mode:diagnostic,completion_guard:{user_text:stale,state:'pending'}};
+  const common={problems:[],self:member,formation_plan:{...diagnostic,plan_id:'plan'},agy_enrollment:diagnostic,agy:diagnostic,
+    permission_guidance:diagnostic,permission_edges:[diagnostic],integrationIssues:[{...diagnostic,code:'mod_stale',human_message:stale,model_message:stale}],
+    incidents:[{message:stale,userText:stale,action:{owner:'auto',text:stale},since:at,lastFailureAt:at}]};
+  for(const raw of [{...common,paired:true,partner:member},{...common,room:{kind:'room'},members:[member]}]){
+    const before=structuredClone(raw),model=modelStatus(raw) as any,shown=model.members?.[0]??model.partner;
+    assert.deepEqual(raw,before);assert.deepEqual(model.problems,[]);assert.ok(!JSON.stringify(model).includes(stale));
+    assert.equal(shown.delivery_wait.open_command,'nxbridge open codex');assert.equal(shown.delivery_wait.since,second);
+    assert.equal(model.formation_plan.plan_id,'plan');assert.equal(model.incidents[0].since,second);
+    assert.equal(model.integrationIssues[0].code,'mod_stale');assert.equal(shown.partner_profile.at,second);
+  }
+});
+
 test('Gemini 恢复事件仅有编号时仍能交给模型，不伪造托管重试记录',()=>{
   const value={member_id:'g',incident:{incident_id:'当前事件'},recovery:{retryIncidentId:'当前事件'}};
   assert.deepEqual(modelToolResult('recover_partner',value),value);

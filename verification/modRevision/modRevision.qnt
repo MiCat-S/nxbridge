@@ -175,11 +175,14 @@ module modRevision {
   type Row = { code: str, kind: str, userStep: str, since: int, visible: bool, timed: bool }
   pure def projection(s: Book): Row = {
     val bg = showRefresh(s)
+    // 当前成员受原启动或停止阻拦。此处每个请求只记一次，at 是其固定起点。
+    // 仅给出一行事实，不能据旧托管资料签发操作。实际确认入口由 modDetached 核验。
+    val detached = s.member > 0 and unsettled(s) and not(bg) and s.now - s.refresh.at >= 300000
     val last = if (s.heartbeat >= 0) s.heartbeat else s.born
     val missingAt = if (s.heartbeat < 0 and s.mcp >= 0 and s.mcp < last + 120000) s.mcp else last + 120000
     val missing = s.online and s.now >= missingAt and not(fresh(s))
-    val code = if (bg) "claude_mod_restart" else if (missing) "mod_missing" else if (stale(s)) "mod_stale" else ""
-    val since = if (bg) s.refresh.at else if (missing) missingAt else if (stale(s)) s.key.since else -1
+    val code = if (bg or detached) "claude_mod_restart" else if (missing) "mod_missing" else if (stale(s)) "mod_stale" else ""
+    val since = if (bg or detached) s.refresh.at else if (missing) missingAt else if (stale(s)) s.key.since else -1
     val standing = bg and s.refresh.phase == "failed"
     val manual = if (bg) Set("userStep","update").contains(s.refresh.phase)
       // 托管权已经移交，原启动或停止仍须按原请求结算，期间不能提示用户重载。
@@ -189,7 +192,7 @@ module modRevision {
     val userStep = if (not(manual)) "" else if (not(bg)) "windowStep"
       else if (s.refresh.phase == "update") "nxbridge update" else "userStep"
     val visible = code != "" and (kind != "auto" or code != "mod_stale" and s.now - since >= 300000)
-    { code: code, kind: kind, userStep: userStep, since: since, visible: visible, timed: visible and kind == "auto" }
+    { code: code, kind: kind, userStep: userStep, since: since, visible: visible, timed: visible and kind == "auto" and not(detached) }
   }
   // 同一个候选只能进入当前配对或当前房间，不能仅靠升房丢掉它。后台不唤醒模型去操作用户窗口。
   pure def notice(s: Book): int = {
@@ -205,6 +208,8 @@ module modRevision {
     else if (row.kind == "user") { zh: "需用户处理", en: "User action required" }
     else if (row.kind == "standing") { zh: "仍使用旧版插件", en: "Still using the previous plugin" }
     else if (row.code == "mod_missing") { zh: "还未核实插件连接", en: "Plugin connection unverified" }
+    else if (row.code == "claude_mod_restart" and not(row.timed))
+      { zh: "插件重启结果还未核实，新消息暂缓投递", en: "Plugin restart unverified. New deliveries are on hold." }
     else if (row.code == "claude_mod_restart") { zh: "正在更新后台插件", en: "Updating the background plugin" }
     else { zh: "正在等待加载新版插件", en: "Waiting for the updated plugin" }
   type Frame = { endpoint: Version, loaded: Version, target: Version, verified: int, composer: bool, fast: bool,
@@ -448,6 +453,22 @@ module modRevision {
       }),
     }
   })
+  run detachedProjectionTest = init.expect(Set("stopping","launching").forall(p =>
+    Set("adopt","session","rejoin").forall(e => {
+      val original = background(p)
+      val before = via(original,[e,"repair","ms299999"])
+      val due = advance(before,"ms1")
+      and {
+        not(projection(before).visible), projection(advance(due,"leave")).code != "claude_mod_restart",
+        Set(due,advance(due,"promote"),advance(due,"registerOld"),advance(due,"registerCurrent")).forall(s => {
+          val f = view(s)
+          presented(s,true) and f.row.code == "claude_mod_restart" and f.row.since == original.now and
+            not(f.row.timed) and f.refresh == "" and f.tracked and f.row.userStep == "" and f.tier == 0 and
+            f.roomNotice == "" and f.pairNotice == "" and advance(s,"read") == s and view(advance(s,"restart")) == f and
+            projection(advance(s,"settleOriginal")).code != "claude_mod_restart"
+        }),
+      }
+    })))
 
   // 回放在每一步读取快慢视图，核对状态栏双语、无提前回退和只读无写入。
   run preferenceReplayTest = init.then(take("registerCurrent")).then(take("ms90000")).then(take("registerOld"))
@@ -528,12 +549,15 @@ module modRevision {
   run launchReplayTest = init.then(take("managed")).then(take("registerOld")).then(take("ms20000"))
     .then(take("offer")).then(take("unavailable")).then(take("launching")).then(take("adopt"))
     .expect(not(state.row.visible) and state.tier == 0)
+    .then(take("ms299999")).then(take("ms1")).then(take("registerCurrent"))
+    .expect(state.row.code == "claude_mod_restart" and state.row.visible and state.refresh == "")
     .then(take("repair")).then(take("managed")).then(take("session")).then(take("restart"))
     .then(take("settleOriginal"))
   run detachedStopReplayTest = init.then(take("managed")).then(take("registerOld")).then(take("ms20000"))
     .then(take("offer")).then(take("unavailable")).then(take("stopping")).then(take("adopt"))
-    .expect(not(state.row.visible) and state.tier == 0)
-    .then(take("settleOriginal")).expect(state.row.userStep == "windowStep" and state.tier == 3)
+    .then(take("ms299999")).then(take("registerOld")).expect(not(state.row.visible) and state.tier == 0)
+    .then(take("ms1")).then(take("read")).expect(state.row.visible and state.row.userStep == "" and state.tier == 0)
+    .then(take("settleOriginal")).expect(state.row.since == 0 and state.row.userStep == "windowStep" and state.tier == 3)
   run stalledReplayTest = init.then(take("registerOld")).then(take("ms20000")).then(take("offer"))
     .then(take("waiting")).then(take("ms120000")).then(take("registerOld")).then(take("ms120000"))
     .then(take("registerOld")).then(take("ms20000")).then(take("ms19999")).expect(not(state.row.visible))

@@ -8,6 +8,7 @@ import { observeRolloutHeaderSync, readRolloutBytesSync, ROLLOUT_HEADER_BYTES, R
 import type { PatrolReads } from '../../hosts/codex/codex-patrol-reads.js';
 import {JsonObjectProjection,decodeJsonText,type JsonProjection} from '../../shared/json-object-projection.js';
 import {ProjectedJsonLines,type ProjectedJsonLine} from '../../shared/projected-json-lines.js';
+import {deletionBoundary,deletionRoute,matchesDeletionRoute} from '../rooms/deleted-session-state.js';
 
 export type SessionHistoryState='present'|'missing'|'unknown';
 export interface SessionHistoryOptions {fresh?:boolean;patrol?:SessionHistoryPatrol}
@@ -23,7 +24,8 @@ export const sessionHistoryKey=(peerId:string):string=>'sessionHistory:'+peerId;
 
 interface FilesystemIdentity {dev:string;ino:string;birthtime:string}
 interface ClaudeIdentityTarget {sessionId:string;file:string;fileIdentity?:FilesystemIdentity}
-export interface HistoryProof extends ClaudeIdentityTarget {host:Host;configHome:string;realHome:string;observedFile?:string;compressedFile?:string;stores:string[];storePaths?:Record<string,string>;storeIdentities?:Record<string,FilesystemIdentity>}
+export interface HistoryProof extends ClaudeIdentityTarget {host:Host;configHome:string;realHome:string;observedFile?:string;compressedFile?:string;stores:string[];storePaths?:Record<string,string>;storeIdentities?:Record<string,FilesystemIdentity>;
+  room?:{id:string;membership:string;route:string;boundary?:string}}
 interface AccessibleStores {names:string[];paths:Record<string,string>;identities:Record<string,FilesystemIdentity>}
 interface NativeIdentity {ids:string[];unknown:boolean}
 interface HistorySnapshot {
@@ -260,7 +262,9 @@ export function recordSessionHistory(store:Store,peer:Peer,endpoint:Endpoint,fil
     if(!stores)return;
     if(!stores.names.some(name=>within(stores.paths[name]!,realFile))){invalid=true;}
     else{
+      const membership=store.cooperationFor(peer.id);
       const candidate:HistoryProof={host:peer.host,sessionId:peer.sessionId!,...scope,file:filename,stores:stores.names,storePaths:stores.paths,storeIdentities:stores.identities,
+        ...(membership?.kind==='room'&&membership.membershipId?{room:{id:membership.id,membership:membership.membershipId,route:deletionRoute(endpoint),boundary:deletionBoundary(store,peer.id)}}:{}),
         ...(same&&previous.fileIdentity?{fileIdentity:previous.fileIdentity}:{})};
       const known=peer.host==='claude'?knownClaudeIdentity(store,filename,candidate):undefined;
       if(known?.pending){
@@ -269,6 +273,7 @@ export function recordSessionHistory(store:Store,peer:Peer,endpoint:Endpoint,fil
           if(identity===undefined||pending.get(key)!==job)return;
           const active=store.getPeer(peer.id),binding=store.endpoint(peer.id),currentStores=accessibleStores(candidate.realHome,peer.host,candidate.stores);
           if(active?.sessionId!==candidate.sessionId||active.host!==peer.host||active.kind!==peer.kind||binding?.epoch!==endpoint.epoch||
+            candidate.room&&(!store.membershipMatches(peer.id,membership)||!matchesDeletionRoute(candidate.room.route,binding))||
             context(active,binding)?.realHome!==candidate.realHome||nativeFile(binding)&&pathKey(nativeFile(binding)!)!==filename||
             !currentStores||!sameStores(candidate,currentStores)||fs.realpathSync.native(filename)!==realFile||
             fileStamp(fs.statSync(filename,{bigint:true}))!==known.stamp)return;
@@ -375,6 +380,13 @@ function scopedProof(store:Store,peer:Peer,endpoint:Endpoint):HistoryProof|undef
   const scope=context(peer,endpoint),current=nativeFile(endpoint);
   if(!scope||scope.configHome!==proof.configHome||scope.realHome!==proof.realHome||current&&(!path.isAbsolute(current)||pathKey(current)!==proof.file))return;
   return proof;
+}
+
+
+export function roomHistoryRecorded(store:Store,peer:Peer,endpoint:Endpoint):boolean{
+  const proof=store.setting<HistoryProof>(sessionHistoryKey(peer.id)),member=store.cooperationFor(peer.id);
+  return !!proof?.room&&member?.kind==='room'&&proof.room.id===member.id&&proof.room.membership===member.membershipId&&
+    proof.sessionId===peer.sessionId&&proof.host===peer.host&&proof.room.boundary===deletionBoundary(store,peer.id)&&matchesDeletionRoute(proof.room.route,endpoint);
 }
 
 function plainHistory(store:Store,proof:HistoryProof,file:string,patrol?:ReadPatrol):HistoryResult|undefined{

@@ -12,6 +12,8 @@ export interface EffectStorage {
   bindings?:Pick<Store['bindings'],'current'>&Partial<Pick<Store['bindings'],'continuesSession'>>;
 }
 export interface EffectScope {subjectId:string;subject:string;recipient:string;sessionOnly?:true;subjectSessionOnly?:true;recipientMembershipOnly?:true}
+
+export type DeliveryScope=(EffectScope|{recipient:string})&{recipientRevision?:string;subjectRevision?:string};
 export type EffectStatus='ready'|'blocked'|'cancelled';
 export const sameEffect=(a:EffectScope|undefined,b:EffectScope|undefined,bindings?:EffectStorage['bindings'])=>
   !!a&&!!b&&a.recipient===b.recipient&&(a.subject===b.subject||
@@ -62,7 +64,7 @@ function reconnectedSubject(effect:EffectScope,current:string,bindings:EffectSto
 
 
 export function effectReader(storage:EffectStorage,group:string,recipientId:string){
-  const members=new Map<string,{stamp:string;blocked:boolean;room:CooperationMembership}>();
+  const members=new Map<string,{stamp:string;blocked:boolean;room:CooperationMembership;connected:boolean;revision?:string}>();
   function member(id:string,sessionOnly=false){
     const key=sessionOnly?'session:'+id:id;
     const cached=members.get(key);if(cached)return cached;
@@ -72,7 +74,8 @@ export function effectReader(storage:EffectStorage,group:string,recipientId:stri
     const endpoint=sessionOnly?undefined:effectEndpoint(storage,peer,binding);
     if(endpoint===null)return;
     const root=peer.rootPeerId?storage.getPeer?.(peer.rootPeerId):peer;
-    const value={room,stamp:memberStamp(peer,room,binding,endpoint),blocked:room.paused||peer.enabled===false||!root||root.enabled===false||
+    const value={room,stamp:memberStamp(peer,room,binding,endpoint),connected:!!endpoint,revision:endpoint?.deliveryRevision,
+      blocked:room.paused||peer.enabled===false||!root||root.enabled===false||
       !!binding?.transitioning||!!endpoint?.pendingContext};
     members.set(key,value);return value;
   }
@@ -105,7 +108,20 @@ export function effectReader(storage:EffectStorage,group:string,recipientId:stri
     }
     return recipient.blocked||subject.blocked?'blocked':'ready';
   }
-  return{capture,status};
+  function delivery(subjectId:string|null):DeliveryScope|undefined{
+    const recipient=member(recipientId);
+    if(!recipient?.connected)return;
+    const proof={recipient:recipient.stamp,recipientRevision:recipient.revision};
+    if(!subjectId)return proof;
+    const subject=member(subjectId);
+    return subject?.connected?{...proof,subjectId,subject:subject.stamp,subjectRevision:subject.revision}:proof;
+  }
+  function deliveryStatus(proof:DeliveryScope&EffectScope):EffectStatus{
+    const recipient=member(recipientId),subject=member(proof.subjectId);
+    if(!recipient?.connected||!subject?.connected||proof.recipientRevision!==recipient.revision||proof.subjectRevision!==subject.revision)return'cancelled';
+    return status(proof);
+  }
+  return{capture,status,delivery,deliveryStatus};
 }
 
 export function currentMemberStamp(storage:EffectStorage,peer:Peer,room:CooperationMembership|undefined,binding:SessionBinding|undefined){
@@ -113,16 +129,46 @@ export function currentMemberStamp(storage:EffectStorage,peer:Peer,room:Cooperat
   return endpoint===null?null:memberStamp(peer,room,binding,endpoint);
 }
 
+
+export function runtimeStamp(stamp:string,revision?:string):string{
+  return revision?JSON.stringify([stamp,revision]):stamp;
+}
+export function runtimeTarget(store:Store,id:string){
+  const peer=store.getPeer(id),member=store.cooperationFor(id);
+  if(!peer||!member)return;
+  const binding=store.bindings.current(id),endpoint=effectEndpoint(store,peer,binding);
+  if(!endpoint?.active)return;
+  const stamp=memberStamp(peer,member,binding,endpoint);
+  return{peer,member,binding,endpoint,scope:runtimeStamp(stamp,endpoint.deliveryRevision),
+    changing:!!binding?.transitioning||!!endpoint.pendingContext||endpoint.bindingEpoch!==binding?.epoch||
+      !!binding&&binding.sessionId!==peer.sessionId};
+}
+interface RuntimeRow {scope:string;closed?:boolean;successAt?:number}
+export const runtimeStable=(value:RuntimeRow,now:number)=>value.successAt!==undefined&&now-value.successAt>=30000;
+
+
+export function reconcileRuntimeIncident(store:Store,id:string,now=Date.now()){
+  const key='runtimeIncident:'+id,raw=store.rawSetting(key);
+  if(!raw||raw==='null')return;
+  let row:RuntimeRow;
+  try{row=JSON.parse(raw);}catch{return;}
+  const target=runtimeTarget(store,id);
+  if(row.closed||!row.scope||row.scope!==target?.scope||runtimeStable(row,now)){store.deleteSetting(key);return;}
+  if(row.successAt!==undefined&&row.successAt>now)store.setSetting(key,{...row,successAt:now});
+  return target;
+}
+
 export function functionalDeliveryAt(store:Store,peerId:string,senderId?:string):number|undefined{
-  const mark=store.setting<EffectScope>('functionalDeliveryScope:'+peerId);
-  if(!mark||senderId&&mark.subjectId!==senderId)return;
+  const mark=store.setting<DeliveryScope>('functionalDeliveryScope:'+peerId);
+  if(!mark||!('subjectId'in mark)||senderId&&mark.subjectId!==senderId)return;
   const member=store.cooperationFor(peerId);
-  if(member&&effectReader(store,member.id,peerId).status(mark)!=='cancelled')
+  if(member&&effectReader(store,member.id,peerId).deliveryStatus(mark)!=='cancelled')
     return store.setting<number>('functionalDelivery:'+peerId);
 }
 
 
 export function reconcileHealthMembership(store:Store,peerId:string):void{
+  reconcileRuntimeIncident(store,peerId);
   const member=store.cooperationFor(peerId);
   function drop(prefix:string,keep?:(record:{activePairId?:string;scope?:string})=>boolean){
     const key=prefix+':'+peerId,raw=store.rawSetting(key);

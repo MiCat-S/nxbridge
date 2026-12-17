@@ -549,11 +549,13 @@ test('房间发信结果使用实际地址和 Gemini 状态，报错保留当前
   const actor=f.actor(f.x,'member-status');
   const status=await f.broker.dispatch('room.status',{actor}) as {agy:{status_text:{en:string;zh:string}};lines:string[]};
   assert.match(status.agy.status_text.zh,/Gemini.*关闭/);
-  assert.ok(status.lines.some(line=>line.includes(status.agy.status_text.en)));
+  assert.ok(status.lines.some(line=>line.includes('Gemini')&&line.includes('disabled')));
+  assert.ok(!status.lines.some(line=>line.includes(status.agy.status_text.en)||line.includes('nxbridge on agy --member')));
   const facts=await f.broker.dispatch('recovery.facts',{actor}) as {text:string};
   assert.ok(facts.text.includes(status.agy.status_text.en));
-  const shown=await f.broker.dispatch('status',{actor,model_view:true}) as {agy:{status_text:{en:string;zh?:string}}};
-  assert.equal(shown.agy.status_text.zh,undefined);assert.equal(shown.agy.status_text.en,status.agy.status_text.en);
+  const shown=await f.broker.dispatch('status',{actor,model_view:true}) as {agy:{state:string;status_text?:object};problems:{member_id?:string}[]};
+  assert.equal(shown.agy.state,'disabled');assert.equal(shown.agy.status_text,undefined);
+  assert.equal(shown.problems.some(row=>row.member_id===agy.id),false);
   assert.doesNotMatch(JSON.stringify(shown.agy),/\p{Script=Han}/u);
   const direct=await f.broker.dispatch('send',{actor:{...actor,callId:'named'},to:'Gemini',message:'保留这个任务'}) as {model_text:string;agy?:unknown};
   assert.match(direct.model_text,/to Gemini;/);assert.ok(direct.model_text.includes(status.agy.status_text.en));

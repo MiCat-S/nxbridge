@@ -10,7 +10,7 @@ import {hostLabel,type DeliveryState,type Host,type Message,type Peer} from '../
 import type { PartnerQuestion } from './questions.js';
 import {waitingQuestion} from '../../storage/question-state.js';
 import {completionGuardText} from '../../broker/turn-end-text.js';
-import {formatGlobalRoomRows,formatRoomStatus,statusProblemLines,launchFailureText,memberIsForeground,memberOpenCommand,memberRecoveryHostingLines,recoveryOwnsLaunchStep,roomMemberIds} from '../room-copy.js';
+import {formatGlobalRoomRows,formatRoomStatus,statusProblemLines,launchFailureText,memberIsForeground,memberOpenCommand,memberRecoveryHostingLines,recoveryOwnsLaunchStep,roomMemberIds,type StatusProblem} from '../room-copy.js';
 import {formationStatusProblem} from '../room-formation-view.js';
 import {configHomeKey,configHookTrustMessage,hookRefreshIssueMessage,hookRefreshUnavailableMessage,hookRefreshUnavailableReason,mcpCleanupMessage,isStaleUserWindows,restartPauseText,staleUserWindowsMessage,userWindowReloadText} from '../../hosts/codex/codex-hook-text.js';
 export {restartPauseText} from '../../hosts/codex/codex-hook-text.js';
@@ -143,7 +143,7 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
   const childSuffix=(p:any)=>{
     if(p.backgroundMode==='child'){
       const open=memberOpenCommand(p,{paused:Boolean(status.paused)});
-      return ' · 托管子进程'+(open&&p.takeoverCommand?'；转前台：'+p.takeoverCommand:'');
+      return ' · 托管子进程'+(open?'；转前台：'+open:'');
     }
     const open=openCommand(p);
     return open?` · 转前台：${open}`:'';
@@ -162,10 +162,10 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
     return' · 启动失败：'+p.launchFailure.message+'；消息已保留。修复后重试：nxbridge open '+p.host+' --member '+p.id;
   };
   const line=(title:string,p:any)=>`${title}：${p.name} · ${labels[p.state]??p.state}${options.showTarget&&p.id?' · ID '+p.id:''}${problems?'':launchNotice(p)}${!problems&&p.context?.transitioning?' · 正在切换对话，消息等新对话开始后送达':''}${p.model?' · '+p.model:''}${p.effort!==undefined?' / '+p.effort:''}${p.serviceTier!==undefined?' / 服务档位 '+(p.serviceTier??'未确认'):''}${profileSourceText(p)}${problems?'':health(p)}${childSuffix(p)}`;
-  const summary=!status.paired?(status.pair_lost?'原配对 '+status.pair_lost.pair_id+' 被意外解除；原搭档「'+status.pair_lost.partner_name+'」。原因：'+lossReason(status.pair_lost.reason)+(status.pair_lost.actor?'（'+status.pair_lost.actor+'）':'')+'。\n'+lossRestore(status.pair_lost)+'\n不再需要时清除提示：nxbridge unpair --member '+status.self.id:'待配对。首次发信按需配对。'):[
+  const summary=!status.paired?(status.pair_lost&&!problems?'原配对 '+status.pair_lost.pair_id+' 被意外解除；原搭档「'+status.pair_lost.partner_name+'」。原因：'+lossReason(status.pair_lost.reason)+(status.pair_lost.actor?'（'+status.pair_lost.actor+'）':'')+'。\n'+lossRestore(status.pair_lost)+'\n不再需要时清除提示：nxbridge unpair --member '+status.self.id:status.pair_lost?'等待重新配对。':'待配对。首次发信按需配对。'):[
     `${status.paused&&!problems?'配对已暂停（nxbridge resume'+(status.self?.id?' --member '+status.self.id:'')+' 恢复）':'已配对'}`,
     line(global?globalTitle(status.self):'本窗口',status.self),line(global?globalTitle(status.partner):'搭档',status.partner),
-    ...(problems?[...statusProblemLines(problems,[status.self,status.partner].map(asMember).filter(Boolean)),...[status.self,status.partner].flatMap(historyRecovery)]:[
+    ...(problems?[...statusProblemLines(problems,[status.self,status.partner].map(asMember).filter(Boolean))]:[
     ...[status.self,status.partner].flatMap(p=>p.delivery_wait?[p.delivery_wait.message]:[]),
     ...[status.self,status.partner].flatMap(p=>p?.claude_context_hold?.zh?[p.claude_context_hold.zh]:[]),
 
@@ -186,13 +186,13 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
     ]),
     ...(enrollment&&formationLine?[formationLine]:[]),
     `待处理消息：${status.pending}；待处理问题：${pendingQuestions}`,
-    ...(status.expired_question_notices??[]),
+    ...(problems?[]:status.expired_question_notices??[]),
     ...(problems?[]:status.identityIssues??[]).map((issue:{message:string;human_message?:string})=>issue.human_message??issue.message),
     ...(status.communicationTips?[`发送提示：长报告 ${status.communicationTips.firings.report} 次，引用复用 ${status.communicationTips.firings.reuse} 次；最近 ${status.communicationTips.window.samples} 条字符中位数 ${status.communicationTips.window.median}，P90 ${status.communicationTips.window.p90}`]:[]),
   ].join('\n');const extra=problems?(status.paired?[]:statusProblemLines(problems,[asMember(status.self)].filter(Boolean))):continuationLines(status);
   const members=[status.self,status.partner];
-  const notices=hookNotices(status.integrationIssues,id=>members.find(p=>p?.id===id)?.name,problems?new Set(members.map(p=>p?.id)):undefined);
-  return terminalText(summary+extra.map(line=>'\n'+line).join('')+(formationLine&&(!enrollment||!status.paired)?'\n'+formationLine:'')+notices.map(line=>'\n'+line).join('')+(status.profile_warnings??[]).map((warning:string)=>'\n搭档默认设置：'+warning).join('')+(status.resources?.summary?'\n'+status.resources.summary:'')+(status.claudeBackground?.available===false?'\n'+status.claudeBackground.notice:''));
+  const notices=problems?[]:hookNotices(status.integrationIssues,id=>members.find(p=>p?.id===id)?.name);
+  return terminalText(summary+extra.map(line=>'\n'+line).join('')+(formationLine&&(!enrollment||!status.paired)?'\n'+formationLine:'')+notices.map(line=>'\n'+line).join('')+(problems?[]:status.profile_warnings??[]).map((warning:string)=>'\n搭档默认设置：'+warning).join('')+(status.resources?.summary?'\n'+status.resources.summary:'')+(status.claudeBackground?.available===false?'\n'+status.claudeBackground.notice:''));
 }
 
 function continuationLines(status:{problems?:{code?:string;zh:string;quiet?:boolean}[]}):string[]{
@@ -201,7 +201,7 @@ function continuationLines(status:{problems?:{code?:string;zh:string;quiet?:bool
 
 
 function retirementNotices(status:any):string[]{
-  return (status.capabilities?.retirements??[]).filter((value:any)=>value?.exhausted&&value.peerId).map((value:any)=>{
+  return (status.capabilities?.retirements??[]).filter((value:any)=>value?.exhausted&&value.peerId&&!value.replacement).map((value:any)=>{
     const peer=status.peers.find((p:Peer)=>p.id===value.peerId),label=globalMemberTag(status.peers,value.peerId),host=peer?hostLabel(peer.host):undefined;
 
     const who=host&&!label.startsWith(host)?`已不在协作里的后台 ${host}「${label}」`:`已不在协作里的后台成员「${label}」`;
@@ -224,8 +224,15 @@ export function formatGlobalStatus(status:any):string{
   });
 
   sections.push(...formatGlobalRoomRows(status.rooms,status.peers).map(terminalText));
+  if(Array.isArray(status.problems)){
+
+
+    const fact=(p:StatusProblem)=>JSON.stringify([p.member_id,p.code,p.member_id&&p.code?undefined:p.zh]);
+    const grouped=new Set([...pairs,...status.rooms??[]].flatMap(group=>(group.problems??[]).map(fact)));
+    const other=status.problems.filter((p:StatusProblem)=>!grouped.has(fact(p)));
+    sections.push(...statusProblemLines(other,status.peers.map((peer:Peer)=>({...peer,member_id:peer.id}))).map(terminalText));
+  }else{
   sections.push(...continuationLines(status));
-  for(const problem of status.problems??[])if(['broker_upgrade_pending','config_error','detached_permission_hold','detached_takeover_wait'].includes(problem.code)&&!problem.quiet)sections.push(terminalText(problem.zh));
   const projectedRoomMembers=new Set(roomMemberIds(status.rooms?.filter((room:any)=>Array.isArray(room.problems))));
   sections.push(...status.peers.filter((peer:any)=>!projectedRoomMembers.has(peer.id)&&!pairs.some((pair:any)=>pair.claude===peer.id)).flatMap((peer:any)=>peer.claude_context_hold?.zh?[terminalText(peer.claude_context_hold.zh)]:[]));
 
@@ -246,23 +253,14 @@ export function formatGlobalStatus(status:any):string{
   }));
   const lost=[...new Map((status.lostPairs??[]).map((loss:any)=>[loss.pair_id,loss])).values()] as any[];
   sections.push(...lost.map(loss=>terminalText('原配对 '+loss.pair_id+' 被意外解除：「'+loss.member_name+'」与「'+loss.partner_name+'」，原因：'+lossReason(loss.reason)+(loss.actor?'（'+loss.actor+'）':'')+'。\n'+lossRestore(loss))));
-  sections.push(...Object.entries(status.capabilities?.frozen_profiles??{}).flatMap(([host,profile]:[string,any])=>profileText(profile)?[`新建的后台 ${hostLabel(host as Host)} 固定用：${profileText(profile)}（${new Date(profile.at).toLocaleString('zh-CN',{hour12:false})} 记下）`]:[]));
   sections.push(...(status.capabilities?.profile_warnings??[]).map((warning:string)=>terminalText('搭档默认设置：'+warning)));
   const issues=status.capabilities?.integrationIssues;
-
-  if(Array.isArray(status.problems)){
-    const refreshing=new Set(issues?.filter((issue:any)=>['hooks_refresh_pending','mod_stale','mod_missing','claude_mod_restart','claude_mod_reload_pending'].includes(issue.code)).map((issue:any)=>issue.peerId));
-    const others=status.peers.filter((p:Peer&{departed?:boolean})=>refreshing.has(p.id)&&!projected.has(p.id)&&
-      !('departed'in p)&&['root','fork'].includes(p.kind)).map((p:Peer)=>({...p,member_id:p.id}));
-    const ids=new Set(others.map((p:Peer)=>p.id));
-    sections.push(...statusProblemLines(status.problems.filter((problem:any)=>ids.has(problem.member_id)&&
-      problem.code!=='continuation_pair_conflict'&&problem.code!=='lineage_choice'),others).map(terminalText));
-    for(const member of others)projected.add(member.id);
-  }
   sections.push(...hookNotices(issues,id=>status.peers.some((peer:Peer)=>peer.id===id)?globalMemberTag(status.peers,id):undefined,projected));
   sections.push(...retirementNotices(status));
   sections.push(...(status.capabilities?.runtime_duplicates??[]).map((value:{member_id:string;retained_runtime_id:string|null;others:{retirement_hold?:string}[]})=>
     terminalText(`托管 Codex「${globalMemberTag(status.peers,value.member_id)}」有 ${value.others.length} 个待核验的运行时代次。${value.retained_runtime_id?'账本已指明原端点。':''}${value.others.some(other=>other.retirement_hold==='runtime_duplicate_endpoint_unverified')?'部分代次的监听归属尚无法核验，已保留后台。':''}运行 nxbridge repair --member ${value.member_id} 查看。`)));
+  }
+  sections.push(...Object.entries(status.capabilities?.frozen_profiles??{}).flatMap(([host,profile]:[string,any])=>profileText(profile)?[`新建的后台 ${hostLabel(host as Host)} 固定用：${profileText(profile)}（${new Date(profile.at).toLocaleString('zh-CN',{hour12:false})} 记下）`]:[]));
   const members=new Set([...pairs.flatMap((pair:any)=>[pair.claude,pair.codex]),...roomMemberIds(status.rooms)]),unpaired=status.peers.filter((p:Peer&{departed?:boolean})=>!p.departed&&!members.has(p.id)&&p.sessionId&&['root','fork'].includes(p.kind));
   return sections.join('\n\n')+(sections.length?'\n':'暂无房间或配对。\n')+`未加入房间的主窗口：${unpaired.length}；在终端组房间：nxbridge room form --member <成员 ID>；完整记录：nxbridge status --json\n`+(status.capabilities?.resources?.summary?status.capabilities.resources.summary+'\n':'')+(status.codexRegistration?.issues??[]).map((issue:{message:string})=>terminalText(issue.message)+'\n').join('');
 }

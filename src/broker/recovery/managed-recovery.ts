@@ -8,14 +8,21 @@ import { normalizedHome } from '../../integration/hooks/session-bindings.js';
 import { deterministicLaunchFailure, type LaunchPark } from '../../hosts/launch-park.js';
 import { isHistoryUnavailable,retryableRestartConfigFailure,LAUNCH_VERSION_PROBE_TEXT } from '../../hosts/launch-failure.js';
 import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagStep} from '../../hosts/claude/claude-resume.js';
-import {claudeModeStep,claudeLaunchGuidance,claudeReplacementStep,claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
-import { codexRecycleCompleted, codexRecycleFenced, partnerRecycleRevision, type CodexRecycleOperation, type CodexRecycleDecision } from './codex-recycle.js';
+import {claudeModeStep,claudeLaunchGuidance,claudeNativeWaitStep,claudeReplacementStep,claudeRootDiagnostic,claudeWorkerStep} from '../../shared/claude-launch-text.js';
+import {QUIET_MS} from '../../shared/status-visibility.js';
+import { codexRecycleCompleted, codexRecycleFenced, partnerRecycleRevision, recycleWaitPhase, type CodexRecycleOperation, type CodexRecycleDecision } from './codex-recycle.js';
 import { memberEnabled } from '../member-control.js';
 import { codexResumeCommand } from '../../hosts/codex/codex-hook-text.js';
-import { RECOVER_PARTNER_DESCRIPTION, recycleCleanupUserStep, recycleAmbiguousUserStep, recycleOldUnknownUserStep } from '../stuck-session-text.js';
+import { RECOVER_PARTNER_DESCRIPTION, recycleCleanupUserStep, recycleAmbiguousUserStep, recycleOldUnknownUserStep, recycleWaitingText } from '../stuck-session-text.js';
 import { exitWaitingStep, recoveryExit, type RecoveryExit } from '../../shared/recovery-exit.js';
 import type { LaunchProfileAffinity } from '../../hosts/launch-profiles.js';
+import {recoveryAttemptUnsettled,recoveryCustody,clearClaudeStop,retireClaudeStop} from '../../shared/recovery-scope.js';
+import {effectEndpoint,memberStamp,runtimeStamp} from '../../storage/effect-scope.js';
+import {assertNativeSnapshot,priorBootIntent,type NativeOwnership} from '../../process/owned-native.js';
+import type {WindowScope} from '../../process/window-scope.js';
+import type {CooperationMembership} from '../../shared/room-model.js';
 import type { Store } from '../../storage/store.js';
+import type {UserWindowOrigin} from '../../shared/native-user.js';
 
 
 export interface RecoveryNotice {
@@ -27,33 +34,71 @@ export interface RecoveryProof extends LaunchProfileAffinity {
   endpoint?:string;runtimeId?:string;nativeLaunchId?:string;pid?:number|null;procStart?:string|null;configHome?:string;
   version?:string;
 }
-interface Attempt {id:string;at:number;state:'claimed'|'ready'|'failed'|'unknown';extra:boolean;reason?:string;error?:string;user?:boolean}
+interface Attempt {id:string;at:number;state:'claimed'|'ready'|'failed'|'unknown';extra:boolean;reason?:string;error?:string;user?:boolean;workerLaunchId?:string;workerStartedAt?:number}
 export interface RecoveryAuthorization {peerId:string;sessionId:string;configHome:string;incidentId?:string;requestId:string}
 export interface ManagedIncident {
   version:1;id:string;peerId:string;pairId:string;host:Host;sessionId:string;configHome:string;
-  membershipId?:string|null;
+  membershipId?:string|null;groupKind?:CooperationMembership['kind'];detached?:true;
   openedAt:number;updatedAt:number;state:'pending'|'recovering'|'ready'|'blocked'|'exhausted'|'unknown'|'closed';preconditionCode?:string;
   proof:RecoveryProof;attempts:Attempt[];nextAt:number;precondition?:string;error?:string;
   launchPark?:LaunchPark;changedFields?:string[];entry?:LaunchEntryIssue;
   modeWaitSince?:number;
+  claudeWaitSince?:number;
+  nativeIntentId?:string;
   noticeId:string;wakeAdmitted?:boolean;noticeAdmitted?:boolean;notice?:RecoveryNotice;
 
   ownedModRefreshProjection?:true;
   userAuthorization?:{id:string;unused:boolean};
   claudeStop?:'asked'|'declined'|'expired'|'changed'|'submitted';
   claudeStopExpiresAt?:number;
+
+  claudeStopUsed?:true;
+
+  claudeStopRetryUntil?:number;
+
+  claudeStopRequest?:{requestId:string;callerId:string;origin:UserWindowOrigin;scope:string;revision:string;boot?:WindowScope;repeated?:true};
   recycle?:CodexRecycleOperation;
 
   recyclePublication?:CodexRecycleDecision;
 }
 export const managedRecoveryKey=(peerId:string)=>'managedRecovery:'+peerId;
-export function recoveryAttemptUnsettled(value:Pick<ManagedIncident,'attempts'>):boolean{
-  const state=value.attempts.at(-1)?.state;return state==='claimed'||state==='unknown';
+export {recoveryAttemptUnsettled,clearClaudeStop};
+export function currentRecoveryScope(value:Pick<ManagedIncident,'pairId'|'membershipId'|'groupKind'|'detached'>,room:CooperationMembership|undefined):boolean{
+  return !value.detached&&!!room&&room.id===value.pairId&&(!value.groupKind||value.groupKind===room.kind)&&
+    (value.membershipId===undefined||value.membershipId===room.membershipId);
 }
 const blocksOrdinary=(value:ManagedIncident|undefined)=>!!value?.recycle&&value.recycle.phase!=='handback'&&!codexRecycleCompleted(value);
+
+const tracksStability=(value:ManagedIncident)=>value.state!=='closed'&&!recoveryCustody(value)&&
+  (!value.recycle||value.recycle.phase==='ready')&&value.launchPark?.code!==CLAUDE_RESUME_FLAG_HOLD;
 const delays=[0,30000,120000];
 const SLOW_RECOVERY_MS=10*60000;
 const waitingForHistory=(value:ManagedIncident)=>value.state==='blocked'&&!value.launchPark&&isHistoryUnavailable(value.preconditionCode);
+type ClaudeWaitEvidence={code?:string;claudeWaitSince?:number};
+function workerWaitSince(value:ManagedIncident){
+  const attempt=value.attempts.at(-1);
+
+  if(attempt?.workerLaunchId&&(attempt.state==='claimed'||attempt.state==='unknown'))
+    return Math.max(value.openedAt,attempt.workerStartedAt??attempt.at);
+}
+
+export function nativeReservationWaiting(error:unknown):boolean{
+  const detail=error as ClaudeWaitEvidence|undefined;
+  return detail?.code==='claude_native_recovery_waiting'||detail?.code==='claude_start_pending'&&Number.isFinite(detail.claudeWaitSince);
+}
+
+export function claudeLaunchWaiting(error:unknown):boolean{
+  return nativeReservationWaiting(error)||(error as ClaudeWaitEvidence|undefined)?.code==='claude_child_pending';
+}
+
+export function claudeRecoveryWait(value:ManagedIncident,now=Date.now()){
+  if(value.host!=='claude'||value.state!=='blocked'&&value.state!=='unknown'&&value.state!=='recovering')return;
+  const worker=workerWaitSince(value);
+  const code=value.preconditionCode??(worker!==undefined?'claude_child_pending':undefined);
+  if(code!=='claude_native_recovery_waiting'&&code!=='claude_child_pending')return;
+  const since=value.claudeWaitSince??(code==='claude_child_pending'?worker:undefined);
+  return{code,since,quiet:since===undefined||!Number.isFinite(since)||since<0||now-since<QUIET_MS};
+}
 
 export function preconditionRecheckAt(code:string,previousCode:string|undefined,nextAt:number,now:number):number{
   if(code!==previousCode||!isHistoryUnavailable(code))return now+30000;
@@ -70,7 +115,7 @@ export function recoveryMemberReachable(store:Pick<Store,'getPeer'|'endpoint'>,m
 }
 function hasRecoveryMember(store:RecoveryStepStore,value:ManagedIncident):boolean{
   const scope=store.cooperationFor(value.peerId);
-  if(!scope||scope.paused||scope.id!==value.pairId||value.membershipId!==undefined&&scope.membershipId!==value.membershipId)return false;
+  if(!scope||scope.paused||!currentRecoveryScope(value,scope))return false;
   return store.cooperationMembers(scope.id).some(id=>{
     const member=id!==value.peerId&&store.getPeer(id);
     return !!member&&recoveryMemberReachable(store,member);
@@ -86,7 +131,7 @@ function slowLaunchAt(value:ManagedIncident):number{
   const ordinary=value.attempts.filter(automatic);
   return ordinary.length>=3?ordinary.at(-1)!.at+SLOW_RECOVERY_MS:0;
 }
-const preconditions=new Set(['launch_proxy_unavailable','launch_probe_unavailable','bootstrap_required','claude_background_unavailable','claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted','claude_policy_unverified','claude_native_recovery_waiting','foreground_active','session_changed']);
+const preconditions=new Set(['launch_proxy_unavailable','launch_probe_unavailable','bootstrap_required','claude_background_unavailable','claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted','claude_policy_unverified','claude_native_recovery_waiting','claude_native_retirement_waiting','foreground_active','session_changed']);
 export function recoveryPrecondition(error:unknown):boolean{
   if(deterministicLaunchFailure(error))return true;
   const code=(error as {code?:string})?.code;
@@ -96,7 +141,7 @@ export function recoveryPrecondition(error:unknown):boolean{
 }
 export function recoveryResultUncertain(error:unknown):boolean{
   const code=(error as {code?:string}|null)?.code;
-  return sessionObservationPending(code)||['runtime_launch_unconfirmed','claude_start_pending','claude_child_pending','claude_release_pending','recovery_uncertain','process_identity_unknown','timeout'].includes(code??'');
+  return sessionObservationPending(code)||['runtime_launch_unconfirmed','claude_start_pending','claude_child_pending','claude_release_pending','claude_native_retirement_waiting','recovery_uncertain','process_identity_unknown','timeout'].includes(code??'');
 }
 type RecoveryExitStore=Pick<Store,'cooperationFor'|'pairFor'>;
 
@@ -105,6 +150,14 @@ export function recoveryExitFor(store:RecoveryExitStore,peerId:string,expected?:
   if(!scope||expected&&(scope.id!==expected.pairId||expected.membershipId!==undefined&&scope.membershipId!==expected.membershipId))return;
   if(scope.kind==='pair'&&store.pairFor(peerId)?.id!==scope.id)return;
   return recoveryExit(scope,peerId);
+}
+
+export function recycleWaitingStatus(store:RecoveryExitStore,incident:ManagedIncident,name:string,pending:number,now=Date.now()){
+  if(incident.state==='closed'||!recycleWaitPhase(incident.recycle)||!currentRecoveryScope(incident,store.cooperationFor(incident.peerId)))return;
+  const since=Math.min(now,incident.recycle!.waitSince??incident.updatedAt),quiet=now-since<QUIET_MS;
+  const exit=!quiet&&pending?recoveryExitFor(store,incident.peerId,incident):undefined;
+  const status_text=recycleWaitingText(name,now-since,pending,exit);
+  return {since,quiet,status_text,user_step:exit?status_text.zh:undefined};
 }
 
 export function unknownRecoveryUserStep(sessionId:string,exit?:RecoveryExit,human=true):string{
@@ -122,6 +175,13 @@ export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'
     entry=incident.proof.executable?`原来的 ${peer.host} 入口（${incident.proof.executable}）`:`原来的 ${peer.host} 启动方式`;
   if(incident.preconditionCode==='claude_mode_pending')
     return claudeModeStep(peer.name??incident.peerId,recoveryExitFor(store,incident.peerId,incident))[human?'zh':'en'];
+  const wait=claudeRecoveryWait(incident);
+  if(wait?.code==='claude_child_pending')
+    return claudeWorkerStep(peer.name??incident.peerId,recoveryExitFor(store,incident.peerId,incident))[human?'zh':'en'];
+  if(wait?.code==='claude_native_recovery_waiting'){
+    const stop=incident.claudeStop==='asked'&&(incident.claudeStopExpiresAt??0)<=Date.now()?'expired':incident.claudeStop;
+    return claudeNativeWaitStep(stop)[human?'zh':'en'];
+  }
 
   if(incident.state==='unknown'&&incident.preconditionCode!=='claude_release_unresolved'){
     return unknownRecoveryUserStep(sid,recoveryExitFor(store,incident.peerId,incident),human);
@@ -151,7 +211,7 @@ export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'
       return `nxbridge recover codex --member ${incident.peerId} --recycle --incident ${incident.id} --revision ${revision} --reason "填写原因"`;
     }
     case 'codex_recycle_launch_unknown':case 'codex_recycle_verify_unknown':case 'codex_recycle_ack_missing':
-      return recycleAmbiguousUserStep(sid?codexResumeCommand(sid,incident.configHome,undefined,peer.cwd):undefined);
+      return recycleAmbiguousUserStep(!codexRecycleFenced(incident)&&sid?codexResumeCommand(sid,incident.configHome,undefined,peer.cwd):undefined);
     case 'codex_recycle_partner_unreachable':{
       const stage=incident.recycle,revision=stage?.phase==='held'&&!stage.retryPending&&!stage.observationGap?.exhausted?stage.basis?.decision.revision:undefined;
       return revision?`在独立终端运行 nxbridge recover codex --member ${incident.peerId} --recycle --incident ${incident.id} --revision ${revision} --reason "填写原因"`:undefined;
@@ -202,15 +262,6 @@ export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'
       return `修复${home}里的 ${peer.host} 配置文件`;
     case 'foreground_active':case 'claude_foreground_active':
       return '回到正在接手这个会话的窗口继续；那个窗口结束接手后，后台会自动恢复';
-    case 'claude_native_recovery_waiting':
-      if(incident.claudeStop==='asked'&&(incident.claudeStopExpiresAt??0)>Date.now())
-        return human?'是否停止卡住的后台 Claude，正在等你在原窗口确认。':'Waiting for the user in the original window. Do not ask again.';
-      if(incident.claudeStop==='expired'||incident.claudeStop==='asked')
-        return human?'停止确认已过期，这次未停止，nxbridge 会继续核对。':'Stop confirmation expired. Keep waiting. Do not ask again for this incident.';
-      if(incident.claudeStop==='submitted')return human?'停止结果还没确认，nxbridge 在核对，不会重复操作':'Stop submitted. Checking exit without replay.';
-      if(incident.claudeStop==='changed')return human?'后台状态已变化，这次未停止，nxbridge 会继续核对。':'Stop cancelled because the evidence changed. Do not ask again for this incident.';
-      if(incident.claudeStop)return human?undefined:"user chose to keep waiting; don't ask again for this incident";
-      return human?'后台 Claude 暂时没有恢复，nxbridge 会继续核对，消息都还在':'Background Claude is waiting for native recovery. Check recover_partner preview for a confirmed stop option.';
     case 'claude_release_unresolved':{
       const exit=recoveryExitFor(store,incident.peerId,incident);
       if(!exit)return human?'要继续协作，加一个新的 Claude 成员。':'To continue collaboration, add a new Claude member.';
@@ -257,7 +308,7 @@ export const RECOVER_PARTNER_TOOL={name:'recover_partner',description:RECOVER_PA
 
 
 export class ManagedRecovery {
-  private stable=new Map<string,{at:number;wall:number;last:number}>();
+  private stable=new Map<string,{at:number;wall:number;last:number;id:string;route?:string}>();
   private reconciled=new Map<string,string>();
   private clocks=new Map<string,{incidentId:string;wall:number;mono:number}>();
   constructor(private storage:HealthStorage,private now=Date.now,private monotonic=()=>performance.now()){}
@@ -273,6 +324,8 @@ export class ManagedRecovery {
     return {peerId,sessionId:value.sessionId,configHome:value.configHome,...(value.state==='closed'?{}:{incidentId:value.id}),requestId};
   }
   private save(value:ManagedIncident,snapshot=value):void{
+    if(value.detached&&!recoveryCustody(value))value.state='closed';
+    if(value.claudeWaitSince!==undefined&&!claudeRecoveryWait(value))delete value.claudeWaitSince;
     value.updatedAt=this.now();this.storage.setSetting(managedRecoveryKey(value.peerId),value);
     if(value.state==='closed'){this.stable.delete(value.peerId);this.clocks.delete(value.peerId);this.reconciled.delete(value.peerId);}
     if(snapshot!==value){
@@ -289,7 +342,7 @@ export class ManagedRecovery {
     if(current&&!blocksOrdinary(current)&&current.state===value.state&&actual?.id===expected?.id&&actual?.state===expected?.state)return current;
   }
   publishNotice(value:ManagedIncident,build:(current:ManagedIncident)=>RecoveryNotice|undefined){
-    const current=this.currentAttempt(value);if(!current)return;
+    const current=this.currentAttempt(value);if(!current||current.detached)return;
     const notice=build(current);if(!notice)return;
 
     const published={...current,notice};
@@ -301,14 +354,20 @@ export class ManagedRecovery {
   updateRecycle(value:ManagedIncident,expected:CodexRecycleOperation|undefined,next:CodexRecycleOperation|undefined,commit?:(incident:ManagedIncident)=>void):ManagedIncident{
     return this.storage.transaction(()=>{
       const current=this.get(value.peerId);
-      if(!current||current.state==='closed'||current.id!==value.id||current.pairId!==value.pairId||current.sessionId!==value.sessionId||current.configHome!==value.configHome||current.recycle?.step!==expected?.step)
+      if(!current||current.detached||current.state==='closed'||current.id!==value.id||current.pairId!==value.pairId||current.sessionId!==value.sessionId||current.configHome!==value.configHome||current.recycle?.step!==expected?.step)
         throw new BridgeError('incident_changed','回收核验期间，当前会话或恢复阶段已经改变。');
+      const waiting=recycleWaitPhase(next);
+      if(next&&waiting){
+        const now=this.now(),prior=expected?.waitSince??current.updatedAt;
+        next.waitSince=waiting===recycleWaitPhase(expected)&&prior<=now?prior:now;
+      }else if(next)delete next.waitSince;
       current.recycle=next;
       if(next?.phase==='awaiting_partner'&&next.basis.decision.noticePosted)current.recyclePublication=next.basis.decision;
 
       else if(expected?.phase==='awaiting_partner'&&expected.basis.decision.noticePosted)current.recyclePublication=expected.basis.decision;
 
-      if(next?.observationGap?.lapsedRevision)delete current.recyclePublication;
+      if(next?.observationGap?.lapsedRevision||expected&&next?.phase==='observing'&&!next.basis)
+        delete current.recyclePublication;
       if(next?.phase==='held'||next?.phase==='awaiting_partner'){
         current.state='blocked';current.preconditionCode=next.phase==='held'?next.code:'codex_recycle_confirmation';current.precondition=next.phase==='held'?next.reason:undefined;
       }else if(next?.phase==='ready'){
@@ -325,11 +384,23 @@ export class ManagedRecovery {
     });
   }
   recycleTransaction<T>(work:()=>T):T{return this.storage.transaction(work);}
-  closeRecycle(value:ManagedIncident,commit?:()=>void):void{
+  revokeRecycle(value:ManagedIncident,notify?:()=>void):void{
     this.storage.transaction(()=>{
-      const current=this.get(value.peerId);
-      if(current?.id!==value.id||current.state==='closed'||current.recycle?.step!==value.recycle?.step)return;
-      commit?.();current.state='closed';this.save(current);
+      const current=this.current(value);
+      if(!current||current.detached||current.recycle?.step!==value.recycle?.step)return;
+      notify?.();current.detached=true;this.save(current);
+    });
+  }
+  closeRecycle(value:ManagedIncident):void{
+    this.storage.transaction(()=>{
+      const current=this.current(value);
+      if(!current||current.recycle?.step!==value.recycle?.step)return;
+
+      if(recoveryCustody({...current,recycle:undefined})){
+        delete current.recycle;
+        if(recoveryAttemptUnsettled(current))current.state='unknown';
+      }else current.state='closed';
+      this.save(current);
     });
   }
   lastRecycle(peerId:string):number|undefined{return this.storage.setting('codexRecycleAt:'+peerId);}
@@ -339,26 +410,33 @@ export class ManagedRecovery {
     return this.storage.transaction(()=>{
       const previous=this.get(peer.id),sourceHome=proof.configHome||endpoint?.configHome||(previous?.sessionId===peer.sessionId?previous.configHome:undefined);
       const home=sourceHome?normalizedHome(sourceHome):'';
+      const scope=this.storage.cooperationFor?.(peer.id);
+      const membershipId=pair.membershipId!==undefined?pair.membershipId:scope?.id===pair.id?scope.membershipId:undefined;
+      const groupKind=scope?.id===pair.id?scope.kind:undefined;
+      const same=previous&&previous.host===peer.host&&previous.sessionId===peer.sessionId&&previous.configHome===home;
+      if(previous&&!same&&recoveryCustody(previous))throw new BridgeError('recovery_uncertain','原会话仍有未结算的操作，不能覆盖恢复记录。');
 
-      if(previous&&codexRecycleFenced(previous))return previous;
-      if(previous&&previous.sessionId===peer.sessionId&&previous.configHome===home&&previous.state!=='closed'&&!codexRecycleCompleted(previous)
-        &&(!previous.recycle||previous.pairId===pair.id)){
-
-        const changed=!previous.recycle&&(previous.pairId!==pair.id||previous.membershipId!==pair.membershipId);
-        if(changed){
-          if(previous.membershipId!==undefined&&previous.membershipId!==pair.membershipId){
-
-            previous.id=randomUUID();previous.noticeId=randomUUID();
-            delete previous.claudeStop;
-            delete previous.notice;delete previous.noticeAdmitted;delete previous.wakeAdmitted;delete previous.userAuthorization;
-          }
-          if(previous.preconditionCode==='claude_mode_pending')previous.modeWaitSince=this.now();
-          previous.pairId=pair.id;previous.membershipId=pair.membershipId;
-        }
-        if(!this.reconcile(previous)&&changed)this.save(previous);
-        return previous;
+      if(previous&&(codexRecycleFenced(previous)||previous.claudeStop==='submitted'))return previous;
+      const continuing=same&&(previous!.detached||previous!.state!=='closed'&&!codexRecycleCompleted(previous));
+      if(previous&&continuing&&!previous.detached&&previous.pairId===pair.id&&previous.membershipId===membershipId&&
+        (!previous.groupKind||previous.groupKind===groupKind)){
+        this.reconcile(previous);return previous;
       }
-      const value:ManagedIncident={version:1,id:randomUUID(),peerId:peer.id,pairId:pair.id,membershipId:pair.membershipId,host:peer.host,sessionId:peer.sessionId!,configHome:home,openedAt:this.now(),updatedAt:this.now(),state:'pending',proof:{endpoint:endpoint?.address,runtimeId:endpoint?.runtimeId,pid:endpoint?.pid,procStart:endpoint?.procStart,...proof,configHome:proof.configHome||endpoint?.configHome},attempts:[],nextAt:0,noticeId:randomUUID()};
+      const value:ManagedIncident={version:1,id:randomUUID(),peerId:peer.id,pairId:pair.id,membershipId,groupKind,host:peer.host,sessionId:peer.sessionId!,configHome:home,openedAt:this.now(),updatedAt:this.now(),state:'pending',proof:{endpoint:endpoint?.address,runtimeId:endpoint?.runtimeId,pid:endpoint?.pid,procStart:endpoint?.procStart,...proof,configHome:proof.configHome||endpoint?.configHome},attempts:[],nextAt:0,noticeId:randomUUID()};
+      if(previous&&continuing){
+
+        value.proof=previous.proof;value.attempts=previous.attempts;
+        value.nextAt=previous.launchPark?0:previous.nextAt;
+        const last=value.attempts.at(-1);
+        if(last?.state==='claimed')last.state='unknown';
+        if(previous.state==='unknown'||recoveryAttemptUnsettled(value))value.state='unknown';
+        else if(value.attempts.filter(automatic).length>=3)value.state='exhausted';
+        if(previous.preconditionCode==='claude_release_unresolved'){
+          if(value.state!=='unknown')value.state='blocked';
+          value.preconditionCode=previous.preconditionCode;
+          value.nativeIntentId=previous.nativeIntentId;
+        }
+      }
       this.reconciled.set(peer.id,value.id);this.stable.delete(peer.id);this.clocks.delete(peer.id);this.save(value);this.storage.event('recovery.opened',{incidentId:value.id,peerId:peer.id,sessionId:peer.sessionId});return value;
     });
   }
@@ -377,24 +455,26 @@ export class ManagedRecovery {
     else if(!value.launchPark&&(value.nextAt>this.now()||value.updatedAt>this.now()))value.nextAt=this.now()+Math.min(120000,Math.max(0,value.nextAt-value.updatedAt));
     this.save(value);return true;
   }
-  blocked(value:ManagedIncident,error:unknown,park?:LaunchPark):void{
+  blocked(value:ManagedIncident,error:unknown,park?:LaunchPark,nativeIntentId?:string):void{
     const current=this.currentAttempt(value);if(!current)return;
+    const detail=error as {code?:string;recycleEvidence?:string}|null,code=String(detail?.code??'precondition_failed');
+    if(current.preconditionCode==='claude_release_unresolved'&&code!=='claude_release_unresolved')return;
+    if(nativeIntentId)current.nativeIntentId??=nativeIntentId;
     const last=current.attempts.at(-1);
-    if(last?.state==='claimed')last.state=error instanceof DeliveryError&&error.uncertain?'unknown':'failed';
-    const modeWait=(error as {code?:string})?.code==='claude_mode_pending';
+    if(last?.state==='claimed')last.state=code==='claude_child_pending'||error instanceof DeliveryError&&error.uncertain?'unknown':'failed';
+    const modeWait=code==='claude_mode_pending';
     if(modeWait&&current.preconditionCode!=='claude_mode_pending')current.modeWaitSince=this.now();
     if(current.state==='unknown'||last?.state==='unknown'){
 
-      const manual=(error as {code?:string})?.code==='claude_release_unresolved'||current.preconditionCode==='claude_release_unresolved';
       this.failAttempt(current,error,true);
-      if(manual)current.preconditionCode='claude_release_unresolved';
+      if(code==='claude_release_unresolved')current.preconditionCode=code;
       else if(modeWait)current.preconditionCode='claude_mode_pending';
       this.save(current,value);return;
     }
-    const detail=error as {code?:string;recycleEvidence?:string}|null,code=String(detail?.code??'precondition_failed');
+    const waiting=this.observeClaudeWait(current,error)??code;
 
-    const preconditionCode=code==='owned_subscription_waiting'?(detail?.recycleEvidence==='loaded_unleased'?'owned_subscription_waiting_idle':
-      detail?.recycleEvidence==='cold_exhausted'?'owned_cold_resume_unconfirmed':code):code;
+    const preconditionCode=waiting==='owned_subscription_waiting'?(detail?.recycleEvidence==='loaded_unleased'?'owned_subscription_waiting_idle':
+      detail?.recycleEvidence==='cold_exhausted'?'owned_cold_resume_unconfirmed':waiting):waiting;
     const previous=current.state==='blocked'&&!current.launchPark?current.preconditionCode:undefined;
     current.nextAt=park?Number.MAX_SAFE_INTEGER:preconditionRecheckAt(preconditionCode,previous,current.nextAt,this.now());
     current.state='blocked';current.precondition=describeError(error).slice(0,1200);current.preconditionCode=preconditionCode;
@@ -411,7 +491,7 @@ export class ManagedRecovery {
   }
   due(value:ManagedIncident,recheck?:(at:number)=>void):boolean{
     const current=this.current(value);
-    if(!current||blocksOrdinary(current)||current.launchPark||current.preconditionCode==='claude_release_unresolved'||current.state==='recovering')return false;
+    if(!current||current.detached&&current.claudeStop!=='submitted'||blocksOrdinary(current)||current.launchPark||current.preconditionCode==='claude_release_unresolved'||current.state==='recovering')return false;
     if(current.state==='exhausted'){
       const at=Math.max(current.nextAt,slowLaunchAt(current));
       recheck?.(at);
@@ -428,17 +508,46 @@ export class ManagedRecovery {
     return current.nextAt<=wall;
   }
 
+  retireNativeIntent(value:ManagedIncident,binding:NativeOwnership):boolean{
+    const current=this.currentAttempt(value);
+    if(!current||current.host!=='claude'||current.preconditionCode!=='claude_release_unresolved'||
+      current.peerId!==binding.peerId||current.sessionId!==binding.sessionId||
+      current.nativeIntentId!==undefined&&current.nativeIntentId!==binding.id||!priorBootIntent(binding))return false;
+    assertNativeSnapshot(binding.home,current.peerId,binding);
+    const last=current.attempts.at(-1);
+    if(last?.state==='unknown'||last?.state==='claimed')last.state='failed';
+    current.state='pending';current.nextAt=0;
+    delete current.nativeIntentId;delete current.precondition;delete current.preconditionCode;delete current.error;
+    this.save(current,value);return true;
+  }
+
+  retiredClaudeStop(peerId:string,incidentId:string):void{
+    const current=this.get(peerId);
+    if(current&&retireClaudeStop(current,incidentId))this.save(current);
+  }
+
   absent(value:ManagedIncident):void{
-    const current=this.currentAttempt(value);if(!current)return;
+    const current=this.currentAttempt(value);
+    if(!current||current.claudeStop==='submitted'||current.preconditionCode==='claude_release_unresolved')return;
     const last=current.attempts.at(-1);
     if(current.state!=='unknown'&&last?.state!=='unknown')return;
     if(last?.state==='unknown')last.state='failed';
+    if(current.preconditionCode==='claude_child_pending'){
+      delete current.preconditionCode;delete current.precondition;delete current.error;
+    }
     current.state='pending';this.save(current,value);
   }
 
   exited(value:ManagedIncident):void{
     const current=this.currentAttempt(value);if(!current||current.state!=='ready')return;
     current.state='pending';current.nextAt=0;this.stable.delete(value.peerId);this.save(current,value);
+  }
+
+  bindWorker(value:ManagedIncident,launchId:string):void{
+    const current=this.currentAttempt(value),attempt=current?.attempts.at(-1);
+    if(!current||current.detached||attempt?.state!=='claimed'||attempt.workerLaunchId)
+      throw new BridgeError('incident_changed','本次恢复已改变或已绑定其他启动，未放行新的 worker。');
+    attempt.workerLaunchId=launchId;attempt.workerStartedAt=this.now();this.save(current,value);
   }
   claim(value:ManagedIncident,extraReason?:string,authorization?:RecoveryAuthorization):Attempt{
     return this.claimLaunch(value,extraReason===undefined?'ordinary':'extra',extraReason,authorization);
@@ -460,6 +569,7 @@ export class ManagedRecovery {
   private claimLaunch(value:ManagedIncident,kind:'ordinary'|'extra'|'retry',reason?:string,authorization?:RecoveryAuthorization,incidentId?:string):Attempt{
     const result=this.storage.transaction(()=>{
       const current=this.current(value);if(!current)throw new BridgeError('incident_changed','恢复事件已经改变或结束。');
+      if(current.detached||current.claudeStop==='submitted'||current.preconditionCode==='claude_release_unresolved')throw new BridgeError('recovery_uncertain','原生操作仍在核验或成员资格已失效，未提交新启动。');
       if(blocksOrdinary(current))throw new BridgeError('recovery_in_progress','当前事件已有专用 Codex 恢复记录，未另行启动。');
       const ordinary=current.attempts.filter(row=>!row.extra&&!row.user).length;
       const extra=kind==='extra'||kind==='retry'&&ordinary>=3,last=current.attempts.at(-1);
@@ -488,35 +598,73 @@ export class ManagedRecovery {
 
       if(!extra&&!user&&ordinary>=3)current.attempts.splice(current.attempts.findIndex(automatic),1);
       current.attempts.push(attempt);current.state='recovering';delete current.precondition;delete current.preconditionCode;delete current.error;
+      this.stable.delete(current.peerId);
       this.storage.setSetting(key,[...history,this.now()]);this.save(current,value);return attempt;
     });
 
     if(result instanceof BridgeError)throw result;
     return result;
   }
+  private observeClaudeWait(value:ManagedIncident,error:unknown){
+    if(value.host!=='claude')return;
+    const detail=error as ClaudeWaitEvidence|undefined,worker=workerWaitSince(value);
+    const code=nativeReservationWaiting(error)?'claude_native_recovery_waiting':
+      detail?.code==='claude_child_pending'||worker!==undefined?'claude_child_pending':undefined;
+    if(!code)return;
+    const since=detail?.claudeWaitSince??(code===value.preconditionCode?value.claudeWaitSince:undefined)??(code==='claude_child_pending'?worker:undefined);
+    value.claudeWaitSince=since===undefined?this.now():Math.min(this.now(),since);
+    return code;
+  }
   private failAttempt(value:ManagedIncident,error:unknown,uncertain:boolean):void{
+    const wait=uncertain&&this.observeClaudeWait(value,error);
     delete value.precondition;delete value.preconditionCode;delete value.launchPark;
+    if(wait)value.preconditionCode=wait;
     value.state=uncertain?'unknown':value.attempts.filter(row=>!row.extra&&!row.user).length>=3?'exhausted':'pending';
     value.error=describeError(error).slice(0,1200);
-    value.nextAt=this.now()+(value.state==='exhausted'?SLOW_RECOVERY_MS:value.attempts.length?(delays[value.attempts.filter(row=>!row.extra).length]??120000):30000);
+    value.nextAt=this.now()+(value.state==='exhausted'?SLOW_RECOVERY_MS:(delays[Math.max(1,value.attempts.filter(automatic).length)]??120000));
     this.stable.delete(value.peerId);
   }
   settled(value:ManagedIncident,error?:unknown,uncertain=false):void{
     const current=this.currentAttempt(value);if(!current)return;
+
+    if(current.preconditionCode==='claude_release_unresolved'||!error&&current.claudeStop==='submitted')return;
     const last=current.attempts.at(-1);
     if(error){
       uncertain||=current.state==='unknown'||last?.state==='unknown';
       if(last?.state==='claimed'){last.state=uncertain?'unknown':'failed';last.error=describeError(error).slice(0,1200);}
       this.failAttempt(current,error,uncertain);
-    }else{if(last?.state==='claimed'||last?.state==='unknown')last.state='ready';current.state='ready';current.nextAt=0;delete current.error;delete current.precondition;delete current.preconditionCode;delete current.launchPark;}
+    }else{if(last?.state==='claimed'||last?.state==='unknown')last.state='ready';current.state='ready';current.nextAt=0;clearClaudeStop(current);delete current.error;delete current.precondition;delete current.preconditionCode;delete current.launchPark;}
     this.save(current,value);
   }
-  ready(peerId:string,healthy:boolean):void{
-    const value=this.get(peerId);if(!value||value.state==='closed'||codexRecycleFenced(value)||value.recycle&&value.recycle.phase!=='ready')return;
-    if(!healthy||value.launchPark?.code===CLAUDE_RESUME_FLAG_HOLD){this.stable.delete(peerId);return;}
+
+  stabilityProbe(peer:Peer,room:CooperationMembership,endpoint:Endpoint,incident=this.get(peer.id)){
+    if(!incident||!tracksStability(incident)||!currentRecoveryScope(incident,room)||incident.sessionId!==peer.sessionId||
+      !endpoint.active||endpoint.pendingContext||endpoint.peerId!==peer.id||
+      endpoint.managedSessionId&&endpoint.managedSessionId!==peer.sessionId)return;
+    if(peer.host==='claude'&&(endpoint.mode!=='claude-inbox'||!endpoint.pid||!endpoint.procStart||
+      endpoint.configHome&&incident.configHome&&endpoint.configHome!==incident.proof.configHome&&normalizedHome(endpoint.configHome)!==incident.configHome))return;
+    const store=this.storage,stamp=runtimeStamp(memberStamp(peer,room,store.bindings?.current(peer.id),endpoint),endpoint.deliveryRevision);
+    return(healthy:boolean)=>{
+      const current=store.getPeer?.(peer.id),group=store.cooperationFor?.(peer.id);
+      if(!current||current.owner!=='nxbridge'||current.enabled===false||!group||group.paused)return;
+      const binding=store.bindings?.current(peer.id),active=effectEndpoint(store,current,binding);
+      if(!active||active.pendingContext||binding?.transitioning||active.managedSessionId!==endpoint.managedSessionId||active.configHome!==endpoint.configHome||
+        runtimeStamp(memberStamp(current,group,binding,active),active.deliveryRevision)!==stamp)return;
+      const value=this.currentAttempt(incident);
+      if(value&&value.preconditionCode===incident.preconditionCode)
+        this.ready(peer.id,healthy&&(current.state==='ready'||current.state==='busy'),stamp,value);
+    };
+  }
+  ready(peerId:string,healthy:boolean,route?:string,value=this.get(peerId)):void{
+    if(!value||value.detached||!tracksStability(value))return;
+    if(!healthy){this.stable.delete(peerId);return;}
     if(value.state!=='ready')this.settled(value);
+    if(value.state!=='ready')return;
     const at=this.monotonic(),wall=this.now(),prior=this.stable.get(peerId);
-    if(!prior||at-prior.last>10000||wall-prior.wall>at-prior.at+10000||wall<prior.wall){this.stable.set(peerId,{at,wall,last:at});return;}prior.last=at;
-    if(at-prior.at>=60000){value.state='closed';this.save(value);this.stable.delete(peerId);this.storage.event('recovery.closed',{incidentId:value.id,peerId});}
+    if(!prior||prior.id!==value.id||prior.route!==route||at-prior.last>10000||wall-prior.wall>at-prior.at+10000||wall<prior.wall){
+      this.stable.set(peerId,{at,wall,last:at,id:value.id,route});return;
+    }
+    prior.last=at;
+    if(at-prior.at>=60000){value.state='closed';this.save(value);this.storage.event('recovery.closed',{incidentId:value.id,peerId});}
   }
 }

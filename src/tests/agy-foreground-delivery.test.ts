@@ -5,6 +5,7 @@ import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import type {AgyForegroundContext} from '../broker/rooms/agy-foreground.js';
 import {AgyForegroundDelivery} from '../broker/rooms/agy-foreground-delivery.js';
+import {admitAgyHook} from '../broker/rooms/agy-foreground-turn.js';
 import {agyHookDeadlines} from '../broker/rooms/agy-midturn.js';
 import {RoomInstructions} from '../broker/rooms/instructions.js';
 import {claimRoomBatch,RoomRuntime,type BatchReceipt,type RoomRuntimePorts} from '../broker/rooms/runtime.js';
@@ -38,7 +39,9 @@ function setup(t:TestContext){
       syncTip:current=>broker.communicationTips.syncTip(current,30)});
     const hook=(event:AgyForegroundContext['input']['event'],fields:Partial<AgyForegroundContext['input']>={},connected?:()=>boolean)=>{
       const input={event,conversation_id:sessionId,hook_pid:process.pid,started_at:Date.now(),cwd,transcript_path:transcriptPath,...fields};
-      return foreground.hookEvent({peer,endpoint,actor,transcriptRoot,input,claimDeadline:agyHookDeadlines(input).claim},connected);
+      const context={peer:store.peer(peer.id),endpoint,actor,transcriptRoot,input,claimDeadline:agyHookDeadlines(input).claim};
+      const ticket=connected?.()===false?undefined:admitAgyHook(store,context);
+      return ticket?foreground.hookEvent({...context,ticket},connected):Promise.resolve({} as {inject_text?:string;continue_reason?:string});
     };
     const pre=(invocation_num:number,initial_num_steps=1)=>hook('PreInvocation',{invocation_num,initial_num_steps});
     const stop=()=>hook('Stop',{stop_reason:'NO_TOOL_CALL',continuation_active:false});

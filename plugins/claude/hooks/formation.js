@@ -1,4 +1,5 @@
 import { call, captureContext, OFF_TEXT } from './mod-control.js';
+import { withHumanWait } from './turn-receipts.js';
 import {sendFailure,invocation as newInvocation,observeInvocation} from './mod-outcome.js';
 import {helperOutcomeError} from './mod-helper.js';
 import { modelMessage, userMessage } from './errors.js';
@@ -159,7 +160,7 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
 
   const recover=(error,id,version)=>invocation?.earlierPlan||isCode(error,'expired')?refresh(id):call($,FORMATION.ops.refresh,{plan_id:id,version,...fields});
 
-  let current=plan,retried=false,waiting=false,lease,notReady;
+  let current=plan,retried=false,lease,notReady;
 
   const settle=async op=>{const held=lease;lease=undefined;if(held)return quietly(()=>call($,op,held));};
   const settleKnown=async op=>settledFormation(await settle(op));
@@ -178,12 +179,11 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
         try{form=await call($,FORMATION.ops.form,{plan_id:current.plan_id,version:current.version,...fields});}
         catch(error){if(!isCode(error,'reshow'))throw error;current=await refresh(current.plan_id);continue;}
         lease={plan_id:form.plan_id,lease_id:form.lease_id,...fields};
-        if(inTurn&&!waiting){waiting=true;await call($,'state',{state:'needsHuman',context});}
         const header='组队计划',question=formationPlanText(form.plan),keep='保留计划',cancel='取消计划',repick='重新核对成员';
         const options=[{label:keep,description:'保留当前选择'},{label:cancel,description:'结束这次组队计划'},
           {label:repick,description:'重新查看可用成员'}];
-        const result=await quietly(()=>nativeForm($,[{header,question,multiSelect:false,options}],
-          {timeoutMs:Math.max(1000,form.expires_at-Date.now()-3000)}));
+        const result=await withHumanWait($,inTurn&&context,()=>quietly(()=>nativeForm($,[{header,question,multiSelect:false,options}],
+          {timeoutMs:Math.max(1000,form.expires_at-Date.now()-3000)})));
         const answer=result?.result?.answers?.[question];
         if(answer!==cancel&&answer!==repick){
           current=await settle(FORMATION.ops.release)??await refresh(current.plan_id);
@@ -227,8 +227,7 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
       if(invocation?.earlierPlan&&!questions.length)return await settleKnown(FORMATION.ops.release)??{status:'changed'};
       let answered={selections:{}};
       if(questions.length){
-        if(inTurn&&!waiting){waiting=true;await call($,'state',{state:'needsHuman',context});}
-        answered=await askSlots($,questions,form.expires_at??fresh.expires_at,(notReady?`刚才选的${notReady}，这次组不成房间，请换一个。`:'')+(prefix??''));
+        answered=await withHumanWait($,inTurn&&context,()=>askSlots($,questions,form.expires_at??fresh.expires_at,(notReady?`刚才选的${notReady}，这次组不成房间，请换一个。`:'')+(prefix??'')));
 
         const latest=await quietly(()=>refresh(form.plan_id));
         if(latest?.status==='committed'&&latest.receipt){lease=undefined;return{status:'committed',receipt:latest.receipt};}
@@ -286,7 +285,7 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
     const settled=await settleKnown(FORMATION.ops.release);if(settled)return settled;
     if(isCode(error,'unsupported'))return{status:'unsupported'};
     return{status:'failed',error,uncertain:error?.uncertain!==false};
-  }finally{if(waiting)try{await call($,'state',{state:'busy',context});}catch{}}
+  }
 }
 const MEMBER_KIND={self:'本窗口',retained:'已在房间里',attach:'已打开的窗口',restore:'接回之前的会话',new:'新建'};
 

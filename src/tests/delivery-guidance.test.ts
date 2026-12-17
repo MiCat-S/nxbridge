@@ -58,11 +58,16 @@ test('共享 daemon 的发送、状态和选择回执明确等待目标窗口原
   const committed=await broker.dispatch('pair.selection.commit',{actor,selection_id:selection.selection_id,key:selection.candidates[0].key}) as any;
   assert.equal(committed.status,'paired');assert.equal(committed.delivery_wait.state,'waiting_native_input');assert.equal(committed.delivery_wait.session_id,'x');assert.match(committed.message,/尚未确认进入 Codex 上下文/);
   const sent=await broker.dispatch('send',{actor:{...actor,callId:'second'},message:'追加任务'}) as any;
-  assert.equal(sent.status,'waiting_native_input');assert.equal(sent.delivery_state,'accepted');assert.equal(sent.read_confirmed,false);assert.equal(sent.delivery_wait.pending,2);assert.match(sent.message,/Codex 窗口「x」.*会话 x/);assert.match(sent.message,/nxbridge pickup/);assert.match(sent.message,/codex resume x/);assert.doesNotMatch(sent.message,/--no-daemon/);
+  assert.equal(sent.status,'waiting_native_input');assert.equal(sent.delivery_state,'accepted');assert.equal(sent.read_confirmed,false);assert.equal(sent.delivery_wait.pending,2);assert.match(sent.message,/在 Codex 窗口「x」输入 nxbridge pickup/);assert.doesNotMatch(sent.message,/会话 x/);assert.match(sent.message,/nxbridge pickup/);assert.match(sent.message,/codex resume x/);assert.doesNotMatch(sent.message,/--no-daemon/);
   store.setPaused(true,committed.pair_id);
   const paused=await broker.dispatch('send',{actor:{...actor,callId:'while-paused'},message:'配对暂停时保存的任务'}) as any;
   assert.ok(paused.delivery_wait,JSON.stringify(paused));assert.equal(paused.delivery_wait.state,'paused');assert.match(paused.delivery_wait.message,/配对已暂停.*恢复配对/);
   store.setPaused(false,committed.pair_id);
+  const unverified=formatStatus(broker.status(actor));
+  assert.match(unverified,/在等取件.*核对.*原会话/);assert.doesNotMatch(unverified,/nxbridge pickup/);
+  const original=store.endpoint(x.id)!;
+  const active=store.bindings.activate({host:'codex',configHome:original.configHome!,pid:original.pid!,procStart:original.procStart!},x.id,'x','test');
+  store.saveEndpoint({...original,bindingEpoch:active.epoch,processKind:'foreground'});
   const full=await broker.dispatch('status',{actor}) as any,small=await broker.dispatch('status',{actor,model_view:true}) as any;
   const endpoint=store.endpoint(c.id)!,binding=store.bindings.activate({host:'claude',configHome:path.resolve('/isolated-claude'),pid:endpoint.pid!,procStart:endpoint.procStart!},c.id,'c','test');
   store.saveEndpoint({...endpoint,bindingEpoch:binding.epoch,modRevision:MOD_REVISION});
@@ -79,7 +84,7 @@ test('共享 daemon 的发送、状态和选择回执明确等待目标窗口原
   assert.ok(store.setting<{modSeenAt:number}>('integration:'+c.id)!.modSeenAt>=start);
   exec.mock.restore();
   for(const value of [full,small,mod]){assert.equal(value.partner.delivery_mode,'daemon-pull');assert.equal(value.partner.delivery_wait.state,'waiting_native_input');assert.equal(value.partner.delivery_wait.pending,3);}
-  assert.match(formatStatus(full),/在Codex 窗口.*nxbridge pickup/);
+  assert.match(formatStatus(full),/Codex「x」的消息在等取件.*原窗口输入 nxbridge pickup/);
   const received=broker.receive({host:'codex',sessionId:'x',callId:'pickup'}) as any;assert.equal(received.messages.length,3);
   for(const message of received.messages)store.transition(message.message_id,'contextObserved','测试原生上下文回执');
   assert.equal((broker.status(actor) as any).partner.delivery_wait,undefined);

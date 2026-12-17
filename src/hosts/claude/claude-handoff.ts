@@ -33,7 +33,8 @@ function generation(target:ClaudeHandoffTarget|ClaudeChildRecord):string{
 
 
 export function childGeneration(record?:ClaudeChildRecord):string|undefined{
-  if(record)return JSON.stringify([generation(record),record.phase,record.handoffId,identity(record.foreground)]);
+  if(record)return JSON.stringify([generation(record),record.phase,record.handoffId,identity(record.foreground),
+    ...(record.workerStart?[record.workerStart]:[])]);
 }
 
 export function matchesClaudeHandoff(record:ClaudeChildRecord|undefined,target:ClaudeHandoffTarget):boolean{

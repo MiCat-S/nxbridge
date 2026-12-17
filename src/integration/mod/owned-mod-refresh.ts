@@ -1,4 +1,5 @@
 import type {CooperationMembership} from '../../shared/room-model.js';
+import type {WindowScope} from '../../process/window-scope.js';
 import type {Endpoint,LaunchProfileAffinity,ModelProfile,Peer} from '../../types.js';
 import {MOD_REVISION} from '../../mod-revision.js';
 import {VERSION} from '../../version.js';
@@ -29,6 +30,8 @@ export interface OwnedModRefresh {
   membershipId:CooperationMembership['membershipId'];
   scope:string;
   detached?:true;
+  actionScope?:WindowScope;
+  backgroundStartedAt?:number;
   continuousSince?:number;
   cacheGeneration?:string;
   legacy?:true;
@@ -36,7 +39,10 @@ export interface OwnedModRefresh {
   affinity?:LaunchProfileAffinity&{configHome:string;modelProfile?:ModelProfile};
   nativeLaunchId?:string;
   workerLaunchId?:string;
+  stopPendingSince?:number;
   launchPendingSince?:number;
+
+  operationSince?:number;
   launchOutcomeUnknown?:true;
   replacement?:SourceGeneration;
   servingPriorMod?:SourceGeneration;
@@ -175,7 +181,7 @@ const permissionPending=new Set(['claude_mod_permission_unverified','claude_poli
 const unknownReason={zh:'Claude 的操作结果未确认',en:"The native operation's outcome is unconfirmed"};
 const later={zh:'后台 Claude 的插件新版本会在之后自动加载。',en:'The plugin update for background Claude will load automatically later.'};
 const doctorStep={zh:'运行 nxbridge doctor 查看详情。',en:'Tell the user: run nxbridge doctor for details.'};
-function terminalStopCommand(handle:string|undefined):string|undefined{
+export function terminalStopCommand(handle:string|undefined):string|undefined{
   if(handle&&/^[a-f0-9-]{8,36}$/i.test(handle))return 'claude stop '+handle;
 }
 function terminalStopStep(handle:string|undefined):Copy|undefined{

@@ -5,9 +5,10 @@
 import {restartProfileUnreadableStatus} from '../../hosts/codex/codex-hook-text.js';
 import type {RecoveryExit} from '../../shared/recovery-exit.js';
 
-export type CodexDeliveryHoldCode='disabled'|'pair_paused'|'startup_route_pending'|'context_transition'|'hosting_transition'|'session_conflict'|'restart_in_progress'|'peer_retiring'|'owned_subscription_waiting'|'session_busy'|'subagent_active'|'pending_user'|'runtime_unavailable'|'peer_paused'|'takeover_unverified'|'hosting_window_closed'|'hosting_awaiting_window'|'hosting_blocked'|'restart_incomplete'|'restart_profile_unverified'|'permission_restore_unverified'|'provider_paused'|'identity_unverified';
+export type CodexDeliveryHoldCode='disabled'|'pair_paused'|'startup_route_pending'|'context_transition'|'hosting_transition'|'session_conflict'|'restart_in_progress'|'peer_retiring'|'owned_subscription_waiting'|'session_busy'|'subagent_active'|'pending_user'|'runtime_unavailable'|'peer_paused'|'takeover_unverified'|'hosting_window_closed'|'hosting_awaiting_window'|'hosting_blocked'|'restart_incomplete'|'restart_profile_unverified'|'permission_restore_unverified'|'provider_paused'|'identity_unverified'|'session_history_pending';
 
 const texts:Record<Exclude<CodexDeliveryHoldCode,'restart_profile_unverified'>,{status:string;model:string}>={
+  session_history_pending:{status:'正在核验原生会话历史，原消息保留在当前成员名下。',model:'Original session history under review. Messages remain with this membership.'},
   identity_unverified:{status:'还没确认 Codex 连接的是原会话，消息已保留。会自动重试，确认后继续投递。',model:'Codex session not verified. Messages held until automatic verification succeeds.'},
   provider_paused:{status:'等待模型供应商恢复，待投递消息仍在队列',model:'Provider pause is active. Pending messages stay queued.'},
 

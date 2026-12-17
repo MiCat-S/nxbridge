@@ -79,6 +79,8 @@ export interface AgyOpenInput {
 
   args?:readonly string[];
   launchKey?:string;
+
+  matchesLegacyKey?:(saved:string)=>boolean;
   customLaunch?:boolean;
 
   expectedNativeImage?:string;
@@ -112,7 +114,7 @@ export interface AgyTurnProgress {
 }
 export type AgyRecoveryBlock='agy_recovery_close_unverified'|'agy_recovery_close_unsupported'|'agy_recovery_already_used'
   |'agy_recovery_active_tools'|'agy_recovery_config_unverified';
-export type AgyHeldRecovery='available'|Exclude<AgyRecoveryBlock,'agy_recovery_close_unverified'>;
+export type AgyHeldRecovery='available'|AgyRecoveryBlock;
 
 export interface AgyTranscriptRoot {
   readonly rawRoot: string;
@@ -212,6 +214,8 @@ export interface AgyAcpHostIdentity {readonly pid:number;readonly startedAt:stri
 export interface AgyHostOps {
   openOwned(input: AgyOpenInput): Promise<AgyOpenResult>;
 
+  checkLoginOwned?(input:AgyOpenInput):Promise<boolean>;
+
   reattachOwned?(snapshot:AgyCustodySnapshot,options:AgyReattachOptions):Promise<AgyOpenResult|undefined>;
   detachOwned?(scope:AgyMemberScope):void;
   needsReplacement?(route:AgyRoute):boolean;
@@ -236,6 +240,9 @@ export interface AgyHostOps {
   disconnectOwned(route: AgyRoute): Promise<void>;
 
   reconnectReady?(route:AgyRoute):boolean;
+  heldTools?(route:AgyRoute):{count:number;lastAt:number;stale:boolean}|undefined;
+  rearmReady?(route:AgyRoute):boolean;
+  verifyHeldIdle?(route:AgyRoute,authorize:()=>boolean):Promise<boolean>;
 
   rearmOwned?(scope:AgyMemberScope,authorize:()=>void,expectedSessionId?:string,emptyGeneration?:string):Promise<boolean>;
   openingGeneration?(scope:AgyMemberScope):string|undefined;

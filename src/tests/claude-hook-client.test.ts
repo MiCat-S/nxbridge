@@ -10,6 +10,7 @@ import {pathToFileURL} from 'node:url';
 import {readOnlyNodeFixture,temporaryDirectory} from './support/temporary.js';
 import {FakeAdapter} from './support/fake-adapter.js';
 import {Store} from '../storage/store.js';
+import {contextScope} from '../storage/claude-resume-state.js';
 import {Broker} from '../broker/coordinator.js';
 import {listenBroker} from '../ipc/ipc.js';
 import {ensureHome} from '../ipc/home.js';
@@ -322,10 +323,17 @@ test('Claude 薄 hook 逐次核验官方父会话；旧版可回退，身份冲�
             assert.match(detail.user_text,/^nxbridge 无法确认后台 Claude「.+」的当前会话，消息保留原状态。目前无法自动恢复。$/);
             assert.equal(detail.recoverable,undefined);
             assert.equal(store.setting('claudeContextHold:'+peer.id),undefined);
-            await assert.rejects(control.call($,'status'),(error:any)=>error.code==='stale_context'&&error.recoverable===undefined&&
-              error.user_text?.includes('无法确认后台 Claude')&&error.user_text?.includes(from));
+            const managed=store.peer(peer.id),binding=store.bindings.current(peer.id)!;
+            await assert.rejects(control.call($,'status'),(error:any)=>{
+              assert.equal(error.code,'stale_context');
+              assert.equal(error.recoverable,undefined);
+              assert.equal(error.user_text,`nxbridge 暂时确认不了后台 Claude「${managed.name}」现在用的是哪个会话，正在自动核对，消息都留着。`);
+              assert.equal(error.model_message,'This call did not run. nxbridge is checking the original Claude session. Messages are held.');
+              return true;
+            });
             const status=broker.status() as {peers:{id:string;claude_context_hold?:{zh:string}}[]};
-            assert.match(status.peers.find(candidate=>candidate.id===peer.id)?.claude_context_hold?.zh??'',/目前无法自动恢复/);
+            assert.equal(status.peers.find(candidate=>candidate.id===peer.id)?.claude_context_hold,undefined);
+            assert.equal(store.setting('claudeContextHold:'+peer.id),contextScope(store,managed,binding));
           }finally{store.updatePeer(peer.id,{owner:'user'});}
         }finally{clock.mock.restore();}
       }

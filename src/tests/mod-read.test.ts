@@ -743,7 +743,7 @@ test('同一份房间状态每个成员只取一次事实，单项诊断故障�
   const binding=store.bindings.current(c.id)!,actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
   const transport=await broker.dispatch('mod.read.open',{actor,credential:a.credential}) as ModReadTransport;
   const port=broker as any,read=port.memberFacts.bind(broker),calls:string[]=[];
-  t.mock.method(port,'memberFacts',(peer:typeof c)=>{calls.push(peer.id);return read(peer);});
+  t.mock.method(port,'memberFacts',(peer:typeof c,...args:unknown[])=>{calls.push(peer.id);return read(peer,...args);});
   const recovery=port.memberLifecycle.recoveryStatus.bind(port.memberLifecycle);
   const broken=t.mock.method(port.memberLifecycle,'recoveryStatus',(peer:typeof c)=>{
     if(peer.id===y.id)throw Error('隔离损坏的诊断');
@@ -757,11 +757,17 @@ test('同一份房间状态每个成员只取一次事实，单项诊断故障�
   assert.deepEqual(calls.splice(0).sort(),[c.id,x.id,y.id].sort());
   for(const view of [initial,full]){
     assert.equal(view.members.find((m:any)=>m.member_id===y.id).diagnosticUnavailable,true);
-    assert.ok(view.problems.some((p:any)=>p.member_id===x.id));
+    const socket=view.problems.find((p:any)=>p.member_id===x.id&&p.code==='runtime_blocked');
+    assert.match(socket.en,/Codex partner protected socket.*resume the original session.*do not resend/);
+    assert.match(socket.zh,/这个 Codex 窗口.*选回原会话/);
+    assert.doesNotMatch(JSON.stringify(socket),/resume (?:remote|undefined|null)/);
   }
   assert.ok(full.incidents.some((i:any)=>i.peerId===x.id));
   assert.ok(!initial.incidents.some((i:any)=>i.peerId===x.id),'快速读取的原始事故仍只属于当前窗口');
+
   broken.mock.restore();
+  const model=await broker.dispatch('status',{actor,model_view:true});
+  assert.doesNotMatch(JSON.stringify(model),/resume (?:remote|undefined|null)/);
   const issues=t.mock.method(port,'integrationIssues',port.integrationIssues.bind(broker));
   const db=(store as unknown as {db:import('node:sqlite').DatabaseSync}).db,exec=t.mock.method(db,'exec',db.exec.bind(db));
   const writes=()=>exec.mock.calls.filter(call=>/^BEGIN IMMEDIATE/i.test(call.arguments[0])).length;
@@ -791,8 +797,10 @@ test('Mod 快速读取与完整 status 的成员事实同源，状态栏读取�
   const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated-inbox',epoch:'endpoint-105',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true}}));
   const x=store.register(registration('codex','other',{cwd:configHome})),pair=store.pair(c.id,x.id),binding=store.bindings.current(c.id)!;
   const actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
-  store.setSetting('codexRecycleUserLine:'+c.id,{pairId:pair.id,incidentId:'stuck-1',line:'卡住会话的处理结果'});
   const transport=await broker.dispatch('mod.read.open',{actor,credential:a.credential}) as ModReadTransport;
+
+  await broker.pump();
+  store.setSetting('codexRecycleUserLine:'+c.id,{pairId:pair.id,incidentId:'stuck-1',line:'卡住会话的处理结果'});
 
   const fast=await (await send(transport,request(transport,'status'))).json() as any,full=JSON.parse(JSON.stringify(broker.status(actor)));
 
@@ -800,7 +808,9 @@ test('Mod 快速读取与完整 status 的成员事实同源，状态栏读取�
     assert.deepEqual(fast[role][field],full[role][field],role+'.'+field);
   assert.ok(fast.partner.partner_profile&&fast.self.enabled===true&&full.partner.enabled===true);
   assert.equal(full.partner.partner_profile.permission_change,undefined,'权限改动放在成员顶层，与读取方一致');
-  assert.deepEqual(fast.stuck_session_result,{id:'stuck-1',line:'卡住会话的处理结果'});assert.deepEqual(full.stuck_session_result,fast.stuck_session_result);
+  assert.equal(fast.stuck_session_result,undefined);assert.equal(full.stuck_session_result,undefined);
+  assert.equal(fast.native_feedback,undefined);assert.equal(full.native_feedback,undefined);
+  assert.ok(store.setting('codexRecycleUserLine:'+c.id),'两条状态路径都不消费或迁移旧反馈');
   assert.ok(Buffer.byteLength(JSON.stringify(fast))<32*1024);
 });
 

@@ -1,4 +1,5 @@
 import { call, captureContext, OFF_TEXT, modelTime } from './mod-control.js';
+import { withHumanWait } from './turn-receipts.js';
 import { inputSource, attestedHuman, refuseHuman } from './human-origin.js';
 import { modelMessage, userMessage } from './errors.js';
 import { nativeForm } from './native-form.js';
@@ -120,35 +121,31 @@ export async function choosePartner($,initial,interactive,inTurn=true,resolve=tr
   if(initial.status!=='selection_required'||initial.reason==='lineage_choice'||initial.reason==='lineage_unverified')return initial;
   const context=await captureContext($),id=initial.selection_id;let selection=resolve?await resolveSelection($,initial,context,invocation):initial;
   if(selection.status!=='selection_required'||!interactive)return selection;
-  let waitingForChoice=false;
-  try{
-    for(let attempt=0;attempt<2;attempt++){
-      if(attempt>0&&resolve){selection=await resolveSelection($,selection,context,invocation);if(selection.status!=='selection_required')return selection;}
-      const {options,question}=selection.reason==='pair_lost'?lostOptions(selection):selection.reason==='hosting'?hostingOptions(selection):windowOptions(selection);
-      if(!options.length)return await call($,'selection-commit',{selection_id:id,action:'cancel',context,invocation});
+  for(let attempt=0;attempt<2;attempt++){
+    if(attempt>0&&resolve){selection=await resolveSelection($,selection,context,invocation);if(selection.status!=='selection_required')return selection;}
+    const {options,question}=selection.reason==='pair_lost'?lostOptions(selection):selection.reason==='hosting'?hostingOptions(selection):windowOptions(selection);
+    if(!options.length)return await call($,'selection-commit',{selection_id:id,action:'cancel',context,invocation});
 
-      if(options.length===1&&options[0].action==='cancel'){
-        const result={status:'no_pair_options'};
-        if(selection.pairing_code&&selection.expires_at>Date.now())return{...result,pairing_code:selection.pairing_code,expires_at:selection.expires_at};
-        const settled=await call($,'selection-commit',{selection_id:id,action:'cancel',context,invocation});
-        return settled.status==='selection_declined'?result:settled;
-      }
-      if(inTurn&&!waitingForChoice){waitingForChoice=true;await call($,'state',{state:'needsHuman',context,invocation});}
-      let answer;
-      try{const result=await nativeForm($,[{header:'选择搭档',question,options:options.map(({label,description})=>({label,description})),multiSelect:false}]);answer=result.result?.answers?.[question];}catch{}
-      const current=await call($,'selection-get',{selection_id:id,context,invocation});
-      if(current.status==='paired')return current;
-      const picked=options.find(option=>option.label===answer),action=picked?.action??'cancel';
-
-      if(action==='chat')return{status:'pick_in_chat',selection_id:id,expires_at:selection.expires_at,pairing_code:selection.pairing_code,candidates:picked.candidates};
-      try{return await call($,'selection-commit',{selection_id:id,...(action==='choose'?{key:picked.key}:{}),action,context,invocation});}
-      catch(error){
-        if(error.code!=='selection_expired')throw error;
-        if(attempt===1){const settled=await call($,'selection-commit',{selection_id:id,action:'cancel',context,invocation});if(selection.reason==='hosting')return settled;return{status:'selection_declined',message:'nothing sent: candidates changed; resend to choose again'};}
-        selection=await call($,'selection-refresh',{selection_id:id,context,invocation});
-      }
+    if(options.length===1&&options[0].action==='cancel'){
+      const result={status:'no_pair_options'};
+      if(selection.pairing_code&&selection.expires_at>Date.now())return{...result,pairing_code:selection.pairing_code,expires_at:selection.expires_at};
+      const settled=await call($,'selection-commit',{selection_id:id,action:'cancel',context,invocation});
+      return settled.status==='selection_declined'?result:settled;
     }
-  }finally{if(waitingForChoice)try{await call($,'state',{state:'busy',context,invocation});}catch{}}
+    let answer;
+    try{const result=await withHumanWait($,inTurn&&context,()=>nativeForm($,[{header:'选择搭档',question,options:options.map(({label,description})=>({label,description})),multiSelect:false}]));answer=result.result?.answers?.[question];}catch{}
+    const current=await call($,'selection-get',{selection_id:id,context,invocation});
+    if(current.status==='paired')return current;
+    const picked=options.find(option=>option.label===answer),action=picked?.action??'cancel';
+
+    if(action==='chat')return{status:'pick_in_chat',selection_id:id,expires_at:selection.expires_at,pairing_code:selection.pairing_code,candidates:picked.candidates};
+    try{return await call($,'selection-commit',{selection_id:id,...(action==='choose'?{key:picked.key}:{}),action,context,invocation});}
+    catch(error){
+      if(error.code!=='selection_expired')throw error;
+      if(attempt===1){const settled=await call($,'selection-commit',{selection_id:id,action:'cancel',context,invocation});if(selection.reason==='hosting')return settled;return{status:'selection_declined',message:'nothing sent: candidates changed; resend to choose again'};}
+      selection=await call($,'selection-refresh',{selection_id:id,context,invocation});
+    }
+  }
 }
 
 async function changePartner($,inTurn){

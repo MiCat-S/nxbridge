@@ -61,6 +61,10 @@ test('双端模型安全写入直接生效，敏感项只生成精确差异，�
     const proposed=makeProposal(service,who,{action:'set',key:'collaboration.implicit',value:'never'});
     assert.equal(loadBridgeConfig(home).implicit,'on-demand');assert.deepEqual(proposed.diff,[{key:'collaboration.implicit',operation:'set',before:'on-demand',after:'never',managedValue:'never'}]);
     assert.match(proposed.confirmation,/nxbridge config confirm [a-f0-9]{16}$/);
+    assert.throws(()=>service.pending(session(host,'other')),error=>{
+      assert.match(String(error),new RegExp((host==='claude'?'Claude':'Codex')+' 窗口.*nxbridge config pending'));
+      assert.doesNotMatch(String(error),/root/);return true;
+    });
     assert.throws(()=>service.model(who,{action:'confirm',token:proposed.token}));
     for(const foreign of [session(host,'other'),session(host,'root','124:generation'),session(host==='codex'?'claude':'codex')])assert.throws(()=>service.confirm(foreign,proposed.token),{code:'config_confirmation_invalid'});
     service.confirm(who,proposed.token);assert.equal(loadBridgeConfig(home).implicit,'never');assert.throws(()=>service.confirm(who,proposed.token),{code:'config_confirmation_invalid'});
@@ -219,16 +223,30 @@ test('协调器仅根窗口可信确认入口可提交，模型参数与子代�
     const propose=async()=>{const shown:any=await broker.dispatch('config.model',{actor,input:{action:'set',key:'collaboration.implicit',value:'never'}}),hidden:any=broker.configuration!.pending(session('codex','root',`${process.pid}:test`,root.id));return{...shown,token:/confirm ([a-f0-9]{16})$/.exec(hidden.confirmation)![1]};};
     const proposed=await propose(),prompt='nxbridge config confirm '+proposed.token,context_key=`${process.pid}:test:root`;
     const hook={session_id:'root',hook_event_name:'UserPromptSubmit',context_key,prompt};
-    assert.equal((await broker.dispatch('hook',{...hook,context_key:`${process.pid}:test:foreign.jsonl`}) as any).decision,'block');assert.equal(loadBridgeConfig(home).implicit,'on-demand');
+    const blocked=async(fields:object)=>{
+      const result=await broker.dispatch('hook',{...hook,...fields}) as any;
+      assert.equal(result.decision,'block');assert.equal(result.hookSpecificOutput,undefined);
+      assert.ok(!JSON.stringify(result).includes(proposed.token));
+    };
+    await blocked({context_key:`${process.pid}:test:foreign.jsonl`});
+    assert.equal(loadBridgeConfig(home).implicit,'on-demand');
     await broker.dispatch('hook',{session_id:'root',hook_event_name:'SessionStart',source:'startup',context_key});
-    await broker.dispatch('hook',{...hook,agent_id:'child'});await broker.dispatch('hook',{...hook,context_key:'other-process:root-transcript'});assert.equal(loadBridgeConfig(home).implicit,'on-demand');
+    for(const fields of [{agent_id:'child'},{agent_transcript_path:'child.jsonl'},{agent_type:'worker'},
+      {source:'tool'},{context_key:'other-process:root-transcript'},{nxbridge_rule_output_started_at:Date.now()+60000},
+      {prompt:'NXBRIDGE config confirm '+proposed.token},{prompt:prompt+' 多余内容'}])await blocked(fields);
+    assert.equal(loadBridgeConfig(home).implicit,'on-demand');
+    const pending=await broker.dispatch('hook',{...hook,prompt:'nxbridge config pending'}) as any;
+    assert.equal(pending.decision,'block');assert.ok(pending.reason.includes(proposed.token));
+    assert.equal(pending.hookSpecificOutput,undefined);
     await assert.rejects(broker.dispatch('config.model',{actor,input:{action:'confirm',token:proposed.token}}));
     const child=store.register(registration('codex','child',{kind:'subagent',parentId:'root'}));
     await assert.rejects(broker.dispatch('config.model',{actor:{...actor,sessionId:child.sessionId},input:{action:'set',key:'questions.timeout_ms',value:12}}),{code:'subagent_denied'});
     assert.match((await broker.dispatch('hook',hook) as any).reason,/保存成功/);assert.equal(loadBridgeConfig(home).implicit,'never');assert.equal(broker.config.implicit,'never');assert.equal(DEFAULT_CONFIG.implicit,'on-demand');
     assert.match((await broker.dispatch('hook',hook) as any).reason,/已使用/);
     const next=await propose();await broker.dispatch('hook',{session_id:'root',hook_event_name:'SessionEnd',context_key});
-    assert.match((await broker.dispatch('hook',{...hook,prompt:'nxbridge config confirm '+next.token}) as any).reason,/核验当前宿主进程|已过期/);
+    const ended=await broker.dispatch('hook',{...hook,prompt:'nxbridge config confirm '+next.token}) as any;
+    assert.equal(ended.decision,'block');assert.match(ended.reason,/窗口状态刚刚变化.*命令没有执行|已过期/);
+    assert.ok(!JSON.stringify(ended).includes(next.token));
   }
 });
 

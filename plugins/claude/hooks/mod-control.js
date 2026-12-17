@@ -6,7 +6,7 @@ import { runHelper, helperValue, resetHelperHome } from './mod-helper.js';
 import {observeInvocation,failInvocation} from './mod-outcome.js';
 import { checkIdleMemberRules, disposeMemberRules, observeMemberRulesModel } from './member-rule-adoption.js';
 import { restoreRateLimits } from './progress.js';
-import { bindRootProgress, endRootProgress, observedTurnFloor, observeTurnFloor, turnStarted } from './turn-state.js';
+import { bindRootProgress, disableTurnReceipts, endRootProgress, observedTurnFloor, observeTurnFloor, observeTurnScope, turnScope, turnStarted } from './turn-state.js';
 
 export const modelTime = value => { const ms = typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN, date = new Date(ms); return Number.isNaN(date.getTime()) ? value : date.toISOString().replace(/\.\d{3}Z$/, 'Z'); };
 let active,activeReady,ending,modVersion,modRevision,retire,carried,sessionFacts,windowInteractive,windowUserSurface,generation=0;
@@ -18,21 +18,21 @@ export function noteReadFailure(op,error,context){if(isCurrentContext(context))r
 
 export function setModVersion(version,revision,onRetire){
   if(isCurrentContext(active))retireLocal(active);
-  resetHelperHome();setOff(false);imageReceiver=undefined;receiverSent=undefined;
+  resetHelperHome();markOff(false);imageReceiver=undefined;receiverSent=undefined;
   modVersion=typeof version==='string'&&version?version:undefined;modRevision=revision;
   generation++;active=activeReady=ending=undefined;retire=onRetire;
 }
 export const currentContext=()=>active;
 export const currentLoad=()=>generation;
 export const isCurrentContext=context=>!!context&&active===context&&ending?.context!==context;
-function retireLocal(context,switched){
+function retireLocal(context,switched,reload){
   diagnostics.delete(context);readDiagnostics.delete(context);
   disposeMemberRules(context);closeRead(context);
-  return retire?.(context,switched);
+  return retire?.(context,switched,reload);
 }
 
 function retireContext($,context,switched=false,reload=false){
-  const held=retireLocal(context,switched)??[];
+  const held=retireLocal(context,switched,reload)??[];
   const closing=!reload&&endRootProgress($,context);
   for(const notice of held)call($,'monitor-ack',{context,notice_id:notice.id,state:'denied',error:'对话已切换，提醒未附上',
     ...(notice.attemptId?{attempt_id:notice.attemptId}:{})}).catch(()=>{});
@@ -356,6 +356,7 @@ export function unpackContext(value,context){
       (binding?.key!==context.binding.key||binding?.epoch!==context.binding.epoch))return value.value;
     Object.assign(context,value.context,{contextStart:false});
     observeTurnFloor(context,value.turnFloor);
+    observeTurnScope(context,value.turnScope);
     return value.value;
   }
   return value;
@@ -399,28 +400,32 @@ const MEMBER_OFF_TEXT='本窗口的 nxbridge 已关闭（输入 /nxbridge on 打
 const HOST_OFF_TEXT='nxbridge 已在配置里对 Claude 关闭（hosts.claude.enabled=false）；改回 true 后恢复。';
 
 export let OFF_TEXT=MEMBER_OFF_TEXT;
-function setOff(value,host=false){
-  if(value!==selfOff&&active){
+export function markOff(value,$,host=false){
+  const changed=value!==selfOff&&active;
+  if(changed){
     const state=publication(active);
     publishing.set(active,{...state,pending:false});
   }
   selfOff=value;OFF_RESULT=value&&host?HOST_OFF:MEMBER_OFF;OFF_TEXT=value&&host?HOST_OFF_TEXT:MEMBER_OFF_TEXT;
+  if(changed&&value)return disableTurnReceipts($,active);
 }
 export const isOff=()=>selfOff;
-export const markOff=value=>{setOff(value);};
 
 const hostOff=value=>value?.code==='host_disabled'&&value.host==='claude';
 
-function noteOff(operation,value){if(value?.disabled===true&&value.code==='member_disabled')setOff(true);else if(value?.disabled===true&&hostOff(value))setOff(true,true);else if(operation==='status'&&value&&typeof value==='object')setOff(false);}
+function noteOff($,operation,value){
+  if(value?.disabled===true&&(value.code==='member_disabled'||hostOff(value)))return markOff(true,$,hostOff(value));
+  if(operation==='status'&&value&&typeof value==='object')markOff(false);
+}
 export async function call($,operation,payload={}){
   if(payload.invocation)payload.invocation.phase=operation;
   try{
 
     if(!payload.context&&(!selfOff||OFF_ALLOWED.has(operation)))payload={...payload,context:await captureContext($)};
     const value=await callChecked($,operation,payload);
-    if(isCurrentContext(payload.context))noteOff(operation,value);
+    if(isCurrentContext(payload.context))await noteOff($,operation,value);
     observeInvocation(payload.invocation,operation,value);return value;
-  }catch(error){failInvocation(payload.invocation,operation,error);if(hostOff(error)&&isCurrentContext(payload.context))setOff(true,true);throw error;}
+  }catch(error){failInvocation(payload.invocation,operation,error);if(hostOff(error)&&isCurrentContext(payload.context))await markOff(true,$,true);throw error;}
 }
 async function callChecked($,operation,payload){
   if(selfOff&&!OFF_ALLOWED.has(operation)&&!returningOperation(operation,payload))return operation==='monitor-prepare'?{...OFF_RESULT,notices:[]}:OFF_RESULT;
@@ -433,13 +438,17 @@ async function callChecked($,operation,payload){
       if(started){
         if(!await started||context.nativeHealth!==health||ending?.context===context)return;
 
-        if(!epoch&&!context.binding&&!publishing.get(context)?.started)await callInner($,'register',{context,nativeHealth:undefined,nativeBackground:undefined});
+        if(!epoch&&!context.binding&&!publishing.get(context)?.started)
+          await callInner($,'register',{context,nativeHealth:undefined,nativeBackground:undefined,onFirstBinding:payload.onFirstBinding});
 
         const bound=bindRootProgress($,context)??turnStarted(health);
         if(bound!==started&&!await bound)return;
       }
       if(context.nativeHealth!==health||ending?.context===context||epoch&&epoch!==context.binding?.epoch)return;
-      const turn=health?.turnSeq===undefined?{}:{turnId:health.turnId,turnSeq:health.turnSeq,nativeHealth:health,nativeBackground:context.nativeBackground};
+      if(payload.waitRevision!==undefined&&(health?.terminal||health?.waitRevision!==payload.waitRevision))return;
+
+      const turn=health?.turnSeq===undefined?{}:{turnId:health.turnId,turnSeq:health.turnSeq,nativeHealth:{...health},nativeBackground:context.nativeBackground};
+      if(turn.turnSeq&&(operation==='prompt'||payload.waitRevision))turn.turnScope=payload.turnScope??turnScope(context);
       return callInner($,operation,{...payload,context,...turn});
     });
     lifecycleCalls.set(context,pending);
@@ -518,7 +527,7 @@ async function callInner($,operation,payload,deadline){
   }
 }
 async function callOnce($,operation,payload,deadline,renewComposer=false,registrationCurrent){
-  const {context,invocation,...input}=payload;
+  const {context,invocation,onFirstBinding,...input}=payload;
   const registration=operation==='register'||operation==='context-start';
   const lease=registration||operation==='status'?publication(context):undefined;
   const pending=registration&&lease.pending;
@@ -550,6 +559,7 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
   const {room_credential:roomObserveCredential,...cleanInput}=input;
   const extra={...cleanInput,...(registration?{...ROOM_REGISTRATION,...(imageReceiver?{image_receiver:imageReceiver}:{})}:{}),...(sent?{mod_diagnostics:sent}:{}),...(readSent?{mod_read_diagnostics:readSent}:{}),...(credential&&(operation==='monitor'||operation==='context-recovery-check'||operation==='image-capture'||operation==='observe'&&(cleanInput.room_receipt||cleanInput.item_id||cleanInput.receipt_token||roomObserveCredential)||NATIVE_USER_OPERATIONS.has(operation)||!state.transport&&['register','context-start','status'].includes(operation))?{read_credential:credential}:{}),...(context.contextStart===true&&state.composer&&credential?{context_recovery_credential:credential}:{}),...(composer&&state.composer&&credential?{composer_credential:credential}:{})};
   let sentRulesRevision=ruleReport(context);
+  if(['register','context-start','status','state','prompt'].includes(operation))extra.latchProtocol=1;
   const fast=await smallWrite($,context,{operation,...protocolContext(context),...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),...extra},deadline,current);
   if(registrationCurrent&&(await $.session.id()!==context.sessionId||await modAgentBlocker($)||!registrationCurrent()))return;
   if(stale())return;
@@ -565,6 +575,8 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
   if(sent&&diagnostics.get(context)===sent)diagnostics.delete(context);
   if(extra.image_receiver)receiverSent=extra.image_receiver;
   const result=unpackContext(value,context);
+
+  if(lease&&!lease.epoch&&context.binding?.key&&context.binding.epoch)onFirstBinding?.(context);
   const binding=bindRootProgress($,context);
   if(binding)await binding;
   if(readSent&&result?.disabled!==true&&readDiagnostics.get(context)===readSent)readDiagnostics.delete(context);
@@ -575,11 +587,11 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
   if(active===context&&value?.readTransport)attachRead(context,value.readTransport);
   return result;
 }
-export async function read($,operation){
+export async function read($,operation,onFirstBinding){
   const context=await captureContext($),state=operation==='status'?publication(context):undefined;
   const result=await smallRead($,context,operation,async()=>active===context&&await $.session.id()===context.sessionId);
   if(state&&(active!==context||publication(context)!==state))return;
-  if(result.handled){if(isCurrentContext(context))noteOff(operation,result.value);return result.value??(operation==='monitor'?{notices:[]}:undefined);}
-  const value=await call($,operation,{context,...(operation==='status'?{heartbeat:true}:{})});
-  return active===context&&await $.session.id()===context.sessionId?value:operation==='monitor'?{notices:[]}:undefined;
+  if(result.handled){if(isCurrentContext(context))await noteOff($,operation,result.value);return result.value;}
+  const value=await call($,operation,{context,...(operation==='status'?{heartbeat:true,onFirstBinding}:{})});
+  return active===context&&await $.session.id()===context.sessionId?value:undefined;
 }

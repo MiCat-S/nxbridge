@@ -1,0 +1,2245 @@
+{
+  "specHash": "adbb925da5b9d6ccc339f7d7a03c3946860f484f9f4965d766ef7d56ffccc424",
+  "runs": {
+    "absentTier": [
+      {
+        "event": "codex",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "initialTier",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "noReport",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "mod",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "tier_notice",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "turnEnd",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "roomCopy",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "startRead",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "published",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "age": [
+      {
+        "event": "agy",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "set",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_pending",
+          "saved": "",
+          "since": 1000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "AGY_PROFILE_UNKNOWN",
+          "saved": "",
+          "since": 301000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_failed",
+          "saved": "",
+          "since": 601000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_failed",
+          "saved": "",
+          "since": 601000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_failed",
+          "saved": "",
+          "since": 601000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "audience": [
+      {
+        "event": "claudeChild",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "freeze",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "foreign",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "peer",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "roomCopy",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "global",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "unpaired",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "self",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "adopt",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "compact": [
+      {
+        "event": "codex",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "initialTier",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "oldMod",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "tier_notice",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "mod",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "tier_notice",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "roomCopy",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "barBlocked",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "oldMod",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "barReady",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "compatibility": [
+      {
+        "event": "codex",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "pair",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "initialTier",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "barMissing",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "oldMod",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "tier_notice",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "wrong",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "tier_notice",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "tier_notice",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "unmapped",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "future",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "",
+          "saved": "future",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "tier_notice",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "turnEnd",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "tier_notice",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "match": [
+      {
+        "event": "claudeNative",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "legacyVerified",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "upgrade",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "set",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_pending",
+          "saved": "",
+          "since": 1000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "ownerUser",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "migration": [
+      {
+        "event": "agy",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "set",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "day",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_pending",
+          "saved": "",
+          "since": 1000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "legacyUnknown",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "upgrade",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "retryCheck",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "AGY_PROFILE_UNKNOWN",
+          "saved": "",
+          "since": 86401000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "AGY_PROFILE_UNKNOWN",
+          "saved": "",
+          "since": 86401000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "ownership": [
+      {
+        "event": "codex",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "initialTier",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "ownerUser",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "oldMod",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "partner": [
+      {
+        "event": "codex",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "pair",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "wrong",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "oldMod",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "tier_notice",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "barMissing",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": true,
+          "row": "tier_notice",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "lostPartner",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "barReady",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "tier_notice",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      }
+    ],
+    "rejoin": [
+      {
+        "event": "codex",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "current",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "issuerLeave",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "staleTier": [
+      {
+        "event": "codex",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "startRead",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "endpoint",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "published",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "startRead",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "startRead",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "priorPublished",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "published",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "noReport",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "unknownTier": [
+      {
+        "event": "codex",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "unmapped",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "future",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "future",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "oldMod",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "future",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "tier_notice",
+          "saved": "future",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "future",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "tier_notice",
+          "saved": "future",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "future",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "tier_notice",
+          "saved": "future",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "unmapped",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "future",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "tier_notice",
+          "saved": "future",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "future",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "doctor",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "future",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "exact",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "viewer": [
+      {
+        "event": "codex",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "wrong",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "viewerRejoin",
+        "state": {
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "refreshViewer",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "noReport",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "initialTier",
+        "state": {
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "row": "profile_warning",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ]
+  }
+}

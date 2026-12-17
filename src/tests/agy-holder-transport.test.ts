@@ -165,7 +165,9 @@ test('模型活动合并为证据，同一批终态后的新工具阻止退役�
   await turn.response;
   assert.equal(await wire.retire(),false);
   const next=await f.connect();
-  assert.deepEqual(next.snapshot.tools,[{id:'live',state:'pending'}]);
+  const at=next.snapshot.tools[0]?.at;
+  assert.ok(at&&at<=Date.now());
+  assert.deepEqual(next.snapshot.tools,[{id:'live',state:'pending',at}]);
   assert.ok(events.some(row=>row.kind==='result'&&row.command.id===2&&row.command.producedOutput));
   assert.doesNotMatch(JSON.stringify(events),/secret-text/);
   const finished=signal();
@@ -186,6 +188,51 @@ test('模型活动合并为证据，同一批终态后的新工具阻止退役�
   });
   assert.doesNotMatch(JSON.stringify(current.events),/secret-upstream/);
   assert.equal(await next.retire(),true);
+});
+
+test('持有端在同一租约和水位核对工具超时，新进度或审批先到时不能中断',async t=>{
+  const f=await fixture(t),wire=await f.connect(),{events}=activate(wire);
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  await f.open(wire);
+  const drained=async()=>{
+    const end=performance.now()+3000;
+    while(!wire.quiet&&performance.now()<end)await delay(1);
+    assert.ok(wire.quiet);
+  };
+  const advance=async()=>{
+    const count=events.length;
+    f.send(update('tool_call_update',{toolCallId:'long',status:'in_progress'}));
+    const end=performance.now()+3000;
+    while(events.length===count&&performance.now()<end)await delay(1);
+    assert.ok(events.length>count);
+    await drained();
+  };
+  await drained();
+  assert.equal(await wire.verifyIdle(sessionId),true);
+  assert.equal(await wire.verifyIdle('旧会话'),false);
+  await advance();
+  assert.equal(await wire.verifyIdle(sessionId),false);
+  now+=600000;
+  await advance();
+  await assert.rejects(wire.rearm(sessionId),{code:'agy_not_received'});
+  now+=600000;
+  const rearm=wire.rearm(sessionId);
+  f.send({id:'approval',method:'session/request_permission',params:{sessionId}});
+  await assert.rejects(rearm,{code:'agy_not_received'});
+  assert.equal(wire.closed,false);
+  assert.deepEqual(f.writes.map(item=>item.method),['session/new']);
+  const next=await f.connect();
+  activate(next);
+  assert.equal(next.snapshot.requests.length,1);
+  await assert.rejects(next.rearm(sessionId),{code:'agy_not_received'});
+  await next.respond('approval',{outcome:{outcome:'cancelled'}});
+  const end=performance.now()+3000;
+  while(!next.quiet&&performance.now()<end)await delay(1);
+  assert.ok(next.quiet);
+  await next.rearm(sessionId);
+  await f.closed.promise;
+  assert.equal(f.writes.filter(item=>item.method==='session/close').length,0);
 });
 
 test('按原生帧字节上限双向传递，超长出站消息在占号前同步拒绝',async t=>{

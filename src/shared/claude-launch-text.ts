@@ -34,6 +34,25 @@ export function claudeModeStep(name:string,exit?:RecoveryExit){
   return{zh:zh+'不想等的话，可以运行 '+exit.command+(room?' 让这个成员退出房间':' 解除配对')+'（未送达的消息会作废，聊天记录保留）。',
     en:en+' To stop waiting, the user can run '+exit.command+(room?' to remove this member':' to unpair')+' (unsent messages cancelled, history kept).'};
 }
+
+export function claudeWorkerStep(name:string,exit?:RecoveryExit){
+  const zh='还没确认后台 Claude「'+name+'」是否已经启动。为免同一段对话被写两次，先不重开，消息都留着。等它连上，或电脑重启后，会自动继续。';
+  const en='Background Claude '+name+' launch unverified; no relaunch (avoids writing one history twice); msgs kept. Auto-continues when it connects or after a reboot.';
+  if(!exit)return{zh,en};
+  const room=exit.kind==='room';
+  return{zh:zh+'不想等的话，可以运行 '+exit.command+(room?' 让它退出房间':' 解除配对')+'（未送达的消息会作废，聊天记录保留）。',
+    en:en+' To stop waiting, run '+exit.command+(room?' to remove this member':' to unpair')+' (unsent msgs cancelled, history kept).'};
+}
+export function claudeNativeWaitStep(stop?:string){
+  switch(stop){
+    case 'asked':return{zh:'是否停止卡住的后台 Claude，正在等你在原窗口确认。',en:'Waiting for the user in the original window. Do not ask again.'};
+    case 'expired':return{zh:'停止确认已过期，这次未停止，nxbridge 会继续核对。',en:'Stop confirmation expired. Keep waiting. Do not ask again for this incident.'};
+    case 'submitted':return{zh:'停止结果还没确认，nxbridge 在核对，不会重复操作。',en:'Stop submitted. Checking exit without replay.'};
+    case 'changed':return{zh:'后台状态已变化，这次未停止，nxbridge 会继续核对。',en:'Stop cancelled because the evidence changed. Do not ask again for this incident.'};
+    default:return{zh:'后台 Claude 暂时没有恢复，nxbridge 会继续核对，消息都还在。',en:stop==='declined'?
+      "The user chose to keep waiting. Don't ask again for this incident.":'Background Claude is waiting for native recovery. Messages are kept.'};
+  }
+}
 export const CLAUDE_UNRESOLVED_LAUNCH_NOTICE=CLAUDE_LAUNCH_DIAGNOSTICS.unresolved.zh;
 export const CLAUDE_POLICY_WAIT='后台 Claude 已经启动，正在自动核对它的权限和收信设置，核对好之前先不给它派活。发给它的消息先存着。';
 export const CLAUDE_CREATION_DIAGNOSTICS={

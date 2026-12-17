@@ -60,9 +60,11 @@ export async function openTarget(host:Host,args:string[],interrupt=false):Promis
 const confirmTerminal='请本人在提示所列系统的独立交互终端运行完整命令，不能在 AI 窗口里执行。';
 type CheckStatus='observing'|'ready'|'active'|'unavailable';
 type WaitResult=Exclude<CheckStatus,'observing'>|'interrupted'|'timeout';
-interface ConfirmationReply {confirmed:true;window?:string;detached?:{receipt:string;name:string;notify:boolean}}
-interface Confirmation {confirmed:true;window?:string;detached?:{name:string;notify:boolean;status:'observing'|WaitResult}}
+interface ConfirmationReply {confirmed:true;window?:string;expired?:true;already_handled?:true;detached?:{receipt:string;name:string;notify:boolean}}
+interface Confirmation extends Omit<ConfirmationReply,'detached'> {detached?:{name:string;notify:boolean;status:'observing'|WaitResult}}
 export function confirmClosedText(result:Confirmation):string{
+  if(result.expired)return '这条确认命令已经失效。请运行 nxbridge status，按里面最新给出的命令确认。';
+  if(result.already_handled)return '这一步已经处理过了，不需要再操作。';
   if(result.detached){
     const {name,status}=result.detached;
     const retry='请再运行一次刚才被拒绝的加入、配对或切换会话命令。';
@@ -144,6 +146,8 @@ export async function confirmClosedCommand(args:readonly string[],options:Confir
     }
     throw error;
   }
+  if(result.expired)return{confirmed:true,expired:true};
+  if(result.already_handled)return{confirmed:true,already_handled:true};
   if(!result.detached)return {confirmed:true,...(result.window?{window:result.window}:{})};
   const {name,notify,receipt}=result.detached;
   const status=notify?'observing':await waitForConfirmation(peer_id,receipt,options);

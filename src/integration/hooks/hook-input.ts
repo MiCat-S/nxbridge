@@ -6,7 +6,7 @@ import {hookControlPrompt} from './hook-output.js';
 
 const COMMAND_BYTES=32*1024*1024;
 const IPC_BYTES=2*1024*1024;
-const contextFields=new Set(['hook_event_name','session_id','transcript_path','agent_id','agent_transcript_path',
+const contextFields=new Set(['hook_event_name','session_id','transcript_path','agent_id','agent_transcript_path','agent_type',
   'turn_id','cwd','permission_mode','model','source','tool_name','tool_use_id','stop_hook_active','reason']);
 type HookInput=Record<string,any>;
 export const needsReferenceDeny=(input:any)=>input?.hook_event_name==='PreToolUse'&&typeof input?.tool_input?.message==='string'&&input.tool_input.message.includes('nxref:');

@@ -292,7 +292,8 @@ for(const [name,frames] of traces)test('Quint 托管 Claude 插件更新回放 '
       if(event==='verifyNew')assert.equal(phase,'ready',step);
       if(state.refresh==='update'){
         assert.equal(phase,'failed',step);assert.match(f.state()?.user_step??'',/nxbridge update/,step);
-      }else if(!state.refresh||active().enabled===false)assert.ok(!phase||phase==='ready',step);
+      }else if(!state.refresh&&state.row.code==='claude_mod_restart')assert.equal(phase,'detached',step);
+      else if(!state.refresh||active().enabled===false)assert.ok(!phase||phase==='ready',step);
       else if(['waiting','syncing','prepared'].includes(state.refresh))assert.equal(phase,'waiting',step);
       else if(state.refresh==='stopping'&&phase==='failed')assert.equal(record()?.code,'claude_mod_stop_unconfirmed',step);
       else assert.equal(phase,state.refresh,step);

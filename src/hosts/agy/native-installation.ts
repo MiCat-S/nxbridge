@@ -44,13 +44,18 @@ export function nativeAgyImage(file:string):string|undefined{
 }
 
 
-export function installedAgy(env:NodeJS.ProcessEnv,preferred?:string):string|undefined{
+export function* nativeAgyEntries(env:NodeJS.ProcessEnv){
   const directories=environmentPath(env).split(path.delimiter).map(dir=>dir.replace(/^"(.+)"$/,'$1'));
-  let first:string|undefined;
   for(const directory of new Set(directories)){
     if(!path.isAbsolute(directory))continue;
     const file=path.join(directory,filename),image=nativeAgyImage(file);
-    if(!image)continue;
+    if(image)yield{file,image};
+  }
+}
+
+export function installedAgy(env:NodeJS.ProcessEnv,preferred?:string):string|undefined{
+  let first:string|undefined;
+  for(const {file,image} of nativeAgyEntries(env)){
 
     if(!preferred||[file,image].some(value=>value===preferred||windows&&value.toLowerCase()===preferred.toLowerCase()))return image;
     first??=image;

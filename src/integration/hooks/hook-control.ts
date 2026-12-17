@@ -19,7 +19,7 @@ import { unverifiedHookOutput } from '../../broker/health/hook-identity.js';
 import { formatStatus } from '../mcp/presentation.js';
 import { codexHookApproval } from '../../hosts/codex/codex-permission.js';
 import {claudeFallbackRpcName,claudeFallbackTool} from '../../hosts/claude/mcp-authority.js';
-import {brokerStartBlocked,codexHookContextBudget,hookControlPrompt,hookMemberCommand} from './hook-output.js';
+import {brokerStartBlocked,codexHookContextBudget,disabledHookPrompt,hookControlPrompt,hookMemberCommand} from './hook-output.js';
 
 export interface HookExecution {
   home?:string;configHome?:string;configHomeExplicit?:boolean;startedAt?:number;deadline?:number;
@@ -45,8 +45,8 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
     delete input.context_key;
     return unverifiedHookOutput(host,input.hook_event_name,input,true);
   };
-  const disabledResult=host==='codex'&&input.hook_event_name==='UserPromptSubmit'&&isEmbeddedWake(input.prompt)?{continue:false}:{};
-  if(!control&&disabledMember(home,{host,sessionId:input.session_id})){input.nxbridge_disabled=true;return disabledResult;}
+  const disabledResult=()=>{input.nxbridge_disabled=true;return disabledHookPrompt(host,input)??{};};
+  if(!control&&disabledMember(home,{host,sessionId:input.session_id}))return disabledResult();
   if(host==='claude'){
     const fallback=input.hook_event_name==='PreToolUse'&&claudeFallbackTool(input.tool_name);
     if(fallback&&(input.agent_id||input.agent_transcript_path))return{hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:HOOK_DENY_REASONS.subagent}};
@@ -70,6 +70,9 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
     }
     return{};
   }
+  if(input.hook_event_name==='UserPromptSubmit'&&(input.agent_id||input.agent_transcript_path||input.agent_type||
+    input.source!==undefined&&input.source!=='user')&&hookControlPrompt(input.prompt))
+    return unverifiedHookOutput(host,input.hook_event_name,input);
   const identityStartedAt=performance.now(),runtime=execution.runtime??await codexProcessIdentity(remainingTime(deadline,10000)),identityMs=execution.identityMs??performance.now()-identityStartedAt,registrationStartedAt=performance.now();
   const disabled=disabledMember(home,{host,sessionId:input.session_id,...runtime,configHome});
   const runControl=async(actor:Actor,command:NonNullable<typeof control>)=>{
@@ -79,7 +82,8 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
     return{decision:'block',reason:result.message};
   };
   if(disabled){
-    input.nxbridge_disabled=true;if(!control)return disabledResult;
+    if(!control)return disabledResult();
+    input.nxbridge_disabled=true;
     return runControl({host,memberId:disabled.peerId,sessionId:disabled.sessionId!,callId:randomUUID()},control);
   }
   input.context_key=`${runtime.pid}:${runtime.procStart}:${input.transcript_path??input.session_id}`;
@@ -124,11 +128,11 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
     if(!notices.length)throw error;
     if(!brokerStartBlocked(error))process.stderr.write('nxbridge hook：'+describeError(error)+'\n');
   }
-  if(disabledMember(home,{host,sessionId:input.session_id,...runtime,configHome})){input.nxbridge_disabled=true;return disabledResult;}
-  if(result?.continue===false)return result;
+  if(disabledMember(home,{host,sessionId:input.session_id,...runtime,configHome}))return disabledResult();
+  if(result?.continue===false||input.hook_event_name==='UserPromptSubmit'&&result?.decision==='block')return result;
   if(monitor&&!notices.length)try{notices=await collectRuntimeNotices(home,'codex',input.session_id,runtime,input.context_key,undefined,undefined,{deadline,local:execution.localMonitor});}catch(error){process.stderr.write('nxbridge 运行时监测：'+describeError(error)+'\n');}
   const {nxbridge_member_rules:ruleOutput,...output}=result??{};
-  if(ruleOutput&&disabledMember(home,{host,sessionId:input.session_id,...runtime,configHome})){input.nxbridge_disabled=true;return disabledResult;}
+  if(ruleOutput&&disabledMember(home,{host,sessionId:input.session_id,...runtime,configHome}))return disabledResult();
   const original=output.hookSpecificOutput??{},context=[original.additionalContext,...notices.map(runtimeNoticeText)].filter(Boolean).join('\n\n');
   const withRules=ruleOutput&&[ruleOutput.text,context].filter(Boolean).join('\n\n');
   const writtenRule=typeof withRules==='string'&&Buffer.byteLength(withRules)<=codexHookContextBudget(input.hook_event_name);

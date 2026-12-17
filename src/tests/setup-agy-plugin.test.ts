@@ -37,7 +37,9 @@ test('已登记的空目录被占用时继续切换协调器，原生目录释�
   const restart=(build=pending.buildId)=>new AgyPluginSync(f.home,build,DEFAULT_CONFIG,native,target.busy);
   const first=restart();
   await first.poll();assert.equal(first.due(),false);assert.equal(installs,1);
-  const view=(elapsed:number)=>projectStatus({members:[],agySyncSince:first.since},pending.since+elapsed).status_bar;
+  const active={member_id:'g',name:'Gemini',address:'gemini',host:'agy',state:'ready',enabled:true,user_window:'here'} as const;
+  const view=(elapsed:number,members:typeof active[]=[active])=>projectStatus({members,agySyncSince:first.since},pending.since+elapsed).status_bar;
+  assert.equal(view(300000,[]).info,undefined);
   assert.equal(view(299999).info,undefined);assert.match(view(300000).info!,/Gemini/);
   busy=false;
   assert.equal(restart('旧构建').due(),false);

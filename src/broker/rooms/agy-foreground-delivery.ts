@@ -4,6 +4,7 @@ import type {Endpoint} from '../../types.js';
 import {createTranscriptCursor,initTranscriptCursorAtEnd,scanAgyTranscriptBatches,type AgyTranscriptCursor} from '../../hosts/agy/hook-bundle.js';
 import {memberEnabled} from '../member-control.js';
 import type {AgyForegroundContext} from './agy-foreground.js';
+import {admitAgyHook,currentAgyTicket} from './agy-foreground-turn.js';
 import {agyPickupNotice,renderAgyMidturn,selectAgyBatch} from './agy-midturn.js';
 import {recordTipOmission} from './completion-tip.js';
 import type {RoomInstructions} from './instructions.js';
@@ -62,14 +63,13 @@ export class AgyForegroundDelivery {
   }
 
   async hookEvent(context:AgyForegroundContext,connected?:()=>boolean):Promise<HookResult>{
-    const {input,endpoint,claimDeadline}=context;
+    const {input,endpoint,claimDeadline,ticket}=context;
     if(connected?.()===false)return{};
     const available=()=>connected?.()!==false&&performance.now()<claimDeadline&&!this.runtime.deliveryPaused;
     if(input.event!=='SessionStart')await this.runtime.reconcile(context.peer,'foreground');
-    const current=this.store.getPeer(context.peer.id);
-    if(!current||!memberEnabled(this.store,current)||current.sessionId!==input.conversation_id||endpoint.mode!=='agy-foreground'||
-      currentMemberEndpoint(this.store,current)?.epoch!==endpoint.epoch)return{};
-    const peer=input.event==='PreInvocation'&&current.state==='ready'?this.store.updatePeer(current.id,{state:'busy'}):current;
+    const peer=this.store.getPeer(context.peer.id),active=peer&&currentMemberEndpoint(this.store,peer);
+    if(!peer||!memberEnabled(this.store,peer)||peer.sessionId!==input.conversation_id||active?.mode!=='agy-foreground'||
+      active.epoch!==endpoint.epoch||!currentAgyTicket(this.store,peer,active,ticket))return{};
     const room=this.store.cooperationFor(peer.id);
     context={...context,peer};
     this.evidence(context);
@@ -99,8 +99,8 @@ export class AgyForegroundDelivery {
       const arrived=this.ports.wakeWork(pending).filter(row=>row.delivery.addressed&&row.message.order>turn.watermark);
       if(!arrived.length||!available())return finish();
 
-      this.store.setSetting(key,{...turn,continued:true} satisfies Turn);
-      return{continue_reason:agyPickupNotice(arrived.length)};
+      const claimed=admitAgyHook(this.store,context,{ticket,commit:()=>this.store.setSetting(key,{...turn,continued:true} satisfies Turn)});
+      return claimed?{continue_reason:agyPickupNotice(arrived.length)}:{};
     }
     if(invocation===undefined)return{};
     const watermark=pending.at(-1)?.message.order??0;

@@ -5,9 +5,9 @@ import { bridgeHome, codexHome, claudeHome, ipcAddress } from '../../shared/loca
 import {ipcToken} from '../../ipc/token.js';
 import { disabledMember } from '../../broker/member-state.js';
 import {BridgeError} from '../../shared/errors.js';
-import {isEmbeddedWake,type Actor,type Host} from '../../types.js';
+import type {Actor,Host} from '../../types.js';
 import {lineSplitter} from '../../shared/line-splitter.js';
-import {hookMemberCommand} from './hook-output.js';
+import {disabledHookPrompt,hookMemberCommand} from './hook-output.js';
 import {claudeFallbackRpcName} from '../../hosts/claude/mcp-authority.js';
 import {checkHookRequest} from './hook-input.js';
 import {CLAUDE_MOD_END_REQUEST_MS,commandHookStart,hookBudget,hookDeadline,hookStartedAt,remainingTime} from '../../shared/time-budget.js';
@@ -61,7 +61,7 @@ export async function hookClient(host:Host,input:any,provided:(ack:()=>Promise<v
   if(host==='claude'&&input.hook_event_name==='SessionEnd')return claudeSessionEndHook({session_id:input.session_id,reason:input.reason});
   const home=bridgeHome(),control=hookMemberCommand(input);
   try{
-    if(!control&&disabledMember(home,{host,sessionId:input.session_id})){input.nxbridge_disabled=true;return host==='codex'&&input.hook_event_name==='UserPromptSubmit'&&isEmbeddedWake(input.prompt)?{continue:false}:{};}
+    if(!control&&disabledMember(home,{host,sessionId:input.session_id})){input.nxbridge_disabled=true;return disabledHookPrompt(host,input)??{};}
     if(setupDisabled(home))return fallback();
   }catch{return fallback();}
   const startedAt=hookStartedAt(),monotonic_start_ms=commandHookStart(startedAt);

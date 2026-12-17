@@ -27,7 +27,7 @@ import {windowRequest} from './support/takeover-controller.js';
 import {temporaryDirectory} from './support/temporary.js';
 
 interface Patrol {scope:string;condition:string;age:number;asserted:boolean;enabled:boolean;reservation:string}
-interface Projection {problems:StatusProblem[]}
+interface Projection {problems:StatusProblem[];status_bar:{user?:string}}
 interface GlobalView extends Projection {pairs:Projection[];rooms?:Projection[];peers:{id:string;takeover_wait?:unknown}[]}
 
 
@@ -42,6 +42,12 @@ function visibility(broker:Broker,observer:Peer,id:string,scope:'quiet'|'absent'
   if(scope==='absent')assert.deepEqual(waits(global),[],where);
   assert.deepEqual([...global.pairs,...(global.rooms??[])].flatMap(shown),member,where);
   assert.deepEqual(shown(local),member,where);
+  if(!asserted&&member.length&&global.problems.some(p=>p.member_id===id&&p.code==='disabled')){
+    for(const view of [global,local]){
+      assert.ok(!view.status_bar.user?.includes(waits(view)[0]!.zh),where);
+      assert.doesNotMatch(view.status_bar.user??'',/confirm-closed|另有 1 项/,where);
+    }
+  }
   if(scope==='global'){
     assert.equal(global.peers.find(peer=>peer.id===id)?.takeover_wait,undefined,where);
     assert.doesNotMatch(JSON.stringify(local),/takeover_wait|confirm-closed/,where);

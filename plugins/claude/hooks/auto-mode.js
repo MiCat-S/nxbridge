@@ -15,6 +15,7 @@ export async function observeAutoDecision($,attributes){
 
 const short80=v=>typeof v==='string'&&v?v.slice(0,80):undefined;
 export function autoModeText(h){
+  if(typeof h?.status_text?.zh==='string'&&h.status_text.zh.trim())return h.status_text.zh;
   if(!h?.phase)return undefined;
   if(h.phase==='pending')return '自动模式在这个会话里用不了（安全检查过不去）：等这一轮和后台任务都结束，nxbridge 会换成手动模式的副本接着跑（保留对话历史，配对不变）';
   if(['stopping','launching','binding'].includes(h.phase))return '正在换成手动模式的副本接着跑（保留对话历史，配对不变），换好后这个会话不再收消息';

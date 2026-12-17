@@ -22,7 +22,8 @@ export function codexHttpStatus(error:unknown):number|undefined{
 
 
 export function codexLoginRejection(error:unknown):TurnHealth['loginRejection']{
-  if(codexHttpStatus(error)===401)return 401;
+  const status=codexHttpStatus(error);
+  if(status===401||status===403)return status;
   if((error as {codexErrorInfo?:unknown}|null)?.codexErrorInfo==='unauthorized')return 'authentication_failed';
 }
 
@@ -228,9 +229,9 @@ export function withModelRequest(health:TurnHealth,request:ModelRequestStatus|un
   if(!request)return health;
   const result:TurnHealth={...health,modelRequest:{...request,state:request.state!=='retrying'?request.state:health.state==='failed'||request.at<health.lastProgressAt||health.state==='ready'?'failed':'retrying'}};
 
-  if(health.state==='failed'&&request.state==='failed'&&request.statusCode===401)result.loginRejection=401;
+  if(health.state==='failed'&&request.state==='failed'&&(request.statusCode===401||request.statusCode===403))result.loginRejection=request.statusCode;
   if(result.loginRejection){
-    if(result.imageRejection)result.error=result.loginRejection===401?'HTTP 401':result.loginRejection;
+    if(result.imageRejection)result.error=typeof result.loginRejection==='number'?'HTTP '+result.loginRejection:result.loginRejection;
     delete result.imageRejection;
     delete result.bridgeImagesPaused;
   }else{

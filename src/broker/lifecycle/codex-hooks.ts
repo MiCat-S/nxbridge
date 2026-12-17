@@ -24,8 +24,8 @@ import {activeRuntime} from '../../install/runtime-install.js';
 import {codexPluginDisabled} from '../../hosts/codex/codex-registration.js';
 import {codexRestartHold,intactCodexRestartSource,codexRestartSourceId} from '../../hosts/codex/codex-restart-profile.js';
 import {deterministicEntryFailure,retryableRestartConfigFailure} from '../../hosts/launch-failure.js';
-import {managedRecoveryKey,recoveryExitFor,type ManagedIncident} from '../recovery/managed-recovery.js';
-import {hostingRecord} from '../recovery/session-hosting.js';
+import {currentRecoveryScope,managedRecoveryKey,recoveryExitFor,type ManagedIncident} from '../recovery/managed-recovery.js';
+import {hostingRecord,verifiedCodexUserRoute} from '../recovery/session-hosting.js';
 
 type ProcessTurns=Record<string,{started?:string;observed?:string}>;
 interface Hooks {
@@ -310,9 +310,10 @@ export class CodexHooks {
     let changed=false;
     for(const [key,attempt] of this.attempts){
       const peer=this.store.getPeer(attempt.peerId);
-      if((!peer||peer.sessionId!==attempt.sessionId)&&(!attempt.requestId||!this.hooks.inFlight(attempt.requestId))){this.attempts.delete(key);this.readinessRetries.delete(key);changed=true;continue;}
+
+      if((!peer||!attempt.held&&peer.sessionId!==attempt.sessionId)&&(!attempt.requestId||!this.hooks.inFlight(attempt.requestId))){this.attempts.delete(key);this.readinessRetries.delete(key);changed=true;continue;}
       if(this.activeRequest?.attempt===attempt)continue;
-      if(attempt.held&&!attempt.markers&&peer){
+      if(attempt.held&&!attempt.markers&&peer?.sessionId===attempt.sessionId){
 
 
         attempt.markers=records.filter(record=>this.refreshMatches(record,peer,attempt.source,attempt.configHome)).map(record=>record.value.id);
@@ -744,8 +745,9 @@ export class CodexHooks {
     return JSON.stringify([runtimeId,pid,procStart]);
   }
   private refreshAttempt(peer:Peer,endpoint?:Endpoint){
+    const prior=endpoint?this.attempts.get(JSON.stringify(codexRuntimeRoute(endpoint))):undefined;
     return [...this.attempts.values()].find(value=>value.peerId===peer.id&&value.sessionId===peer.sessionId&&value.held)
-      ??(endpoint?this.attempts.get(JSON.stringify(codexRuntimeRoute(endpoint))):undefined);
+      ??(prior?.peerId===peer.id&&prior.sessionId===peer.sessionId?prior:undefined);
   }
 
   private refreshState(peer:Peer,endpoint:Endpoint|undefined,attempt:Attempt|undefined,configHome:string,outdated:boolean){
@@ -777,8 +779,8 @@ export class CodexHooks {
       const workBlocker=this.workBlocker(attempt);
       const clock=this.due.get(JSON.stringify([peer.id,peer.sessionId]));
       const scanning=wait==='history_scan';
-      const saved=this.store.setting<ManagedIncident>(managedRecoveryKey(peer.id)),incident=saved?.sessionId===peer.sessionId&&saved.pairId===scope?.id&&
-        (saved.membershipId===undefined||saved.membershipId===scope?.membershipId)&&!['ready','closed'].includes(saved.state)?saved:undefined;
+      const saved=this.store.setting<ManagedIncident>(managedRecoveryKey(peer.id)),incident=saved&&saved.sessionId===peer.sessionId&&
+        currentRecoveryScope(saved,scope)&&!['ready','closed'].includes(saved.state)?saved:undefined;
       const failure=restartIncomplete?'restart_incomplete':incident?.preconditionCode??hostingRecord(this.store,peer)?.verificationError?.code??attempt?.code;
       const coldExhausted=state==='held'&&!route&&managedRuntimes(this.home).some(({value})=>value.peerId===peer.id&&value.sessionId===peer.sessionId&&value.state!=='failed'
         &&value.coldResumeUnconfirmed?.sessionId===peer.sessionId&&value.coldResumeUnconfirmed.pid===value.pid&&value.coldResumeUnconfirmed.procStart===value.procStart&&value.coldResumeUnconfirmed.attempts===2);
@@ -817,7 +819,11 @@ export class CodexHooks {
   }
   deliveryHold(id:string):'restart_in_progress'|'restart_incomplete'|undefined{
     const peer=this.store.getPeer(id);if(!peer)return;
-    const attempt=[...this.attempts.values()].find(value=>value.peerId===id&&value.sessionId===peer.sessionId&&value.held);
+    return this.restartHold(peer);
+  }
+  private restartHold(peer:Peer,carrier?:Endpoint):'restart_in_progress'|'restart_incomplete'|undefined{
+    const attempt=[...this.attempts.values()].find(value=>value.peerId===peer.id&&value.sessionId===peer.sessionId&&value.held);
+    if(attempt&&verifiedCodexUserRoute(this.store,peer,carrier))return;
     if(attempt)return this.activeRuntime===attempt.source.runtimeId?'restart_in_progress':'restart_incomplete';
   }
   private waitReason(peer:Peer,endpoint:Endpoint|undefined,attempt:Attempt|undefined,home:string):RefreshWait|undefined{
@@ -857,8 +863,8 @@ export class CodexHooks {
 
 
   formationRuleHold(peer:Peer,queued=false,carrier?:Endpoint,readOnly=false):{code:string;automatic?:true;restart?:true}{
-    const attempt=[...this.attempts.values()].find(value=>value.peerId===peer.id&&value.sessionId===peer.sessionId&&value.held);
-    if(attempt)return this.activeRuntime===attempt.source.runtimeId?{code:'waiting_rules',automatic:true,restart:true}:{code:'rules_restart_incomplete'};
+    const hold=this.restartHold(peer,carrier);
+    if(hold)return hold==='restart_in_progress'?{code:'waiting_rules',automatic:true,restart:true}:{code:'rules_restart_incomplete'};
     const refreshTarget=this.automaticTarget(peer,this.hooks.endpoint(peer)),carrierHome=carrier?.configHome??this.config.codexHome;
     const target=carrier&&carrierHome?{endpoint:carrier,configHome:carrierHome}:refreshTarget;
     if(!target)return{code:'rules_session_unverified'};
@@ -1024,7 +1030,8 @@ export class CodexHooks {
     if(!this.stale(peer,endpoint,configHome))return;
     if([...this.attempts.values()].some(attempt=>attempt.held&&attempt.peerId===peer.id&&attempt.sessionId===peer.sessionId))return;
     const key=JSON.stringify(codexRuntimeRoute(endpoint)),previous=this.attempts.get(key);
-    if(this.maintenanceExhausted(previous))return;
+
+    if(previous?.held||this.maintenanceExhausted(previous))return;
 
     try{codexRestartSourceId(this.home,id,peer.sessionId!);}
     catch(error){
@@ -1107,7 +1114,7 @@ export class CodexHooks {
     const cleared=previous?.nativeWork?.kind==='queue'||previous?.nativeWork?.kind==='active';
     const retryExpired=cleared||(retry?this.now()>=retry.resetAt:!!previous?.retryUsed&&Date.now()>=(previous.retryAfter??0));
 
-    if(previous&&(previous.held||identical&&(!reevaluate||previous.retryUsed&&!retryExpired))){
+    if(previous&&identical&&(!reevaluate||previous.retryUsed&&!retryExpired)){
       if(reevaluate)this.deferReadiness(key,previous);
       return;
     }

@@ -7,6 +7,8 @@ export interface HostRuntimeProbe {
   checked_at:number;
   nativeState?:'alive'|'dead'|'unknown';
   threadConfirmed?:true;
+
+  transportConfirmed?:true;
   deliveryIssue?:'claude_inbox_missing'|'codex_socket_target_missing';
 }
 

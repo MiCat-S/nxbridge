@@ -12,6 +12,7 @@ import { saveManagedRuntime, type ManagedRuntime } from '../hosts/managed-runtim
 import type { Endpoint, Peer } from '../types.js';
 import { readSessionProfile, verifyCodexResumeAck, withPersistedCodexPermission, type SessionProfile } from '../hosts/codex/codex-session-profile.js';
 import { RpcClient, type RpcMessage } from '../ipc/rpc.js';
+import { BridgeError, DeliveryError, RuntimeRecoveryHold } from '../shared/errors.js';
 import { temporary } from './support/temporary.js';
 import { ownedWindowsConsoleInfrastructure } from '../process/runtime-workload.js';
 import {generationFormat,processIdentity} from '../process/process.js';
@@ -60,6 +61,19 @@ test('普通重连先核对原生工作和待投递消息，只有两者都存�
   assert.deepEqual(await inspect(undefined,true),{kind:'natural'});
   assert.deepEqual(await inspect([{id:'active',status:'inProgress'}],false),{kind:'natural'});
   assert.match(JSON.stringify(await inspect([{id:'active',status:'inProgress'}],true)),/codex_recycle_owner_unverified/);
+});
+
+test('取证保留本地资格和阶段错误，原生返回同名错误仍只是取证失败',async t=>{
+  const home=temporary(t),peer={id:'peer',sessionId:root.id} as Peer,endpoint={address:'mock'} as Endpoint;
+  const collect=(error:Error)=>collectCodexRecycleEvidence({home,peer,endpoint,trigger:'loaded_unleased',
+    connect:async()=>{throw error;},preflight:async()=>assert.fail('未连接时不能预检')});
+  const changed=Object.assign(new BridgeError('incident_changed','确认方已改变'),{suspend:'partner_changed'});
+  const revoked=Object.assign(new BridgeError('codex_recycle_authority_lost','原后台已接管'),{loss:'adopted'});
+  for(const error of [changed,revoked,new BridgeError('member_disabled','已停用'),new RuntimeRecoveryHold('session_changed','成员已换组')]){
+    await assert.rejects(collect(error),actual=>actual===error);
+    assert.deepEqual((await collect(new DeliveryError(error.code,'原生异常'))).evidence,{kind:'natural'});
+  }
+  assert.deepEqual((await collect(new BridgeError('session_changed','原生证据返回了不同的线程'))).evidence,{kind:'natural'});
 });
 
 test('独立目录覆盖间接父链且不查询有问题的线程控制队列',async()=>{

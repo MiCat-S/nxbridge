@@ -1,5 +1,5 @@
 {
-  "specHash": "4221ec184f68feef8dfa5df3e6801cbabda5bab0b75cd4544b4cae5d587a88a3",
+  "specHash": "4a760887b5e5d5cc2fcf0ba864fb68c59423b5650c6e403210ed3d5a694eec52",
   "runs": {
     "adopt": [
       {
@@ -303,7 +303,7 @@
         }
       },
       {
-        "event": "room",
+        "event": "ms299999",
         "state": {
           "active": false,
           "blocked": 0,
@@ -333,7 +333,7 @@
         }
       },
       {
-        "event": "submit",
+        "event": "beat",
         "state": {
           "active": false,
           "blocked": 0,
@@ -354,6 +354,126 @@
             "since": -1,
             "timed": false,
             "visible": false
+          },
+          "runs": 0,
+          "stops": 1,
+          "tracked": true,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "claude_mod_restart",
+            "since": 120000,
+            "timed": false,
+            "visible": true
+          },
+          "runs": 0,
+          "stops": 1,
+          "tracked": true,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "claude_mod_restart",
+            "since": 120000,
+            "timed": false,
+            "visible": true
+          },
+          "runs": 0,
+          "stops": 1,
+          "tracked": true,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "room",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "claude_mod_restart",
+            "since": 120000,
+            "timed": false,
+            "visible": true
+          },
+          "runs": 0,
+          "stops": 1,
+          "tracked": true,
+          "unknowns": 0,
+          "used": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "active": false,
+          "blocked": 0,
+          "compact": false,
+          "current": false,
+          "deliverable": false,
+          "force": false,
+          "inbox": "",
+          "launches": 0,
+          "leased": false,
+          "localCompact": false,
+          "localUsed": 0,
+          "phase": "",
+          "refresh": "",
+          "retry": "",
+          "row": {
+            "code": "claude_mod_restart",
+            "since": 120000,
+            "timed": false,
+            "visible": true
           },
           "runs": 0,
           "stops": 1,

@@ -25,7 +25,7 @@ export type VersionReloadOutcome={kind:'unknown'|'unavailable'|'executed'|'uncon
 interface ReloadStatus {
   integrationAction?:ReloadAction;
   integrationReloadCommand?:Pick<ReloadCommand,'attemptId'|'targetRevision'|'completedAt'|'leaseId'|'legacy'>;
-  integrationReloadOutcome?:(VersionReloadOutcome|{kind:'pending'})&{targetRevision:string;human_message?:string;model_message?:string;user_step?:'/reload-plugins'};
+  integrationReloadOutcome?:(VersionReloadOutcome|{kind:'pending'})&{targetRevision:string;human_message?:string;model_message?:string;user_step?:'/reload-plugins';clean_boundary?:true};
 }
 
 export function reloadOutcome(store:SettingStore,peerId:string,targetRevision:string,evidence?:ModReloadEvidence,now=Date.now()):VersionReloadOutcome|undefined{
@@ -41,31 +41,29 @@ function outcomeFor(record:ModReloadRecord):VersionReloadOutcome|undefined{
   if(record.attemptedAt!==undefined)return{kind:'unconfirmed_limit',legacy:true};
 }
 
-export function reloadOutcomeModelText(outcome:VersionReloadOutcome|undefined,owner:Peer['owner'],sessionId?:string|null):string|undefined{
+export function reloadOutcomeModelText(outcome:VersionReloadOutcome|undefined,owner:Peer['owner']):string|undefined{
   if(!outcome||outcome.kind==='unknown')return;
   if(owner==='nxbridge')return;
-  const resume=sessionId&&/^[a-zA-Z0-9_-]+$/.test(sessionId)?' (claude --resume '+sessionId+')':'';
   if(outcome.kind==='executed')
     return RELOAD_STILL_OLD.en+' '+CLAUDE_OLD_MOD_STEP.en;
 
   if(outcome.kind==='unavailable')return outcome.policy
     ?'Claude does not allow automatic plugin reload in this session. Tell the user: type /reload-plugins when this window is idle.'
-    :'This Claude session does not support automatic plugin reload; the new plugin loads when the session next starts. To use it now, tell the user: reopen the session'+resume+'.';
+    :'This Claude session does not support automatic plugin reload; the new plugin loads when the session next starts. To use it now, tell the user: reopen the session.';
 
   return (outcome.legacy?'The plugin reload result is unconfirmed.':'The plugin reload result is unconfirmed after three attempts. Automatic retries have stopped.')+
-    ' Tell the user: reopen this Claude session'+resume+' to load the new plugin.';
+    ' Tell the user: reopen this Claude session to load the new plugin.';
 }
 
 const blockerText:Record<ReloadBlocker,{zh:string;en:string}>={subagent:{zh:'后台子代理',en:'subagent'},teammate:{zh:'后台队友',en:'teammate'},workflow:{zh:'后台工作流',en:'workflow'},unknown:{zh:'后台任务',en:'task'}};
 export const reloadBlockerLabel=(blocker:ReloadBlocker,language:'zh'|'en'='zh')=>blockerText[blocker][language];
 type ReloadPeer=Pick<Peer,'id'|'owner'|'sessionId'|'state'>;
-function reloadOutcomeHumanText(outcome:VersionReloadOutcome,peer:ReloadPeer):string{
+function reloadOutcomeHumanText(outcome:VersionReloadOutcome):string{
   if(outcome.kind==='executed')return RELOAD_STILL_OLD.zh+CLAUDE_OLD_MOD_STEP.zh;
-  const resume=peer.sessionId&&/^[a-zA-Z0-9_-]+$/.test(peer.sessionId)?'（终端里可运行 claude --resume '+peer.sessionId+'）':'';
   if(outcome.kind==='unavailable')return outcome.policy
     ?'Claude 不允许插件在这个会话里自动重载，请在空闲时输入 /reload-plugins 加载新版插件。'
-    :'这个 Claude 会话不支持插件自动重载，新版插件会在会话下次启动时加载。想马上用新版，请重开这个会话'+resume+'。';
-  return (outcome.legacy?'插件是否已重载尚未确认':'连续 3 次没能确认插件已重载，不再自动重试')+'。请重开这个会话'+resume+'，新版插件会随之加载。';
+    :'这个 Claude 会话不支持插件自动重载，新版插件会在会话下次启动时加载。想马上用新版，请重开这个会话。';
+  return (outcome.legacy?'插件是否已重载尚未确认':'连续 3 次没能确认插件已重载，不再自动重试')+'。请重开这个会话，新版插件会随之加载。';
 }
 
 const legacyStep={
@@ -105,10 +103,11 @@ export function reloadStatusView(store:SettingStore,peer:ReloadPeer,evidence:Mod
   if(peer.owner!=='user'||peer.state!=='ready'||busy||current?.blocked&&!current.blocked.cleared)return view;
   if(outcome&&outcome.kind!=='unknown'){
     if(current?.progress?.kind==='executed'&&now-current.progress.at<MOD_RELOAD_SETTLE_MS)return view;
-    result.human_message=reloadOutcomeHumanText(outcome,peer);
-    result.model_message=reloadOutcomeModelText(outcome,peer.owner,peer.sessionId);
+    result.human_message=reloadOutcomeHumanText(outcome);
+    result.model_message=reloadOutcomeModelText(outcome,peer.owner);
   }else if(evidence.legacyOnly)view.integrationReloadOutcome={...result,...legacyStep};
   else if(current?.eligibility?.firstCleanAt!==undefined){
+    result.clean_boundary=true;
     const elapsed=eligibleElapsed(current.eligibility,now,evidence);
     if(elapsed>=QUIET_MS)view.integrationReloadOutcome={...result,...waitingStep(elapsed)};
   }

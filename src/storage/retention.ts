@@ -182,12 +182,14 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
   if(retiringPeers){
     for(const id of retiringPeers)referenced.add(id);
     for(const id of nativePeers)referenced.add(id);
-    for(const row of statement(db,"SELECT key FROM settings WHERE key GLOB 'claudeReplacementStage:*' OR key GLOB 'claudeReplacementRetire:*'").all())
+    for(const row of statement(db,"SELECT key FROM settings WHERE key GLOB 'claudeReplacementStage:*' OR key GLOB 'claudeReplacementRetire:*' OR key GLOB 'claudeReplacementCustody:*'").all())
       referenced.add(String(row.key).split(':')[1]!);
     for(const {sourceId,reservation} of implicitPartnerReferences(db))if(implicitPartnerMayHaveStarted(reservation)){
       referenced.add(sourceId);referenced.add(reservation.peerId);
     }
     for(const {claim} of replacementReferences(db))if(replacementMayHaveStarted(claim))referenced.add(claim.memberId);
+    for(const row of statement(db,"SELECT key FROM settings WHERE key GLOB 'roomDeletionStage:*' OR key GLOB 'roomDeletionCustody:*'").all())
+      referenced.add(String(row.key).split(':')[1]!);
     for(const row of statement(db,'SELECT peer_id FROM endpoints WHERE NOT json_valid(data)').all())referenced.add(String(row.peer_id));
     for(const peer of peers)if(peer.enabled!==false&&peer.updatedAt<idleCutoff&&!referenced.has(peer.id)&&
       !active.get(peer.id)?.some(endpoint=>endpoint.pid?live(endpoint.pid):peer.state!=='offline'))dead.add(peer.id);

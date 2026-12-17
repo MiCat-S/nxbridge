@@ -391,7 +391,6 @@ export class RoomServices {
   status(peer:Peer){
     const room=this.store.cooperationFor(peer.id);
     return{images:this.images.status(peer),native_requests:this.nativeUser.status(peer.id),
-      ...(peer.host==='claude'?this.nativeUser.feedback(peer.id):{}),
       ...(room?{agy:this.agy.status(room.id,peer)}:{})};
   }
   remember(message:RoomMessage,actor:Actor):void{this.agy.rememberOrigin(message,actor);}

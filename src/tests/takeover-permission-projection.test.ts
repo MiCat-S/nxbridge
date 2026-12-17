@@ -39,7 +39,7 @@ test('信息行只显示一小时，配对与房间以及模型设置查询仍�
     for(const choice of [group.members[0].permission_change,pair.partner.permission_change,profile.permission_change])
       assert.deepEqual(choice,{...view,at:'2026-12-16T10:00:02Z',first_seen_at:'2026-12-16T10:00:00Z'});
     for(const result of [pair,group]){
-      assert.match(result.problems[0].en,/change_id=new.*don't relay/);
+      assert.deepEqual(result.problems,[]);
       assert.doesNotMatch(JSON.stringify(result),/你在接手窗口/);
     }
     assert.deepEqual(raw,saved);
@@ -176,7 +176,9 @@ test('离房的未决写入只在全局达到五分钟后提示一次，禁用�
   assert.match(row.zh,/^小青（Codex）已经不在房间里，设置改动还没确认生效：审批人.*消息都还在.*自动继续/);
   const global=formatGlobalStatus({peers:[peer],problems:[row]});
   assert.equal(global.split(member.name).length,2);
-  assert.match(projectStatus({members:[{...member,enabled:false,permission_hold:detached}]},at+QUIET_MS).status_bar.user!,/设置顺序/);
+  const off=projectStatus({members:[{...member,enabled:false,permission_hold:detached}]},at+QUIET_MS);
+  assert.deepEqual(off.problems.map(row=>row.code),['disabled','detached_permission_hold']);
+  assert.match(off.problems[1]!.zh,/设置顺序/);assert.match(off.status_bar.user!,/另有 1 项/);
 });
 
 test('没有对应权限问题时保留独立的投递暂缓原因',()=>{

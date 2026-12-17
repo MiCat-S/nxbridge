@@ -86,12 +86,16 @@ test('断线先停用原端点，接回时只按已核验的原生退出结算�
 
 test('核验期间复用原地址和端点编号的新进程不继承退出证明',async t=>{
   const f=setup(t),{store,x,c,broker}=f,copy=uncertainCopy(f),replacement={...f.original,procStart:'新进程',active:true};
+  const inactive=store.endpoints(x.id).find(ep=>ep.epoch===replacement.epoch)!;
   t.mock.method(f.codex,'routeExited',async()=>{
     store.saveEndpoint(replacement);
     return true;
   });
   await assert.rejects(lifecycle(broker).prepareRoomMember(store.peer(x.id)),RuntimeRecoveryHold);
-  assert.deepEqual(store.endpoint(x.id),replacement);
+  const {deliveryRevision,...saved}=store.endpoint(x.id)!;
+  assert.ok(deliveryRevision);
+  assert.notEqual(deliveryRevision,inactive.deliveryRevision,'同一端点编号重新激活时分配新线路代次');
+  assert.deepEqual(saved,replacement);
   assert.equal(store.oldestOutgoing(c.id,Date.now())?.id,copy.messageId);
   assert.equal(f.codex.ensured,0);
 });

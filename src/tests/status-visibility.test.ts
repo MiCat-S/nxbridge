@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyStatusVisibility,QUIET_MS,StatusQuietClock,statusProblemModelText,visibleStatusProblems} from '../shared/status-visibility.js';
+import {applyStatusVisibility,QUIET_MS,statusProblemModelText,visibleStatusProblems} from '../shared/status-visibility.js';
+import {conditionFixture} from './support/condition-clock.js';
 import {projectStatus,roomStatusLines} from '../broker/health/status-projection.js';
 import {buildDoctorVerdict} from '../app/commands/doctor-verdict.js';
 import {formatGlobalStatus,formatStatus} from '../integration/mcp/presentation.js';
@@ -40,21 +41,23 @@ test('人类界面过滤安静状态，模型仍保留事实并明确不要转�
   assert.equal(statusProblemModelText(standing),'Disabled.');
 });
 
-test('短暂状态的内存计时按范围隔离，消失后重新发生会重新计时',()=>{
-  const clock=new StatusQuietClock();
-  assert.equal(clock.observe('room-a',['reconnect:x'],now).get('reconnect:x'),now);
-  assert.equal(clock.observe('room-b',['reconnect:y'],now+100).get('reconnect:y'),now+100);
-  assert.equal(clock.observe('room-a',['reconnect:x'],now+200).get('reconnect:x'),now);
-  clock.observe('room-a',[],now+300);
-  assert.equal(clock.observe('room-a',['reconnect:x'],now+400).get('reconnect:x'),now+400);
-  assert.equal(clock.observe('room-b',['reconnect:y'],now+500).get('reconnect:y'),now+100);
-  assert.equal(new StatusQuietClock().observe('room-b',['reconnect:y'],now+600).get('reconnect:y'),now+600);
+test('重连计时按配置根隔离，解除后重新计时，重启保留同轮起点',t=>{
+  const a=conditionFixture(t,now),b=conditionFixture(t,now);
+  const health={state:'networkRetrying' as const,turnId:'turn',lastProgressAt:now};
+  assert.equal(a.observe(now,health).network,now);
+  assert.equal(b.observe(now+100,health).network,now+100);
+  assert.equal(a.observe(now+200,health).network,now);
+  a.observe(now+300,{...health,state:'ready'});
+  assert.equal(a.observe(now+400,health).network,now+400);
+  assert.equal(b.observe(now+500,health).network,now+100);
+  b.restart();
+  assert.equal(b.observe(now+600,health).network,now+100);
 });
 
-test('各种自动处理共用门槛，人类界面安静而原始状态和模型保留事实',()=>{
+test('自动处理共用静默门槛，保留原始事实，所有展示面只输出可见问题',()=>{
   type Input=Parameters<typeof projectStatus>[0];
   const since=now-60000,room={kind:'room' as const,id:'quiet-room',paused:false};
-  const member:Input['members'][number]={member_id:'x',name:'成员',address:'member',host:'codex',state:'offline',enabled:true,owner:'nxbridge'};
+  const member:Input['members'][number]={member_id:'x',name:'成员',address:'member',host:'codex',state:'busy',enabled:true,owner:'nxbridge'};
   const copy={zh:'正在处理这个状态。',en:'Handling this condition.'};
   const cases:{name:string;patch?:Partial<Input['members'][number]>;extra?:Partial<Input>;endsSoon?:boolean}[]=[
     {name:'额度暂停',patch:{provider_pause:{kind:'quota',scope:'account',resumeAt:now+60000,observedAt:since,heldCount:1}},endsSoon:true},
@@ -66,10 +69,9 @@ test('各种自动处理共用门槛，人类界面安静而原始状态和模�
       patch:{recovery:{state:'blocked',precondition:code,since,next_at:now+30000,user_step:'要结束等待，运行 nxbridge room leave --room quiet-room --member x。'}}})),
     {name:'会话转交',patch:{hosting:{phase:'verifying',since}}},
     {name:'Gemini 设置未确认',patch:{host:'agy',partner_profile:{status:'unknown',delivery_held:false,at:since}}},
-    {name:'重启核对',patch:{state:'paused',pause_reason:'restart_incomplete',recovery:{state:'recovering',since}}},
-    {name:'模型重试',patch:{health:{state:'running',turnId:'t',lastProgressAt:since,modelRequest:{state:'retrying',kind:'http',at:since,source:'native-log',statusCode:503,blocking:true}}},extra:{quietClock:new StatusQuietClock()}},
+    {name:'模型重试',patch:{conditionSince:{retry:since},health:{state:'running',turnId:'t',lastProgressAt:since,modelRequest:{state:'retrying',kind:'http',at:since,source:'native-log',statusCode:503,blocking:true}}}},
     {name:'重连',patch:{health:{state:'networkRetrying',turnId:'t',lastProgressAt:since,retry:{message:'网络重连',since}}}},
-    {name:'完成提醒',patch:{completion_guard:{state:'pending',hold:'foreground_busy',completed_at:since,user_text:copy.zh}}},
+    {name:'完成提醒',patch:{completion_guard:{state:'pending',hold:'foreground_busy',since,user_text:copy.zh}}},
     {name:'子代理观察',patch:{childCompletions:{hold:{reason:copy.zh,observing:true,at:since}}}},
     {name:'集成刷新',extra:{integrationIssues:[{peerId:'x',code:'hooks_refresh_pending',state:'waiting_idle',since,human_message:copy.zh,model_message:copy.en}]}},
     {name:'投递恢复',extra:{incidents:[{id:'i',peerId:'x',state:'recovering',since,lastFailureAt:since,attempts:1,layer:'transport',causeClass:'transient',code:'offline',message:copy.en,userText:copy.zh}]}},
@@ -90,9 +92,8 @@ test('各种自动处理共用门槛，人类界面安静而原始状态和模�
     assert.ok(verdict.ok,item.name);
     assert.equal(verdict.issues.filter(issue=>issue.code==='member_problem').length,0,item.name);
     const model=modelStatus(raw) as {problems:{quiet?:boolean;since?:number;en:string}[];lines:string[]};
-    assert.equal(model.problems.length,projected.problems.length,item.name);
-    assert.ok(model.problems.every(row=>row.quiet&&row.en.includes("(auto; don't relay to user)")),item.name);
-    assert.ok(model.lines.some(line=>line.includes("(auto; don't relay to user)")),item.name);
+    assert.deepEqual(model.problems,[],item.name);
+    for(const row of projected.problems)assert.ok(!model.lines.some(line=>line.includes(row.en)),item.name);
     const long=projectStatus(input,now+QUIET_MS);
     if(item.endsSoon)assert.equal(long.problems.length,0,item.name);
     else{assert.ok(long.problems.length>0,item.name);assert.ok(long.problems.every(row=>!row.quiet),item.name);}
@@ -100,18 +101,18 @@ test('各种自动处理共用门槛，人类界面安静而原始状态和模�
 });
 
 test('等待时间明确很长的额度暂停立即显示，常驻事实和用户处理不静默',()=>{
-  const member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'offline',enabled:true,owner:'nxbridge'} as const;
+  const member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'busy',enabled:true,owner:'nxbridge'} as const;
   const pause=projectStatus({members:[{...member,provider_pause:{kind:'quota',scope:'member',observedAt:now,resumeAt:now+6*60000,heldCount:1}}]},now);
   assert.equal(pause.problems[0]?.quiet,false);assert.ok(pause.status_bar.info);assert.doesNotMatch(pause.problems[0]!.zh,/已持续/);
   const cases:Partial<Parameters<typeof projectStatus>[0]['members'][number]>[]=[
     {enabled:false},
     {health:{state:'failed',lastProgressAt:now,error:'服务失败'}},
-    {health:{state:'silent',lastProgressAt:now-600000,progressEvidence:false}},
+    {conditionSince:{silent:now-600000},health:{state:'silent',lastProgressAt:now-600000,progressEvidence:false}},
     {launch_failure:{code:'formation_origin_disabled',at:now}},
     {launch_failure:{code:'formation_activation_held',at:now}},
     {recovery:{state:'blocked',precondition:'trust_required',since:now,next_at:now+30000,user_step:'在原窗口信任 hooks。'}},
     {delivery_wait:{state:'waiting_native_input',host:'codex',member_id:'x',session_id:'s',name:'Codex',pending:1,message:'请在原窗口输入消息。',since:now}},
-    {completion_guard:{state:'pending',hold:'paused',completed_at:now,user_text:'原会话已暂停。'}},
+    {completion_guard:{state:'limited',hold:'wake_budget_exhausted'}},
     {childCompletions:{hold:{reason:'恢复额度已用尽。',observing:false,at:now}}},
     {state:'paused',pause_reason:'restart_incomplete'},
   ];
@@ -132,13 +133,15 @@ test('等待时间明确很长的额度暂停立即显示，常驻事实和用�
   assert.match(login.status_bar.user??'',/需要登录/);
 });
 
-test('同一轮重试间有真实进展才重置计时，跳过中间的轮询也不会带回旧起点',()=>{
+test('同一轮重试间有真实进展才重置计时，跳过中间的轮询也不会带回旧起点',t=>{
   const member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'busy',enabled:true} as const;
   for(const polled of [true,false]){
-    const quietClock=new StatusQuietClock();
-    const status=(at:number,lastProgressAt:number,retry:boolean,progressEvidence=true)=>projectStatus({quietClock,members:[{...member,
-      health:{state:'running',turnId:'turn',lastProgressAt,progressEvidence,modelRequest:retry?
-        {state:'retrying',kind:'http',at,source:'native-log',statusCode:503,blocking:true}:undefined}}]},at);
+    const clock=conditionFixture(t,now);
+    const status=(at:number,lastProgressAt:number,retry:boolean,progressEvidence=true)=>{
+      const health:Parameters<typeof clock.observe>[1]={state:'running',turnId:'turn',lastProgressAt,progressEvidence,modelRequest:retry?
+        {state:'retrying',kind:'http',at,source:'native-log',statusCode:503,blocking:true}:undefined};
+      return projectStatus({members:[{...member,health,conditionSince:clock.observe(at,health)}]},at);
+    };
     status(now,now,true);
     status(now+500,now+500,false,false);
     assert.equal(status(now+1000,now,true).problems[0]?.since,now);
@@ -151,18 +154,20 @@ test('同一轮重试间有真实进展才重置计时，跳过中间的轮询�
   }
 });
 
-test('模型重试同轮改变错误类型不重置计时，安静问题不计入状态栏更多数量',()=>{
-  const clock=new StatusQuietClock(),member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'offline',enabled:true} as const;
+test('模型重试同轮改变错误类型不重置计时，安静问题不计入状态栏更多数量',t=>{
+  const clock=conditionFixture(t,now),member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'busy',enabled:true} as const;
   const health={state:'running' as const,turnId:'turn',lastProgressAt:now,modelRequest:{state:'retrying' as const,kind:'quota' as const,at:now,source:'native-log' as const,statusCode:429,blocking:true}};
-  const first=projectStatus({members:[{...member,health}],quietClock:clock},now);
+  const show=(at:number,facts:Parameters<typeof clock.observe>[1])=>projectStatus({members:[{...member,health:facts,conditionSince:clock.observe(at,facts)}]},at);
+  const first=show(now,health);
   assert.equal(first.problems[0]?.quiet,true);
-  projectStatus({members:[{...member,health:{...health,modelRequest:undefined}}],quietClock:clock},now+1000);
-  const restored=projectStatus({members:[{...member,health:{...health,modelRequest:{...health.modelRequest,since:now}}}],quietClock:new StatusQuietClock()},now+QUIET_MS);
+  show(now+1000,{...health,modelRequest:undefined});
+  clock.restart();
+  const restored=show(now+QUIET_MS,health);
   assert.equal(restored.problems[0]?.quiet,false);assert.equal(restored.problems[0]?.since,now);
-  const later=projectStatus({members:[{...member,health:{...health,modelRequest:{...health.modelRequest,kind:'http',statusCode:503,at:now+QUIET_MS}}}],quietClock:clock},now+QUIET_MS);
+  const later=show(now+QUIET_MS,{...health,modelRequest:{...health.modelRequest,kind:'http',statusCode:503,at:now+QUIET_MS}});
   assert.equal(later.problems[0]?.since,now);assert.equal(later.problems[0]?.quiet,false);assert.match(later.problems[0]!.zh,/已持续 5 分钟/);
-  projectStatus({members:[{...member,health:{...health,state:'ready',modelRequest:undefined}}],quietClock:clock},now+QUIET_MS+10);
-  assert.equal(projectStatus({members:[{...member,health}],quietClock:clock},now+QUIET_MS+20).problems[0]?.quiet,true);
+  show(now+QUIET_MS+10,{...health,state:'ready',modelRequest:undefined});
+  assert.equal(show(now+QUIET_MS+20,health).problems[0]?.quiet,true);
   const mixed=projectStatus({room:{id:'r',paused:true},members:[{...member,enabled:false,member_id:'off'},{...member,host:'agy',partner_profile:{status:'unknown',delivery_held:false,at:now}}]},now);
   assert.equal(mixed.problems.length,3);
   assert.equal(visibleStatusProblems(mixed.problems).length,2);

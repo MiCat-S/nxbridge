@@ -1918,7 +1918,13 @@ test('H5 --add-dir 专用 PreInvocation 钩子目录、条件 System32 置顶与
 
   let mcpToken:string|undefined,openedRoute:AgyRoute|undefined;
   const f=roomFixture(t,['passive-progress'],{
-    registered:open=>{openedRoute=open.route;},
+    registered:({route},peer)=>{
+      openedRoute=route;
+
+      const native=f.adapter.ownedProcess(route)!;
+      f.store.saveEndpoint({peerId:peer.id,mode:'agy-acp',address:'agy:'+route.generation,epoch:route.generation,
+        runtimeId:route.generation,pid:native.pid,procStart:native.startedAt,seenAt:Date.now(),active:true,roomCapability:1});
+    },
     hookConfig:()=>({entry:stubEntry,home:tmp.directory}),
     mcpServers:(_scope,secret)=>{mcpToken=secret;return[{name:'nxbridge',command:process.execPath,args:[],env:[]}];},
 
@@ -2014,7 +2020,7 @@ test('H5 --add-dir 专用 PreInvocation 钩子目录、条件 System32 置顶与
   const effect={
     subjectId:p.c.id,
     subject:memberStamp(p.c,f.store.cooperationFor(p.c.id),undefined,f.store.endpoint(p.c.id)),
-    recipient:memberStamp(f.store.peer(agy.peerId),f.store.cooperationFor(agy.peerId),undefined,undefined),
+    recipient:memberStamp(f.store.peer(agy.peerId),f.store.cooperationFor(agy.peerId),undefined,f.store.endpoint(agy.peerId)),
   };
   const preOut=await runAgyHook(JSON.stringify({
     hookEventName:'PreInvocation',conversationId:sessionId,invocationNum:1,initialNumSteps:3,transcriptPath,

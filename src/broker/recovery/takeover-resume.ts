@@ -54,19 +54,19 @@ export function resumedClaudeRegistration(store:Store,input:RegisterInput){
 
 
 export class QuietTakeovers {
-  private samples=new Map<string,{file:string;stamp:string;since:number;last:number}>();
+  private samples=new Map<string,{file:string;stamp:string;since:number;last:number;wall:number;assertion?:string}>();
   reset(id:string){this.samples.delete(id);}
-  observe(id:string,sample:Sample){
-    const now=performance.now(),prior=this.samples.get(id);
-    if(!prior){
-      this.samples.set(id,{file:sample.file,stamp:sample.stamp,since:now,last:now});
+  observe(id:string,sample:Sample,assertion?:string){
+    const now=performance.now(),wall=Date.now(),prior=this.samples.get(id);
+    if(!prior||prior.assertion!==assertion){
+      this.samples.set(id,{file:sample.file,stamp:sample.stamp,since:now,last:now,wall,assertion});
       return 'observing';
     }
-    if(prior.file!==sample.file||prior.stamp!==sample.stamp||now<prior.last||now-prior.last>45_000){
+    if(prior.file!==sample.file||prior.stamp!==sample.stamp||now<prior.last||wall<prior.wall||now-prior.last>45_000){
       this.reset(id);
       return 'active';
     }
-    prior.last=now;
+    prior.last=now;prior.wall=wall;
     return now-prior.since>=120_000?'ready':'observing';
   }
 }

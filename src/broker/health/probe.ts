@@ -2,14 +2,14 @@ import net from 'node:net';
 import WebSocket from 'ws';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {probeProcesses} from '../../process/process.js';
+import {probeProcesses,processIdentity} from '../../process/process.js';
 import {readJson} from '../../shared/files.js';
 import {type Endpoint,type Peer} from '../../types.js';
 import {probeRuntimeIdentity,assertManagedRuntimeEndpoint,type ManagedRuntime} from '../../hosts/managed-runtimes.js';
 import {remainingTime} from '../../shared/time-budget.js';
 import type {HostRuntimeProbe} from '../../hosts/host-contract.js';
 import {verifyClaudeInbox} from '../../hosts/claude/claude-inbox.js';
-import {codexSocketPathMissing} from '../../ipc/unix-socket.js';
+import {codexSocketPathMissing,currentUnixSocketProof,proveUnixCodexSocket} from '../../ipc/unix-socket.js';
 export async function probeSocket(address:string,timeout=600):Promise<boolean>{
   return new Promise(resolve=>{
     const socket=net.createConnection(address),finish=(ok:boolean)=>{clearTimeout(timer);socket.destroy();resolve(ok);};
@@ -33,7 +33,28 @@ export async function probeAppServer(address:string,token?:string,timeout=750):P
 }
 export const hasCodexSocketPath=(address:string):boolean=>process.platform!=='win32'&&address.startsWith('unix://');
 
-export async function probePeerRuntime(peer:Peer,endpoint:Endpoint|undefined,home?:string,appServerProbe?:()=>Promise<boolean|undefined>,deadline?:number):Promise<HostRuntimeProbe>{
+
+export async function verifiedRuntimeTransport(peer:Peer,endpoint:Endpoint,result:HostRuntimeProbe):Promise<boolean>{
+  if(result.state!=='reachable'||result.deliveryIssue||!endpoint.active)return false;
+
+  if(peer.host==='claude')return endpoint.mode==='claude-inbox'&&result.nativeState==='alive';
+  if(peer.host!=='codex')return false;
+  if(!hasCodexSocketPath(endpoint.address)){
+    if(endpoint.mode==='app-server')return !endpoint.daemon&&!!(result.threadConfirmed||result.transportConfirmed);
+    return endpoint.mode==='embedded'&&result.nativeState==='alive'&&
+      (endpoint.daemon?!!result.transportConfirmed:!!endpoint.bridge);
+  }
+  const native=endpoint.native??endpoint;
+  if(!native.pid||!native.procStart||result.nativeState!=='alive')return false;
+  try{
+    const proc=await processIdentity(native.pid);
+    if(proc.startedAt!==native.procStart)return false;
+    const proof=await proveUnixCodexSocket(endpoint.address.slice(7),proc);
+    return await probeSocket(proof.requested)&&currentUnixSocketProof(proof);
+  }catch{return false;}
+}
+
+export async function probePeerRuntime(peer:Peer,endpoint:Endpoint|undefined,home?:string,appServerProbe?:(identityVerified:boolean)=>Promise<boolean|undefined>,deadline?:number):Promise<HostRuntimeProbe>{
   const now=Date.now(),reasons:string[]=[],unknown:string[]=[];
   if(endpoint?.pendingContext&&endpoint.pid&&endpoint.procStart){
     const state=(await probeProcesses([{pid:endpoint.pid,procStart:endpoint.procStart}],remainingTime(deadline,1500)))[0];
@@ -79,7 +100,7 @@ export async function probePeerRuntime(peer:Peer,endpoint:Endpoint|undefined,hom
   if(endpoint.mode==='app-server'&&results.every(result=>result==='alive')){
 
     if(home&&peer.host==='codex')await assertManagedRuntimeEndpoint(home,endpoint.address,ownedRuntime?.pid&&ownedRuntime.procStart?{pid:ownedRuntime.pid,procStart:ownedRuntime.procStart}:undefined);
-    const reachable=await(appServerProbe?appServerProbe():probeAppServer(endpoint.address,undefined,remainingTime(deadline,750)));
+    const reachable=await(appServerProbe?appServerProbe(!unknown.length&&!reasons.length):probeAppServer(endpoint.address,undefined,remainingTime(deadline,750)));
     if(reachable===false)reasons.push('App Server endpoint unreachable');else if(reachable===undefined)unknown.push('App Server endpoint reachability unverified');
   }
   if(!endpoint.active)reasons.push('delivery endpoint not connected/registered');

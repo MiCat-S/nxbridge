@@ -11,7 +11,7 @@ import type {ResetEvidence} from '../../hosts/provider-reset-signals.js';
 const nativeError=(value:unknown,limit:number)=>typeof value==='string'?redactDiagnosticText(value).slice(0,limit):undefined;
 
 export const SILENCE_MS=10*60*1000,RECENT_PROGRESS_MS=30000;
-export type LoginRejection=401|'authentication_failed';
+export type LoginRejection=401|403|'authentication_failed';
 type RuntimeIdentity=Pick<Endpoint,'runtimeId'|'pid'|'procStart'>;
 export interface DeliveryTurnEvidence {kind:'starting'|'working'|'completed';at:number}
 export interface NativeHumanRequest {id:string;method:string;itemId?:string}
@@ -34,6 +34,8 @@ export interface TurnHealth {
   turnId:string;lastProgressAt:number;lastEventAt:number;state:'running'|'networkRetrying'|'silent'|'waitingTool'|'needsHuman'|'ready'|'failed';
 
   turnSeq?:number;turnFloor?:number;terminal?:true;
+
+  waitRevision?:number;
   retry?:{message:string;attempt?:number;max?:number;since:number;loginRejection?:LoginRejection};tools:string[];observedProgressAt?:number;
   completion?:string;error?:string;
   loginRejection?:LoginRejection;
@@ -70,7 +72,7 @@ function turnFingerprint(turn:any,items:any[]):string{
 }
 const nativeWorkItem=(item:any)=>item&&typeof item.type==='string'&&!['userMessage','contextCompaction'].includes(item.type)&&
   !incoming(item)&&!/(^|[_.:])receive_messages$/.test(String(item.name??item.tool??''));
-const loginError=(value:LoginRejection)=>value===401?'HTTP 401':value;
+const loginError=(value:LoginRejection)=>typeof value==='number'?'HTTP '+value:value;
 function observeTurnError(value:TurnHealth,error:any,scoped=true):void{
 
   const login=scoped&&value.state==='failed'?(error==null?value.loginRejection:codexLoginRejection(error)):undefined;

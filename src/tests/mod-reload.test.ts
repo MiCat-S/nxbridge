@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import {observeReloadEligibility,reloadRecord} from '../integration/mod/mod-reload-ledger.js';
 import {requiresManualReload} from '../integration/mod/mod-capabilities.js';
@@ -47,9 +47,28 @@ const memory=()=>{const values=new Map<string,unknown>();return{setting:<T>(key:
 const NEXT='b'.repeat(16);
 const evidence=(since:number)=>({scope:'窗口代次',since});
 
+function assertRefreshLaunches(t:TestContext,f:ReturnType<typeof backgroundFixture>){
+  const {broker,peer,store,group}=f,profile={configHome:broker.home,...fixtureLaunch,modelProfile:f.profile};
+  assert.deepEqual(store.setting<OwnedModRefresh>('modReloadRestart:'+peer.id)?.affinity,profile);
+
+  const stop=t.mock.method(broker.managedRecovery,'retiredClaudeStop');
+  store.rooms.setPaused(group.id,true);
+  for(const {affinity} of f.starts){
+    assert.ok(affinity);
+    const {releaseGuard,retiredStop,...options}=affinity;
+    assert.deepEqual(options,{...profile,ownedAutonomous:false,authorizeWorkerStop:undefined,submittedStopId:undefined});
+    assert.ok(releaseGuard&&retiredStop);
+    assert.throws(releaseGuard,{code:'session_changed'});
+    const prior=randomUUID();
+    retiredStop(prior);
+    assert.deepEqual(stop.mock.calls.at(-1)?.arguments,[peer.id,prior]);
+  }
+}
+
 test('三成员房间通过正常消息泵等待忙碌、子代理、定时任务、问题和未结算投递，然后按原配置恢复后台 Claude',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const f=backgroundFixture(t,'room'),{store,peer,broker,group}=f;
+  const nativeLaunchId=nativeOwnership(broker.home,peer.id)!.id;
   const endpoint=store.endpoint(peer.id)!;
   store.updatePeer(peer.id,{state:'busy'});
   await f.giveOutcome('unavailable');
@@ -79,19 +98,20 @@ test('三成员房间通过正常消息泵等待忙碌、子代理、定时任�
   await f.pump();
   assert.equal(f.stops.length,1);assert.equal(f.starts.length,1);
   assert.equal(f.starts[0]?.peer.sessionId,peer.sessionId);
-  assert.deepEqual(f.starts[0]?.affinity,{configHome:broker.home,...fixtureLaunch,modelProfile:f.profile,ownedAutonomous:false});
-  const saved=store.setting<typeof fixtureLaunch>('managedLaunchProof:'+peer.id);
-  assert.equal(saved?.configHomeExplicit,false);assert.deepEqual(saved?.profileSource,fixtureLaunch.profileSource);
+  assert.deepEqual(store.setting('managedLaunchProof:'+peer.id),{sessionId:peer.sessionId,nativeLaunchId,configHome:broker.home,...fixtureLaunch});
   assert.equal(store.cooperationFor(peer.id)?.id,group.id);
   assert.equal(f.state()?.state,'verifying','同会话重新登记以后，只有当前 Mod 到达才能算更新完成');
-  const room=await broker.dispatch('room.status',{actor:f.actor(f.x,'查看进度')}) as {lines:string[]};
-  assert.match(room.lines.join('\n'),/restarted; verifying the updated plugin loaded.*\(auto; don't relay to user\)/);
+  const room=await broker.dispatch('room.status',{actor:f.actor(f.x,'查看进度')}) as {lines:string[];problems:{code:string;quiet?:boolean;en:string}[]};
+  const verifying=room.problems.find(problem=>problem.code==='claude_mod_restart');
+  assert.equal(verifying?.quiet,true);assert.match(verifying!.en,/restarted; verifying the updated plugin loaded/);
+  assert.doesNotMatch(room.lines.join('\n'),/restarted; verifying the updated plugin loaded/);
   const progress=f.state()!.status_text!.zh;
   for(const output of [formatStatus(broker.status(f.actor(f.x,'查看状态'))),formatGlobalStatus(broker.status())])
     assert.ok(!output.includes(progress),'静默期内不向用户提示重启进度');
   assert.equal(broker.managedRecovery.get(peer.id),undefined);
   f.publishCurrent();await f.pump();
   assert.equal(f.state()?.state,'ready');assert.equal(f.stops.length,1);assert.equal(f.starts.length,1);
+  assertRefreshLaunches(t,f);
 });
 
 test('终态拒绝可立即更新自有后台，用户窗口、旧版报告核验期和在途命令均保持原进程',async t=>{
@@ -561,7 +581,9 @@ test('配对内的旧版原生停止回执只读结算并按原配置启动一�
   const successor={...original,epoch:randomUUID(),address:'后继端点'};
   interleave=()=>store.saveEndpoint(successor);
   await tick();assert.equal(observed,4);assert.equal(f.starts.length,0);
-  assert.deepEqual(store.endpoints(peer.id).find(ep=>ep.epoch===successor.epoch),successor);
+  const {deliveryRevision,...expected}=successor;
+  assert.ok(deliveryRevision,'确实传入了原线路的代次');
+  assert.deepEqual(store.endpoints(peer.id).find(ep=>ep.epoch===successor.epoch),expected,'新端点不能继承原线路的代次');
   store.deactivate(peer.id,successor.epoch);interleave=undefined;
   const copy=store.rooms.deliveryFor(store.accept(store.pairFor(peer.id)!,f.x,'先断线的后台','原生回执').id,peer.id)!;
   assert.ok(store.rooms.claim(copy,original.bindingEpoch!));
@@ -1488,7 +1510,6 @@ test('明确启动失败后，三成员房间按原有恢复额度接回原会�
   const recovered=f.broker.managedRecovery.get(f.peer.id)!;
   assert.equal(recovered.id,incident.id);assert.equal(recovered.state,'ready');assert.equal(recovered.attempts.length,2);
   assert.deepEqual(f.starts.map(start=>start.peer.sessionId),[f.peer.sessionId,f.peer.sessionId,f.peer.sessionId]);
-  assert.deepEqual(f.starts[1]?.affinity,f.starts[0]?.affinity);
   assert.equal(f.store.endpoint(f.peer.id)?.modRevision,REV);
   assert.equal(f.state()?.hold_code,'claude_mod_update_not_loaded');
   assert.equal(lifecycle(f.broker).deliveryActivationHold(f.peer.id),undefined);
@@ -1546,6 +1567,7 @@ test('明确启动失败后，三成员房间按原有恢复额度接回原会�
   assert.notEqual(later.id,restored.id);assert.equal(later.state,'pending');assert.deepEqual(later.attempts,[]);
   assert.equal(f.store.setting<OwnedModRefresh>('modReloadRestart:'+f.peer.id)?.targetRevision,MOD_REVISION);
   assert.equal(f.starts.length,4);assert.equal(f.stops.length,1);
+  assertRefreshLaunches(t,f);
 });
 
 test('未知启动的确切代次随后确认已退出时移交恢复，公开状态沿用已知原因和原有下一步',async t=>{

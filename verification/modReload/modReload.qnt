@@ -5,7 +5,7 @@ module modReload {
   type Ticket = { phase: str, at: int, used: int, unknowns: int, force: bool, retry: str, blocked: int, turns: int }
   type Lease = { id: int, key: int, native: int, invoked: bool, at: int, boundary: int, trigger: str, oldCount: int }
   type Result = { id: int, kind: str }
-  type Refresh = { phase: str, key: int, native: int, member: int, since: int, at: int, proof: int,
+  type Refresh = { phase: str, key: int, native: int, member: int, since: int, launchSince: int, at: int, proof: int,
     continuity: int, synced: bool, stops: int, launches: int }
   type Book = {
     now: int, beat: int, since: int, key: int, native: int, current: bool, broker: str, managed: bool, enabled: bool, member: int,
@@ -19,7 +19,7 @@ module modReload {
   pure val emptyTicket = { phase: "", at: -1, used: 0, unknowns: 0, force: false, retry: "", blocked: 0, turns: 0 }
   pure val emptyLease = { id: 0, key: 0, native: 0, invoked: false, at: -1, boundary: 0, trigger: "", oldCount: 0 }
   pure val emptyResult = { id: 0, kind: "" }
-  pure val emptyRefresh = { phase: "", key: 0, native: 0, member: 0, since: -1, at: -1, proof: 0,
+  pure val emptyRefresh = { phase: "", key: 0, native: 0, member: 0, since: -1, launchSince: -1, at: -1, proof: 0,
     continuity: 0, synced: false, stops: 0, launches: 0 }
   pure val initial = {
     now: 0, beat: 0, since: 0, key: 1, native: 1, current: false, broker: "live", managed: false, enabled: true, member: 1,
@@ -55,6 +55,10 @@ module modReload {
   pure def stale(s: Book): bool = not(s.current) and fresh(s) and s.now - s.since >= 20000
   pure def owns(s: Book): bool = s.managed and s.bg.member == s.member and s.bg.native == s.native
   pure def committed(s: Book): bool = Set("stopping","stopped","launching","verifying","mismatch").contains(s.bg.phase)
+  // 已证实原进程退出后，监督器可能自行接回连接。仅核对版本、未领取启动的记录不能跨资格拦信。
+  // 已经领取的启动即使核验不一致也未结算，不能在换绑时仅按当前阶段丢弃原请求。
+  pure def physical(s: Book): bool =
+    s.bg.phase == "stopping" or (s.bg.launches > 0 and committed(s))
   pure def reserved(s: Book): bool = s.lease.id > 0 and s.lease.key == s.key
   pure def phase(s: Book): str = if (reserved(s)) "reserved" else s.ledger.phase
   // held 是协调器还未收到归还证明的命令。命令产生本地结果时不能提前放行，
@@ -191,7 +195,7 @@ module modReload {
       { ...s, bg: { ...b, key: s.key, synced: b.synced and b.key == s.key } }
     else if (e == "launch" and p == "stopped" and authorized and vacant(s) and not(s.current) and
         s.work == Set() and b.key == s.key)
-      { ...s, bg: { ...b, phase: "launching", at: s.now, launches: 1 } }
+      { ...s, bg: { ...b, phase: "launching", at: s.now, launchSince: s.now, launches: 1 } }
     else if (e == "launched" and p == "launching")
       { ...s, bg: { ...b, phase: "verifying", at: s.now } }
     else if (e == "mismatch" and p == "verifying" and authorized and b.key == s.key)
@@ -252,7 +256,7 @@ module modReload {
     else if (e == "upgrade" or e == "rebind" or e == "newVersion") {
       val t = changed(s)
       val b = s.bg
-      val nextBg = if (not(committed(s)) or (b.phase == "stopped" and e == "rebind")) emptyRefresh
+      val nextBg = if (not(committed(s)) or (e == "rebind" and not(physical(s)))) emptyRefresh
         else if (b.phase == "stopped" and e == "newVersion") { ...b, phase: "verifying", at: s.now } else b
       { ...t, current: e == "newVersion", key: s.key + 1, since: s.now, beat: s.now, route: "",
         native: if (e == "rebind") s.native + 1 else s.native,
@@ -264,7 +268,7 @@ module modReload {
       val t = changed(s)
       { ...t, managed: e != "adopt", member: s.member + 1, continuity: s.continuity + 1, route: "",
         offered: -1, firstClean: -1, eligible: 0,
-        bg: if (committed(s) and s.bg.phase != "stopped") s.bg else emptyRefresh }
+        bg: if (physical(s)) s.bg else emptyRefresh }
     }
     else if (e == "enable" or e == "disable")
       changed({ ...s, enabled: e == "enable", bg: if (e == "enable" and not(s.enabled)) recoverSync(s.bg) else s.bg })
@@ -317,8 +321,14 @@ module modReload {
     val b = s.bg
     val p = phase(s)
     val pending = b.phase != ""
+    // 原请求仍在挡住当前窗口。按启动预约或原计划的固定起点解释等待，旧资格不随投影恢复。
+    // 此处尚未签发关窗确认，令牌与连续观察单独由 modDetached 核验。
+    val detached = pending and not(owns(s))
+    val start = if (b.launchSince >= 0) b.launchSince else if (b.since >= 0) b.since else b.at
+    val explain = detached and physical(s) and s.now - start >= 300000
     val timeout = Set("stopping","launching","verifying").contains(b.phase) and s.now - b.at >= 120000
-    val code = if (not(s.enabled) or (pending and not(owns(s)))) ""
+    val code = if (not(s.enabled)) ""
+      else if (detached) (if (explain) "claude_mod_restart" else "")
       else if (s.held > 0 and s.lease.id == 0) "commandPending"
       else if (s.current and fresh(s) and not(pending)) ""
       else if (b.phase == "update") "nxbridge update"
@@ -328,11 +338,11 @@ module modReload {
       else if (userWindow(s) and (if (terminal.contains(p)) p != "executed" or s.now - s.ledger.at >= 120000
           else s.legacyOnly or s.firstClean >= 0 and s.eligible >= 300000)) "userStep"
       else "mod_stale"
-    val since = if (code == "") -1 else if (code == "commandPending") s.commandAt
+    val since = if (code == "") -1 else if (explain) start else if (code == "commandPending") s.commandAt
       else if (pending) b.since else if (code == "mod_missing") s.beat + 120000 else s.since
     val automatic = Set("mod_stale","mod_missing","claude_mod_restart","commandPending").contains(code)
     val visible = code != "" and code != "mod_stale" and (not(automatic) or s.now - since >= 300000)
-    { code: code, since: since, visible: visible, timed: visible and automatic and not(timeout) }
+    { code: code, since: since, visible: visible, timed: visible and automatic and not(timeout or explain) }
   }
   type Frame = { phase: str, used: int, localUsed: int, unknowns: int, blocked: int, force: bool, retry: str,
     leased: bool, active: bool, runs: int, inbox: str, localCompact: bool, compact: bool, deliverable: bool, refresh: str,
@@ -701,6 +711,41 @@ module modReload {
       advance(detached,"settleDetached").bg == emptyRefresh,
     }
   })
+  run detachedHoldTest = init.expect({
+    val delayed = via(stopping,["ms60000","originalGone","launch"])
+    val mismatched = via(delayed,["launched","mismatch"])
+    val legacy = delayed.with("bg", { ...delayed.bg, launchSince: -1, since: -1 })
+    val retried = via(stopping,["ms60000","beat","ms60000","beat","preflight","retryStop"])
+    and {
+      mismatched.bg.phase == "mismatch", mismatched.bg.launchSince == delayed.now, physical(mismatched),
+      Set(stopping,delayed,mismatched).forall(original => Set("adopt","rejoin","rebind").forall(e => {
+        val before = via(original,[e,"ms299999","beat"])
+        val due = advance(before,"ms1")
+        val shown = view(due)
+        val clear = advance(due,"settleDetached")
+        and {
+          not(row(before).visible), shown.row == { code: "claude_mod_restart", since: original.now, visible: true, timed: false },
+          shown.refresh == "", physical(due), shown.tracked, not(shown.deliverable),
+          not(row(advance(due,"disable")).visible), view(via(due,["seal","resume","read"])) == shown,
+          via(due,["retryStop","launch","cleanTurn","probeTurn","reserve"]).bg == original.bg,
+          deliverable(clear), row(clear).code != "claude_mod_restart",
+        }
+      })),
+      row(via(retried,["adopt","ms120000","ms60000"])).since == stopping.bg.since,
+      row(via(delayed,["ms60000","launched","adopt","ms120000","ms120000"])).since == delayed.now,
+      row(via(legacy,["adopt","ms299999","ms1"])).since == legacy.bg.at,
+      row(via(stopping,["adopt","ms299999","beat","ms1","originalGone"])).code == "userStep",
+    }
+  })
+  run reusedConnectionTest = init.expect(Set(via(stopping,["newVersion","originalGone"]),
+    via(stopping,["originalGone","newVersion"])).forall(s => {
+    s.bg.phase == "verifying" and s.bg.launches == 0 and not(physical(s)) and Set("adopt","rejoin","rebind").forall(e => {
+      val changed = advance(s,e)
+      val later = via(changed,["ms299999","ms1","beat"])
+      Set(changed,later).forall(t => t.bg == emptyRefresh and not(view(t).tracked) and
+        deliverable(t) and row(t).code != "claude_mod_restart" and advance(t,"launch") == t)
+    })
+  }))
   run visibilityTest = init.expect(not(row(via(initial,["ms299999","beat","ms1"])).visible) and
     Set(armed,checked,via(armed,["resync","locked"])).forall(s => {
     val before = via(s,["ms299999","beat"])
@@ -884,6 +929,8 @@ module modReload {
     .then(take("settleDetached"))
   run adoptReplayTest = init.then(take("managed")).then(take("ms120000")).then(take("beat")).then(take("arm"))
     .then(take("resync")).then(take("synced")).then(take("preflight")).then(take("stop")).then(take("adopt"))
+    .then(take("ms299999")).then(take("beat")).expect(not(state.row.visible))
+    .then(take("ms1")).then(take("read")).expect(state.row.visible and state.refresh == "" and not(state.deliverable))
     .then(take("room")).then(take("submit")).then(take("originalGone")).then(take("room")).then(take("submit"))
   run compactDuringReserveReplayTest = init.then(take("ms20000")).then(take("cleanTurn")).then(take("probeStatus"))
     .then(take("reserve")).then(take("accepted")).then(take("compact")).then(take("invoke")).then(take("cancel"))

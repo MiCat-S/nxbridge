@@ -8,8 +8,8 @@ export class HumanTurns {
 
   bound = [];
   takeBound() { const bound = this.bound; this.bound = []; return bound; }
-  begin(context) {
-    const entry={before:this.latest.get(context),previous:this.input.get(context)};
+  begin(context,scope) {
+    const entry={before:this.latest.get(context),previous:this.input.get(context),scope};
     this.input.set(context,entry);
     return entry;
   }
@@ -32,20 +32,23 @@ export class HumanTurns {
   }
   evidence(context,candidate,turn) {
     const entry=candidate.entry;
+    const scope=entry?.scope;
 
     if(entry && this.input.get(context)===entry && entry.first===turn && turn.turnId && (candidate.origin||candidate.bridge)) {
       this.input.delete(context);
       const localOnly=!candidate.origin||candidate.text!==turn.text;
       this.attestedTurns.set(context,{turnId:turn.turnId,localOnly});
-      if(localOnly)return {};
-      return {human_origin:candidate.origin,human_turn_id:turn.turnId,human_input_at:turn.startedAt};
+      if(localOnly)return {scope};
+      return {scope,human_origin:candidate.origin,human_turn_id:turn.turnId,human_input_at:turn.startedAt};
     }
-    return {};
+    return {scope};
   }
   submit(context, event, result, before, entry, origin) {
     if (result?.drop !== undefined || typeof result?.text !== 'string') return false;
     if (entry) entry.text = result.text;
     const current = this.latest.get(context);
+
+    if(current&&current.index>(before?.index??0)+1)return false;
 
     const candidate = { after: event.turnId ?? before?.turnId, text: result.text, command: event.command?.name,entry,origin,bridge:event.origin?.kind==='bridge' };
     const pending = this.pending.get(context) ?? [];
@@ -60,7 +63,7 @@ export class HumanTurns {
     return false;
   }
   start(context, event, startedAt) {
-    const turn={ turnId: event.turnId, text: event.text ?? '', startedAt };
+    const turn={ turnId: event.turnId, text: event.text ?? '', startedAt, index:(this.latest.get(context)?.index??0)+1 };
     this.latest.set(context,turn);
     const entry=this.input.get(context);
     if(entry && !entry.first)entry.first=turn;
@@ -93,7 +96,7 @@ export class HumanTurns {
     if(candidate.origin&&candidate.entry===this.input.get(context)&&folded.exact===candidate.text&&!this.attested(context,turnId))
       this.attestedTurns.set(context,{turnId,localOnly:true});
     if (candidate.entry) this.bound.push({ entry: candidate.entry, turnId });
-    return true;
+    return {turnId,scope:candidate.entry?.scope};
   }
   clear(context) { this.pending.delete(context); this.latest.delete(context); this.input.delete(context); this.attestedTurns.delete(context); this.bound = []; }
 }

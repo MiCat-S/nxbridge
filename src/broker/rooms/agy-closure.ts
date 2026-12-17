@@ -23,8 +23,10 @@ export function recordClosedAgyGeneration(store:Store,route:ClosedHolder):void{
     if(binding&&binding.epoch===bindingEpoch){
       if(binding.host!=='agy'||binding.sessionId!==sessionId||binding.pid!==process?.pid||
         binding.procStart!==process.startedAt)throw changed();
-      if(!endpoints.some(ep=>ep.active&&ep.epoch!==generation&&ep.bindingEpoch===bindingEpoch))
+      if(!endpoints.some(ep=>ep.active&&ep.epoch!==generation&&ep.bindingEpoch===bindingEpoch)){
         store.bindings.save({...binding,active:false});
+        store.deleteSetting('agyForegroundTurn:'+memberId);
+      }
     }
     if(original?.active)store.deactivate(memberId,generation);
     if(membershipId)store.rooms.recordClosedGeneration(membershipId,memberId,generation,bindingEpoch);

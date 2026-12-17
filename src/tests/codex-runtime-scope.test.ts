@@ -4,7 +4,7 @@ import path from 'node:path';
 import {chmodSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {codexMcpCommandContext, finishStoppedCodexMcp} from '../hosts/codex/codex-restart.js';
-import {assertCodexRuntimeScope, codexHookRestartReadiness, forgetAbsentChildControls, probeCodexChildWork} from '../hosts/codex/codex-runtime-work.js';
+import {assertCodexRuntimeScope, codexHookRestartReadiness, forgetAbsentChildControls, probeCodexChildWork,probeCodexRecycleQueue} from '../hosts/codex/codex-runtime-work.js';
 import {CodexAdapter, type CodexThread} from '../hosts/codex/adapter.js';
 import {observeCodexThreadIdentity} from '../hosts/codex/codex-evidence.js';
 import {assertIdleDuplicateCodexThread,retireIdleCodexDuplicate} from '../hosts/codex/codex-duplicate-retirement.js';
@@ -67,6 +67,27 @@ function native(t:TestContext,values:CodexThread[],loaded=values.map(thread=>thr
 }
 const child=(id:string,parent='root',status='idle'):CodexThread=>({id,cwd:'/project',parentThreadId:parent,status:{type:status}});
 const root:CodexThread={id:'root',cwd:'/project',status:{type:'idle'}};
+
+test('回收只在原订阅核验队列和终端，子代理中途卸载不能当作空闲',async t=>{
+  const rows=[root,child('child')],loaded=rows.map(thread=>thread.id),inspector=native(t,rows,loaded),subscription=native(t,rows);
+  const {home,rpc,runtime,queue,terminals,calls}=subscription;
+  const probe=(id:string,guard=()=>{})=>probeCodexRecycleQueue(inspector.rpc,rpc,id,{
+    home,runtime:{...runtime,sessionId:root.id},guard,
+    childControl:(connection,method,id,beforeSend,timeout)=>connection.request(method,{threadId:id,limit:1},{timeout,beforeSend}),
+  });
+  for(const id of loaded){
+    assert.equal(await probe(id),'idle');
+    queue.set(id,[{}]);assert.equal(await probe(id),'pending');queue.clear();
+    terminals.set(id,[{}]);assert.equal(await probe(id),'pending');terminals.clear();
+  }
+  subscription.replyTerminals({result:{data:[],nextCursor:'more'}});
+  assert.equal(await probe('root'),'unknown');
+  const count=calls.length;
+  loaded.pop();assert.equal(await probe('child'),'changed');
+  await assert.rejects(probe('root',()=>{throw Error('订阅已失效');}),/订阅已失效/);
+  assert.equal(calls.length,count);
+  assert.ok(inspector.calls.every(method=>method==='thread/loaded/list'));
+});
 
 test('刷新巡检在子代理检查前核对唤醒，分页缺失时只接受同线程完整闭合的原生记录',async t=>{
   const file=path.join(temporary(t),'history.jsonl'),turns=[{id:'later',status:'completed'}];
@@ -506,7 +527,8 @@ test('子代理的活动、桥接投递和晚到任务均阻止重启，其他�
   f.store.setSetting('codexWake:'+f.first.id,{scope:'child',anchor:'pending',attempts:1,at:1});await assert.rejects(f.broker.dispatch('codex.restart',{}),{code:'delivery_unsettled'});f.store.setSetting('codexWake:'+f.first.id,null);
   const foreign=f.store.register(registration('codex','other-root',{endpoint:{...f.endpoint,epoch:'foreign'}}));
   await assert.rejects(f.broker.dispatch('codex.restart',{}),{code:'shared_runtime'});f.store.deactivate(foreign.id);
-  (f.codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,guard:()=>void)=>{f.codex.emit('turnStarted',f.second.sessionId,f.endpoint.address);guard();stopped++;};
+  const second=f.store.endpoint(f.second.id)!;
+  (f.codex as any).restart=async(_peer:Peer,_endpoint:Endpoint,guard:()=>void)=>{f.codex.emit('turnStarted',f.second.sessionId,f.endpoint.address,'late',second);guard();stopped++;};
   await assert.rejects(f.broker.dispatch('codex.restart',{}),{code:'subagent_active'});assert.equal(stopped,0);assert.equal(f.store.peer(f.x.id).state,'ready');
 });
 
@@ -547,12 +569,14 @@ test('升级刷新停用未加载子代理，原生结束通知和再次启动�
   f.codex.observe=async(peer,endpoint)=>{observed.push(peer.id);f.codex.emit('register',registration('codex',peer.sessionId!,{kind:'subagent',parentId:peer.parentId??undefined,state:'offline',endpoint}),peer.id);if(peer.id===f.first.id)observedFirst();};
   await f.broker.start();await observedTarget;assert.ok(observed.includes(f.first.id));assert.equal(f.store.endpoint(f.first.id),undefined);assert.ok(f.store.endpoint(f.x.id));
   const adapter=new CodexAdapter(DEFAULT_CONFIG,temporary(t));t.after(()=>adapter.close());
-  adapter.on('state',(sessionId,state,address)=>f.codex.emit('state',sessionId,state,address));
+  adapter.on('state',(...args)=>f.codex.emit('state',...args));
   f.store.register(registration('codex','child',{kind:'subagent',parentId:'x',endpoint:{...f.endpoint,epoch:'child'}}));
-  (adapter as any).notify(f.endpoint.address,{method:'thread/status/changed',params:{threadId:'child',status:{type:'notLoaded'}}});assert.equal(f.store.endpoint(f.first.id),undefined);
+  const child=f.store.endpoint(f.first.id)!;
+  adapter['notify'](f.endpoint.address,{method:'thread/status/changed',params:{threadId:'child',status:{type:'notLoaded'}}},undefined,child);assert.equal(f.store.endpoint(f.first.id),undefined);
   f.store.register(registration('codex','child',{kind:'subagent',parentId:'x',endpoint:{...f.endpoint,epoch:'child'}}));
-  f.store.updatePeer(f.first.id,{state:'paused'});f.codex.emit('turnStarted','child',f.endpoint.address);assert.equal(f.store.peer(f.first.id).state,'busy');
-  (adapter as any).notify(f.endpoint.address,{method:'thread/closed',params:{threadId:'child'}});assert.equal(f.store.endpoint(f.first.id),undefined);
+  const next=f.store.endpoint(f.first.id)!;
+  f.store.updatePeer(f.first.id,{state:'paused'});f.codex.emit('turnStarted','child',f.endpoint.address,'active',next);assert.equal(f.store.peer(f.first.id).state,'busy');
+  adapter['notify'](f.endpoint.address,{method:'thread/closed',params:{threadId:'child'}},undefined,next);assert.equal(f.store.endpoint(f.first.id),undefined);
 });
 
 test('原宿主退出不撤销其他代次或其他地址端点，离线子代理按既有保留策略回收',async t=>{

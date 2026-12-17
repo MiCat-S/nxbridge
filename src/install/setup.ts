@@ -11,7 +11,7 @@ import {delay} from '../shared/time.js';
 import {HOST_METADATA} from '../shared/host-metadata.js';
 import {ensureHome} from '../ipc/home.js';
 import {preflightIpcTokenRepair,repairIpcToken} from './ipc-token-repair.js';
-import {clearBrokerUpgradePending,readBrokerUpgradePending,sameBrokerUpgrade,type BrokerUpgradePending} from '../ipc/broker-upgrade.js';
+import {clearBrokerUpgradePending,pendingBuildSince,readBrokerUpgradePending,sameBrokerUpgrade,type BrokerUpgradePending} from '../ipc/broker-upgrade.js';
 import {clearUpgradeRetry} from '../ipc/broker-upgrade-retry.js';
 import {scheduleBrokerUpgradeResume} from '../ipc/broker-upgrade-trigger.js';
 import {brokerUpdateError} from './broker-update-diagnostics.js';
@@ -581,7 +581,7 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
     if(previous||replacesRuntime||hasPriorLedger&&(repairLegacy||!previousRuntime)){
 
       state.brokerUpgradePending={buildId:candidate.buildId,
-        createdAt:previous?.buildId===candidate.buildId?previous.createdAt:Date.now(),repairLegacy};
+        createdAt:pendingBuildSince(candidate.buildId,previous),repairLegacy};
       atomicJson(statePath,state);
     }else delete state.brokerUpgradePending;
     const upgrading=state.brokerUpgradePending;
@@ -806,7 +806,7 @@ async function setupPlugins(plan:PluginSetupPlanV1,codexInitiallyInstalled:boole
     const update=await installAgyPlugin(agy,home,candidate.directory);
     updates.push(update);
     if(update.mode==='deferred'){
-      state.agySync={buildId:candidate.buildId,since:state.agySync?.since??Date.now(),installed:update.enabled!==undefined};
+      state.agySync={buildId:candidate.buildId,since:pendingBuildSince(candidate.buildId,state.agySync),installed:update.enabled!==undefined};
       notes.push('Gemini 插件目录正在使用，协调器会在目录释放后自动完成更新。');
     }else{
       delete state.agySync;

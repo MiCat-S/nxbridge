@@ -6,19 +6,20 @@ export const STORAGE_SCHEMA_MARKER='schema:storage-20261205';
 export const startupRecoveryFamilies=[
   'hosting','managedRuntimeConflict','managedSessionConflict','managedRecovery','managedAdopted',
   'managedLaunchProof','legacyTakeoverNeedsUser','takeover','takeoverAsserted','takeoverPermission','codexIdentity',
-  'pairLoss','sessionHistory','sessionDeleted','deletedReplacement','implicitPartner','nativeContinuation','continuationRepair',
+  'pairLoss','sessionHistory','sessionDeleted','deletedReplacement','roomDeletion','roomDeletionStage','roomDeletionCustody',
+  'implicitPartner','nativeContinuation','continuationRepair',
 ] as const;
 export const memberMapKeys=['windowRecoveryPending','processRetirements','legacyTakeoverMigration:v2'] as const;
 const peerFamilies=[
-  'nativeFeedback','formerMember','partnerProfileEvidence','takeoverResumed','agyForegroundResume',
+  'nativeFeedback','formerMember','partnerProfileEvidence','takeoverResumed','agyForegroundResume','memberHookBoundary','agyForegroundTurn',
   ...startupRecoveryFamilies,
-  'claudeReplacement','claudeReplacementStage','claudeReplacementRetire','claudeReplacementReceipt',
-  'claudeContextHold','modCompact','modMarkerUntil','modReloadRestart','roomImageExposure','roomImageRejections','roomImageLog',
-  'agyRoomStatus','agyTypedPrompts','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','codexDirect','codexFailedRecovery',
-  'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence','codexIdentityConsent',
-  'codexRecycleAt','codexRecycleCandidate','codexRecycleDeliveredTurn','codexRecycleUserLine','codexTranscript',
+  'claudeReplacement','claudeReplacementStage','claudeReplacementRetire','claudeReplacementReceipt','claudeReplacementCustody','claudeReplacementFailure',
+  'claudeContextHold','claudeContextResume','claudeResumeCustody','claudeCopiedSessions','modCompact','modMarkerUntil','modReloadRestart','modDetached','roomImageExposure','roomImageRejections','roomImageLog',
+  'agyRoomStatus','agyTypedPrompts','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','claudeTurnObservation','codexDirect','codexFailedRecovery',
+  'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence','codexIdentityConsent','codexInput',
+  'codexRecycleAt','codexRecycleCandidate','codexRecycleDeliveredTurn','codexRecycleUserLine','codexRecycleFeedback','codexTranscript',
   'codexWake','codexWakeScan','codexChildScan','codexPatrolProfile','codexHealthProfile','communicationTips','communicationTurn','completionWakeBudget','cooperation','cooperationUnpaired',
-  'daemonContinuity','deliveryOnset','embeddedWake','functionalDelivery','functionalDeliveryScope','healthNoticeAdmission','hookCallFailure','idleNotice',
+  'conditionOnset','conditionWork','daemonContinuity','deliveryOnset','embeddedWake','functionalDelivery','functionalDeliveryScope','healthNoticeAdmission','hookCallFailure','idleNotice',
   'integration','legacyTakeoverReturned','managedLaunchSourceReported','memberRuleDelivery','memberRulesAdoption','modReceiptDiagnostic','modReadDiagnostic','modReload','ownedClaudePolicy','pairChange','pairIssues',
   'partnerProfile','pendingHintTurn','providerRecovery','providerPause','providerPauseProof','providerPauseBypass','providerPauseFailure','groupHealthFacts',
   'questionHumanTurn','recoveryRevision','replyContract','roomFormationActivation','roomReplyCompletion','roomReplyIdle','runtimeIncident',
@@ -30,7 +31,7 @@ const cachedPeerFamilies=['receive','ref:agent','subagentCompletionSeen','agyOpe
 const pairFamilies=['brokerDegraded','daemonWakeConsent','turnHealthIncident','explicitPairChoice','roomCompletionBudget','roomLeftHosts'] as const;
 export const explicitPairChoiceKey=(pairId:string)=>'explicitPairChoice:'+pairId;
 const pairMemberFamilies=['turnHealthDelivery'] as const;
-const messageFamilies=['agyOrigin','claudeApproval','communicationTip:message','syncTip:message','ref:message','pairDelivery','pairEnvelope','roomBatch','roomLegacyDelivery','roomPastDelivery','roomReply'] as const;
+const messageFamilies=['agyOrigin','claudeApproval','communicationTip:message','syncTip:message','ref:message','pairDelivery','pairEnvelope','roomBatch','roomLegacyDelivery','roomPastDelivery','roomReply','deliveryCredit'] as const;
 const legacyMessageAliases=['communicationTip:message','syncTip:message'] as const;
 const agedFamilies=['codexRecovery','roomReplyCall','roomReplyTurn'] as const;
 const hookAttemptsKey='codexHookRestarts',hookArchiveFamily=hookAttemptsKey+'.invalid';
@@ -40,7 +41,7 @@ export const AGY_PROMPT_BATCH_CUTOFF_KEY='agyPromptBatchCutoff';
 const globalKeys=[
   ...memberMapKeys,STORAGE_SCHEMA_MARKER,'codexForegroundWindows',hookAttemptsKey,'lastHook',
   'ownedProcessMigrationComplete','ownedProcessMigrationSnapshot','questionContinuity','turnEndUpgrade:1',
-  AGY_PROMPT_BATCH_CUTOFF_KEY,
+  AGY_PROMPT_BATCH_CUTOFF_KEY,'conditionTime',
 ] as const;
 
 const nullIsAbsent=new Set<string>(globalKeys);

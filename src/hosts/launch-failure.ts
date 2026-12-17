@@ -28,6 +28,12 @@ export const retryableRestartConfigFailure=(code:string|undefined)=>retryableRes
 
 export const launchReadFailureNeedsRecheck=(code:string|undefined)=>code==='invalid_config'||isHistoryUnavailable(code);
 export const deterministicEntryFailure=(code:string|undefined)=>entryFailures.has(code??'');
+
+const correctableLaunchFailures=new Set(['launch_owner_unverified','app_server_start_failed',
+  'launch_proxy_unavailable','bootstrap_required','bootstrap_policy_unsupported','dedicated_mode_unsupported',
+  'workspace_untrusted','trust_required','autonomous_policy_unavailable','recommended_model_unavailable',
+  'claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted']);
+export const pairLaunchRetryable=(code:string|undefined)=>deterministicEntryFailure(code)||correctableLaunchFailures.has(code??'');
 export const claudeBypassPrerequisite=(code:string|undefined)=>!!claudeRootDiagnostic(code)||code==='claude_bypass_consent_required'||code==='claude_bypass_disabled';
 
 export function claudeLaunchFacts(error:unknown){

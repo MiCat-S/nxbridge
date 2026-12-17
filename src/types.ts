@@ -83,7 +83,7 @@ export interface Peer {
   activityAt?: number;
   rootPeerId?: string;
   rootBinding?: {key:string;epoch:string};
-  launchFailure?: {at:number;code?:string;message:string;entry?:import('./shared/launch-entry.js').LaunchEntryIssue;claude?:{
+  launchFailure?: {at:number;code?:string;message:string;unsubmittedPairId?:string;entry?:import('./shared/launch-entry.js').LaunchEntryIssue;claude?:{
     configHome?:string;policySource?:'policy'|'user'|'project'|'local';policyFile?:string;inbound?:Pick<NativeInbound,'policy'|'source'>;
     missing?:'mod'|'permission'|'inbound'|'identity';
     alsoInbound?:true;
@@ -112,6 +112,8 @@ export interface Endpoint {
   procStart: string | null;
   seenAt: number;
   active: boolean;
+
+  deliveryRevision?: string;
   questionSupport?: boolean;
 
   mcpNamespace?: 'nxbridge'|'claude';

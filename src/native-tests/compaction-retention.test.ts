@@ -13,6 +13,7 @@ import {ensureHome,socketDirectory} from '../ipc/home.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import {resolveCli} from '../process/host-command.js';
 import { startNativeTestHost } from '../tests/support/native-launch.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import { FakeAdapter } from '../tests/support/fake-adapter.js';
 import { registration } from '../tests/support/registration.js';
 import { temporaryDirectory } from '../tests/support/temporary.js';
@@ -50,8 +51,8 @@ test('安装版 Codex 本地压缩：真实窗口的最后五条通信直接恢�
   const exe=resolveCli('codex'),endpoint='unix://'+path.join(await socketDirectory(home),'retention.sock');
   const launch={executable:exe,configHome:codexhome,cwd:root,env:{...process.env,CODEX_HOME:codexhome,NXBRIDGE_HOME:home,OPENAI_API_KEY:'local-only',OPENAI_BASE_URL:baseUrl}};
   const {child,record}=await startNativeTestHost(launch,['--dangerously-bypass-hook-trust','app-server','--listen',endpoint],{home,launchId});
-  for(let i=0;i<80&&!client;i++){try{client=await connectAppServer(endpoint,{...DEFAULT_CONFIG,codexHome:codexhome},undefined,home);}catch{await delay(50);}}
-  assert.ok(client);const completed=new Set<string>();let serial=0;
+  client=await waitForAppServer(child,signal=>connectAppServer(endpoint,{...DEFAULT_CONFIG,codexHome:codexhome},undefined,home,{signal}));
+  const completed=new Set<string>();let serial=0;
   client.on('notification',message=>{if(message.method==='turn/completed'){completed.add(message.params.turn.id);serial++;}});
   const wait=async(check:()=>boolean)=>{const end=Date.now()+15000;while(!check()){if(Date.now()>end)throw Error('原生压缩探针等待超时');await delay(20);}};
   const spec=JSON.parse(readFileSync(path.join(PACKAGE_ROOT,'plugins/codex/hooks/hooks.json'),'utf8')).hooks.SessionStart[0].hooks[0];

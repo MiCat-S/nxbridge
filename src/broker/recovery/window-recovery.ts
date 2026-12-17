@@ -10,7 +10,7 @@ import { pairLoss } from '../pairing/pair-loss.js';
 import { managedRecoveryKey, type ManagedIncident } from './managed-recovery.js';
 import { codexRecycleFenced } from './codex-recycle.js';
 import { recordManagedAdoption } from './takeover.js';
-import { hostingRecord, writeHosting } from './session-hosting.js';
+import { hostingRecord, reconcileUserRestart, writeHosting } from './session-hosting.js';
 import {sameDirectory} from '../../shared/files.js';
 import {memberEnabled} from '../member-control.js';
 import path from 'node:path';
@@ -114,6 +114,8 @@ export class WindowRecovery {
       for(const {id} of store.peers()){
         const peer=store.getPeer(id);
         if(!peer||peer.owner!=='user'||!peer.sessionId||!['claude','codex'].includes(peer.host)||!memberEnabled(store,peer))continue;
+
+        if(peer.pauseReason==='restart_incomplete')store.faults.sync('startup_restart:'+id,()=>reconcileUserRestart(store,peer));
         const binding=store.bindings.current(peer.id),endpoint=store.endpoint(peer.id);
         if(!binding?.active||binding.transitioning||!endpoint?.active||endpoint.daemon||endpoint.bindingEpoch!==binding.epoch||endpoint.pendingContext)continue;
         const home=normalizedHome(binding.configHome);
@@ -435,7 +437,7 @@ export class WindowRecovery {
     const [requester,...others]=await this.probe([{...window,generationFormat:route.generationFormat},...holders]);
     if(requester!=='alive'||others.length!==holders.length||others.some(state=>state!=='dead'))return;
     const source=this.currentSource(old),destination=this.currentSource(target),membership=this.store.cooperationFor(original.id);
-    if(!source||!destination||source.state==='paused'||destination.state==='offline'||destination.state==='paused'||membership?.paused||
+    if(!source||!destination||source.state==='paused'&&source.pauseReason!=='restart_incomplete'||destination.state==='offline'||destination.state==='paused'||membership?.paused||
       membership?.kind!==heldBy.membership.kind||this.blockedSource(source)||this.blockedSource(destination)||!verifying(value)||
       this.pending()[current.id]?.nextAt!==value.nextAt||this.store.peersForSession(input.host,input.sessionId).some(peer=>
         peer.id!==source.id&&peer.id!==current.id&&(this.store.activeEndpoints(peer.id).length||this.store.cooperationFor(peer.id))))return;
@@ -562,7 +564,10 @@ export class WindowRecovery {
       return peer;
     };
     if(daemonParent)input={...input,kind:'fork',parentId:daemonParent};
-    const registerCurrent=()=>daemonParent?this.store.transaction(()=>markDaemonParent(this.store.register(input))):this.store.register(input);
+    const registerCurrent=()=>!daemonParent&&destination?.pauseReason!=='restart_incomplete'?this.store.register(input):this.store.transaction(()=>{
+      const peer=markDaemonParent(this.store.register(input));
+      return reconcileUserRestart(this.store,peer,input.state);
+    });
     if(waiting?.heldBy&&waiting.input.sessionId===input.sessionId&&verifying(waiting)&&!membership){
       const peer=registerCurrent();
       const all=this.pending();all[peer.id]={...waiting,input,state:managedUnverified?'choice':'unverified'};this.store.setSetting(stateKey,all);
@@ -616,14 +621,14 @@ export class WindowRecovery {
     }
     const managed=this.managedSources(input.host,input.sessionId,window.configHome,existing);
     if(managed.length){
-      const candidates=managed.map(peer=>this.source(peer)),endpoints=candidates.flatMap(row=>row.endpoints);
+      const candidates=managed.map(peer=>this.source(peer)),recorded=candidates.map(row=>this.recordedHolders(row));
 
-      const holders=endpoints.filter(ep=>ep.pid&&ep.procStart).map(ep=>({pid:ep.pid!,procStart:ep.procStart!,generationFormat:ep.generationFormat}));
-      const states=await this.probe([window,...holders]),native=states.slice(1);
+      const holders=recorded.flatMap(row=>row.holders);
+      const states=await this.probe([{...window,generationFormat:endpoint.generationFormat},...holders]),native=states.slice(1);
       const joined=checkDestination(candidates);if(joined)return joined;
       for(const candidate of candidates)this.checkSource(candidate);
       const blocked=managedUnverified||candidates.some(row=>this.blockedSource(row.peer));
-      const unknown=!native.length||endpoints.some(ep=>ep.active&&(!ep.pid||!ep.procStart))||states.includes('unknown');
+      const unknown=native.length!==holders.length||recorded.some(row=>row.unknown||!row.holders.length)||states.includes('unknown');
       if(candidates.length===1&&!blocked&&!unknown&&states[0]==='alive'&&native.every(state=>state==='dead'))
         return this.adoptManaged(candidates[0]!,input,existing,markDaemonParent);
       const peer=registerCurrent();
@@ -657,9 +662,11 @@ export class WindowRecovery {
     if(prior&&prior.input.sessionId===input.sessionId&&prior.nextAt>Date.now())return registerCurrent();
     const sources=related.map(binding=>this.source(this.store.peer(binding.peerId))),losses=sources.map(source=>pairLoss(this.store,source.peer)?.id);
     const holders=related.length===1&&!related[0]!.active?this.recordedHolders(sources[0]!):undefined;
-    const states=await this.probe([window,...(holders?.holders??related)]);
+    const targets=[{...window,generationFormat:endpoint.generationFormat},...(holders?.holders??related)];
+    const states=await this.probe(targets);
     const joined=checkDestination(sources);if(joined)return joined;
-    if(related.length===1&&states[0]==='alive'&&states.length>1&&states.slice(1).every(state=>state==='dead')&&!holders?.unknown){
+    const unknown=holders?.unknown||states.length!==targets.length||states.includes('unknown');
+    if(related.length===1&&!unknown&&states[0]==='alive'&&states.length>1&&states.slice(1).every(state=>state==='dead')){
       const old=related[0]!;
       return this.adoptOrWait(input,()=>{
         const current=this.checkSource(sources[0]!);
@@ -678,7 +685,7 @@ export class WindowRecovery {
       });
     }
     const peer=registerCurrent();
-    this.remember(peer,input,related.length===1&&(holders?.unknown||states.includes('unknown'))?'unverified':'choice',false,sources.length===1?sources[0]:undefined);
+    this.remember(peer,input,related.length===1&&unknown?'unverified':'choice',false,sources.length===1?sources[0]:undefined);
     return peer;
   }
   private rejoinedContext(peer:Peer,old:SessionBinding|undefined):void{

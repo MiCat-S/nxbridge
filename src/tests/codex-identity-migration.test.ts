@@ -2,7 +2,7 @@ import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {modelTraces} from './support/model-traces.js';
-import {CodexIdentities,type IdentityProbe} from '../broker/lifecycle/codex-identity.js';
+import {CodexIdentities,identityHold,type IdentityProbe} from '../broker/lifecycle/codex-identity.js';
 import {saveRoomBatch} from '../broker/rooms/batch-receipt.js';
 import {codexWakeScope,directMemberScope} from '../shared/codex-delivery-scope.js';
 import type {CodexDeliveryGate} from '../broker/delivery/codex-delivery-gate.js';
@@ -360,6 +360,7 @@ test('身份迁移只按原调用的回执和后续采样结算直投预约 '+mo
     if(notice)assert.equal(health.noticeState(member.id,peer.id,id),'submitted');
   }else{
     assert.deepEqual(store.setting(key),original);
+    assert.equal(issue()!.retrying,undefined);
     assert.match(issue()!.human_message,/继续工作的请求/);assert.match(issue()!.model_message,/continuation/);
     if(mode==='尚未续跑'){
       assert.match(issue()!.human_message,/接着处理/);assert.doesNotMatch(issue()!.human_message,/accept-unconfirmed/);
@@ -483,12 +484,25 @@ for(const mode of ['remote','user','unproven','shared'] as const)test('身份冲
     saveManagedRuntime(home,{id:randomUUID(),peerId:f.x.id,owner:managedMarker(home),kind:'owned',state:'ready',endpoint:endpoint.address,pid:process.pid,procStart:(await processIdentity(process.pid)).startedAt,createdAt:Date.now()});
     f.store.register(registration('codex','other',{endpoint:{...endpoint,epoch:'other'}}));
   }
-  f.codex.connect=async()=>{throw new BridgeError('codex_identity_conflict','旧 originator 不可改写');};
+  let handshakes=0;
+  f.codex.connect=async()=>{handshakes++;throw new BridgeError('codex_identity_conflict','旧 originator 不可改写');};
   (f.codex as any).restart=async()=>assert.fail('不能停止非独占已证明归属的宿主');
   const message=f.store.accept(pair,f.c,'保留直到安全重载','hold');await f.broker.pump();
   assert.equal(f.store.message(message.id).state,'accepted');assert.equal(f.store.message(message.id).attempts,0);assert.equal(f.codex.injected.length,0);assert.equal(f.codex.woken.length,0);
   const status=await f.broker.dispatch('status',{actor:{host:'claude',sessionId:'c',callId:'status'},model_view:true}) as any;
-  assert.ok(status.integrationIssues.some((issue:any)=>issue.code==='codex_identity_conflict'&&issue.message.includes('投递已暂停')));
+  const held=identityHold(f.store,f.store.peer(f.x.id))!;
+  assert.equal(held.code,'codex_identity_conflict');assert.match(held.message,/^投递已暂停：.+/);
+  const issue=status.integrationIssues.find((row:any)=>row.code==='codex_identity_conflict'&&row.peerId===f.x.id);
+  assert.equal(issue.retrying,true);assert.equal(issue.message,undefined);
+  assert.equal(status.problems.some((row:any)=>row.code===issue.code),false);
+
+  const before=handshakes;
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  await f.broker['checkCodexIdentities']();assert.equal(handshakes,before);
+  t.mock.timers.tick(30000);await f.broker['checkCodexIdentities']();
+  assert.equal(handshakes,before+1);
+  assert.equal(identityHold(f.store,f.store.peer(f.x.id))?.since,held.since);
+  assert.equal(f.store.message(message.id).attempts,0);assert.equal(f.codex.injected.length+f.codex.woken.length,0);
 });
 
 test('真实 WebSocket 远程端点固定旧 originator 时只握手，不发业务 RPC，模型状态明确暂停原因',async t=>{
@@ -504,11 +518,18 @@ test('真实 WebSocket 远程端点固定旧 originator 时只握手，不发业
   store.updatePeer(x.id,{owner:'nxbridge'});await broker.pump();
   assert.equal(store.message(message.id).state,'accepted');assert.equal(store.message(message.id).attempts,0);
   assert.deepEqual(methods,['initialize','initialized','initialize']);
-  const result=await broker.dispatch('status',{actor:{host:'claude',sessionId:c.sessionId,callId:'status'},model_view:true}) as any;
-  assert.ok(result.integrationIssues.some((issue:any)=>issue.code==='codex_identity_conflict'&&issue.message.includes('投递已暂停')));
+  const status=async()=>await broker.dispatch('status',{actor:{host:'claude',sessionId:c.sessionId,callId:'status'},model_view:true}) as any;
+  const result=await status(),code='codex_identity_conflict';
+  const issue=result.integrationIssues.find((row:any)=>row.code===code&&row.peerId===x.id);
+  assert.equal(issue.retrying,true);assert.equal(issue.message,undefined);
+  assert.equal(result.problems.some((row:any)=>row.code===code),false);
   const views=()=>[formatGlobalStatus(broker.status()),formatStatus(broker.status({host:'claude',sessionId:c.sessionId!,callId:'status'}))];
   for(const view of views())assert.doesNotMatch(view,/投递已暂停|还没确认 Codex/);
-  const later=Date.now()+300001;
+  const later=issue.since+300000;
   t.mock.method(Date,'now',()=>later);
   for(const view of views())assert.equal(view.match(/还没确认 Codex/g)?.length,1,view);
+  const problems=(await status()).problems.filter((row:any)=>row.code===code&&row.member_id===x.id);
+  assert.equal(problems.length,1);assert.equal(problems[0].owner,'auto');
+  assert.match(problems[0].en,/Codex session not verified.*Messages held until automatic verification succeeds/);
+  assert.deepEqual(methods,['initialize','initialized','initialize']);
 });

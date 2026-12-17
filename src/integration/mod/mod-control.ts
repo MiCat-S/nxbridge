@@ -49,6 +49,8 @@ export async function mod(input:any,execution?:ModExecution):Promise<unknown>{
   }
 }
 async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
+  if(input.operation==='native-user-status'&&(input.feedback_id||input.feedback_check)&&(input.agentId||input.via))
+    throw new BridgeError('subagent_denied','原生反馈只接受当前主窗口领取。');
   const stop=input.operation==='turn-stop-check'?claudeTurnStopSchema.parse({turn_id:input.turn_id,stop_hook_active:input.stop_hook_active,stats:input.stats,background:input.background,deadline_at:input.deadline_at}):undefined;
   const heartbeat=input.operation==='status'&&input.heartbeat===true&&input.model_view!==true;
   if(stop&&!stop.stop_hook_active&&(stop.deadline_at===undefined||stop.deadline_at<=Date.now()))return{};
@@ -167,7 +169,10 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(binding)registration.expectedBinding=binding;
   if(input.operation==='context-start'&&input.recovery_boundary!==undefined)registration.expectedContextRecovery=modContextRecoverySchema.parse(input.recovery_boundary);
   if(['reset','switch','fork','unknown'].includes(input.contextReason))registration.contextReason=input.contextReason;
-  const registered=await request<{binding?:Actor['binding'];owner?:'user'|'nxbridge';turnFloor?:number;compactProtocol?:1}>('register',{...registration,mod_operation:input.operation,
+  const latches=input.latchProtocol===1;
+  const expectedTurnScope=latches&&['state','prompt'].includes(input.operation)?z.string().min(1).optional().parse(input.turnScope):undefined;
+  const registered=await request<{binding?:Actor['binding'];owner?:'user'|'nxbridge';turnFloor?:number;turnScope?:string;compactProtocol?:1}>('register',{...registration,mod_operation:input.operation,
+    ...(latches?{latchProtocol:1,expectedTurnScope}:{}),
     ...(registration.contextStart&&!input.agentId&&!input.via&&input.context_recovery_credential?{contextRecoveryCredential:input.context_recovery_credential}:{}),
     ...(input.mod_diagnostics?{mod_diagnostics:input.mod_diagnostics}:{}),...(input.mod_read_diagnostics?{mod_read_diagnostics:input.mod_read_diagnostics}:{}),...(input.question_diagnostics?{question_diagnostics:input.question_diagnostics}:{})});
 
@@ -180,7 +185,11 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     for(const agent of chain)await request('register',{...registration,sessionId:identity.record.sessionId+'#'+agent.id,kind:'subagent',parentId:agent.parentId?identity.record.sessionId+'#'+agent.parentId:identity.record.sessionId});
     actor.sessionId=identity.record.sessionId+'#'+input.via;actor.via=input.via;
   }
-  const execute=async()=>{switch(input.operation){
+
+  const turnScope=latches&&input.turnSeq!==undefined?registered.turnScope:undefined;
+  const execute=async()=>{
+    if(expectedTurnScope!==undefined&&expectedTurnScope!==turnScope)return{stale:true};
+    switch(input.operation){
     case'question-create':case'question-user':case'question-get':case'question-answer':case'question-answer_user':case'question-cancel':case'question-cancel_turn':case'question-origin':case'question-wait':{
       const operation=input.operation.slice('question-'.length) as 'create'|'user'|'get'|'answer'|'answer_user'|'cancel'|'cancel_turn'|'origin'|'wait';
       const params={actor,...(input.form_lease?{form_lease:input.form_lease}:{}),...(operation==='create'||operation==='user'?{questions:input.questions,request_id:input.request_id,turn_id:input.turn_id,tool_use_id:input.tool_use_id,task_message_id:input.task_message_id,task_message_ids:input.task_message_ids}:operation==='origin'?{message_id:input.message_id,message_ids:input.message_ids}:operation==='cancel_turn'?{turn_id:input.turn_id}:operation==='answer'||operation==='answer_user'?{input:input.input,tool_form:input.tool_form}:{request_id:input.request_id})};
@@ -209,7 +218,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'image-capture':return request('image.capture',{actor:{...actor,turnId:input.turn_id??actor.turnId},credential:input.read_credential,input:input.input??input},{mutation:true});
     case'native-user-status':case'native-user-claim':case'native-user-answer':case'native-user-release':{
       const operation=input.operation.slice('native-user-'.length);
-      return request('native-user.'+operation,{actor,source:'mod',credential:input.read_credential,...(operation==='status'?{feedback_id:input.feedback_id}:{request_id:input.request_id}),
+      return request('native-user.'+operation,{actor,source:'mod',credential:input.read_credential,...(operation==='status'?{feedback_id:input.feedback_id,feedback_check:input.feedback_check}:{request_id:input.request_id}),
         ...(['answer','release'].includes(operation)?{lease:input.lease}:{}),...(operation==='release'&&input.reason?{reason:input.reason}:{}),
         ...(operation==='answer'?{action:input.action,content:input.content,annotations:input.annotations}:{})},{mutation:operation!=='status'||!!input.feedback_id});
     }
@@ -236,11 +245,12 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'status-human':return{text:formatStatus(await request('status',{actor}))};
     case'observe':return request('observe',{actor,message_id:input.message_id,message_ids:input.message_ids,room_receipt:input.room_receipt,
       credential:input.read_credential,turn_id:input.turn_id,item_id:input.item_id,receipt_token:input.receipt_token,state:input.state,admission:input.admission},{mutation:true});
-    case'state':return request('peer.state',{actor,state:input.state,turnSeq:input.turnSeq,turnFloor:nativeHealth?.turnFloor,model:input.model,effort:input.effort});
+    case'state':return request('peer.state',{actor,state:input.state,turnSeq:input.turnSeq,turnFloor:nativeHealth?.turnFloor,
+      ...(turnScope&&expectedTurnScope?{turnScope}:{}),waitRevision:nativeHealth?.waitRevision,model:input.model,effort:input.effort});
     case'prompt':{
       const {human_origin,human_turn_id,human_input_at}=input;
       const human=human_origin!==undefined||human_turn_id!==undefined||human_input_at!==undefined?claudeHumanPromptSchema.parse({human_origin,human_turn_id,human_input_at}):{};
-      return request('peer.prompt',{actor,...human,turnSeq:input.turnSeq,turnFloor:nativeHealth?.turnFloor,composer_credential:input.composer_credential},{mutation:true});
+      return request('peer.prompt',{actor,...human,turnSeq:input.turnSeq,turnFloor:nativeHealth?.turnFloor,...(turnScope?{turnScope}:{}),composer_credential:input.composer_credential},{mutation:true});
     }
     case'turn-stop-check':return request('peer.turn.stop',{actor,...stop},{mutation:true,timeout:1500,start:false});
     case'turn-completed':{
@@ -276,7 +286,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   }catch{                        }
   const response=modResponse(input,value,{sessionId:identity.record.sessionId,binding:registered.binding});
   if(!response||typeof response!=='object')return response;
-  const turnFloor='context'in response?registered.turnFloor:undefined;
-  return readTransport||turnFloor!==undefined?{...response,...(readTransport?{readTransport}:{}),...(turnFloor!==undefined?{turnFloor}:{})}:response;
+  const turnFloor='context'in response?registered.turnFloor:undefined,scope=latches&&'context'in response?registered.turnScope:undefined;
+  return readTransport||turnFloor!==undefined||scope?{...response,...(readTransport?{readTransport}:{}),...(turnFloor!==undefined?{turnFloor}:{}),...(scope?{turnScope:scope}:{})}:response;
 }
 

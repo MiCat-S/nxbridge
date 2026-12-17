@@ -4,6 +4,14 @@ import {atomicJson,readJson} from '../shared/files.js';
 import {BridgeError} from '../shared/errors.js';
 
 export interface BrokerUpgradePending {buildId:string;createdAt:number;repairLegacy?:boolean}
+
+export function pendingBuildSince(buildId:string,previous?:BrokerUpgradePending|{buildId:string;since:number}):number{
+  if(previous?.buildId===buildId){
+    const since='createdAt'in previous?previous.createdAt:previous.since;
+    if(Number.isSafeInteger(since)&&since>=0&&since<Number.MAX_SAFE_INTEGER)return since;
+  }
+  return Date.now();
+}
 export function sameBrokerUpgrade(a:BrokerUpgradePending,b:BrokerUpgradePending|undefined):boolean{
   return a.buildId===b?.buildId&&a.createdAt===b.createdAt&&a.repairLegacy===b.repairLegacy;
 }

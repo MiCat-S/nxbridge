@@ -36,7 +36,10 @@ test('房间协作时钟与 Quint 一致 '+scenario,t=>{
       case'retry':assert.ok(send(c,x).reused);break;
       case'sent':send(x,c);break;
       case'membership':store.rooms.leave(room.id,x.id);store.rooms.join(room.id,x.id);coop.changed(x);break;
-      case'session':store.updatePeer(x.id,{sessionId:'下一会话'});break;
+      case'session':
+
+        assert.equal(store.updatePeer(x.id,{sessionId:'下一会话'}).state,'ready');
+        store.updatePeer(x.id,{state:'busy'});break;
       case'compact':case'duplicateCompact':coop.compacted(x,'原生压缩');break;
       case'usageBelow':case'usage400':case'usage600':case'usage850':
         coop.usage(x,{at:Date.now(),tokens:event==='usageBelow'?200000:Number(event.slice(5))*1000});break;

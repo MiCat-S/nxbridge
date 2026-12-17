@@ -20,6 +20,28 @@ import {CodexNativeRpc} from '../hosts/codex/codex-native-rpc.js';
 const runtimeIdentity=await processIdentity(process.pid);
 function fixture(...args:Parameters<typeof baseFixture>){const value=baseFixture(...args);for(const endpoint of value.store.endpoints(value.x.id))value.store.saveEndpoint({...endpoint,procStart:runtimeIdentity.startedAt});return value;}
 
+for(const loss of ['停用','换组'] as const)test('回收查队列期间'+loss+'时保留资格失效的原因',async t=>{
+  const home=temporary(t),store=new Store(':memory:'),adapter=new CodexAdapter(DEFAULT_CONFIG,home);
+  const {id}=store.register(registration('codex','root'));
+  const peer=store.updatePeer(id,{owner:'nxbridge'}),endpoint=store.endpoint(id)!;
+  const route={peer,endpoint},calls:string[]=[];
+  let membershipId='first';
+  adapter.bindOwnedRoutes(()=>route,()=>peer.sessionId!,()=>({id:'room',membershipId}));
+  const rpc=new RpcClient(request=>{
+    calls.push(request.method!);
+    if(loss==='停用')adapter.setEnabled(peer,endpoint,false);
+    else membershipId='second';
+    queueMicrotask(()=>rpc.receive({id:request.id,result:{data:[]}}));
+  },()=>{});
+  t.after(()=>{adapter.close();rpc.close();store.close();});
+  const internal=adapter as any;
+  internal.clients.set(endpoint.address,rpc);
+  internal.ownedRoutes.subscribed(route,rpc);
+  const queue=internal.recycleQueueProbe(route);
+  await assert.rejects(queue.probeWork(rpc,'root',{sessionId:'root'},()=>{}),{code:loss==='停用'?'member_disabled':'session_changed'});
+  assert.deepEqual(calls,['thread/queue/list']);
+});
+
 for(const loaded of [false,true])test('维护只读调度不借用已暂停的投递权限：'+loaded,async t=>{
   const home=temporary(t),store=new Store(':memory:'),adapter=new CodexAdapter(DEFAULT_CONFIG,home),calls:string[]=[];
   const registered=store.register(registration('codex','maintenance-paused'));store.updatePeer(registered.id,{owner:'nxbridge'});

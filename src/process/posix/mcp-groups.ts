@@ -111,9 +111,9 @@ export async function captureMcpGroups(native:ProcessIdentity,roots:readonly Pro
     return current;
   });
 }
-export async function recheckMcpGroups(proofs:readonly McpGroupProof[]):Promise<McpGroupProof[]>{
+export async function recheckMcpGroups(proofs:readonly McpGroupProof[],snapshot=groupSnapshot):Promise<McpGroupProof[]>{
   if(!proofs.length)return[];
-  return captureMcpGroups(proofs[0]!.native,proofs.map(proof=>proof.root),proofs);
+  return captureMcpGroups(proofs[0]!.native,proofs.map(proof=>proof.root),proofs,snapshot);
 }
 function surviving(proof:McpGroupProof,current:readonly ProcessIdentity[]):McpCleanupReceipt['survivors']{
   const captured=new Set(proof.members.map(key));

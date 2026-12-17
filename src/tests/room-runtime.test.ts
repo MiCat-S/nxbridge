@@ -574,7 +574,8 @@ for(const {label,address,owner,third} of [
   assert.ok(messages.every(({id})=>f.delivery(id).attempts===0));
 
   const pump=t.mock.method(f.broker,'pump',async()=>runtime.poll());
-  const ready=()=>f.codex.emit('state',f.x.sessionId,'ready',address);
+  const sender=f.endpoint(f.x.id);
+  const ready=()=>f.codex.emit('state',f.x.sessionId,'ready',address,sender);
 
   ready();ready();await Promise.resolve();await settle(runtime);
   assert.equal(pump.mock.callCount(),1);
@@ -1099,9 +1100,44 @@ test('Claude 回执地址冲突发生在领取前，只向本次发件人说明�
   assert.ok(own.message.includes(message.id));assert.match(own.message,/\/isolated\/test.sock/);
   assert.ok(!own.message.includes(other.id));assert.equal(own.wake,false);
   assert.equal(notice(f.y),undefined);
+  const [publicView]=f.broker['runtimeHealth'].incidentViews([f.c.id]);
+  assert.equal(publicView?.code,'reply_socket_conflict');
+  assert.ok(!JSON.stringify(publicView).includes(message.id));assert.doesNotMatch(JSON.stringify(publicView),/isolated/);
   const copy=f.delivery(message.id,f.c);assert.equal(copy.attempts,0);
   f.store.rooms.transition(copy,'contextObserved');health.refreshRoomNotices();
   assert.equal(notice(f.x),undefined);
+});
+
+test('Claude 房间原生回执先到时，迟到的超时不能复活投递故障或推迟下一份原文',async t=>{
+  const f=setup(t),message=f.send(f.x,'先到的回执',f.c),ep=f.endpoint(f.c.id);
+  f.broker.incidents.failed(f.c,ep,new DeliveryError('timeout','先前故障'));
+  f.claude.deliver=async(_peer,_endpoint,wire:DeliveryMessage)=>{
+    if(await wire.beforeSubmit!()){
+      const receipt=roomInboxReceipt(wire.roomHeader!)!;
+      f.runtime.observed(f.c,{...receipt,turnId:'本轮',itemId:'原文'},{sessionId:f.c.sessionId!,epoch:ep.epoch});
+    }
+    throw new DeliveryError('timeout','传输迟到',true);
+  };
+  f.runtime.poll({only:f.c.id});await settle(f.runtime);
+  assert.equal(f.delivery(message.id,f.c).state,'contextObserved');
+  assert.equal(f.broker.incidents.current(f.c,ep)?.state,'recovering');
+  assert.equal(f.store.setting('roomDeliveryStatus:'+f.c.id),undefined);
+});
+
+test('离线恢复任务失败时不能给刚登记的房间线路设置故障和重试时间',async t=>{
+  let recoveries=0;
+  const f=setup(t,{recover:async()=>{
+    recoveries++;
+    f.store.saveEndpoint(ep);
+    throw new DeliveryError('timeout','离线期间的恢复请求失败');
+  }});
+  const ep=f.endpoint(f.c.id);
+  f.store.updatePeer(f.c.id,{owner:'nxbridge',state:'offline'});f.store.deactivate(f.c.id);
+  f.send(f.x,'离线恢复',f.c);
+  f.runtime.poll({only:f.c.id});await settle(f.runtime);
+  assert.equal(recoveries,1);
+  assert.equal(f.store.setting('roomDeliveryStatus:'+f.c.id),undefined);
+  assert.equal(f.store.setting('runtimeIncident:'+f.c.id),undefined);
 });
 
 test('Claude 写前整批领取冲突只重算一次，已领取且写入未确认时不重送',async t=>{

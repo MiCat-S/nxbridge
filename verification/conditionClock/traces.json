@@ -1,0 +1,2241 @@
+{
+  "specHash": "99140a74b32acef6a03928251afd77af728bd6262bbf19263819560da4362bdf",
+  "runs": {
+    "boundary": [
+      {
+        "event": "network",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "amount": 5,
+          "minutes": 5,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "gap",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "progress",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "native",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777900000,
+          "startup": -1,
+          "stored": 777900000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777900000,
+          "startup": -1,
+          "stored": 777900000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "amount": 5,
+          "minutes": 5,
+          "peer": -1,
+          "since": 777900000,
+          "startup": -1,
+          "stored": 777900000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "clear",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "native",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 778200000,
+          "startup": -1,
+          "stored": 778200000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "native",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 778200000,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      }
+    ],
+    "change": [
+      {
+        "event": "network",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "native",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "amount": 6,
+          "minutes": 6,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "capture",
+        "state": {
+          "amount": 6,
+          "minutes": 6,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "progress",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777900000,
+          "startup": -1,
+          "stored": 777900000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "callback",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777900000,
+          "startup": -1,
+          "stored": 777900000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "capture",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777900000,
+          "startup": -1,
+          "stored": 777900000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "session",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "callback",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777900000,
+          "startup": -1,
+          "stored": 777900000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "amount": 1,
+          "minutes": 60,
+          "peer": -1,
+          "since": 777900000,
+          "startup": -1,
+          "stored": 777900000,
+          "sync": -1,
+          "unit": "hour",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "binding",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 781500000,
+          "startup": -1,
+          "stored": 781500000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "amount": 5,
+          "minutes": 5,
+          "peer": -1,
+          "since": 781500000,
+          "startup": -1,
+          "stored": 781500000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "endpoint",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      }
+    ],
+    "global": [
+      {
+        "event": "plugin",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "service",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": 777600000
+        }
+      },
+      {
+        "event": "sync",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": 777600000,
+          "unit": "",
+          "upgrade": 777600000
+        }
+      },
+      {
+        "event": "startup",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": 777600000,
+          "stored": 777600000,
+          "sync": 777600000,
+          "unit": "",
+          "upgrade": 777600000
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": 777600000,
+          "stored": 777600000,
+          "sync": 777600000,
+          "unit": "",
+          "upgrade": 777600000
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": 777600000,
+          "unit": "",
+          "upgrade": 777600000
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": 777600000,
+          "unit": "",
+          "upgrade": 777600000
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": 777600000,
+          "unit": "",
+          "upgrade": 777600000
+        }
+      },
+      {
+        "event": "progress",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": 777600000,
+          "unit": "",
+          "upgrade": 777600000
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "amount": 5,
+          "minutes": 5,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": 777600000,
+          "unit": "minute",
+          "upgrade": 777600000
+        }
+      },
+      {
+        "event": "capture",
+        "state": {
+          "amount": 5,
+          "minutes": 5,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": 777600000,
+          "unit": "minute",
+          "upgrade": 777600000
+        }
+      },
+      {
+        "event": "endSync",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": 777600000
+        }
+      },
+      {
+        "event": "callback",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": 777600000
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": 777600000
+        }
+      }
+    ],
+    "hold": [
+      {
+        "event": "hold",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "amount": 6,
+          "minutes": 6,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "gap",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "drain",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "fresh",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      }
+    ],
+    "integration": [
+      {
+        "event": "integration",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "cause",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777660000,
+          "startup": -1,
+          "stored": 777660000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777660000,
+          "startup": -1,
+          "stored": 777660000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777660000,
+          "startup": -1,
+          "stored": 777660000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "amount": 5,
+          "minutes": 5,
+          "peer": -1,
+          "since": 777660000,
+          "startup": -1,
+          "stored": 777660000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 781560000,
+          "startup": -1,
+          "stored": 781560000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      }
+    ],
+    "isolation": [
+      {
+        "event": "retry",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "peer",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": 777660000,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "service",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": 777660000,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": 777660000,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "sync",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": 777660000,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": 777720000,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "startup",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": 777660000,
+          "since": 777600000,
+          "startup": 777720000,
+          "stored": 777600000,
+          "sync": 777720000,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "amount": 7,
+          "minutes": 7,
+          "peer": 777660000,
+          "since": 777600000,
+          "startup": 777720000,
+          "stored": 777600000,
+          "sync": 777720000,
+          "unit": "minute",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "capture",
+        "state": {
+          "amount": 7,
+          "minutes": 7,
+          "peer": 777660000,
+          "since": 777600000,
+          "startup": 777720000,
+          "stored": 777600000,
+          "sync": 777720000,
+          "unit": "minute",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "amount": 7,
+          "minutes": 7,
+          "peer": 777660000,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": 777720000,
+          "unit": "minute",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "callback",
+        "state": {
+          "amount": 7,
+          "minutes": 7,
+          "peer": 777660000,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": 777720000,
+          "unit": "minute",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": 777660000,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": 777720000,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": 777660000,
+          "since": 778020000,
+          "startup": -1,
+          "stored": 778020000,
+          "sync": 777720000,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": 777660000,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": 777720000,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": 777660000,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": 777720000,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": 777660000,
+          "since": 778020000,
+          "startup": -1,
+          "stored": 778020000,
+          "sync": 777720000,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "endUpgrade",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": 777660000,
+          "since": 778020000,
+          "startup": -1,
+          "stored": 778020000,
+          "sync": 777720000,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "dropPeer",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 778020000,
+          "startup": -1,
+          "stored": 778020000,
+          "sync": 777720000,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "endSync",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 778020000,
+          "startup": -1,
+          "stored": 778020000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "reboot",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 778020000,
+          "startup": -1,
+          "stored": 778020000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      }
+    ],
+    "milliseconds": [
+      {
+        "event": "tool",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "almostHour",
+        "state": {
+          "amount": 59,
+          "minutes": 59,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "amount": 1,
+          "minutes": 60,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "hour",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "clear",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 781200000,
+          "startup": -1,
+          "stored": 781200000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "almostDay",
+        "state": {
+          "amount": 23,
+          "minutes": 1439,
+          "peer": -1,
+          "since": 781200000,
+          "startup": -1,
+          "stored": 781200000,
+          "sync": -1,
+          "unit": "hour",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "amount": 24,
+          "minutes": 1440,
+          "peer": -1,
+          "since": 781200000,
+          "startup": -1,
+          "stored": 781200000,
+          "sync": -1,
+          "unit": "hour",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "clear",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 867600000,
+          "startup": -1,
+          "stored": 867600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "almostTwoDays",
+        "state": {
+          "amount": 47,
+          "minutes": 2879,
+          "peer": -1,
+          "since": 867600000,
+          "startup": -1,
+          "stored": 867600000,
+          "sync": -1,
+          "unit": "hour",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "amount": 2,
+          "minutes": 2880,
+          "peer": -1,
+          "since": 867600000,
+          "startup": -1,
+          "stored": 867600000,
+          "sync": -1,
+          "unit": "day",
+          "upgrade": -1
+        }
+      }
+    ],
+    "onset": [
+      {
+        "event": "retry",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "peek",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "day",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "doctor",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 864000000,
+          "startup": -1,
+          "stored": 864000000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 864000000,
+          "startup": -1,
+          "stored": 864000000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "message",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 864000000,
+          "startup": -1,
+          "stored": 864000000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 864000000,
+          "startup": -1,
+          "stored": 864000000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "modRead",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 864000000,
+          "startup": -1,
+          "stored": 864000000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "amount": 5,
+          "minutes": 5,
+          "peer": -1,
+          "since": 864000000,
+          "startup": -1,
+          "stored": 864000000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "gap",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": 864000000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": 864000000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "fresh",
+        "state": {
+          "amount": 5,
+          "minutes": 5,
+          "peer": -1,
+          "since": 864000000,
+          "startup": -1,
+          "stored": 864000000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "progress",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 864300000,
+          "startup": -1,
+          "stored": 864300000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "amount": 5,
+          "minutes": 5,
+          "peer": -1,
+          "since": 864300000,
+          "startup": -1,
+          "stored": 864300000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "nextTurn",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 864600000,
+          "startup": -1,
+          "stored": 864600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      }
+    ],
+    "rollback": [
+      {
+        "event": "tool",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "native",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "wallOnly",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "monoOnly",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "monoOnly",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "catchUp",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "wallOnly",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "amount": 5,
+          "minutes": 5,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      }
+    ],
+    "serviceEvidence": [
+      {
+        "event": "upgrade",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "peek",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "service",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777660000,
+          "startup": -1,
+          "stored": 777660000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "gap",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": 777660000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "capture",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": 777660000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": 777660000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "service",
+        "state": {
+          "amount": 5,
+          "minutes": 5,
+          "peer": -1,
+          "since": 777660000,
+          "startup": -1,
+          "stored": 777660000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "callback",
+        "state": {
+          "amount": 5,
+          "minutes": 5,
+          "peer": -1,
+          "since": 777660000,
+          "startup": -1,
+          "stored": 777660000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": 777660000
+        }
+      },
+      {
+        "event": "endUpgrade",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      }
+    ],
+    "silence": [
+      {
+        "event": "silent",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "amount": 10,
+          "minutes": 10,
+          "peer": -1,
+          "since": 777600000,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "gap",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": 777600000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "progress",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "fresh",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 778200000,
+          "startup": -1,
+          "stored": 778200000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      }
+    ],
+    "upgrade": [
+      {
+        "event": "wait",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "legacyUnknown",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "fillTurn",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "gap",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "fresh",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "amount": 6,
+          "minutes": 6,
+          "peer": -1,
+          "since": 777540000,
+          "startup": -1,
+          "stored": 777540000,
+          "sync": -1,
+          "unit": "minute",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "cause",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777900000,
+          "startup": -1,
+          "stored": 777900000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "again",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": 777900000,
+          "startup": -1,
+          "stored": 777900000,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      },
+      {
+        "event": "drain",
+        "state": {
+          "amount": 0,
+          "minutes": -1,
+          "peer": -1,
+          "since": -1,
+          "startup": -1,
+          "stored": -1,
+          "sync": -1,
+          "unit": "",
+          "upgrade": -1
+        }
+      }
+    ]
+  }
+}

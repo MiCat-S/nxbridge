@@ -168,7 +168,10 @@ test('共享 daemon 仅向显式授权且已加载空闲的原线程注入续跑
   f.store.updatePeer(peer.id,{state:'ready'});f.store.saveEndpoint(endpoint);
   thread={...thread,status:{type:'active',activeFlags:['waitingOnApproval']}};
   assert.equal(await client.wakeReady(peer,endpoint),false);assert.equal(f.store.peer(peer.id).state,'needsHuman');
-  const guidance=daemonDelivery(f.store.peer(peer.id),endpoint,0);assert.equal(guidance.delivery_wait?.state,'needs_human');assert.match(guidance.delivery_wait!.message,/会话 wake.*不会自动批准.*codex resume wake/);
+  const wait=daemonDelivery(f.store.peer(peer.id),endpoint,0).delivery_wait!;
+  assert.equal(wait.state,'needs_human');assert.equal(wait.session_id,'wake');
+  assert.ok(wait.message.includes('Codex 窗口「'+peer.name+'」'));
+  assert.match(wait.message,/处理待办审批或问题.*nxbridge pickup.*不会自动批准.*codex resume wake/);
   assert.equal(daemonDelivery(f.store.peer(peer.id),endpoint,0,false,false,false,true).delivery_wait?.state,'needs_human','新对话证据不能遮住原会话仍在等待审批的事实');
   f.store.updatePeer(peer.id,{state:'ready'});thread={...thread,status:{type:'idle'}};duringRead=()=>f.store.unpair(pair.id);
   await assert.rejects(client.inject(peer,endpoint,'late','{}'),{uncertain:false});assert.equal(mutations(),before,'校验期间配对改变不得落入原生写入');

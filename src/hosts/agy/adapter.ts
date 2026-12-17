@@ -3,6 +3,9 @@ import {isDeepStrictEqual} from 'node:util';
 import path from 'node:path';
 import {probeBrokerOwner} from '../../ipc/broker-owner.js';
 import {ownedProcessState} from '../../process/process-stop.js';
+import {currentWindowScope,prepareWindowScope} from '../../process/window-scope.js';
+import {AgyStartFences,previousUnresolved,verifyAgyPredecessor} from './start-fences.js';
+import {agyToolsStatus,updateAgyTool} from './background-tools.js';
 import {processIdentity} from '../../process/process.js';
 import {neutralEnvironment,neutralEnvironmentAsync} from '../../process/environment.js';
 import {BridgeError, DeliveryError} from '../../shared/errors.js';
@@ -78,10 +81,11 @@ type AgyLauncher = typeof openAgyStdio;
 
 export class AgyAdapter implements AgyHostOps {
   private readonly runtimes = new Map<string, Runtime>();
-  private readonly openings = new Map<string, Promise<AgyOpenResult>>();
+  private readonly openings = new Set<string>();
   private readonly attaching=new Map<string,object>();
   private readonly unsaved = new Map<string,{record:AgyRuntimeRecord;sessionId:string}>();
   private readonly records: AgyRuntimeRecords;
+  private readonly fences:AgyStartFences;
   private closed = false;
 
   constructor(
@@ -91,6 +95,7 @@ export class AgyAdapter implements AgyHostOps {
     private readonly readWindowsEnvironment = async (home:string) => (await neutralEnvironmentAsync({NXBRIDGE_HOME:home},true)).env,
   ) {
     this.records = new AgyRuntimeRecords(home);
+    this.fences=new AgyStartFences(this.records,home);
   }
 
   bindRoomEvents(events:AgyRuntimeEvents):void{
@@ -133,7 +138,7 @@ export class AgyAdapter implements AgyHostOps {
     const key=scopeKey(scope);
     if(this.openings.has(key)||this.runtimes.has(key)||this.unsaved.has(key))return;
     const record=this.records.get(scope);
-    if(record?.ownerMode!=='acp'||record.sessionId||record.recreated||!record.process?.startedAt||
+    if(record?.ownerMode!=='acp'||record.startFence||record.sessionId||record.recreated||!record.process?.startedAt||
       (closed?record.phase!=='closed':record.phase!=='opening'&&record.phase!=='held'))return;
     return record;
   }
@@ -166,7 +171,7 @@ export class AgyAdapter implements AgyHostOps {
     const key=scopeKey(scope);
     if(this.openings.has(key)||this.unsaved.has(key))return;
     const record=this.records.get(scope);
-    if(record?.emptyRetryUsed&&!record.recreated&&!record.sessionId&&record.phase!=='closed'&&record.ownerMode!=='foreground')return record.generation;
+    if(record?.emptyRetryUsed&&!record.startFence&&!record.recreated&&!record.sessionId&&record.ownerMode!=='foreground')return record.generation;
   }
 
   ownedTranscriptRoot(scope:AgyMemberScope):AgyTranscriptRoot|undefined{
@@ -191,10 +196,13 @@ export class AgyAdapter implements AgyHostOps {
     if(this.openings.has(key))return 'unknown';
     this.flushReceipt(scope);
     const record=this.records.get(scope);
+    if(record?.startFence){
+      try{await this.fences.release(record);}catch{return 'unknown';}
+    }
     if(!record||record.phase==='closed'&&!record.process)return 'none';
     const state=record.process?.startedAt?await ownedProcessState(record.process):'unknown';
 
-    return state==='dead'&&live&&!live.wire.closed?'unknown':state;
+    return !this.records.current(record)||state==='dead'&&live&&!live.wire.closed?'unknown':state;
   }
 
   private route(runtime: Runtime): AgyRoute | undefined {
@@ -202,7 +210,7 @@ export class AgyAdapter implements AgyHostOps {
     return sessionId ? {...scope, generation, sessionId} : undefined;
   }
 
-  private saveRuntime(runtime:Runtime, changes:Partial<Pick<AgyRuntimeRecord,'phase'|'sessionId'|'emptyRetryUsed'|'recreated'|'recoveryUsed'|'extraRecoveryUsed'|'needsContextRecovery'|'transcriptRoot'>>):void {
+  private saveRuntime(runtime:Runtime, changes:Partial<Pick<AgyRuntimeRecord,'phase'|'sessionId'|'emptyRetryUsed'|'recreated'|'recoveryUsed'|'extraRecoveryUsed'|'closeUnverified'|'needsContextRecovery'|'transcriptRoot'>>):void {
     runtime.custody?.check();
     if (this.runtimes.get(scopeKey(runtime.record.scope)) !== runtime||!this.records.current(runtime.record)) {
       throw hold('agy_stale_route', 'AGY 原生会话路由已失效。');
@@ -212,9 +220,10 @@ export class AgyAdapter implements AgyHostOps {
     runtime.record = record;
   }
 
-  private phase(runtime: Runtime, phase: AgyRuntimeRecord['phase'], recovery?:'consume'|'rearm'): void {
-    this.saveRuntime(runtime,{phase,recoveryUsed:recovery==='consume'?true:recovery==='rearm'?undefined:runtime.record.recoveryUsed,
-      ...(recovery==='rearm'?{extraRecoveryUsed:undefined}:{})});
+  private phase(runtime: Runtime, phase: AgyRuntimeRecord['phase'], recovery?:'rearm'): void {
+    this.saveRuntime(runtime,{phase,
+      ...(phase==='closed'?{closeUnverified:undefined}:{}),
+      ...(recovery==='rearm'?{recoveryUsed:undefined,extraRecoveryUsed:undefined}:{})});
     if(phase==='closed')this.reportClosed(runtime.record);
   }
 
@@ -239,7 +248,7 @@ export class AgyAdapter implements AgyHostOps {
     if(runtime.opening||runtime.closing||runtime.wire.closed)return;
     if(runtime.native.size){this.setState(runtime,'waiting_user');return;}
     if(runtime.promptSent||runtime.attempt&&!runtime.idleProof){this.setState(runtime,'busy');return;}
-    const state=runtime.idleProof&&!runtime.backgroundTools.size?'ready':'held';
+    const state=runtime.idleProof&&!runtime.record.closeUnverified&&!runtime.backgroundTools.size?'ready':'held';
     try{
       if(runtime.record.phase!==state)this.phase(runtime,state);
       this.setState(runtime,state);
@@ -283,23 +292,35 @@ export class AgyAdapter implements AgyHostOps {
       transcriptRoot: runtime.transcriptRoot};
   }
 
-  openOwned(input: AgyOpenInput): Promise<AgyOpenResult> {
+  async openOwned(input: AgyOpenInput): Promise<AgyOpenResult> {
+    const opened=await this.start(input);
+    if(!opened)throw previousUnresolved();
+    return opened;
+  }
+
+  async checkLoginOwned(input:AgyOpenInput):Promise<boolean>{
+    const probe={confirmed:false};
+    await this.start(input,probe);
+    return probe.confirmed;
+  }
+
+  private async start(input:AgyOpenInput,probe?:{confirmed:boolean}){
     const key = scopeKey(input.scope);
     if (this.openings.has(key)||this.attaching.has(key)) return Promise.reject(hold('agy_open_pending', 'AGY 会话仍在打开。'));
     const token={};
     this.attaching.set(key,token);
-    const operation = this.open(input,key,token);
-    this.openings.set(key, operation);
-    return operation.finally(()=>{
+    this.openings.add(key);
+    try{return await this.open(input,key,token,probe);}
+    finally{
       this.openings.delete(key);
       if(this.attaching.get(key)===token)this.attaching.delete(key);
-    });
+    }
   }
 
-  private async open(input:AgyOpenInput,key:string,token:object):Promise<AgyOpenResult>{
+  private async open(input:AgyOpenInput,key:string,token:object,probe?:{confirmed:boolean}):Promise<AgyOpenResult|undefined>{
     if (this.closed) throw hold('agy_adapter_closed', 'AGY 适配器已关闭。');
     const {scope, expectedSessionId, cwd, executable} = input;
-    const custody=this.launch===openAgyStdio&&this.events.custody&&probeBrokerOwner(this.home).state!=='missing'
+    const custody=!probe&&this.launch===openAgyStdio&&this.events.custody&&probeBrokerOwner(this.home).state!=='missing'
       ?this.events.custody:undefined;
     let foregroundResume:(()=>void)|undefined;
     const check=()=>{
@@ -312,6 +333,7 @@ export class AgyAdapter implements AgyHostOps {
     input.authorize?.();
     input.signal?.throwIfAborted();
     const live = this.runtimes.get(key);
+    if(probe&&(live||expectedSessionId||input.intent!=='create'||input.restoreFrom||input.recreate))throw previousUnresolved();
     if (live && !live.wire.closed) {
       if (!live.capabilities || live.closing || !sameDirectory(live.record.cwd,cwd) || (live.record.launchKey??agyCommandKey(live.record))!==launchKey
         || (expectedSessionId !== undefined && live.record.sessionId !== expectedSessionId)) {
@@ -334,14 +356,14 @@ export class AgyAdapter implements AgyHostOps {
         scopeKey(input.restoreFrom)===key||input.restoreFrom.memberId!==scope.memberId)){
       throw hold('agy_session_unverified', 'AGY 的历史成员归属已改变，无法恢复原会话。');
     }
-    const empty=local&&local.phase!=='closed'&&!local.sessionId?local:undefined;
-    if(empty&&(!input.authorizeEmptyRetry||input.restoreFrom||empty.ownerMode==='foreground'||
-      !['starting','retrying','opening','held'].includes(empty.phase))){
+    const empty=local&&!historical&&!local.sessionId&&(local.phase!=='closed'||local.retryDue||local.emptyRetryUsed)?local:undefined;
+    if(empty&&(!input.authorizeEmptyRetry||empty.ownerMode==='foreground'||
+      !['starting','retrying','opening','held','closed'].includes(empty.phase))){
       throw hold('agy_previous_unresolved', '上一次 AGY 会话操作结果未知，保留原有会话归属。');
     }
     const previous = historical ?? local;
     const previousId = previous?.sessionId;
-    if (previous && !sameDirectory(previous.cwd,cwd)) {
+    if (previous && !sameDirectory(previous.cwd,cwd)||local&&!sameDirectory(local.cwd,cwd)) {
       throw hold('agy_open_conflict', 'AGY 持久会话的工作目录已改变。');
     }
     if (previousId ? input.intent !== 'resume' || (expectedSessionId !== undefined && expectedSessionId !== previousId)
@@ -353,11 +375,14 @@ export class AgyAdapter implements AgyHostOps {
       previous?.ownerMode==='foreground'&&previous.phase==='active')
       foregroundResume=input.authorizeForegroundResume?.(previous);
     check();
-    if (previous && !foregroundResume && (previous.phase !== 'closed'||previous.ownerMode==='foreground')) {
-      if(empty)input.authorizeEmptyRetry!(empty.generation);
-      if (!previous.process?.startedAt || await ownedProcessState(previous.process) !== 'dead') {
-        throw hold('agy_previous_unresolved', '上一次 AGY 会话操作结果未知，保留原有会话归属。');
-      }
+    if(empty)input.authorizeEmptyRetry!(empty.generation);
+    for(const holder of [local,historical]){
+      if(!holder)continue;
+      if(holder.startFence)await this.fences.release(holder);
+      if(!foregroundResume)await verifyAgyPredecessor(holder);
+      check();
+      input.authorize?.();
+      input.signal?.throwIfAborted();
     }
 
     const base=launchEnvironment??neutralEnvironment({NXBRIDGE_HOME:this.home}).env;
@@ -374,22 +399,26 @@ export class AgyAdapter implements AgyHostOps {
     }
     const contextPreferences=agyContextPreferences(env);
     const launchTranscriptRoot=pinAgyTranscriptRoot(path.dirname(contextPreferences.settingsFile));
-    const priorRoot=previous?.transcriptRoot;
-    if(previous?.ownerMode==='foreground'&&(!sameDirectory(priorRoot!.realRoot,launchTranscriptRoot.realRoot)||
-      foregroundResume&&(priorRoot?.dev!==undefined&&priorRoot.dev!==launchTranscriptRoot.dev?.toString()||
-        priorRoot?.ino!==undefined&&priorRoot.ino!==launchTranscriptRoot.ino?.toString())))
-      throw hold('agy_open_conflict','Gemini 前台会话与后台启动目录不一致。');
+    for(const holder of [local,historical]){
+      const root=holder?.transcriptRoot;
+      if(root&&(!sameDirectory(root.realRoot,launchTranscriptRoot.realRoot)||
+        root.dev!==undefined&&root.dev!==launchTranscriptRoot.dev?.toString()||
+        root.ino!==undefined&&root.ino!==launchTranscriptRoot.ino?.toString()))
+        throw hold('agy_open_conflict','Gemini 的会话目录已改变。');
+    }
     input.authorize?.();
     input.signal?.throwIfAborted();
     if(empty)input.authorizeEmptyRetry!(empty.generation);
-    const localCurrent=()=>foregroundResume?isDeepStrictEqual(local,this.records.get(scope)):
+    let reserved:AgyRuntimeRecord|undefined;
+    const localCurrent=()=>reserved?this.records.current(reserved):foregroundResume?isDeepStrictEqual(local,this.records.get(scope)):
       local?this.records.current(local):!this.records.get(scope);
     check();
     if(!localCurrent()||historical&&!this.records.current(historical))
       throw hold('agy_previous_unresolved', '退出核验期间 AGY 原生进程已改变，未打开同一会话。');
     if(previous?.sessionId&&!foregroundResume){
 
-      if(previous.phase!=='closed'){
+      if(previous.phase!=='closed'||previous.closeUnverified){
+        delete previous.closeUnverified;
         previous.phase='closed';
         this.records.set(previous);
       }
@@ -398,25 +427,30 @@ export class AgyAdapter implements AgyHostOps {
       input.signal?.throwIfAborted();
     }
     check();
-    if(empty?.recreated&&(!input.recreate||empty.phase!=='retrying'))
+    if(empty?.recreated&&(!input.recreate||empty.phase!=='retrying'&&!empty.retryDue))
       throw hold('agy_recreation_used',AGY_RECREATION_USED.zh);
     if(input.recreate&&(!local||previousId||!(local.phase==='closed'&&matchesOpening(local,input.recreate)||
-      local.phase==='retrying'&&local.recreated)))throw hold('agy_previous_unresolved','Gemini 已经换过会话，这次重新创建的申请不再适用。');
-    if(empty?.emptyRetryUsed)throw hold('agy_empty_retry_used','上一次创建 Gemini 会话未收到编号，自动重试也未成功。');
+      (local.phase==='retrying'||local.retryDue)&&local.recreated)))throw hold('agy_previous_unresolved','Gemini 已经换过会话，这次重新创建的申请不再适用。');
+    if(empty?.emptyRetryUsed&&!probe)throw hold('agy_empty_retry_used','上一次创建 Gemini 会话未收到编号，自动重试也未成功。');
     if (this.closed) throw hold('agy_adapter_closed', 'AGY 适配器已关闭。');
     const nativeCwd=previous?.cwd??cwd;
-    const launchChanged=!!previous&&(previous.launchKey??agyCommandKey(previous))!==launchKey;
-    const retry=!!input.recreate||!!empty&&empty.phase!=='starting';
+    const saved=previous&&(previous.launchKey??agyCommandKey(previous));
+    const launchChanged=!!saved&&saved!==launchKey&&!input.matchesLegacyKey?.(saved);
+    const retry=!!input.recreate||!!empty&&(!!empty.retryDue||empty.phase!=='starting');
     let record: AgyRuntimeRecord = {version: 1, ownerMode:'acp', scope, generation: randomUUID(), cwd:nativeCwd, executable, launchKey, phase:retry?'retrying':'starting', sessionId: previousId,
       recreated:input.recreate?true:undefined,
       recoveryUsed:previous?.recoveryUsed,extraRecoveryUsed:previous?.extraRecoveryUsed,needsContextRecovery:previous?.needsContextRecovery,
       transcriptRoot:encodeTranscriptRoot(launchTranscriptRoot)};
 
-    if(!previousId&&local)input.prepareCreate?.(local.generation,record.generation);
+
+    const priorLocal:AgyRuntimeRecord=local??{...record,phase:'closed',sessionId:undefined};
+    if(!probe&&!previousId&&local)input.prepareCreate?.(local.generation,record.generation);
     let wire:AgyWire|undefined;
     let runtime: Runtime | undefined;
     let creationReserved=false;
     let openSubmitted = false;
+    const initialize={protocolVersion:1,clientCapabilities:this.events.nativeRequest?{elicitation:{form:{}}}:{},
+      clientInfo:{name:'nxbridge',version:VERSION}};
     const abort=()=>{
       if(wire instanceof AgyHolderWire&&(!custody?.current()||this.attaching.get(key)!==token||this.closed))wire.detach();
       else if(wire)void wire.close().catch(()=>this.diagnostic('AGY 取消启动后的进程回收尚未确认。'));
@@ -426,7 +460,13 @@ export class AgyAdapter implements AgyHostOps {
       const launch={executable,prefix:input.prefix,args:input.args,cwd:nativeCwd,env,home:this.home,addDirs:input.addDirs,authorize:()=>{
         check();input.authorize?.();
       }};
+      await prepareWindowScope();
       check();
+      input.authorize?.();
+      input.signal?.throwIfAborted();
+      if(!localCurrent()||historical&&!this.records.current(historical))throw previousUnresolved();
+      reserved={...priorLocal,startFence:{generation:record.generation,boot:currentWindowScope(),...(custody?{holder:true}:{})}};
+      this.records.set(reserved);
       let owned,childIdentity:Awaited<ReturnType<typeof processIdentity>>|undefined;
       if(custody){
         const holder=await launchHolder({...launch,scope,generation:record.generation,signal:input.signal});
@@ -435,10 +475,26 @@ export class AgyAdapter implements AgyHostOps {
         wire=await this.launch(launch);
         owned=childIdentity=await processIdentity(wire.child.pid!);
       }
+      record = {...record, process: {pid: owned.pid, startedAt: owned.startedAt,generationFormat:owned.generationFormat}};
       check();
       if(foregroundResume)input.authorize?.();
       if(!localCurrent()||historical&&!this.records.current(historical))throw hold('agy_stale_route','启动期间 Gemini 的进程变了，这次结果没有采用。');
-      record = {...record, process: {pid: owned.pid, startedAt: owned.startedAt,generationFormat:owned.generationFormat}};
+      if(probe){
+
+        this.records.set(reserved={...reserved,startFence:{...reserved.startFence!,process:record.process}});
+        const hello=await this.control(wire,'initialize',initialize);
+        const capabilities=capabilitiesOf(hello);
+        const status=rpcObject(hello);
+        if(status?.authRequired===true||status?.authenticated===false)throw hold('agy_login_required','Gemini 仍需登录。');
+        probe.confirmed=status?.authenticated===true||status?.authRequired===false;
+        if(!capabilities.resumeSession&&!capabilities.loadSession)
+          throw hold('agy_resume_unsupported','当前 Gemini 版本未协商到持久会话恢复能力。');
+        await wire.close();
+        check();input.authorize?.();input.signal?.throwIfAborted();
+        if(!localCurrent())throw previousUnresolved();
+        this.records.set(priorLocal);
+        return;
+      }
       this.records.set(record);
       runtime = {record, wire, contextPreferences, transcriptRoot: launchTranscriptRoot, configuredBaseUrl: configuredBaseUrl(env), state: 'held', native: new Map(), options: [], enabled: true, closing: false, configuring: false,
         customLaunch:input.customLaunch,expectedNativeImage:input.expectedNativeImage,
@@ -454,11 +510,9 @@ export class AgyAdapter implements AgyHostOps {
       }
       if (this.closed) throw hold('agy_adapter_closed', 'AGY 适配器已关闭。');
       input.signal?.throwIfAborted();
-      const hello = await this.control(wire, 'initialize', {
-        protocolVersion: 1,
-        clientCapabilities: this.events.nativeRequest ? {elicitation: {form: {}}} : {},
-        clientInfo: {name: 'nxbridge', version: VERSION},
-      },result=>{if(current.custody&&result)current.capabilities=capabilitiesOf(result);});
+      const hello = await this.control(wire,'initialize',initialize,result=>{
+        if(current.custody&&result)current.capabilities=capabilitiesOf(result);
+      });
       check();
       const capabilities=current.capabilities??capabilitiesOf(hello);
       current.capabilities = capabilities;
@@ -469,6 +523,7 @@ export class AgyAdapter implements AgyHostOps {
       input.authorize?.();
       input.signal?.throwIfAborted();
       if(empty)input.authorizeEmptyRetry!(empty.generation);
+      if(historical&&!this.records.current(historical))throw previousUnresolved();
       if(method==='session/new'){
         if(!this.records.current(current.record))throw hold('agy_stale_route','提交创建前 Gemini 进程归属已改变。');
         input.beforeCreate?.(record.generation);
@@ -478,7 +533,7 @@ export class AgyAdapter implements AgyHostOps {
       if(input.recreate)input.consumeRecreation!();
       current.custody?.save();
       let openedSession:string|undefined;
-      current.replaying=method==='session/load';
+      current.replaying=method!=='session/new';
       const call = wire.request(method, {cwd:nativeCwd, mcpServers: input.mcpServers ?? [], ...(previousId ? {sessionId: previousId} : {})}, CONTROL_MS,result=>{
         check();
 
@@ -529,6 +584,7 @@ export class AgyAdapter implements AgyHostOps {
       }
       input.authorize?.();
       input.signal?.throwIfAborted();
+      if(historical&&!this.records.current(historical))throw previousUnresolved();
       for(const [requestKey,pending] of current.native)if(pending.request.route.sessionId!==openedSession){
         current.native.delete(requestKey);
         void wire.reject(pending.id,-32602,'Unknown native session.').catch(()=>{});
@@ -564,9 +620,14 @@ export class AgyAdapter implements AgyHostOps {
       this.runtimes.delete(key);
       const current=runtime?.record??record;
       if(this.unsaved.has(key))throw unsavedSid();
-      if(!stopped&&!runtime&&localCurrent()&&(!historical||this.records.current(historical))){
-
-        this.records.set(record);
+      if(!runtime&&reserved&&localCurrent()){
+        if(custody&&!wire)await this.fences.release(reserved);
+        else if(stopped)this.records.set(priorLocal);
+        else{
+          this.fences.retain(record.generation,()=>wire!.close());
+          if(record.process)this.records.set({...reserved,startFence:{...reserved.startFence!,process:record.process}});
+          throw previousUnresolved();
+        }
       }else if(!openSubmitted&&creationReserved){
 
         if(current.phase==='opening'&&this.records.current(current))this.records.set(record);
@@ -577,11 +638,12 @@ export class AgyAdapter implements AgyHostOps {
         const settled=!openSubmitted||rejected&&current.process?.startedAt&&await ownedProcessState(current.process)==='dead';
         if(settled&&this.records.current(current)){
           if(openSubmitted&&!previousId)this.records.set({...current,phase:current.emptyRetryUsed?'held':'closed'});
-          else this.records.set(local??{...record,phase:'closed'});
+          else this.records.set(priorLocal);
         }
       }
-      if(previousId&&launchChanged&&error instanceof AgyRpcError&&error.rpcCode===-32602)
-        throw hold('agy_session_not_found_after_reconfig','AGY 新启动程序找不到原会话，未另建会话。');
+      if(previousId&&openSubmitted&&error instanceof AgyRpcError&&error.rpcCode===-32602)
+        throw launchChanged?hold('agy_session_not_found_after_reconfig','AGY 新启动程序找不到原会话，未另建会话。'):
+          hold('agy_open_unverified','Gemini 未确认原会话，未另建会话。');
       throw error;
     } finally {
       input.signal?.removeEventListener('abort',abort);
@@ -652,7 +714,7 @@ export class AgyAdapter implements AgyHostOps {
       check();
       if(wire.detached||!this.records.current(runtime.record))throw unverified();
       runtime.state=runtime.native.size?'waiting_user':runtime.attempt?'busy':
-        runtime.idleProof&&!runtime.backgroundTools.size&&!wire.snapshot.closed?'ready':'held';
+        runtime.idleProof&&!record.closeUnverified&&!runtime.backgroundTools.size&&!wire.snapshot.closed?'ready':'held';
       return this.openResult(runtime);
     }catch(error){
       wire?.detach();
@@ -850,7 +912,7 @@ export class AgyAdapter implements AgyHostOps {
           const route=this.route(runtime);
           if(route)this.report(()=>this.events.toolActivity?.(route));
         }
-        const progress=activity?(this.advanceTool(runtime,activity)?'tool':undefined):modelProgress(update);
+        const progress=activity?(this.advanceTool(runtime,activity,message.receivedAt)?'tool':undefined):modelProgress(update);
         if(runtime.promptSent&&(activity||progress==='response'))runtime.turnProducedOutput=true;
         if(progress&&runtime.promptSent&&runtime.turnProgress)runtime.turnProgress={kind:progress,at:Date.now()};
       }
@@ -864,7 +926,7 @@ export class AgyAdapter implements AgyHostOps {
     const nativeSession=params?.sessionId;
     const route = this.route(runtime)??(runtime.opening&&runtime.record.phase==='opening'&&typeof nativeSession==='string'&&nativeSession
       ?{...runtime.record.scope,generation:runtime.record.generation,sessionId:nativeSession}:undefined);
-    if (!route || nativeSession !== route.sessionId || runtime.closing || runtime.opening&&runtime.record.phase!=='opening') {
+    if (!route || nativeSession !== route.sessionId || runtime.closing&&!runtime.guardedClose || runtime.opening&&runtime.record.phase!=='opening') {
       reject(-32602, 'Unknown native session.');
       return;
     }
@@ -916,16 +978,11 @@ export class AgyAdapter implements AgyHostOps {
     }
   }
 
-  private advanceTool(runtime:Runtime,{id,state}:NonNullable<ReturnType<typeof toolActivity>>):boolean{
-    const previous=runtime.backgroundTools.get(id);
-    if(previous===state||runtime.completedTools.has(id)||previous==='in_progress'&&state==='pending')return false;
-    if(state==='terminal'){
-      if(!runtime.backgroundTools.delete(id))return false;
-      runtime.completedTools.add(id);
-    }else{
-      runtime.backgroundTools.set(id,state);
-      if(runtime.promptSent&&runtime.attempt&&!runtime.attempt.origin&&!runtime.attempt.noticeOnly)this.cancelCompaction(runtime);
-    }
+  private advanceTool(runtime:Runtime,tool:NonNullable<ReturnType<typeof toolActivity>>,at?:number):boolean{
+    runtime.heldRevision=(runtime.heldRevision??0)+1;
+    if(!updateAgyTool(runtime.backgroundTools,runtime.completedTools,tool,at))return false;
+    if(tool.state!=='terminal'&&runtime.promptSent&&runtime.attempt&&!runtime.attempt.origin&&!runtime.attempt.noticeOnly)
+      this.cancelCompaction(runtime);
     this.refreshIdle(runtime);
     return true;
   }
@@ -1268,9 +1325,11 @@ export class AgyAdapter implements AgyHostOps {
   }
 
   private recoveryState(runtime:Runtime):AgyHeldRecovery|undefined{
-    if(!runtime.recoveryPending||runtime.native.size||runtime.custody?.settlingAbsent)return;
+    if(runtime.record.closeUnverified)return 'agy_recovery_close_unverified';
+    if(runtime.native.size||runtime.custody?.settlingAbsent)return;
     if(runtime.recoveryPending==='config_unverified')return 'agy_recovery_config_unverified';
     if(runtime.backgroundTools.size)return 'agy_recovery_active_tools';
+    if(!runtime.recoveryPending)return;
     if(!runtime.capabilities?.closeSession)return 'agy_recovery_close_unsupported';
     if(runtime.record.recoveryUsed)return 'agy_recovery_already_used';
     return 'available';
@@ -1278,6 +1337,27 @@ export class AgyAdapter implements AgyHostOps {
 
   heldRecovery(route:AgyRoute):AgyHeldRecovery|undefined{
     const runtime=this.heldRecoveryRuntime(route);return runtime&&this.recoveryState(runtime);
+  }
+
+  heldTools(route:AgyRoute){
+    const runtime=this.heldRecoveryRuntime(route);
+    if(runtime)return agyToolsStatus(runtime.backgroundTools);
+  }
+
+  async verifyHeldIdle(route:AgyRoute,authorize:()=>boolean):Promise<boolean>{
+    const runtime=this.heldRecoveryRuntime(route);
+    if(!runtime||runtime.record.closeUnverified||runtime.recoveryPending==='config_unverified'||
+      !this.noActiveCommand(runtime)||!authorize())return false;
+    const revision=runtime.heldRevision;
+    if(!await runtime.custody?.wire.verifyIdle(route.sessionId)||runtime!==this.heldRecoveryRuntime(route)||
+      runtime.heldRevision!==revision||!this.noActiveCommand(runtime)||!authorize())return false;
+
+    runtime.backgroundTools.clear();
+    runtime.recoveryPending=undefined;
+    runtime.idleProof=true;
+    runtime.custody?.save();
+    this.refreshIdle(runtime);
+    return true;
   }
 
   canRetryHeld(route:AgyRoute):boolean{
@@ -1295,15 +1375,15 @@ export class AgyAdapter implements AgyHostOps {
 
   async recoverHeld(route:AgyRoute,authorize:()=>void,extra=false):Promise<boolean>{
     const runtime=this.heldRecoveryRuntime(route);
-    if(!runtime||!(extra?this.canRetryHeld(route):this.recoveryState(runtime)==='available'))return false;
+    if(!runtime||runtime.custody?.wire.quiet===false||!this.reconnectReady(route)||
+      !(extra?this.canRetryHeld(route):this.recoveryState(runtime)==='available'))return false;
     authorize();
-    if(extra)this.saveRuntime(runtime,{phase:'held',extraRecoveryUsed:true});
-    else this.phase(runtime,'held','consume');
-    runtime.recoveryPending=undefined;
-    runtime.closing=true;
-    try{await this.closeSession(runtime,route);}
+    try{
+      if(!await this.guardedClose(runtime,route,extra?'extra':'auto'))return false;
+    }
     catch(error){
       runtime.closing=false;
+      runtime.guardedClose=false;
 
       if(runtime.wire.closed)await this.onDisconnect(runtime);
       throw error;
@@ -1318,6 +1398,35 @@ export class AgyAdapter implements AgyHostOps {
       this.retire(runtime);
     }
     return true;
+  }
+
+
+  private async guardedClose(runtime:Runtime,route:AgyRoute,mode:'auto'|'extra'|'manual'):Promise<boolean>{
+    const {recoveryUsed,extraRecoveryUsed}=runtime.record,prior=runtime.recoveryPending;
+    this.saveRuntime(runtime,{phase:'held',closeUnverified:true,
+      recoveryUsed:mode==='auto'?true:recoveryUsed,extraRecoveryUsed:mode==='extra'?true:extraRecoveryUsed});
+    runtime.recoveryPending=undefined;
+    runtime.custody?.save();
+    runtime.closing=runtime.guardedClose=true;
+    try{
+      const wire=runtime.wire;
+      const call=wire instanceof AgyHolderWire?wire.closeSessionIfQuiet(route.sessionId,CONTROL_MS):
+        wire.request('session/close',{sessionId:route.sessionId},CONTROL_MS);
+      await call.written;
+      const result=rpcObject(await call.response);
+      if(!result||result.sessionId!==undefined&&result.sessionId!==route.sessionId)
+        throw new DeliveryError('agy_close_unverified','还没确认 Gemini 已经关闭。',true);
+      runtime.guardedClose=false;
+      return true;
+    }catch(error){
+      runtime.closing=runtime.guardedClose=false;
+      if(stopCode(error)!=='agy_not_received')throw error;
+      this.saveRuntime(runtime,{closeUnverified:undefined,recoveryUsed,extraRecoveryUsed});
+      runtime.recoveryPending=prior;
+      runtime.custody?.save();
+      this.refreshIdle(runtime);
+      return false;
+    }
   }
 
   async disconnectOwned(route:AgyRoute):Promise<void>{
@@ -1339,34 +1448,76 @@ export class AgyAdapter implements AgyHostOps {
 
   reconnectReady(route:AgyRoute):boolean{
     const runtime=this.currentRuntime(route);
-    return !!runtime&&!runtime.custody?.settlingAbsent&&!runtime.promptSent&&!runtime.attempt&&!runtime.configuring&&!runtime.opening&&
-      !runtime.native.size&&!runtime.backgroundTools.size;
+    return !!runtime&&this.noActiveCommand(runtime)&&!runtime.backgroundTools.size;
+  }
+
+  private noActiveCommand(runtime:Runtime){
+    return !runtime.custody?.settlingAbsent&&!runtime.custody?.prompt&&
+      !runtime.promptSent&&!runtime.attempt&&!runtime.configuring&&!runtime.opening&&!runtime.cancelling&&!runtime.closing&&
+      !runtime.native.size;
+  }
+
+  rearmReady(route:AgyRoute):boolean{
+    const runtime=this.currentRuntime(route);
+    if(!runtime?.enabled||!this.noActiveCommand(runtime)||agyToolsStatus(runtime.backgroundTools)?.stale===false)return false;
+    const wire=runtime.custody?.wire;
+    return !wire||wire.quiet&&!!(wire.snapshot.guardedRearm||runtime.idleProof&&!runtime.backgroundTools.size||
+      !runtime.record.closeUnverified&&runtime.capabilities?.closeSession);
   }
 
   async rearmOwned(scope:AgyMemberScope,authorize:()=>void,expectedSessionId?:string,emptyGeneration?:string):Promise<boolean>{
     this.flushReceipt(scope);
     const record=this.records.get(scope),runtime=this.runtimes.get(scopeKey(scope));
     if(!record)return expectedSessionId===undefined&&!emptyGeneration;
+    if(record.startFence)await this.fences.release(record);
     if(record.sessionId!==expectedSessionId||!record.sessionId&&
       (!emptyGeneration||this.exhaustedOpening(scope)!==emptyGeneration||runtime))return false;
     const route=runtime&&this.route(runtime);
-    if(runtime&&(!route||!this.reconnectReady(route)))return false;
+    if(runtime&&(!route||!this.rearmReady(route)||!sameAgyHolder(runtime.record,record)))return false;
     authorize();
-    if(runtime){this.phase(runtime,'held');runtime.closing=true;runtime.enabled=false;}
-    const held=runtime?.record??record;
+    let retiring=false;
     try{
 
-      if(runtime)await runtime.wire.close();
-      if(record.phase!=='closed'&&(!record.process?.startedAt||await ownedProcessState(record.process)!=='dead'))return false;
+      if(runtime&&route){
+        this.phase(runtime,'held');
+        const {wire}=runtime;
+        if(wire instanceof AgyHolderWire){
+          if(wire.snapshot.guardedRearm){
+            runtime.closing=runtime.guardedClose=true;
+            await wire.rearm(route.sessionId);
+          }else if(runtime.idleProof&&!runtime.backgroundTools.size){
+
+            runtime.closing=runtime.guardedClose=true;
+            if(!await wire.retire())return false;
+          }else{
+            if(record.closeUnverified||!runtime.capabilities?.closeSession||!await this.guardedClose(runtime,route,'manual'))return false;
+            await wire.close();
+          }
+        }else{
+          runtime.closing=true;
+          await wire.close();
+        }
+        retiring=true;
+        runtime.enabled=false;
+        runtime.custody?.retired();
+      }
+      const held=runtime?.record??record;
+      if((record.phase!=='closed'||record.ownerMode==='foreground'||record.closeUnverified)&&
+        (!record.process?.startedAt||await ownedProcessState(record.process)!=='dead'))return false;
       authorize();
       if(!this.records.current(held))return false;
-      const closed={...held,phase:'closed' as const,emptyRetryUsed:undefined,recoveryUsed:undefined,extraRecoveryUsed:undefined};
+      const closed={...held,phase:'closed' as const,emptyRetryUsed:undefined,recoveryUsed:undefined,extraRecoveryUsed:undefined,closeUnverified:undefined};
       this.records.set(closed);
-      runtime?.custody?.retired();
       this.reportClosed(closed);
       return true;
+    }catch(error){
+      if(stopCode(error)==='agy_not_received')return false;
+      throw error;
     }finally{
-      if(runtime){this.setState(runtime,'offline');this.retire(runtime);}
+      if(runtime){
+        if(retiring||runtime.wire.closed){this.setState(runtime,'offline');this.retire(runtime);}
+        else{runtime.closing=runtime.guardedClose=false;this.refreshIdle(runtime);}
+      }
     }
   }
 

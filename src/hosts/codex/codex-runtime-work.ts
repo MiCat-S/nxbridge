@@ -65,17 +65,27 @@ export function assertCodexWorkIdle(thread:CodexThread,allowUnloaded=false,child
 }
 
 
-export async function loadedCodexThreads(rpc:RpcClient,phaseDeadline?:number):Promise<Set<string>>{
+export function loadedCodexThreads(rpc:RpcClient,phaseDeadline?:number):Promise<Set<string>>{
+  return readLoadedThreads(rpc,phaseDeadline);
+}
+
+
+export async function probeLoadedCodexThread(rpc:RpcClient,id:string,deadline:number,current:()=>boolean):Promise<boolean>{
+  const loaded=await readLoadedThreads(rpc,deadline,{id,current});
+  return loaded.has(id)&&!rpc.closed&&current();
+}
+
+async function readLoadedThreads(rpc:RpcClient,phaseDeadline?:number,probe?:{id:string;current:()=>boolean}):Promise<Set<string>>{
   const loaded=new Set<string>(),cursors=new Set<string>(),deadline=Math.min(performance.now()+5000,phaseDeadline??Infinity);
   let cursor:string|undefined;
   const incomplete=()=>new BridgeError('restart_verification_failed','没能完整读取 Codex 正在加载的会话列表。');
   for(let pageIndex=0;pageIndex<10;pageIndex++){
     const remaining=Math.ceil(deadline-performance.now());
-    if(remaining<=0)throw incomplete();
+    if(remaining<=0||probe&&!probe.current())throw incomplete();
     const page=await timeCodexRestart('native_loaded_threads',()=>rpc.request('thread/loaded/list',{limit:100,...(cursor?{cursor}:{})},{timeout:remaining}));
     if(!Array.isArray(page?.data))throw incomplete();
     for(const value of page.data){const threadId=typeof value==='string'?value:value?.id;if(typeof threadId!=='string'||!threadId)throw incomplete();loaded.add(threadId);}
-    if(page.nextCursor==null)return loaded;
+    if(page.nextCursor==null||probe&&loaded.has(probe.id))return loaded;
     if(typeof page.nextCursor!=='string'||!page.nextCursor||cursors.has(page.nextCursor))throw incomplete();
     cursor=page.nextCursor;cursors.add(cursor!);
   }
@@ -215,9 +225,9 @@ export async function probeCodexChildWork(home:string,runtime:ManagedRuntime,id:
   }
 }
 
-export async function assertNoPendingCodexWork(rpc:RpcClient,id:string,options:{allowUnloaded?:boolean;deadline?:number}={}):Promise<void>{
+export async function assertNoPendingCodexWork(rpc:RpcClient,id:string,options:{allowUnloaded?:boolean;deadline?:number;beforeSend?:()=>void}={}):Promise<void>{
   const scope=scopeFor(id),unloaded=Symbol(),deadline=options.deadline;
-  const requestOptions=()=>deadline===undefined?undefined:{timeout:codexEvidenceTimeout(deadline,5000)};
+  const requestOptions=()=>({timeout:deadline===undefined?undefined:codexEvidenceTimeout(deadline,5000),beforeSend:options.beforeSend});
   try{
     const [queue,terminals]=await Promise.all([
       timeCodexRestart('native_queue',()=>rpc.request<CodexChildWorkPage>('thread/queue/list',{threadId:id,limit:1},requestOptions())),
@@ -236,6 +246,33 @@ export async function assertNoPendingCodexWork(rpc:RpcClient,id:string,options:{
       if(await codexThreadLoaded(rpc,id,deadline))throw new BridgeError('session_busy','Codex 会话在核对期间又被加载了，这次没有停止它。');
     }
   }catch(error){throw unverified(error,scope);}
+}
+
+
+export async function probeCodexRecycleQueue(inspector:RpcClient,rpc:RpcClient,id:string,options:CodexFamilyWorkOptions):Promise<'idle'|'pending'|'unknown'|'changed'>{
+  const {home,runtime,childControl,signal}=options;
+
+  let denied:unknown;
+  const guard=()=>{
+    try{options.guard();}catch(error){denied=error;throw error;}
+  };
+  let present=true,result:'pending'|'unknown'|undefined;
+  try{
+    guard();
+    if(id===runtime.sessionId)await assertNoPendingCodexWork(rpc,id,{deadline:performance.now()+1500,beforeSend:guard});
+    else await probeCodexChildWork(home,runtime,id,async()=>{
+      present=await codexThreadLoaded(inspector,id);
+      if(!present)guard();
+      return present;
+    },
+      (method,reserve)=>childControl(rpc,method,id,reserve,1500),guard,undefined,signal);
+  }catch(error){
+    if(denied)throw denied;
+    result=error instanceof CodexNativeWorkError&&error.nativeWorkBlocker.kind!=='unverified'?'pending':'unknown';
+  }
+  guard();
+
+  return result??(present?'idle':'changed');
 }
 
 

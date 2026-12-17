@@ -77,9 +77,9 @@ test('关窗声明保留原订阅的观察能力，暂停直投和唤醒，恢�
   f.store.setSetting(key,{...lease,assertedAt:0});
   assert.equal(lifecycle(f.broker).deliveryActivationHold(f.x.id),'takeover_unverified');
   assert.ok(f.routes.permissionReadLease({peer:f.peer(),endpoint:f.endpoint()},f.rpc));
-  f.codex.emit('state',f.x.sessionId,'busy',f.endpoint().address);
+  f.codex.emit('state',f.x.sessionId,'busy',f.endpoint().address,f.endpoint());
   assert.equal(f.peer().state,'busy');
-  f.codex.emit('state',f.x.sessionId,'ready',f.endpoint().address);
+  f.codex.emit('state',f.x.sessionId,'ready',f.endpoint().address,f.endpoint());
   await f.wake();
   assert.equal(f.store.message(message.id).attempts,0);
   assert.deepEqual(f.codex.injected,[]);assert.deepEqual(f.codex.woken,[]);
@@ -230,9 +230,9 @@ for(const boundary of ['ledger','event','patrol','inflight','register','handoff'
   if(boundary==='event'){
     const stale={...f.endpoint(),epoch:'historical-route',address:'ws://127.0.0.1:9124',active:false};
     f.store.saveEndpoint(stale);
-    f.codex.emit('state',f.peer().sessionId,'ready',stale.address);
+    f.codex.emit('state',f.peer().sessionId,'ready',stale.address,stale);
     assert.equal(f.peer().state,'busy','历史端点的空闲事件不能替代当前原生路线的证据');
-    f.codex.emit('state',f.peer().sessionId,'ready',f.endpoint().address);
+    f.codex.emit('state',f.peer().sessionId,'ready',f.endpoint().address,f.endpoint());
   }
   if(boundary==='register'||boundary==='handoff'){
     broker.scheduling=true;

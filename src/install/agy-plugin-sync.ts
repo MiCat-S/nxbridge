@@ -37,15 +37,24 @@ export class AgyPluginSync {
     this.next=Infinity;
     try{
       const state=readJson<AgySyncState>(this.file);
-      if(!state.agyDirectory||state.pendingSetup||state.disabled||state.agySync?.buildId!==this.buildId){
+      if(state.pendingSetup)return;
+      if(!state.agyDirectory||state.disabled||state.agySync?.buildId!==this.buildId){
         this.pending=undefined;return;
       }
+      this.pending=state.agySync;
 
-      if(await this.busy(this.home,state.agyDirectory))return;
+      if(await this.busy(this.home,state.agyDirectory)){
+        const latest=readJson<AgySyncState>(this.file);
+        if(!latest.pendingSetup)this.pending=!latest.disabled&&latest.agySync?.buildId===this.buildId?latest.agySync:undefined;
+        return;
+      }
       await withSetupRecoveryLock(this.home,async()=>{
         const current=readJson<AgySyncState>(this.file);
-        if(current.disabled||current.pendingSetup||!current.agyInstalled||!current.agyDirectory||
+        if(current.pendingSetup)return;
+        if(current.disabled||!current.agyInstalled||!current.agyDirectory||
           current.agySync?.buildId!==this.buildId){this.pending=undefined;return;}
+        this.pending=current.agySync;
+        if(state.agySync?.since!==current.agySync.since||state.agyDirectory!==current.agyDirectory)return;
         const runtime=pendingBrokerRuntime(this.home,this.buildId);
         if(!runtime){this.pending=undefined;return;}
         const target=await this.native(this.config,this.home);
@@ -65,7 +74,7 @@ export class AgyPluginSync {
           delete latest.agySync;
           atomicJson(this.file,latest);
         }
-        this.pending=undefined;
+        this.pending=!latest.disabled&&latest.agySync?.buildId===this.buildId?latest.agySync:undefined;
       });
     }finally{
       this.next=Date.now()+this.delay;

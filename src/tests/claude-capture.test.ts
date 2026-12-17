@@ -351,8 +351,9 @@ test('卡住的原生预约按清单进度撤销旧确认，提交后丢失回�
       throw Error('回执丢失');
     },
   });
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const mature=()=>{
-    (f.adapter as any).nativeRestartWaits.get(peer.id).at-=61000;
+    t.mock.timers.tick(61000);
     return f.adapter.restartStopOffer(peer.id)!.evidence_revision;
   };
   const stop=(revision:string)=>f.adapter.stopStalledReservation(peer,'incident',revision,()=>{commits++;});
@@ -764,7 +765,8 @@ for(const inventory of [true,false])test('离线卸载遇到已附加 Claude 时
   if(!inventory)fs.unlinkSync(path.join(f.home,'daemon.status.json'));
   try{
     const result=await releaseOwnedOfflineStatus(f.home,{...DEFAULT_CONFIG,claudeHome:f.home},{purge:true});
-    assert.equal(result.pending,true);assert.match(result.notes.join(' '),/尚未确认停止/);
+    assert.equal(result.pending,true);
+    assert.match(result.notes.join(' '),/还没确认后台 Claude 已经停止，原会话和窗口都保留着。/);
     assert.equal(reads,inventory?1:0);assert.equal(existsSync(sentinel),false);
     assert.equal(await ownedProcessState(f.identity),'alive');assert.equal(await ownedProcessState(launcher.identity),'alive');
     const proof=nativeOwnership(f.home,f.peer.id);

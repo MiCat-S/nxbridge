@@ -161,13 +161,17 @@ for(const missing of ['foreground','ownership'] as const)test('核对期间角�
 
   if(missing==='foreground')f.store.deactivate(f.c.id,foreground.epoch);else f.owned(false);
   await checking;
-  assert.equal(f.guard.startupStatus().length,1);
+  const checks=(f.guard as unknown as {startupChecks:Map<string,unknown>}).startupChecks;
+  assert.deepEqual(f.guard.startupStatus(),[]);assert.ok(checks.has(f.x.id));
   assert.equal(f.store.setting<{turnId:string}>('turnEndFact:'+f.x.id)?.turnId,'before-role-loss');
-  assert.equal(f.guard.native(f.bg(),{turnId:'after-role-loss',state:'running'}),false);
-  assert.equal(f.guard.startupStatus().length,1,'没有应用的原生开始也不能撤下门禁');
+  assert.equal(f.guard.native(f.bg(),{turnId:'after-role-loss',state:'running'}),missing==='foreground');
+  assert.equal(checks.has(f.x.id),missing==='ownership','只有已确认的后台新轮次可以撤下门禁');
   assert.equal(f.guard.budget.status(f.c.id).used,0);assert.deepEqual(f.pending(),[]);
   if(missing==='foreground')f.store.saveEndpoint(foreground);else f.owned(true);
-  t.mock.timers.tick(5001);await startupCheck(f.guard);f.guard.refresh(f.pair);
+  t.mock.timers.tick(5001);
+  if(missing==='foreground')f.guard.complete(f.bg(),{turnId:'after-role-loss',completedAt:Date.now(),stats:f.stats()});
+  else await startupCheck(f.guard);
+  f.guard.refresh(f.pair);
   assert.deepEqual(f.guard.startupStatus(),[]);assert.equal(f.guard.status(f.bg()).turn_id,'after-role-loss');
   assert.equal(f.pending().length,1);assert.equal(f.guard.budget.status(f.c.id).used,0);
 });
@@ -423,8 +427,10 @@ function managedFixture(t:TestContext){
   f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,modRevision:MOD_REVISION});f.broker.foregroundHealth.observe(f.c,'ready','foreground');
   saveManagedRuntime(home,{id:runtimeId,owner:managedMarker(home),kind:'owned',state:'ready',dedicated:true,endpoint:previous.address,
     peerId:f.x.id,sessionId:f.x.sessionId!,pid:previous.pid!,procStart:previous.procStart!,configHome:home,createdAt:Date.now()});
-  const native=(method:string,extra:object)=>f.codex.emit('native',{address:previous.address,message:{jsonrpc:'2.0',method,params:{threadId:f.x.sessionId,...extra}}});
-  return{...f,pair,native,previous};
+  const sender=f.store.endpoint(f.x.id)!;
+  const native=(method:string,extra:object)=>f.codex.emit('native',{address:previous.address,sender,message:{jsonrpc:'2.0',method,params:{threadId:f.x.sessionId,...extra}}});
+  const ready=()=>f.codex.emit('state',f.x.sessionId,'ready',previous.address,sender);
+  return{...f,pair,native,previous,ready};
 }
 
 test('当前搭档端点缺失时，转录补证不读取后台归属账本',async t=>{
@@ -485,7 +491,7 @@ for(const failed of [false,true])test('投递核对期间完成 T1 补证后，T
   f.native('turn/started',{turn:{id:'T2',status:'inProgress'}});
   assert.equal(f.broker.turnEnds.status(bg()).turn_id,'T2');
   f.native('turn/completed',{turn:{id:'T2',status:failed?'failed':'completed'}});
-  f.codex.emit('state',f.x.sessionId,'ready',f.previous.address);
+  f.ready();
   await new Promise(resolve=>setImmediate(resolve));
   f.broker.turnEnds.refresh(f.pair);
   assert.equal(f.broker.turnEnds.status(bg()).turn_id,'T2');
@@ -535,14 +541,14 @@ test('交接路由丢失订阅时仍做普通复核，但空闲 L2 回收直到�
 });
 
 test('Codex 真实 hook 分发在原生终态之前拦 Stop，保持工作状态且只在成功终态后登记完成',async t=>{
-  const f=managedFixture(t),{native,pair,previous}=f;
+  const f=managedFixture(t),{native,pair}=f;
   f.codex.emit('turnOriginObserved',f.x.id,'codex-root','partner');native('turn/started',{turn:{id:'codex-root',status:'inProgress'}});
   await new Promise(resolve=>setImmediate(resolve));
   const stop=(active:boolean)=>f.broker.dispatch('hook',{session_id:f.x.sessionId,hook_event_name:'Stop',turn_id:'codex-root',stop_hook_active:active}) as Promise<any>;
   const blocked=await stop(false);assert.equal(blocked.decision,'block');assert.match(blocked.reason,/no work-tool calls/);
   assert.equal(f.store.peer(f.x.id).state,'busy');assert.equal(f.broker.turnEnds.status(f.x).state,'running');
   await stop(true);assert.equal(f.broker.turnEnds.status(f.x).state,'running','Stop 放行也不能代替原生成功终态');
-  native('turn/completed',{turn:{id:'codex-root',status:'completed'}});f.codex.emit('state',f.x.sessionId,'ready',previous.address);
+  native('turn/completed',{turn:{id:'codex-root',status:'completed'}});f.ready();
   await new Promise(resolve=>setImmediate(resolve));f.broker.turnEnds.refresh(pair);
   assert.equal(f.broker.turnEnds.status(f.x).turn_id,'codex-root');assert.equal(f.broker.turnEnds.status(f.x).reason,'no_tools');
 });
@@ -637,7 +643,7 @@ test('失败轮次不能被无错误字段的文件终态覆盖，重绑也不�
 test('实际完成门槛：空闲前台收到后台原生完成；暂缓的完成提醒不占用其他唤醒',async t=>{
   const f=managedFixture(t);
   f.native('turn/started',{turn:{id:'background',status:'inProgress'}});
-  f.native('turn/completed',{turn:{id:'background',status:'completed'}});f.codex.emit('state',f.x.sessionId,'ready',f.previous.address);
+  f.native('turn/completed',{turn:{id:'background',status:'completed'}});f.ready();
   await new Promise(resolve=>setImmediate(resolve));f.broker.turnEnds.refresh(f.pair);
   assert.equal(f.broker.turnEnds.ready(f.pair),true);
   const notice=f.broker.deliveryHealth.peek(f.pair.id,f.c.id).find(n=>n.source==='background_completed');assert.ok(notice);
@@ -657,7 +663,7 @@ test('完成提醒按原顺序报告配对暂停、待人处理和原生端点�
   const f=managedFixture(t),foreground=()=>f.store.peer(f.c.id);
   f.native('turn/started',{turn:{id:'background',status:'inProgress'}});
   f.native('turn/completed',{turn:{id:'background',status:'completed'}});
-  f.codex.emit('state',f.x.sessionId,'ready',f.previous.address);
+  f.ready();
   await new Promise(resolve=>setImmediate(resolve));f.broker.turnEnds.refresh(f.pair);
   assert.equal(f.broker.turnEnds.ready(f.pair),true);
   const life=lifecycle(f.broker),hold=()=>f.broker.turnEnds.status(foreground()).hold;
@@ -682,7 +688,7 @@ test('实际完成门槛：后台先完成、前台后 Stop；过期或已结束
   const health={turnId,state:'running' as const,lastEventAt:at,lastProgressAt:at,tools:[]};
   f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,nativeHealth:health});
   f.native('turn/started',{turn:{id:'background',status:'inProgress'}});
-  f.native('turn/completed',{turn:{id:'background',status:'completed'}});f.codex.emit('state',f.x.sessionId,'ready',f.previous.address);
+  f.native('turn/completed',{turn:{id:'background',status:'completed'}});f.ready();
   await new Promise(resolve=>setImmediate(resolve));f.broker.turnEnds.refresh(f.pair);
   assert.equal(f.broker.turnEnds.ready(f.pair),false);
   const stats={startedAt:at,covered:true,actions:0,workTools:0},input={actor:{host:'claude',memberId:f.c.id,sessionId:f.c.sessionId!,callId:randomUUID()},turn_id:turnId,stop_hook_active:false,stats,background:{tasks:0,crons:0},deadline_at:at+4500};

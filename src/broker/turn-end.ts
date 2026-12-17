@@ -15,6 +15,7 @@ import {completionGuardText,turnEndTip,type CompletionGuardView,type CompletionH
 export type CompletionReason='no_tools'|'work_after_message'|'unverified'|'reported';
 interface Fact {
   version:1;pairId:string;sessionId:string;scope:string;state:'running'|'completed'|'unavailable';
+  guard?:{scope:string;cause:'scope'|'budget'|'limited'|'pending';since:number};
   turnId?:string;at?:number;reason?:CompletionReason;stats?:TurnEndStats;observed?:string;noticeId?:string;terminal?:'failed'|'unverified';
 }
 interface Intervention {
@@ -28,7 +29,7 @@ interface Role {pair:Pair;background:Peer;foreground:Peer;source:Endpoint;target
 export interface TurnEndView {
   background_id?:string;foreground_id?:string;background_host?:Host;
   state:'not_applicable'|'running'|'completed'|'pending'|'limited'|'unavailable';
-  turn_id?:string;completed_at?:number;reason?:CompletionReason;hold?:CompletionHold;budget?:CompletionWakeStatus;user_text?:string;
+  turn_id?:string;completed_at?:number;since?:number;reason?:CompletionReason;hold?:CompletionHold;budget?:CompletionWakeStatus;user_text?:string;
 }
 interface Options {
   owned(peer:Peer,endpoint:Endpoint):boolean;
@@ -48,7 +49,7 @@ export class TurnEndCoordinator {
   readonly budget:CompletionWakeBudget;
   readonly roomBudget:RoomCompletionBudget;
   private scans=new Map<string,{work:Promise<boolean>;background:boolean}>();
-  private startupChecks=new Map<string,{since:number;nextCheck:number;work?:Promise<void>}>();
+  private startupChecks=new Map<string,{pair:string;session:string;turn?:string;since?:number;scope?:string;target?:string;nextCheck:number;work?:Promise<void>}>();
   private startupWork=new Set<Promise<void>>();
   private startupCurrent=()=>false;
   constructor(private store:Store,private notices:DeliveryHealth,private options:Options,limit:()=>number){
@@ -102,17 +103,46 @@ export class TurnEndCoordinator {
   }
   recoverAtStartup(current:()=>boolean):void {
     this.startupCurrent=current;
-    for(const peer of this.store.peers())if(peer.host==='codex'&&peer.owner==='nxbridge'&&this.fact(peer)?.state==='completed')
-      this.startupChecks.set(peer.id,{since:Date.now(),nextCheck:0});
+    for(const peer of this.store.peers()){
+      if(peer.host!=='codex'||peer.owner!=='nxbridge'||!peer.sessionId)continue;
+      const fact=this.fact(peer);
+      if(!fact||!this.needsNotice(fact)||!this.members(peer))continue;
+      this.startupChecks.set(peer.id,{pair:fact.pairId,session:peer.sessionId,turn:fact.turnId,nextCheck:0});
+    }
     for(const pair of this.store.pairs())this.store.faults.sync('startup_completion:'+pair.codex,()=>this.refresh(pair));
   }
   startupStatus(ids?:readonly string[],now=Date.now()){
-    return [...this.startupChecks].filter(([id])=>!ids||ids.includes(id)).map(([memberId,{since}])=>{
+    return [...this.startupChecks].flatMap(([memberId,state])=>{
+      if(ids&&!ids.includes(memberId)||state.since===undefined)return[];
+      const peer=this.store.getPeer(memberId),role=peer&&this.role(peer);
+      if(!role||role.background.id!==memberId||turnNativeScope(role.background,role.source)!==state.scope)return[];
+      const fact=this.fact(role.background),since=state.since;
+      if(!fact||fact.turnId!==state.turn||fact.pairId!==state.pair||fact.sessionId!==state.session||!this.needsNotice(fact))return[];
+      if(this.guardCause(role,fact,this.budget.status(role.foreground.id)).cause==='limited')return[];
       const reason='还没核对上这个会话最近一轮的记录。消息照常处理，核对上或它开始新一轮之前不发自动完成提醒。';
       const {zh,en,quiet}=applyStatusVisibility({zh:reason,
         en:'Checking the last turn. Messages continue. Automatic completion notices wait for verification or a new turn.'},{since},now);
       return{memberId,phase:'completion_pending' as const,since,reason,quiet,status_text:{zh,en}};
     });
+  }
+
+  private updateStartup(id:string,role?:Role):void{
+    const state=this.startupChecks.get(id);
+    if(!state)return;
+    const peer=this.store.getPeer(id),fact=peer&&this.fact(peer);
+    if(!peer||peer.owner!=='nxbridge'||!fact||fact.pairId!==state.pair||fact.sessionId!==state.session||
+      fact.turnId!==state.turn||!this.needsNotice(fact)){this.startupChecks.delete(id);return;}
+    const endpoint=role?.source??this.store.endpoint(id);
+    if(endpoint){
+      const scope=turnNativeScope(peer,endpoint);
+      if(scope!==state.scope){state.scope=scope;state.since=undefined;state.nextCheck=0;}
+    }
+    const target=role&&turnNativeScope(role.foreground,role.target);
+    if(state.target!==target){
+
+      this.startupChecks.set(id,{...state,target,nextCheck:0,work:undefined});
+    }
+    if(role)this.startupChecks.get(id)!.since??=Date.now();
   }
   get pending():boolean{return this.startupWork.size>0||this.scans.size>0;}
   retryStartupChecks():void {for(const id of this.startupChecks.keys())this.retryStartupCheck(id);}
@@ -122,12 +152,18 @@ export class TurnEndCoordinator {
     state.nextCheck=Date.now()+5000;
     const work=(async()=>{
       const peer=this.store.getPeer(id);
-      const fact=peer?this.fact(peer):undefined;
-      if(!peer||peer.owner!=='nxbridge'||fact?.state!=='completed'||!this.needsNotice(fact)){this.startupChecks.delete(id);return;}
-      if(!this.role(peer))return;
-      const fresh=await this.scanNow(peer,current,true);
-      if(!current())return;
-      if(fresh){this.startupChecks.delete(id);this.store.faults.recovered('startup_completion:'+id);const pair=this.store.pairFor(id);if(pair)this.refresh(pair);}
+      const role=peer&&this.role(peer);
+      this.updateStartup(id,role);
+      if(!peer||!role||this.startupChecks.get(id)!==state)return;
+      const scope=state.scope,foreground=turnNativeScope(role.foreground,role.target);
+      const valid=()=>{
+        if(!current()||this.startupChecks.get(id)!==state||state.scope!==scope)return false;
+        const next=this.role(peer);
+        return !!next&&turnNativeScope(next.background,next.source)===scope&&turnNativeScope(next.foreground,next.target)===foreground;
+      };
+      const fresh=await this.scanNow(peer,valid,true);
+      if(!current()||this.startupChecks.get(id)!==state)return;
+      if(fresh&&valid()){this.startupChecks.delete(id);this.store.faults.recovered('startup_completion:'+id);const pair=this.store.pairFor(id);if(pair)this.refresh(pair);}
     })().catch(error=>{if(current())this.store.faults.failed('startup_completion:'+id,error);}).finally(()=>{
       state.work=undefined;this.startupWork.delete(work);
     });
@@ -173,8 +209,20 @@ export class TurnEndCoordinator {
     const previousStop=this.store.setting<Intervention>(segmentKey(peer.id));
 
     if(previousStop?.kind==='stop'&&previousStop.turnId&&previousStop.turnId!==turnId)this.settle(peer,previousStop.turnId,undefined);
-    const role=this.role(peer);if(!role||role.background.id!==peer.id)return false;
+    const members=this.members(peer);
+    if(!members||members.background.id!==peer.id)return false;
+    const role=this.role(peer,members);
     const previous=this.fact(peer);
+    if(!role){
+
+      const source=this.store.endpoint(peer.id);
+      if(!previous||previous.turnId===turnId||!peer.sessionId||!source?.active||!this.options.owned(peer,source))return false;
+      this.cancel(members,previous);
+      this.store.setSetting(factKey(peer.id),{version:1,pairId:members.pair.id,sessionId:peer.sessionId,
+        scope:turnNativeScope(peer,source),state:'running',turnId} satisfies Fact);
+      this.startupChecks.delete(peer.id);
+      return true;
+    }
     if(previous?.turnId===turnId&&previous.state!=='running')return false;
     if(previous?.state==='running'&&previous.turnId===turnId&&previous.scope===turnNativeScope(peer,role.source)){this.startupChecks.delete(peer.id);return true;}
     if(previous)this.cancel(role,previous);
@@ -325,11 +373,19 @@ export class TurnEndCoordinator {
       return{block:turnEndTip(kind,this.meta(role,peer,budget.remaining,budget.limit,fact)),intervention_id:id};
     });
   }
+  private guardCause(role:Role,fact:Fact,budget:CompletionWakeStatus){
+    const scope=turnNativeScope(role.background,role.source);
+    const cause=fact.scope!==scope?'scope':budget.available===false?'budget':
+      !this.budget.canAdmit(role.foreground.id,fact.noticeId,turnNativeScope(role.foreground,role.target))?'limited':'pending';
+    return{scope,cause} as const;
+  }
   refresh(pair:Pair):void {
     const role=this.role(this.store.peer(pair.codex));
+    this.updateStartup(pair.codex,role?.background.id===pair.codex?role:undefined);
     if(!role){
       for(const id of pairMemberIds(pair)){
         const background=this.store.peer(id),fact=this.fact(background);
+        if(fact?.guard){delete fact.guard;this.store.setSetting(factKey(id),fact);}
         const foreground=this.store.peer(partnerOf(pair,id));
         if(fact?.noticeId){
           const retry=this.notices.get(pair.id,foreground.id,fact.noticeId);if(retry?.retryBeforeSubmit)this.notSubmitted(foreground,[retry]);
@@ -343,8 +399,12 @@ export class TurnEndCoordinator {
     if(retry?.retryBeforeSubmit){this.notSubmitted(role.foreground,[retry]);fact=this.fact(role.background)!;}
     const budget=this.budget.status(role.foreground.id);
     if(!this.needsNotice(fact)){this.cancel(role,fact);return;}
-    if(fact.scope!==turnNativeScope(role.background,role.source)||this.pendingStop(role,fact)||this.gate(role.background,role.foreground)||
-      !this.budget.canAdmit(role.foreground.id,fact.noticeId,turnNativeScope(role.foreground,role.target))){
+    const {cause,scope:source}=this.guardCause(role,fact,budget);
+    if(fact.guard?.scope!==source||fact.guard.cause!==cause){
+      fact.guard={scope:source,cause,since:Date.now()};
+      this.store.setSetting(factKey(role.background.id),fact);
+    }
+    if(cause!=='pending'||this.pendingStop(role,fact)||this.gate(role.background,role.foreground)){
       if(fact.noticeId)this.notices.cancel(pair.id,role.foreground.id,fact.noticeId);return;
     }
     const created=!fact.noticeId;
@@ -475,25 +535,29 @@ export class TurnEndCoordinator {
     return{turnTrigger:'nxbridge:'+cause+':'+id,clientUserMessageId:ownInputPrefix(namespace)+id};
   }
   status(peer:Peer):TurnEndView {
-    const view=this.view(peer),user_text=completionGuardText(view as CompletionGuardView);
+    const view=this.view(peer);
+    if(view.state==='completed'||view.state==='unavailable'&&!view.hold)return view;
+    const user_text=completionGuardText(view as CompletionGuardView)??(view.state==='pending'?'后台已做完一轮，正在等待发送完成提醒。':undefined);
     return{...view,...(user_text?{user_text}:{})};
   }
   private view(peer:Peer):TurnEndView {
     const role=this.role(peer);if(!role)return{state:'not_applicable',hold:'no_foreground'};
     const fact=this.fact(role.background),budget=this.budget.status(role.foreground.id);
     const base={background_id:role.background.id,foreground_id:role.foreground.id,background_host:role.background.host,budget};
-    if(budget.available===false)return{...base,state:'unavailable',hold:'budget_unavailable'};
-    if(!fact)return{...base,state:'unavailable',hold:'native_state_unverified'};
+    if(!fact)return{...base,state:'not_applicable'};
     const value={...base,...(fact.turnId?{turn_id:fact.turnId}:{}),...(fact.at!==undefined?{completed_at:fact.at}:{}),...(fact.reason?{reason:fact.reason}:{})};
     if(fact.state!=='completed')return{...value,state:fact.state};
+    if(!this.needsNotice(fact))return{...value,state:'completed'};
+    const {scope,cause}=this.guardCause(role,fact,budget);
+    const since=fact.guard?.scope===scope&&fact.guard.cause===cause?fact.guard.since:undefined;
+    if(cause==='scope')return{...value,state:'unavailable',hold:'native_state_unverified',since};
+    if(cause==='budget')return{...value,state:'unavailable',hold:'budget_unavailable',since};
+    if(cause==='limited')return{...value,state:'limited',hold:'wake_budget_exhausted'};
     const hold=this.gate(role.background,role.foreground);
     if(hold==='background_busy')return{...value,state:'running',hold};
-    if(fact.scope!==turnNativeScope(role.background,role.source))return{...value,state:'unavailable',hold:'native_state_unverified'};
-    if(!this.needsNotice(fact))return{...value,state:'completed'};
-    if(this.pendingStop(role,fact))return{...value,state:'pending',hold:'foreground_tip_pending'};
-    if(this.retryHeld(role,fact))return{...value,state:'pending',hold:'notice_retry_held'};
-    if(!this.budget.canAdmit(role.foreground.id,fact.noticeId,turnNativeScope(role.foreground,role.target)))return{...value,state:'limited',hold:'wake_budget_exhausted'};
+    if(this.pendingStop(role,fact))return{...value,state:'pending',hold:'foreground_tip_pending',since};
+    if(this.retryHeld(role,fact))return{...value,state:'pending',hold:'notice_retry_held',since};
     const wait=hold??(fact.noticeId&&!this.notices.eligible(role.pair.id,role.foreground.id,fact.noticeId)?'notice_cooldown':undefined);
-    return{...value,state:'pending',...(wait?{hold:wait}:{})};
+    return{...value,state:'pending',since,...(wait?{hold:wait}:{})};
   }
 }

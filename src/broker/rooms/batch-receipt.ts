@@ -1,5 +1,5 @@
 import type {Store} from '../../storage/store.js';
-import {effectReader,type EffectScope} from '../../storage/effect-scope.js';
+import {effectReader,type DeliveryScope} from '../../storage/effect-scope.js';
 import type {Endpoint,Message,Peer} from '../../types.js';
 import type {RoomDelivery} from '../../shared/room-model.js';
 import type {CodexClaim} from '../../hosts/codex/codex-direct.js';
@@ -11,7 +11,7 @@ import {DeliveryError} from '../../shared/errors.js';
 import {SHORT_MESSAGE_ID_MIN} from '../../shared/message-ids.js';
 import {memberEnabled} from '../member-control.js';
 
-export type Attempt={id:string;claim:CodexClaim;effect?:EffectScope};
+export type Attempt={id:string;claim:CodexClaim;effect?:DeliveryScope};
 export interface BatchReceipt {
   id:string;epoch:string;sessionId:string;transport:'codex'|'claude'|'agy';claims:Attempt[];notices?:string[];observedNotices?:string[];
   noticeAttempts?:Record<string,string>;
@@ -91,7 +91,7 @@ export function saveRoomBatch(store:Store,target:RoomBatchTarget,token:RoomRecei
     const source=store.rooms.claimParticipants(item.id,target.membershipId);
     if(!source)return item;
     reader??=effectReader(store,source.roomId,source.peerId);
-    const effect=reader.capture(source.senderId);
+    const effect=reader.delivery(source.senderId);
     return effect?{...item,effect}:item;
   });
   saved[target.membershipId]={id:token.id,epoch:target.epoch,sessionId:target.sessionId,transport:target.transport,claims:issued,

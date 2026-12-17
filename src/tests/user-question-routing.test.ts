@@ -2,17 +2,22 @@ import assert from 'node:assert/strict';
 import test,{type TestContext} from 'node:test';
 import {setImmediate,setTimeout as delay} from 'node:timers/promises';
 import {writeFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {codexRoomHookIdentities} from '../shared/codex-room-hook-frame.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
+import {Broker} from '../broker/coordinator.js';
+import {BridgeError} from '../shared/errors.js';
+import {saveNativeOwnership} from '../process/owned-native.js';
 import type {RoomServices} from '../broker/rooms/services.js';
 import {observedUserOrigin} from '../broker/rooms/native-user.js';
 import type {TurnEndEvidence} from '../broker/turn-end-evidence.js';
 import type {Actor,Peer} from '../types.js';
-import {fixture} from './support/broker-fixture.js';
+import {fixture,lifecycle} from './support/broker-fixture.js';
+import {modelTraces} from './support/model-traces.js';
 import {registration} from './support/registration.js';
 import {MOD_REVISION} from '../mod-revision.js';
-import {ManagedRecovery} from '../broker/recovery/managed-recovery.js';
+import {ManagedRecovery,managedRecoveryKey} from '../broker/recovery/managed-recovery.js';
 
 const choices=[{label:'甲',description:'第一种'},{label:'乙',description:'第二种'}];
 const questions=[{id:'choice',header:'选择',question:'用户选择哪一种？',isOther:true,options:choices}];
@@ -64,7 +69,7 @@ for(const answer of ['yes','no','stale','retry','expired'])test('停止卡住的
   f.store.deactivate(peer.id);
   engine.blocked(incident,Object.assign(Error('等待同一预约'),{code:'claude_native_recovery_waiting'}));
   let stops=0,checks=0;
-  Object.assign(f.claude,{restartStopOffer:()=>({minutes:3,evidence_revision:'current'}),
+  Object.assign(f.claude,{restartStopOffer:()=>({minutes:3,evidence_revision:'current'}),restartStopChanged:()=>false,
     stopStalledReservation:async(_peer:Peer,id:string,revision:string,commit:()=>void)=>{
       if((answer==='retry'||answer==='expired')&&++checks===1){
         if(answer==='expired'){
@@ -98,6 +103,288 @@ for(const answer of ['yes','no','stale','retry','expired'])test('停止卡住的
     if(answer==='expired')assert.match(repeated.confirmed_stop.message,/expired.*Keep waiting/);
     assert.equal(f.services.nativeUser.status(f.user.id).length,0);
   }
+});
+
+function stopScenario(t:TestContext,fromMember=false){
+  let now=4_000_000,stops=0,revision='current',available=true,rebooted=false;
+  let beforeCommit:()=>void|Promise<void>=()=>{},lastGuard:(()=>void)|undefined;
+  t.mock.method(Date,'now',()=>now);
+  const f=setup(t,'codex',fromMember),{store}=f;
+  let broker=f.broker;
+  if(fromMember)f.task(f.user,f.g);
+  const peer=store.updatePeer(f.c.id,{state:'offline'}),actor=f.actor(f.user,'stop');
+  const caller=fromMember?f.actor(f.g,'ask-stop'):actor;
+  const incident=broker.managedRecovery.observe(peer,store.cooperationFor(peer.id)!,store.endpoint(peer.id));
+  store.deactivate(peer.id);
+  const current=()=>broker.managedRecovery.get(peer.id)!;
+  const stall=()=>broker.managedRecovery.blocked(current(),new BridgeError('claude_native_recovery_waiting','核实原预约'));
+  Object.assign(f.claude,{restartStopOffer:()=>available?{minutes:3,evidence_revision:revision}:undefined,
+    restartStopChanged:()=>rebooted,
+    stopStalledReservation:async(_peer:Peer,id:string,evidence:string,commit:()=>void,guard:()=>void)=>{
+      assert.equal(id,incident.id);assert.equal(evidence,revision);
+      lastGuard=guard;await beforeCommit();guard();commit();stops++;
+    }});
+  const restart=async(overlap=false)=>{
+    if(!overlap)await broker.stop();
+    broker=new Broker(store,broker.config,broker.adapters,broker.home);
+    broker.installRoomSupport();
+    await lifecycle(broker).reconcileMembersAtStartup(id=>store.endpoint(id));
+  };
+  const native=()=>(broker as unknown as {roomServices:RoomServices}).roomServices.nativeUser;
+  const live=()=>native().snapshot(f.user.id);
+  const ask=async()=>{
+    const result=await broker.dispatch('partner.recover',{actor:caller,target_member_id:peer.id,action:'confirm_stop',
+      incident_id:incident.id,evidence_revision:revision}) as any;
+    return result.confirmed_stop;
+  };
+  const claim=async()=>{
+    const request_id=live()[0]!.request_id;
+    const {lease}=await broker.dispatch('native-user.claim',{actor,request_id}) as {lease:string};
+    return{actor,request_id,lease};
+  };
+  const answer=async(form:Awaited<ReturnType<typeof claim>>,choice:string,recipient=broker)=>{
+    await recipient.dispatch('native-user.answer',{...form,action:'accept',content:{choice}});
+    await setImmediate();
+  };
+  const saveNativeStop=()=>{
+    const home=broker.home,id=randomUUID(),sessionId=peer.sessionId!,handle='abc00001',native={pid:123,startedAt:'123'};
+    saveNativeOwnership({version:1,id,home,configHome:home,peerId:peer.id,phase:'bound',createdAt:Date.now(),sessionId,handle,native,
+      recoveryStop:{incidentId:incident.id,target:{launchId:id,sessionId,handle,configHome:home,native,supervisor:{pid:456,startedAt:'456'}}}});
+  };
+  return{...f,peer,incident,stall,ask,live,current,claim,answer,restart,native,saveNativeStop,active:()=>broker,stops:()=>stops,
+    patrol:()=>lifecycle(broker).stopQuestions.reoffer(peer,current()),move:(at:number)=>{now=at;},
+    guard:()=>lastGuard,offer:(ready:boolean)=>{available=ready;},reboot:(changed=true)=>{rebooted=changed;},
+    changeEvidence:(value='different')=>{revision=value;},changeAtCommit:(action:()=>void|Promise<void>)=>{beforeCommit=action;}};
+}
+
+interface StopFrame {
+  phase:string;stop:string;expires:number;retry:boolean;form:number;live:boolean;repeated:boolean;
+  now:number;used:boolean;deadline:number;stops:number;
+}
+for(const [name,frames] of modelTraces<StopFrame>('managedRecovery'))if(frames[1]?.event==='stall')
+test('Claude 停止确认轨迹 '+name,async t=>{
+  const f=stopScenario(t),forms=new Map<number,Awaited<ReturnType<typeof f.claim>>>();
+  const id=f.peer.id,authorization=f.active().managedRecovery.authorize(id,'确认停止前已收到的打开请求');
+  const pause=()=>{(f.active() as unknown as {handoff?:'draining'}).handoff='draining';};
+  let wake:(()=>void)|undefined,resume:(()=>void)|undefined,oldGuard:(()=>void)|undefined,paused=false;
+  const release=async()=>{
+    resume?.();resume=undefined;
+    await setImmediate();
+  };
+  try{
+    for(const {event,state} of frames){
+      const life=lifecycle(f.active()),engine=f.active().managedRecovery;
+      f.move(state.now*1000);
+      switch(event){
+        case'init':case'tick':case'fast':case'slow':case'deadline':break;
+        case'stall':f.stall();break;
+        case'ask':await f.ask();break;
+        case'legacyAsk':case'legacyNoExpiry':
+          f.store.setSetting(managedRecoveryKey(id),{...f.current(),claudeStop:'asked',
+            ...(event==='legacyAsk'?{claudeStopExpiresAt:Date.now()+300000}:{})});break;
+        case'shutdown':pause();paused=true;break;
+        case'nativeSaved':
+
+          f.saveNativeStop();pause();await release();break;
+        case'restart':case'reboot':
+          if(event==='reboot')f.reboot();
+          oldGuard=f.guard();await f.restart();paused=false;break;
+        case'evidenceChanged':f.changeEvidence();break;
+        case'originChanged':f.store.updatePeer(f.user.id,{state:'offline'});break;
+        case'restoreOriginal':
+          f.store.updatePeer(f.user.id,{state:f.user.state});f.changeEvidence('current');f.offer(true);f.reboot(false);break;
+        case'recoveredOffer':f.offer(true);break;
+        case'offerUnavailable':f.offer(false);f.patrol();break;
+        case'formUnavailable':
+          f.offer(true);
+          t.mock.method(f.native(),'present',()=>Promise.resolve(undefined),{times:1});
+          f.patrol();await setImmediate();break;
+        case'wakeStart':
+          t.mock.timers.enable({apis:['setTimeout']});
+          wake=life.beginRestart(id);f.offer(false);break;
+        case'wakeEnd':
+          wake!();wake=undefined;f.offer(true);break;
+        case'patrol':life.stopQuestions.patrol(id);break;
+        case'verifiedPatrol':f.offer(true);f.patrol();break;
+        case'oldYes':case'oldNo':
+          await assert.rejects(f.answer(forms.get(state.form-1)!,event==='oldYes'?'yes':'no'),{code:'native_request_expired'});break;
+        case'yesPending':
+          f.changeAtCommit(()=>new Promise<void>(resolve=>{resume=resolve;}));
+          await f.answer(forms.get(state.form)!,'yes');
+          assert.ok(resume);break;
+        case'yes':case'no':{
+          const form=forms.get(state.form)!;
+          if(paused){
+            await assert.rejects(f.answer(form,event),{code:'native_request_reattaching'});
+
+            f.native().answer(form.actor,{...form,action:'accept',content:{choice:event}});
+          }else await f.answer(form,event);
+          break;
+        }
+        case'guard':
+          if(resume)await release();
+          else{
+            t.mock.timers.tick(500);
+            if(!wake)t.mock.timers.reset();
+            await setImmediate();
+          }
+          break;
+        case'oldGuard':assert.ok(oldGuard);assert.throws(oldGuard,BridgeError);break;
+        case'attached':
+          engine.settled(f.current());
+          assert.equal(engine.canRetryIdle(f.peer,f.current().configHome),true);break;
+        case'exit':engine.exited(f.current());break;
+        case'auto':engine.claim(f.current());break;
+        case'lost':engine.settled(f.current(),new Error('启动结果未知'),true);break;
+        case'absent':engine.absent(f.current());break;
+        case'retired':engine.retiredClaudeStop(id,f.incident.id);break;
+        default:assert.fail(event);
+      }
+      const value=f.current(),live=f.live();
+      assert.equal(value.id,f.incident.id,event);
+      assert.deepEqual([value.state,value.claudeStop??'',value.claudeStopExpiresAt??0,!value.claudeStop&&!!value.claudeStopRequest,
+        live.length,lifecycle(f.active()).stopQuestions.live(value),f.stops()],
+        [state.phase,state.stop,state.expires*1000,state.retry,Number(state.live),state.live,state.stops],event);
+      if(event!=='legacyAsk'&&event!=='legacyNoExpiry')assert.equal(!!value.claudeStopUsed,state.used,event);
+      if(state.retry||state.used&&!state.stop&&state.deadline)assert.equal(value.claudeStopRetryUntil,state.deadline*1000,event);
+      if(state.live){
+        if(!forms.has(state.form))forms.set(state.form,await f.claim());
+        assert.equal(live[0]!.request_id,forms.get(state.form)!.request_id);
+        assert.notEqual(live[0]!.request_id,forms.get(state.form-1)?.request_id);
+        assert.equal(live[0]!.expires_at,state.expires*1000);
+        assert.equal(value.claudeStopRequest?.requestId,live[0]!.request_id);
+        assert.equal(!!value.claudeStopRequest?.repeated,state.repeated);
+      }
+      if(state.stop==='submitted'){
+        const current=f.active().managedRecovery;
+        assert.ok(authorization);
+        assert.equal(value.nextAt,0);
+        assert.equal(value.claudeWaitSince,state.now*1000);
+        assert.throws(()=>current.claim(value),{code:'recovery_uncertain'});
+        assert.throws(()=>current.claimRetry(value,'搭档尝试接续'),{code:'recovery_uncertain'});
+        assert.throws(()=>current.claim(value,undefined,authorization),{code:'recovery_uncertain'});
+      }
+    }
+  }finally{t.mock.timers.reset();wake?.();if(resume){pause();await release();}await f.active().stop();}
+});
+
+test('原请求没有来源证明时只恢复成员入口，已有原生提交凭证时仅观察退出',async t=>{
+  const f=stopScenario(t),{store,peer}=f;
+  f.stall();
+  store.setSetting(managedRecoveryKey(peer.id),{...f.current(),claudeStop:'asked',claudeStopExpiresAt:Date.now()+300000});
+  try{
+    await f.restart();f.patrol();
+    assert.equal(f.live().length,0);assert.equal(f.current().claudeStopExpiresAt,undefined);
+    assert.equal((await f.ask()).status,'asked');
+    f.saveNativeStop();
+    await f.restart();f.patrol();
+    assert.equal(f.current().claudeStop,'submitted');assert.equal(f.live().length,0);assert.equal(f.stops(),0);
+  }finally{await f.active().stop();}
+});
+
+for(const answer of ['yes','no'])test('交接期间原协调器迟到的答复不能影响新表单 '+answer,async t=>{
+  const f=stopScenario(t);f.stall();await f.ask();const old=await f.claim();
+  try{
+    await f.restart(true);f.patrol();
+    const fresh=await f.claim();
+    await f.answer(old,answer,f.broker);
+    assert.equal(f.current().claudeStopRequest?.requestId,fresh.request_id);assert.equal(f.stops(),0);
+    await f.answer(fresh,'no');assert.equal(f.current().claudeStop,'declined');
+  }finally{await f.active().stop();}
+});
+
+for(const change of ['leave','user','expired'])test('停止表单在目标失去资格或到期时释放原窗口 '+change,async t=>{
+  const f=stopScenario(t);f.stall();await f.ask();
+  assert.equal(f.live().length,1);
+  if(change==='expired'){
+    f.move(f.current().claudeStopExpiresAt!);
+    assert.equal((await f.ask()).status,'expired');
+  }else{
+    if(change==='leave')f.store.rooms.leave(f.room.id,f.peer.id);
+    else f.store.updatePeer(f.peer.id,{owner:'user'});
+    const jobs=lifecycle(f.broker).schedulePairedRecoveries();
+    assert.equal(jobs.has(f.peer.id),false);
+    await Promise.all(jobs.values());
+  }
+  assert.equal(f.live().length,0);assert.equal(f.stops(),0);
+});
+
+for(const change of ['origin','caller','target','evidence','expired','beforeCommit'])test('不能复用已经失效的 Claude 停止确认 '+change,async t=>{
+  const f=stopScenario(t,change==='caller');f.stall();await f.ask();
+  try{
+    if(change==='beforeCommit'){
+      f.changeAtCommit(()=>f.store.deactivate(f.user.id));
+      await f.answer(await f.claim(),'yes');
+      assert.equal(f.current().claudeStop,'changed');
+    }else{
+      if(change==='expired')f.move(f.current().claudeStopExpiresAt!);
+      await f.restart();
+      if(change==='origin')f.store.deactivate(f.user.id);
+      if(change==='caller')f.store.updatePeer(f.g.id,{enabled:false});
+      if(change==='target')f.store.updatePeer(f.c.id,{owner:'user'});
+      if(change==='evidence')f.changeEvidence();
+      f.patrol();
+      assert.equal(f.current().claudeStop,change==='expired'?'expired':'changed');
+      if(change==='evidence')assert.equal((await f.ask()).status,'changed');
+    }
+    assert.equal(f.current().claudeStopRequest,undefined);assert.equal(f.live().length,0);assert.equal(f.stops(),0);
+  }finally{await f.active().stop();}
+});
+
+test('停止确认的界面无法渲染时保留原生表单，拒绝在返回前生效',async t=>{
+  const f=stopScenario(t);f.stall();await f.ask();
+  const form=await f.claim();
+  await f.broker.dispatch('native-user.release',{...form,reason:'unrenderable'});
+  assert.equal(f.live()[0]?.native_form_required,true);
+  const next=await f.claim();
+  assert.equal(form.request_id,next.request_id);assert.notEqual(form.lease,next.lease);
+  f.services.nativeUser.answer(next.actor,{...next,action:'decline'});
+  assert.equal(f.current().claudeStop,'declined');assert.equal(f.stops(),0);
+});
+
+test('无消息时自动复核原预约，临时等待不会补问，核实后只补问一次',async t=>{
+  const f=stopScenario(t);f.stall();await f.ask();
+  try{
+    await f.restart();
+    let checks=0;
+    const life=lifecycle(f.active());
+    t.mock.method(life,'prepare',async()=>{throw new BridgeError(++checks===1?'claude_start_pending':'claude_native_recovery_waiting','核实原预约');});
+
+    t.mock.method(f.native(),'present',()=>{throw new BridgeError('native_request_unavailable','原窗口正在接回');},{times:1});
+    for(const expected of [0,0,1,1]){
+      f.move(f.current().nextAt);
+      await life.schedulePairedRecovery(f.peer.id,false);
+      assert.equal(f.live().length,expected);assert.equal(f.current().preconditionCode,'claude_native_recovery_waiting');
+    }
+    assert.equal(checks,4);assert.equal(f.stops(),0);
+  }finally{await f.active().stop();}
+});
+
+test('停止答复到达时缓存暂缺，重新核实原预约修订后才能提交',async t=>{
+  const f=stopScenario(t);f.stall();await f.ask();
+  f.offer(false);
+  lifecycle(f.active()).stopQuestions.patrol(f.peer.id);
+  assert.equal(f.live().length,1);
+  f.changeAtCommit(()=>f.offer(true));
+  await f.answer(await f.claim(),'yes');
+  assert.equal(f.current().claudeStop,'submitted');assert.equal(f.stops(),1);
+});
+
+test('停止检查中的交接回滚也不能沿用批准，重新核实后补问原窗口',async t=>{
+  const f=stopScenario(t);f.stall();await f.ask();
+  const first=await f.claim(),broker=f.active() as unknown as {handoff?:'draining'};
+  f.changeAtCommit(()=>{broker.handoff='draining';});
+  await f.answer(first,'yes');
+  assert.equal(f.current().claudeStop,'asked');assert.equal(f.stops(),0);
+  broker.handoff=undefined;
+  lifecycle(f.active()).stopQuestions.patrol(f.peer.id);
+  f.patrol();
+  const next=await f.claim();
+  assert.notEqual(first.request_id,next.request_id);
+  assert.throws(f.guard()!,{code:'incident_changed'});
+  assert.equal(f.current().claudeStopRequest?.requestId,next.request_id);
+  await f.answer(next,'no');
+  assert.equal(f.current().claudeStop,'declined');assert.equal(f.stops(),0);
 });
 
 test('只有需要回复的当前任务才能成为默认提问对象，旁观通知不能覆盖交接人',async t=>{
@@ -945,7 +1232,10 @@ test('用户回来后仅提示一次，只有原提问方能确认重提，第�
   assert.equal(f.store.question(next.request_id).returnedAt,undefined);
   await assert.rejects(replace({replaces_request_id:next.request_id}),{code:'question_already_replaced'});
   assert.match((await replace()).message,/No more re-offers/);
-  assert.equal(f.broker.questions.expiredStatus(f.room.id,f.user.id).expired_question_notices?.length,1);
+  const notices=()=>f.broker.questions.expiredStatus(f.room.id,f.user.id).expired_question_notices;
+  assert.equal(notices(),undefined);
+  now=f.store.question(next.request_id).expiresAt+300000;
+  assert.equal(notices()?.length,1);
   assert.equal((await replace({questions:undefined,withdraw:true})).withdrawn,true);
   assert.deepEqual(f.broker.questions.expiredStatus(f.room.id,f.user.id),{});
 });

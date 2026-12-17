@@ -7,6 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { temporaryDirectory } from '../tests/support/temporary.js';
 import {selectHostLaunch} from '../hosts/host-launch.js';
 import {startNativeTestHost} from '../tests/support/native-launch.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import {delay} from '../shared/time.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { connectAppServer } from '../hosts/codex/adapter.js';
@@ -26,8 +27,7 @@ test('原生重连信号区分内部 HTTP 重试、外层 SSE 重连和最终失
   launch.env={...process.env,CODEX_HOME:codex,NXBRIDGE_HOME:home,RUST_LOG:'error'};
   const {child}=await startNativeTestHost(launch,['app-server','--listen',endpoint,...option('model_provider','retry_probe'),...option('model_providers.retry_probe.name','本地探针'),...option('model_providers.retry_probe.base_url',`http://127.0.0.1:${modelPort}/v1`),...option('model_providers.retry_probe.wire_api','responses'),...option('model_providers.retry_probe.requires_openai_auth',false),...option('model_providers.retry_probe.request_max_retries',2),...option('model_providers.retry_probe.stream_max_retries',1)],{home,stdio:['ignore','ignore','pipe']});
   child.stderr!.on('data',()=>{});
-  for(let i=0;i<50;i++){try{rpc=await connectAppServer(endpoint,DEFAULT_CONFIG);break;}catch{await delay(100);}}
-  assert.ok(rpc,'隔离 App Server 未就绪');
+  rpc=await waitForAppServer(child,signal=>connectAppServer(endpoint,DEFAULT_CONFIG,undefined,home,{signal}));
   const retryStates:string[]=[];
   rpc.on('notification',(event:RpcMessage)=>{health.observe(endpoint,event);if(event.method==='error'){events.push(event);retryStates.push(health.get(endpoint,event.params.threadId)!.state);}if(event.method==='turn/completed')events.push(event);});
   const {thread}=await rpc.request('thread/start',{cwd:directory,model:'gpt-5.1-codex',approvalPolicy:'never',sandbox:'read-only'});

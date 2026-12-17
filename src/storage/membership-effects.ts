@@ -1,3 +1,5 @@
+import {recoveryCustody,type RecoveryScope} from '../shared/recovery-scope.js';
+import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import type {CooperationMembership} from '../shared/room-model.js';
 import type {Endpoint,Peer,RegisterInput,SessionBinding} from '../types.js';
@@ -10,6 +12,7 @@ import {statement} from './sql-statements.js';
 interface Subject {roomId:string;membershipId:string}
 type PermissionSubject=Subject&{kind?:'pair'|'room'};
 interface Recipient {id:string;pairId:string;membershipId?:string|null}
+interface RecoveryRecord extends RecoveryScope {claudeStopExpiresAt?:number;claudeStopRetryUntil?:number;claudeStopRequest?:unknown}
 interface ProfileRecord {
   at?:number;
   authorization?:Subject&{issuer?:{id:string;membershipId:string}};
@@ -43,8 +46,8 @@ export function windowRecoveryBlocked(store:Store,id:string):boolean{
 
 
 const families=['partnerProfile','takeover','takeoverPermission','managedSessionConflict','transportMigration','communicationTips','roomFormationActivation',
-  'roomDeliveryStatus','codexWake','roomCodexWake','codexDirect','codexIdentityConsent','roomReplyIdle',
-  'roomReplyCompletion','roomPassiveWake','functionalDeliveryScope','runtimeIncident','pairIssues','pairChange','pairLoss','groupHealthFacts'];
+  'roomDeliveryStatus','codexWake','roomCodexWake','codexDirect','codexIdentityConsent','codexInput','roomReplyIdle',
+  'roomReplyCompletion','roomPassiveWake','functionalDeliveryScope','managedRecovery','runtimeIncident','pairIssues','pairChange','pairLoss','groupHealthFacts','agyForegroundTurn'];
 export function membershipRepairCandidates(db:DatabaseSync):string[]{
   const sql="SELECT DISTINCT substr(key,instr(key,':')+1) AS id FROM settings WHERE value<>'null' AND ("+
     families.map(()=> 'key GLOB ?').join(' OR ')+") UNION SELECT substr(key,15,instr(substr(key,15),':')-1) FROM settings WHERE key GLOB 'agyRecreation:*:*'";
@@ -228,8 +231,16 @@ export function renewAdoptedWindow(store:Store,peer:Peer,endpoint:Endpoint):void
 }
 
 
+export function revokeAgyTurn(store:Store,id:string,membershipId?:string|null){
+  const key='agyForegroundTurn:'+id,turn=record<{id:string;membershipId:string|null}>(store,key);
+  if(turn?.id&&(membershipId===undefined||membershipId!==turn.membershipId))
+    store.setSetting(key,{...turn,id:randomUUID(),membershipId:membershipId===undefined?turn.membershipId:membershipId,wait:undefined});
+}
+
+
 export function reconcileMembershipEffects(store:Store,peerId:string):void{
   const room=store.cooperationFor(peerId);
+  revokeAgyTurn(store,peerId,room?.membershipId??null);
   const legacyCurrent:LegacyCurrent=(key,at,roomId)=>{
     const writtenAt=at??store.readSnapshot(db=>statement(db,'SELECT updated_at FROM settings WHERE key=?').get(key)?.updated_at as number|undefined);
     return store.rooms.legacyMembershipCurrent(peerId,room,writtenAt,roomId);
@@ -250,9 +261,35 @@ export function reconcileMembershipEffects(store:Store,peerId:string):void{
   if(lease?.agy&&(!matches(leaseKey,lease)||lease.cooperationKind&&lease.cooperationKind!==room?.kind||
       room?.paused||store.getPeer(peerId)?.enabled===false||store.getPeer(peerId)?.state==='paused'))
     revokeWindowTransfer(store,peerId,lease);
+
+  for(const prefix of ['codexRecycleCandidate:','codexRecycleDeliveredTurn:']){
+    const key=prefix+peerId,value=record<{pairId:string;membershipId?:string|null;groupKind?:string}>(store,key);
+    if(value&&(!matches(key,value)||(value.groupKind??'pair')!==room?.kind))store.deleteSetting(key);
+  }
+  const recoveryKey='managedRecovery:'+peerId,recovery=record<RecoveryRecord>(store,recoveryKey);
+  if(recovery?.version===1&&Array.isArray(recovery.attempts)){
+    const kind=recovery.groupKind??(recovery.recycle?'pair':undefined);
+    const detach=!recovery.detached&&recovery.state!=='closed'&&
+      (!matches(recoveryKey,recovery)||kind&&kind!==room?.kind);
+
+    const staleForm=(recovery.detached||recovery.state==='closed')&&
+      (recovery.claudeStop&&recovery.claudeStop!=='submitted'||recovery.claudeStopRequest!==undefined||
+        recovery.claudeStopExpiresAt!==undefined||recovery.claudeStopRetryUntil!==undefined);
+    if(detach||staleForm){
+      if(detach)recovery.detached=true;
+      if(recovery.claudeStop!=='submitted')delete recovery.claudeStop;
+      delete recovery.claudeStopExpiresAt;delete recovery.claudeStopRetryUntil;delete recovery.claudeStopRequest;
+      if(!recoveryCustody(recovery))recovery.state='closed';
+      store.setSetting(recoveryKey,recovery);
+    }
+  }
   const conflictKey='managedSessionConflict:'+peerId;
   const conflict=record<{pairId?:string;membershipId?:string|null}>(store,conflictKey);
   if(conflict?.pairId&&!matches(conflictKey,{...conflict,pairId:conflict.pairId}))store.deleteSetting(conflictKey);
+  const inputKey='codexInput:'+peerId;
+  const input=record<{group?:string;kind?:string;membershipId?:string|null}>(store,inputKey);
+  if(input&&(input.group!==room?.id||input.kind!==room?.kind||input.membershipId!==room?.membershipId))
+    store.deleteSetting(inputKey);
 
 
   const consentKey='codexIdentityConsent:'+peerId;

@@ -38,11 +38,18 @@ const OUTAGE_PREFIX='broker-outage:';
 async function releaseOutage($,id,context){try{await ack($,{id},context,'denied','outage_definitive_not_delivered');}catch{}}
 const text=notice=>`[nxbridge system_notice source=${notice.source??'runtime_monitor'} notice_id=${notice.id}]\n${notice.message}`;
 
-const pendingReceipts=new Map();
+const pendingReceipts=new Map(),sending=new Set();
+export function hasNoticeReceipts(context){
+  for(const payload of sending)if(payload.context===context)return true;
+  for(const {payload} of pendingReceipts.values())if(payload.context===context)return true;
+  return false;
+}
 export const noticeRetryAt=attempts=>Date.now()+(attempts<4?0:Math.min(60_000*2**(attempts-4),600_000));
 async function sendReceipt($,payload,attempts=0){
+  sending.add(payload);
   try{if((await call($,'monitor-ack',payload))?.recorded===true)return;}catch{}
-  if(payload.attempt_id&&isCurrentContext(payload.context))
+  finally{sending.delete(payload);}
+  if(payload.attempt_id&&isCurrentContext(payload.context)&&payload.binding?.epoch===payload.context.binding?.epoch)
     pendingReceipts.set(payload.attempt_id,{payload,attempts:attempts+1,nextAt:noticeRetryAt(attempts+1)});
 }
 function ack($,notice,context,state,error){

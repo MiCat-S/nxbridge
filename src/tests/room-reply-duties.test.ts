@@ -309,8 +309,10 @@ test('前台 Claude 等待的成员失败后用固定正文单独唤醒一次，
   const active=store.endpoint(c.id)!;
   store.saveEndpoint({...active,nativeInbound:{policy:'hold',observedAt:at}});
   const status=()=>broker.status({host:'claude',memberId:c.id,sessionId:c.sessionId!,callId:'status',binding:store.bindings.current(c.id)!}) as any;
-  assert.match(status().status_bar.user,/跨会话消息设置不允许/);
-  assert.match((broker.status() as any).rooms[0].status_bar.user,/跨会话消息设置不允许/);
+  for(const view of [status(),(broker.status() as any).rooms[0]]){
+    assert.match(view.status_bar.user,/拦下发给它的消息等你审核.*原窗口处理审核请求/);
+    assert.doesNotMatch(view.status_bar.user,/拒收|PRIVATE ERROR/);
+  }
   store.saveEndpoint(active);
   assert.equal(services.runtime.blockedTerminalWakes(store.peer(c.id)).length,0);
   broker.deliveryHealth.enqueue(room.id,c.id,{id:'passive',source:'pair_anomaly',kind:'room:passive',message:'PRIVATE EXTRA',scope:stop.scope,tier:3,state:'pending'});

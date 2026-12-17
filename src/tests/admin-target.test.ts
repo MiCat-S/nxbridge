@@ -41,7 +41,10 @@ test('多组管理拒绝默认及未知目标，原生窗口和显式选择只�
   await broker.dispatch('unpair',{session_id:'other-x'});assert.equal(store.pairFor(c2.id),undefined);assert.equal(store.pairFor(c.id)?.id,p1.id);
   assert.ok(formatGlobalStatus(broker.status()).includes('配对 1'));assert.equal(store.pairById(p2.id)?.archived,true);
   const status:any=broker.status();
+
   status.capabilities.startupRoutes=[{memberId:x.id,reason:'核对会话记录超时，仍在后台继续。'}];
+  assert.doesNotMatch(formatGlobalStatus(status),/核对会话记录超时/);
+  delete status.problems;
   assert.match(formatGlobalStatus(status),new RegExp(`会话核对：「${x.name}（[^）]*${x.id.slice(0,8)}）」核对会话记录超时，仍在后台继续。`));
   status.capabilities.startupRoutes=[{memberId:x.id,reason:'旧原因',quiet:true,status_text:{zh:'恢复中'}}];
   assert.doesNotMatch(formatGlobalStatus(status),/会话核对：/);
@@ -331,15 +334,15 @@ test('nxbridge status 显示成员 ID 和统一的转前台命令，且不泄漏
     rooms:[
       {id:'room-1',kind:'room',paused:false,members:[
         {member_id:'c1',name:'Claude',host:'claude',state:'ready',enabled:true,user_window:'here'},
-        {member_id:'x1',name:'Codex',host:'codex',state:'busy',enabled:true,user_window:'background'},
-        {member_id:'c2',name:'bg-claude',host:'claude',state:'busy',enabled:true,user_window:'background'},
-        {member_id:'x2',name:'taken-codex',host:'codex',state:'ready',enabled:true,user_window:'here'},
-        {member_id:'x3',name:'off-codex',host:'codex',state:'ready',enabled:false},
-        {member_id:'x4',name:'failed-codex',host:'codex',state:'offline',enabled:true,launch_failure:{code:'session_unverified'}},
-        {member_id:'g1',name:'Gemini',host:'agy',state:'ready',enabled:true},
+        {member_id:'x1',name:'Codex',host:'codex',state:'busy',enabled:true,user_window:'background',takeover_ready:true},
+        {member_id:'c2',name:'bg-claude',host:'claude',state:'busy',enabled:true,user_window:'background',takeover_ready:true},
+        {member_id:'x2',name:'taken-codex',host:'codex',state:'ready',enabled:true,user_window:'here',takeover_ready:true},
+        {member_id:'x3',name:'off-codex',host:'codex',state:'ready',enabled:false,takeover_ready:true},
+        {member_id:'x4',name:'failed-codex',host:'codex',state:'offline',enabled:true,takeover_ready:true,launch_failure:{code:'session_unverified'}},
+        {member_id:'g1',name:'Gemini',host:'agy',state:'ready',enabled:true,takeover_ready:true},
       ]},
       {id:'room-paused',kind:'room',paused:true,members:[
-        {member_id:'xp2',name:'Codex',host:'codex',state:'ready',enabled:true},
+        {member_id:'xp2',name:'Codex',host:'codex',state:'ready',enabled:true,takeover_ready:true},
       ]},
     ],
     peers:[
@@ -499,6 +502,7 @@ test('Phase 1: CLI-5 全局状态不用本窗口/搭档标签，CLI-17 同名成
   store.updatePeer(gRoom.id,{owner:'nxbridge',state:'ready'});
 
   store.saveEndpoint({...store.endpoint(xRoom.id)!,managedSessionId:xRoom.sessionId!});
+  store.saveEndpoint({...store.endpoint(gRoom.id)!,mode:'agy-acp',managedSessionId:gRoom.sessionId!});
   const room=store.rooms.create([cRoom.id,xRoom.id,gRoom.id]);
   broker.enableRooms();
   const liveRoomStatus=formatStatus(broker.status({host:'claude',sessionId:'cr',callId:'s-room'}));

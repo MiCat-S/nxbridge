@@ -9,6 +9,7 @@ import {readModelBody} from './model-http-fixture.js';
 import {temporaryDirectory} from '../tests/support/temporary.js';
 import {readCompleteJsonl} from '../tests/support/jsonl.js';
 import {startNativeTestHost,releaseNativeTestLaunches} from '../tests/support/native-launch.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import {resolveCli} from '../process/host-command.js';
 import {environmentPath} from '../process/environment.js';
 import {executeContainedCommand} from '../process/contained-command.js';
@@ -188,12 +189,7 @@ process.stdin.once('end',()=>void server.close());
     {home,cwd:root,env,timeout:5000,maxBuffer:8192})).stdout.trim();
   const {child,record}=await startNativeTestHost(launch,['--no-daemon','--dangerously-bypass-hook-trust','app-server','--listen',address],{home,stdio:['ignore','ignore','pipe']});
   child.stderr!.setEncoding('utf8').on('data',chunk=>errors.push(chunk));
-  let connectionError:string|undefined;
-  for(let index=0;index<60;index++){
-    try{rpc=await connectAppServer(address,config,undefined,home);break;}
-    catch(error){connectionError=String(error);await delay(100);}
-  }
-  assert.ok(rpc,JSON.stringify({version,connectionError,exitCode:child.exitCode,errors}));
+  rpc=await waitForAppServer(child,signal=>connectAppServer(address,config,undefined,home,{signal}),()=>JSON.stringify({version,errors}));
   const listed=(await rpc.request('hooks/list',{cwds:[root]})).data.flatMap((entry:any)=>entry.hooks??[]);
   assert.equal(listed.length,1,JSON.stringify(listed));
   await rpc.request('config/batchWrite',{edits:[{keyPath:'hooks.state',value:Object.fromEntries(listed.map((hook:any)=>[hook.key,{enabled:true,trusted_hash:hook.currentHash}])),

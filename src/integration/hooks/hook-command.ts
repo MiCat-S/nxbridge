@@ -1,12 +1,12 @@
 import {BridgeError,describeError,referenceDeny} from '../../shared/errors.js';
 import {claudeFallbackTool} from '../../hosts/claude/mcp-authority.js';
 import {isEmbeddedWake,type Host} from '../../types.js';
-import {brokerStartBlocked,CLAUDE_END_FAILURE,codexSessionAnchor,hookControlPrompt,hookTimeoutMessage} from './hook-output.js';
+import {brokerStartBlocked,CLAUDE_END_FAILURE,codexSessionAnchor,hookControlPrompt,hookTimeoutMessage,localHookCommand} from './hook-output.js';
 import {CommandInput,needsReferenceDeny,projectCommandInput} from './hook-input.js';
 import {hookBudget,hookStartedAt} from '../../shared/time-budget.js';
 
 function hookErrorResult(rawHost:string|undefined,input:any,error:unknown,reason='hook result unconfirmed'):unknown{
-  const control=input?.hook_event_name==='UserPromptSubmit'&&!input.agent_id&&!input.agent_transcript_path&&hookControlPrompt(input.prompt);
+  const control=input?.hook_event_name==='UserPromptSubmit'&&(rawHost==='codex'||!input.agent_id&&!input.agent_transcript_path)&&hookControlPrompt(input.prompt);
   const authorization=rawHost==='claude'&&input?.hook_event_name==='PreToolUse'&&claudeFallbackTool(input.tool_name);
   const denied=needsReferenceDeny(input)?referenceDeny(reason):authorization?'nxbridge could not verify authorization. Tool did not run.':undefined;
   const result=control?{decision:'block',reason:'nxbridge 命令结果尚未确认：'+describeError(error)}:
@@ -66,6 +66,12 @@ export async function hookCommand(args:string[],execute:(host:Host,input:any,pro
     if(remaining(budget.request)<=0){expire();return;}
     const host=rawHost,value=await execute(host,input,ack=>{acknowledge=ack;});
     if(writing)return;
+
+    const local=host==='codex'&&input.hook_event_name==='UserPromptSubmit'&&localHookCommand(input.prompt);
+    if(local&&(value as {decision?:string}|undefined)?.decision!=='block'){
+      await write(JSON.stringify({decision:'block',reason:'这条 nxbridge 命令可能已经执行，但结果还没确认。先输入 nxbridge status 看看，再决定要不要重新输入。'})+'\n');
+      return;
+    }
     const result=host==='codex'?codexSessionAnchor(input,value):value;
     if(!await write(JSON.stringify(result,null,2)+'\n'))return;
     try{await acknowledge?.();}catch(error){process.stderr.write('nxbridge 通知回执：'+describeError(error)+'\n');}

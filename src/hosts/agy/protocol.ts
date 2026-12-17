@@ -45,7 +45,7 @@ export function offersCompact(update:AgyObject):boolean{
 export function toolActivity(update:AgyObject|undefined):{id:string;state:'pending'|'in_progress'|'terminal'}|undefined{
   const kind=update?.sessionUpdate,id=update?.toolCallId,status=update?.status;
   if((kind!=='tool_call'&&kind!=='tool_call_update')||typeof id!=='string'||!id)return;
-  if(status==='completed'||status==='failed')return{id,state:'terminal'};
+  if(status==='completed'||status==='failed'||status==='cancelled')return{id,state:'terminal'};
   if(status==='pending'||status==='in_progress')return{id,state:status};
   if(kind==='tool_call'&&status==null)return{id,state:'pending'};
 }

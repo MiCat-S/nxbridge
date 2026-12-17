@@ -7,6 +7,7 @@ import type {AgyRuntimeRecord} from './runtime-record.js';
 import type {AgyInbound} from './stdio.js';
 import type {AgyWire} from './holder-wire.js';
 import type {AgyAdapterCustody} from './adapter-custody.js';
+import type {AgyTools} from './background-tools.js';
 
 export interface PendingNative {
   request: AgyNativeRequest;
@@ -39,6 +40,7 @@ export interface Runtime {
   modelUnverified?:boolean;
   enabled: boolean;
   closing: boolean;
+  guardedClose?:boolean;
   configuring: boolean;
   cancelling: boolean;
   attempt?: AgyTurnInput;
@@ -50,7 +52,8 @@ export interface Runtime {
   activeRoute?:true;
   replaying: boolean;
   idleProof: boolean;
-  backgroundTools: Map<string,'pending'|'in_progress'>;
+  heldRevision?:number;
+  backgroundTools:AgyTools;
   completedTools: Set<string>;
   recoveryPending?:'terminal'|'config_unverified'|'compact';
   compactOffered?: boolean;

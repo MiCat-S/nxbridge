@@ -1172,6 +1172,7 @@ Codex 0.164 起（含 Mac 上的 0.167）对 `SessionEnd`、`Interrupt` hook 的
 **Gemini（`agy`）集成**
 
 - 交互式前台 `agy` 窗口通过 `plugins/agy/`（`SessionStart`、`PreInvocation`、`PostInvocation`、`Stop` hooks 与 MCP 服务 `nxbridge_window`）加入或发起房间；无界面 `agy -p` 保持 `user_window: unknown`，不作为用户窗口参与组房间、接回或 `to: op`。
+- 前台 Gemini 的 `Stop` 只结束对应的原生调用。漏收时，协调器会核对本次调用新增的会话记录，确认模型已给出无工具调用的最终回复后自动更新状态。`PostInvocation`、工具执行完成或长时间没有新记录都不足以确认结束。若持续五分钟仍无法核实，房间状态会提示查看原窗口是否在等审批或回答。核验期间可以继续收取消息。
 - 支持 `nxbridge open agy [--interrupt]`、`adopt agy` 和 `release agy`（`agy` 也可写 `gemini`）在后台 ACP 与前台窗口间移交房间会话；`nxbridge retire` 仍返回 `runtime_room_managed`（由房间生命周期管理）；`agy` MCP 不提供 `select_partner`（仅限房间）。
 - **尚未验证的前台边界：** 已登录 `agy` 前台窗口的空闲主动唤醒和原生 MCP 表单尚未在真实账号上验收。前台 `agy` 当前依靠轮中 `PreInvocation`、每轮最多一次的 `Stop` 续跑、下一次用户输入或收到取件提示后的 `receive_messages` 接收消息；组队和本地提问在窗口内列出选项。只有从原生会话记录核实提示展示后紧接着的用户输入，且只有一组待答时，才接受裸编号或“取消”。带代码的回复可以在原窗口内继续处理有效的选项。仅当窗口内的组队入口失败时才提示独立终端的 `nxbridge room form`。需要空闲自动唤醒时请使用后台 Gemini 或 `nxbridge adopt agy`。
 - **新建后台会话时断电或崩溃：** Gemini 刚返回新会话编号，nxbridge 还没来得及把编号或“已收到编号”的标记写进任何一处本地记录，进程就因断电或崩溃退出时，重启后无法分辨这个会话是否已经建好。此时只要确认原进程已经退出、也没有给它派过任务，nxbridge 会再新建一次；原来那个会话不会被使用，闲置在 Gemini 的会话列表里。只要有任何一处标记保存下来，就不会自动再建。nxbridge 仍在运行时，编号保留在内存里，写入恢复后自动补存。

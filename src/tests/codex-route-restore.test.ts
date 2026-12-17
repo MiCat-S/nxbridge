@@ -59,9 +59,10 @@ test('重登记后旧身份与普通投递退避不能拦截新路由的订阅�
   member.delayRetry(id,30000);
   const next={...old,procStart:'新代次'};
   store.saveEndpoint(next);
+  assert.equal(identityHold(store,store.peer(id)),undefined);assert.equal(member.retryPending(id),true);
   let repaired:string|undefined;
   Object.assign(codex,{reconcileOwnedRoute:async({endpoint}:{endpoint:typeof next})=>{repaired=endpoint.procStart;}});
-  await (member as unknown as {recoverPairedPeer(id:string,pending:boolean):Promise<unknown>}).recoverPairedPeer(id,true);
+  await member.schedulePairedRecovery(id,true);
   assert.equal(repaired,next.procStart);
 });
 

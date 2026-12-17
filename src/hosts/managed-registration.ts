@@ -1,3 +1,4 @@
+import {physicalHold} from '../storage/claude-resume-state.js';
 import type { Store } from '../storage/store.js';
 import {permissionWritePending} from '../storage/membership-effects.js';
 import type { RegisterInput, Peer } from '../types.js';
@@ -189,6 +190,7 @@ export async function managedRegistration(store:Store,home:string,input:Register
     if(fresh.native&&(fresh.native.pid!==input.endpoint.pid||fresh.native.startedAt!==input.endpoint.procStart))throw new BridgeError('managed_proof_unverified','核验期间后台代次改变，未接管原成员。');
     if(store.getPeer(previous.id)?.sessionId!==input.sessionId||!store.membershipMatches(previous.id,member))return;
     if(store.setting('takeover:'+previous.id))return;
+    if(physicalHold(store,previous))throw new BridgeError('managed_proof_unverified','Claude 正在核对原启动预约，未用迟到的登记接管成员。');
     const binding=store.bindings.current(previous.id),sameWindow=binding?.pid===input.endpoint.pid&&binding.procStart===input.endpoint.procStart&&sameDirectory(binding.configHome,input.endpoint.configHome!);
     const changed=!sameWindow||previous.owner!=='nxbridge'||!!store.setting('managedSessionConflict:'+previous.id);
     if(!sameWindow){store.deactivate(previous.id);if(binding)store.bindings.save({...binding,active:false});}

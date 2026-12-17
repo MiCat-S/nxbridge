@@ -12,7 +12,7 @@ import { SILENCE_MS } from '../health/turn-health.js';
 import { codexImageNotice,failureStatus,providerBlocked } from '../../hosts/codex/codex-model-request.js';
 import {providerCause} from '../../shared/provider-cause.js';
 import type { SyncReminder } from '../delivery/communication-tips.js';
-import {codexNamespace,pairMemberIds,partnerOf,type Endpoint,type Pair,type Peer} from '../../types.js';
+import {codexNamespace,hostLabel,pairMemberIds,partnerOf,type Endpoint,type Pair,type Peer} from '../../types.js';
 import { MOD_REVISION } from '../../mod-revision.js';
 import { resourceEvidence, type ResourceHealth } from '../health/resource-health.js';
 import { HEALTH_UNVERIFIED_MS } from '../health/notice-policy.js';
@@ -127,7 +127,7 @@ function modIssue(endpoint:Endpoint|undefined,value:IntegrationEvidence,now:numb
 }
 export function pairIssues(value:PairObservation):PairIssue[]{
   const {peer,endpoint,now,health,integration}=value,issues:PairIssue[]=[],add=(kind:string,message:string,factKey?:string,terminal?:boolean)=>issues.push({kind,message,...(factKey!==undefined?{factKey}:{}),...(terminal?{terminal}:{})});
-  if(!value.pair.archived&&peer.launchFailure){add('launch_failed',`后台 ${peer.host} 启动失败：${peer.launchFailure.message}；消息已保留且未投递。修复原因后运行 nxbridge open ${peer.host} --member ${peer.id} 重试`);return issues;}
+  if(!value.pair.archived&&peer.launchFailure){add('launch_failed',`后台 ${hostLabel(peer.host)} 启动失败：${peer.launchFailure.message.replace(/[。.]+$/,'')}。消息已保留，尚未投递。`);return issues;}
 
   const failedTurn=()=>{
     if(health?.state!=='failed'||value.questionPending)return;
@@ -547,7 +547,7 @@ export class PairAnomalies {
           ?' The affected Claude window has its own reload status; do not relay this to Claude or repeat a reload already handled.':'';
         const scope=noticeScope(pair,recipientPeer,other,(target===peer.id?binding:partnerBinding)?.epoch,(target===peer.id?partnerBinding:binding)?.epoch),evidence=issue.kind==='hooks_timeout'?resourceEvidence(this.resources?.snapshot().sample):'';let message=`nxbridge runtime monitor (not partner reply or user msg): ${peer.host}: ${missingHere?modMissing:issue.message}.${fallback} Facts only; inspect and decide; no task replay; AI actions limited to the explicitly scoped steps above.${evidence?' '+evidence:''}`;
         const tierFor=tier(issue)===4?4:3;
-        if(issue.kind==='launch_failed')message=`nxbridge: ${peer.host} background launch failed (${peer.launchFailure?.code??'unknown'}). Messages remain queued. Reassign urgent work without resending the originals.`;
+        if(issue.kind==='launch_failed')message=`nxbridge: ${hostLabel(peer.host)} background launch failed (${peer.launchFailure?.code??'unknown'}). Messages remain queued. Reassign urgent work without resending the originals.`;
         if(issue.kind==='history_receipt_unverified')message='nxbridge: Codex history format is unsupported. Wait for the matching tool result before relying on delivery. Do not resend.';
         if(issue.kind==='wake_queue_unverified')message='nxbridge: Codex wake queue could not be verified. Hook pickup remains available. Do not resend.';
         if(issue.kind==='hooks_blocked'||issue.kind==='hooks_missing')message='nxbridge: '+issue.message;

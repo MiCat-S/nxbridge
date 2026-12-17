@@ -1325,7 +1325,7 @@ test('没有插件刷新时，损坏的重启档案仍按当前配对或房间�
     assert.match(hold.model,/Cannot read.*Don't run it yourself/);
     assert.doesNotMatch(hold.status+hold.model,/doctor|codex-restart-|未完成的设置|restart codex/);
     const rows=status.problems.filter((row:{member_id?:string;zh:string})=>row.member_id===id&&row.zh.includes('重启'));
-    assert.deepEqual(rows,[{member_id:id,owner:'user',zh:hold.status,en:hold.model}]);
+    assert.deepEqual(rows,[{member_id:id,code:'restart_profile_unverified',owner:'user',zh:hold.status,en:hold.model}]);
   };
   check('nxbridge unpair --member '+id);
   const message=f.store.accept(pair,f.c,'暂停投递','damaged-profile');

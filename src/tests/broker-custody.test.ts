@@ -648,6 +648,7 @@ test('接班补证期间仍响应 IPC，新原生轮次胜过先前探针，控�
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
   const endpoint=f.store.endpoint(f.x.id)!;
   f.store.saveEndpoint({...endpoint,mode:'app-server',address:'隔离原生连接'});
+  const sender=f.store.endpoint(f.x.id)!;
   f.codex.promoted=[f.x.id];
   const raced=barrier(),resume=barrier();holdNativeProbe(f,raced,resume);
   const start=f.broker.start(incoming(f));
@@ -655,7 +656,7 @@ test('接班补证期间仍响应 IPC，新原生轮次胜过先前探针，控�
   try{
     assert.equal((await f.broker.dispatch('ping',{}) as any).pid,process.pid);
     await assert.rejects(f.question(),{code:'starting'});
-    f.codex.emit('native',{address:'隔离原生连接',message:{method:'turn/started',params:{threadId:'x',turn:{id:'newer'}}}});
+    f.codex.emit('native',{address:'隔离原生连接',sender,message:{method:'turn/started',params:{threadId:'x',turn:{id:'newer'}}}});
     assert.equal(f.store.peer(f.x.id).state,'ready');
   }finally{resume.open();}
   await start;await caughtUp(f);assert.equal((await f.broker.dispatch('ping',{}) as any).pid,process.pid);assert.equal(f.store.peer(f.x.id).state,'busy');
@@ -994,7 +995,8 @@ test('补证连续失败在硬期限前保持排队，降级后仍取通知、�
   assert.equal(probe.mock.callCount(),3,'降级仍检查原生任务是否静默');assert.ok(availability.mock.callCount()>=3);
   assert.equal(b.startupRoutes.incomplete(f.x.id),true);
   f.store.updatePeer(f.x.id,{state:'needsHuman'});
-  f.codex.emit('native',{address:f.store.endpoint(f.x.id)!.address,message:{method:'turn/completed',params:{threadId:f.x.sessionId,turn:{id:'after-ceiling',status:'completed'}}}});
+  const sender=f.store.endpoint(f.x.id)!;
+  f.codex.emit('native',{address:sender.address,sender,message:{method:'turn/completed',params:{threadId:f.x.sessionId,turn:{id:'after-ceiling',status:'completed'}}}});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(f.store.peer(f.x.id).state,'ready','降级期间的原生业务回调仍应执行');
   probe.mock.restore();t.mock.timers.tick(5001);await b.catchUpOwnedRoutes([f.x.id]);
@@ -1035,7 +1037,9 @@ test('未接上的旧路由沿用普通健康和原生回调，完成检查单�
   t.mock.method(b.runtimeHealth,'deliveryAvailability',async()=>({state:'reachable' as const,reasons:[],checked_at:Date.now()}));
   await f.broker.start();await f.broker.pump();
   assert.equal(b.startupRoutes.blocked(f.x.id),false);assert.equal(b.startupRoutes.incomplete(f.x.id),false);
-  assert.equal(f.broker.turnEnds.startupStatus()[0]?.phase,'completion_pending');
+
+  assert.deepEqual(f.broker.turnEnds.startupStatus(),[]);
+  assert.ok(f.broker.turnEnds['startupChecks'].has(f.x.id));
   b.runtimeHealth.resetTurnCheck();await b.runtimeHealth.checkTurnHealth();assert.ok(probe.mock.callCount()>0);
   f.broker.deliveryHealth.enqueue(f.pair.id,f.c.id,{id:'legacy-independent',message:'独立健康提醒',state:'pending',wake:false});
   const notices=await b.runtimeHealth.prepareNotices({host:'claude',sessionId:'c',callId:'legacy-notices'},undefined,false);

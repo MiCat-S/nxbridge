@@ -143,7 +143,8 @@ export class CodexIdentities {
     if(!hold)return;
     const offer=hold.delivery&&hold.delivery!=='pending'?this.consent?.offer(peer):undefined;
     const {status:zh,model:en}=hold.delivery?deliveryText(id,hold.delivery,offer):codexDeliveryHoldText('identity_unverified');
+
     return{peerId:id,host:'codex' as const,code:hold.code,since:hold.since,message:hold.delivery?'投递已暂停：'+zh:hold.message,
-      human_message:zh,model_message:en,status_text:{zh,en},...(offer?{unconfirmed:offer}:{})};
+      human_message:zh,model_message:en,status_text:{zh,en},...(!hold.delivery?{retrying:true}:{}),...(offer?{unconfirmed:offer}:{})};
   }
 }

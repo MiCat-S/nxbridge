@@ -32,8 +32,14 @@ test('两人房间从真实等待起算，队列持续非空时不重置，认�
   const send=(callId:string)=>rooms.accept({roomId:room.id,senderId:c.id,callId,body:'原任务',
     expectedRevision:rooms.room(room.id)!.revision,addressees:[{peerId:x.id,replyRequired:true}]}).deliveries[0]!;
   const actor={host:c.host,sessionId:c.sessionId!,memberId:c.id,callId:'status',binding:store.bindings.current(c.id)};
-  const problem=()=>((broker.status(actor) as {problems:{en:string;quiet?:boolean;since?:number;zh:string}[]})
-    .problems.find(row=>row.en.startsWith('Codex delivery'))!);
+  const problem=()=>{
+    const wait=current().delivery_wait!;
+    const code=wait.reason==='native_context_changed'?wait.reason:wait.state;
+    const {problems}=broker.status(actor) as {problems:{member_id:string;code:string;quiet?:boolean;since?:number;zh:string}[]};
+    const row=problems.find(row=>row.member_id===x.id&&row.code===code);
+    assert.ok(row,code);
+    return row;
+  };
   const current=()=>view(broker,store,x.id);
   const first=send('first');
   t.mock.timers.tick(420000000);
@@ -182,6 +188,12 @@ test('房间直投使用当前资格和原生路由，补齐轮次保留等待�
   assert.equal(current()?.since,start);
   t.mock.timers.tick(10000);turn='new';flags.reverse();await run();
   assert.equal(current()?.since,start);
+  t.mock.timers.tick(10000);turn='';await run();
+  assert.equal(current()?.since,undefined,'先有轮次再缺证时只保留，不能按未知轮次显示');
+  t.mock.timers.tick(10000);turn='new';await run();assert.equal(current()?.since,start);
+  broker.health.observe(endpoint.address,{method:'item/agentMessage/delta',params:{threadId:x.sessionId,turnId:turn,delta:'新进展'}});
+  assert.equal(current()?.since,undefined,'原生进展立即撤销旧起点');
+  internals(broker).deliveryOnsets.patrol();assert.equal(current()?.since,Date.now());
   t.mock.timers.tick(QUIET_MS);turn='next';await run();
   assert.equal(current()?.since,Date.now());
   t.mock.timers.tick(10000);flags=['waitingOnApproval'];await run();

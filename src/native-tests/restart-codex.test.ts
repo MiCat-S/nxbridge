@@ -280,7 +280,9 @@ await server.connect(new StdioServerTransport());
     const incidentId=status.incident_id;
     const {turn:active}=await rpc.request('turn/start',{threadId:peer.sessionId,input:[{type:'text',text:'隔离的活动回收轮次'}]});
     await wait(()=>requests.length===2&&store.peer(peer.id).state==='busy');
-    const duringWork=await codex.recycleHost(peer,store.endpoint(peer.id)!).observe('loaded_unleased',()=>true);
+    const duringWork=await codex.recycleHost(peer,store.endpoint(peer.id)!).observe('loaded_unleased',{
+      guard:()=>assert.equal(broker.managedRecovery.get(peer.id)?.id,incidentId),hasHeldInput:()=>true,
+    });
     assert.equal(duringWork.kind,'available',JSON.stringify(duringWork));
     assert.deepEqual(duringWork.work.activeTurnIds,[active.id]);
     await wait(async()=>{await pump();return ['awaiting_partner','held'].includes(status?.recycle?.phase)&&status.recycle.work?.activeTurnIds.includes(active.id);});

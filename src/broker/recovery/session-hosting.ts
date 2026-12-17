@@ -15,7 +15,7 @@ import { launchProfileSource, sameLiteralPath, type LaunchProfileAffinity } from
 export { profileVersionSupported } from '../../hosts/host-version.js';
 import type { CodexServiceTierPauseDetail } from '../../hosts/codex/codex-service-tier.js';
 import { managedRuntimes, runtimeFor, managedRuntimeState, managedRuntimeNativeState, removeManagedRuntime, saveManagedRuntime, type ManagedRuntime, type RuntimeRecord } from '../../hosts/managed-runtimes.js';
-import { codexSubagent, codexUserWindow } from '../../hosts/codex/codex-lineage.js';
+import { codexRuntimeEndpoint, codexRuntimeRoute, codexSubagent, codexUserWindow, type CodexRuntimeRoute } from '../../hosts/codex/codex-lineage.js';
 import { nativeConfigHome, processIdentity, codexArguments, codexAppServerArguments } from '../../process/process.js';
 import { knownNativeProcesses, type KnownNativeProcess } from '../../process/native-processes.js';
 import { ownedProcesses } from '../../process/owned-processes.js';
@@ -24,7 +24,8 @@ import type {CodexDeliveryHold} from '../delivery/codex-delivery-gate.js';
 import {deliverySince} from '../delivery/delivery-onset.js';
 import type {DeliveryCounts} from '../health/contracts.js';
 import type {Takeover} from './takeover.js';
-import {activeTakeoverMember} from './takeover-custody.js';
+import {activeTakeoverMember,originalHolders,takeoverMembershipMatches} from './takeover-custody.js';
+import {sameNativeEndpoint} from '../lifecycle/closed-generation.js';
 import {observeWindow,cleanupWindowCompletion} from '../../hosts/takeover-window.js';
 import {sameWindowProcess} from '../../hosts/window-evidence.js';
 import {AgyRuntimeRecords,closedAgyRoute,sameAgyHolder} from '../../hosts/agy/runtime-record.js';
@@ -36,6 +37,8 @@ export interface HostingRecord {
   membershipId?:string|null;
   background:boolean;released?:boolean;phase?:'adopting'|'releasing'|'awaiting_window';
   verified?:boolean;verifying?:boolean;reason?:string;userStep?:string;policy?:SessionPolicy;at:number;
+
+  userRoute?:CodexRuntimeRoute;
   phaseSince?:number;
   verificationRuntimeId?:string;verificationEndpoint?:string;verificationTakeoverId?:string;verificationError?:{code:string;message:string;pauseDetail?:CodexServiceTierPauseDetail};
   attempts?:number;nextAt?:number;bootstrapProbeKey?:string;launchPark?:LaunchPark;
@@ -66,10 +69,55 @@ export function writeHosting(store:Store,peer:Peer,patch:Partial<HostingRecord>=
   const value:HostingRecord={pairId:pair.id,memberId:peer.id,sessionId:peer.sessionId,cwd:peer.cwd,origin:prior?.origin??(peer.owner==='nxbridge'?'managed':'user'),background:prior?.background??peer.owner==='nxbridge',...prior,
     configHome:home??prior?.configHome??endpoints.find(ep=>ep.configHome)?.configHome??'',...patch,membershipId:pair.membershipId,at:Date.now()};
   if(patch.verified===true){delete value.launchPark;delete value.bootstrapProbeKey;delete value.verificationTakeoverId;}
-  if(peer.owner==='user'){value.verifying=false;delete value.verificationRuntimeId;delete value.verificationEndpoint;delete value.verificationTakeoverId;delete value.verificationError;}
+  if(peer.owner==='user'){
+    value.verifying=false;delete value.verificationRuntimeId;delete value.verificationEndpoint;delete value.verificationTakeoverId;delete value.verificationError;
+    if(peer.host==='codex'&&patch.verified===true&&!value.phase){
+      const endpoint=store.endpoint(peer.id);
+      value.userRoute=endpoint?.mode==='app-server'&&!endpoint.daemon?codexRuntimeRoute(endpoint):undefined;
+    }
+  }
+  if(peer.owner!=='user'||value.phase||!value.verified)delete value.userRoute;
   const since=activeHandoff(value)?activeHandoff(prior)?prior?.phaseSince:value.at:undefined;
   if(since===undefined)delete value.phaseSince;else value.phaseSince=since;
   store.setSetting(hostingKey(peer.id),value);return value;
+}
+
+export function verifiedCodexUserRoute(store:Store,snapshot:Peer,carrier?:Endpoint):Peer|undefined{
+  if(!codexUserWindow(snapshot)||!snapshot.sessionId)return;
+  const peer=store.getPeer(snapshot.id);
+  if(!peer||!codexUserWindow(peer)||peer.sessionId!==snapshot.sessionId)return;
+  const hosted=hostingRecord(store,peer),lease=store.setting<Takeover>('takeover:'+peer.id);
+  if(hosted?.phase||store.setting('managedSessionConflict:'+peer.id)||store.setting('managedRuntimeConflict:'+peer.id)||
+    store.setting('legacyTakeoverNeedsUser:'+peer.id))return;
+  const endpoint=store.endpoint(peer.id),binding=store.bindings.current(peer.id);
+  if(!endpoint?.pid||!endpoint.procStart||endpoint.pendingContext||!endpoint.configHome)return;
+  const home=endpoint.configHome;
+  const sameRoute=(other:Endpoint)=>other.active&&sameNativeEndpoint(endpoint,other)&&other.processKind===endpoint.processKind&&
+    !!other.configHome&&sameDirectory(home,other.configHome);
+  if(carrier&&!sameRoute(carrier))return;
+  const native=endpoint.native??endpoint;
+  if(binding){
+    if(binding.transitioning||binding.sessionId!==peer.sessionId||binding.epoch!==endpoint.bindingEpoch||
+      binding.pid!==native.pid||binding.procStart!==native.procStart||!sameDirectory(home,binding.configHome)||
+      endpoint.mode!=='embedded'||!endpoint.daemon&&endpoint.processKind==='app-server'||
+      binding.threadId!==(endpoint.daemon?endpoint.daemon.rootSessionId??peer.sessionId:undefined))return;
+  }else if(endpoint.mode!=='app-server'||endpoint.daemon)return;
+  if(lease){
+    if(lease.kind!=='remote'||lease.passive||lease.assertedAt!==undefined||lease.foreign?.length||lease.peerId!==peer.id||
+      lease.sessionId!==peer.sessionId||!takeoverMembershipMatches(store,lease)||!lease.endpoint||!sameRoute(lease.endpoint))return;
+
+    if(hosted?.released?hosted.verified:lease.adopted&&originalHolders(store,lease,peer))return peer;
+    return;
+  }
+  if(store.setting('managedAdopted:'+peer.id))return;
+  if(binding||hosted?.userRoute&&hosted.verified&&sameDirectory(home,hosted.configHome)&&codexRuntimeEndpoint(endpoint,hosted.userRoute,'route'))return peer;
+}
+export function reconcileUserRestart(store:Store,peer:Peer,observed?:Peer['state']):Peer{
+  if(peer.pauseReason!=='restart_incomplete')return peer;
+  const current=verifiedCodexUserRoute(store,peer);
+  if(current?.state!=='paused'||current.pauseReason!=='restart_incomplete')return peer;
+  const state=observed==='busy'||observed==='needsHuman'||observed==='paused'?observed:'ready';
+  return store.updatePeer(peer.id,{state,pauseReason:undefined});
 }
 function verificationPending(peer:Peer,value:HostingRecord|undefined):boolean{
   return !!value?.verifying&&peer.owner==='nxbridge';
@@ -181,6 +229,7 @@ export class SessionTransfers {
       }
       return this.store.peer(peer.id).owner==='nxbridge';
     }
+    if(peer.owner==='user'&&peer.pauseReason==='restart_incomplete')return reconcileUserRestart(this.store,peer)!==peer;
     return this.settleOwned(peer);
   }
   private async settleOwned(peer:Peer):Promise<boolean>{
@@ -286,16 +335,18 @@ export class SessionTransfers {
         if(current.owner!==owner||holderTopology(this.store,current)!==topology||JSON.stringify(this.store.setting('takeover:'+peer.id))!==JSON.stringify(lease))throw new BridgeError('session_changed','释放核验期间原生持有者已经改变。');
         this.human(current);return current;
       };
-      if(prior?.released&&peer.owner==='user'&&(!prior.phase||prior.phase==='awaiting_window'&&prior.verified))return{status:'paired',hosting:this.view(peer)};
+      if(prior?.released&&peer.owner==='user'&&(!prior.phase||prior.phase==='awaiting_window'&&prior.verified))
+        return{status:'paired',hosting:this.view(reconcileUserRestart(this.store,peer))};
       if(lease){
         const observation=await this.observe(lease,peer.host,{home:this.home});
         const current=unchanged();
-        if(!observation.native||!activeTakeoverMember(this.store,lease,current))
+        if(!observation.native||!activeTakeoverMember(this.store,lease,current,'release'))
           throw new BridgeError('holder_unknown','尚未核实原生接管窗口，已保留后台归属。请等原会话窗口登记后重试。');
         this.store.transaction(()=>{
           const user=this.relinquish(current);
           if(lease.adopted)this.store.setSetting('managedAdopted:'+peer.id,null);
           writeHosting(this.store,user,{background:false,released:true,phase:undefined,verified:true,reason:undefined});
+          reconcileUserRestart(this.store,user);
         });
         return{status:'paired',hosting:this.view(this.store.peer(peer.id))};
       }

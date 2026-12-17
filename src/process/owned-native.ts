@@ -1,4 +1,5 @@
 import path from 'node:path';
+import {compareWindowScope,currentWindowScope,prepareWindowScope,type WindowScope} from './window-scope.js';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, unlinkSync } from 'node:fs';
 import {atomicJson,readJson} from '../shared/files.js';
@@ -36,6 +37,7 @@ export interface NativeOwnership extends LaunchProfileAffinity {
 
   nativeScript?:string;hostVersion?:string;bootId?:string;stopReceipt?:NativeStopReceipt;
   submission?:NativeSubmission;
+  launchScope?:WindowScope;
 
   recoveryStop?:{incidentId:string;target?:NativeStopReceipt};
 }
@@ -162,11 +164,22 @@ export function creationEvidenceMissing(value:NativeOwnership):RuntimeRecoveryHo
   const diagnosticAt=(value.submission?.submittedAt??value.createdAt)+300_000;
   return Object.assign(new RuntimeRecoveryHold('creation_evidence_missing','还未核实 Claude 的启动回执或后台归属，原任务和预约已保留，暂不重复启动。'),{diagnosticAt});
 }
+
+export function priorBootIntent(binding:NativeOwnership|undefined):boolean{
+  if(!binding?.sessionId||binding.phase!=='intent'||binding.handle||binding.native||binding.releasedToUser||
+    binding.recoveryStop||binding.stopReceipt||binding.submission?.reservation)return false;
+  if(!binding.launchScope)return predatesLinuxBoot(binding.bootId);
+  const current=currentWindowScope();
+
+  if(!current)void prepareWindowScope();
+  return compareWindowScope(binding.launchScope,current)==='reboot';
+}
 export async function beginNativeLaunch(home:string,peer:Peer,configHome:string,options?:LaunchProfileAffinity&{
   expected?:NativeOwnership;guard:()=>void;reservation?:string;executable:string;hostVersion?:string;
 }):Promise<NativeOwnership>{
-  await prepareProcessRegistry(home);
-  const value:NativeOwnership={version:1,id:randomUUID(),home:path.resolve(home),peerId:peer.id,configHome,phase:'intent',createdAt:Date.now(),bootId:currentLinuxBootId(),...(peer.sessionId?{sessionId:peer.sessionId}:{}),...(process.env.NXBRIDGE_TEST_SCOPE?{scope:process.env.NXBRIDGE_TEST_SCOPE}:{})};
+
+  await Promise.all([prepareProcessRegistry(home),prepareWindowScope()]);
+  const value:NativeOwnership={version:1,id:randomUUID(),home:path.resolve(home),peerId:peer.id,configHome,phase:'intent',createdAt:Date.now(),bootId:currentLinuxBootId(),launchScope:currentWindowScope(),...(peer.sessionId?{sessionId:peer.sessionId}:{}),...(process.env.NXBRIDGE_TEST_SCOPE?{scope:process.env.NXBRIDGE_TEST_SCOPE}:{})};
   if(options){
     const {expected,guard,reservation,executable,profileId,profileSource,configHomeExplicit,hostVersion}=options;
     guard();assertNativeSnapshot(home,peer.id,expected);
@@ -239,6 +252,8 @@ export async function bindNativeLaunch(intent:NativeOwnership,agent:{id?:string;
 }
 export async function captureNativeProcess(binding:NativeOwnership,agent:{id?:string;sessionId?:string;pid?:number;kind?:string},observe?:NativeSessionObserver,deadline=performance.now()+250,guard?:()=>void,processDeadline?:number):Promise<NativeOwnership>{
   const initial=nativeOwnership(binding.home,binding.peerId);
+
+  if(initial?.recoveryStop)throw new BridgeError('claude_native_recovery_waiting','原预约已提交停止，等待核实退出，未更改启动归属。');
 
   const enriched=binding.bootId===undefined&&isCurrentLinuxBoot(initial?.bootId)&&!binding.submission&&!initial?.submission&&
     !!binding.native?.startedAt&&binding.native.pid===agent.pid;

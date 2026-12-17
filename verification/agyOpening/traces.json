@@ -1,0 +1,3263 @@
+{
+  "specHash": "b2fb1310611253e47f25be0ccf79efabae1c006ce29aabcbcdb179a9ec2e214b",
+  "runs": {
+    "changedHistory": [
+      {
+        "event": "historical",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "historyDead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "sourceChanged",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "closedChild",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      }
+    ],
+    "changedLink": [
+      {
+        "event": "changedLinkTarget",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "upgrade",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "invalidParams",
+        "state": {
+          "code": "agy_session_not_found_after_reconfig",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ],
+    "changedWrapper": [
+      {
+        "event": "changedWrapper",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "upgrade",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "invalidParams",
+        "state": {
+          "code": "agy_session_not_found_after_reconfig",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ],
+    "configured": [
+      {
+        "event": "newOptions",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "upgrade",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "invalidParams",
+        "state": {
+          "code": "agy_session_not_found_after_reconfig",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ],
+    "exhaustedHistory": [
+      {
+        "event": "exhaustedHistory",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "historyDead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "ready",
+          "process": true,
+          "quota": false,
+          "ready": true,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ],
+    "historical": [
+      {
+        "event": "historical",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "historyDead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "alive",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "historyAlive",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "historyDead",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "ready",
+          "process": true,
+          "quota": false,
+          "ready": true,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ],
+    "historicalWindow": [
+      {
+        "event": "closedHistory",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "historyDead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "foregroundResume",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "historyAlive",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": false,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "historyDead",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": false,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ],
+    "identity": [
+      {
+        "event": "fresh",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identityError",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "unverifiedClose",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "pidOnly",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "closedChild",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "newSid",
+          "used": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "ready",
+          "process": true,
+          "quota": false,
+          "ready": true,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "newSid",
+          "used": false
+        }
+      }
+    ],
+    "inline": [
+      {
+        "event": "inlineAcp",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "upgrade",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "quotaDue",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "ready",
+          "process": true,
+          "quota": false,
+          "ready": true,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ],
+    "legacyRecreate": [
+      {
+        "event": "pidlessRecreate",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "bootProof",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "retrying",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "disconnect",
+        "state": {
+          "code": "agy_disconnected",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "agy_disconnected",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "rearm",
+        "state": {
+          "code": "agy_disconnected",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_recreation_used",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      }
+    ],
+    "legacy": [
+      {
+        "event": "pidlessResume",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "reboot",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "bootProof",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "ready",
+          "process": true,
+          "quota": false,
+          "ready": true,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ],
+    "legacyRetry": [
+      {
+        "event": "pidlessRetry",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "reboot",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "bootProof",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "retrying",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "disconnect",
+        "state": {
+          "code": "agy_disconnected",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "agy_disconnected",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_empty_retry_used",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      }
+    ],
+    "localWindow": [
+      {
+        "event": "closedWindow",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "closed",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "alive",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "closed",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "foregroundResume",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "closed",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": false,
+          "news": 0,
+          "phase": "closed",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": false,
+          "news": 0,
+          "phase": "closed",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "closed",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ],
+    "loginRetry": [
+      {
+        "event": "retry",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "retrying",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "rejected",
+        "state": {
+          "code": "agy_login_required",
+          "fence": false,
+          "news": 1,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "code": "agy_login_required",
+          "fence": false,
+          "news": 1,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "agy_login_required",
+          "fence": false,
+          "news": 1,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_empty_retry_used",
+          "fence": false,
+          "news": 1,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      }
+    ],
+    "plugin": [
+      {
+        "event": "wrapperWithPlugin",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "upgrade",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "quotaDue",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_plugin_unverified",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "agy_plugin_unverified",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "agy_plugin_unverified",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ],
+    "recreation": [
+      {
+        "event": "recreating",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "retrying",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "retrying",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "retrying",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "retrying",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "rejected",
+        "state": {
+          "code": "agy_login_required",
+          "fence": false,
+          "news": 1,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "code": "agy_login_required",
+          "fence": false,
+          "news": 1,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "agy_login_required",
+          "fence": false,
+          "news": 1,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "rearm",
+        "state": {
+          "code": "agy_login_required",
+          "fence": false,
+          "news": 1,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_recreation_used",
+          "fence": false,
+          "news": 1,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": true,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      }
+    ],
+    "retry": [
+      {
+        "event": "interrupted",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identityError",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "unverifiedClose",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "code": "agy_previous_unresolved",
+          "fence": true,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "bootProof",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "retrying",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "disconnect",
+        "state": {
+          "code": "agy_disconnected",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "agy_disconnected",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_empty_retry_used",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": true
+        }
+      },
+      {
+        "event": "rearm",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "closed",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 1,
+          "phase": "closed",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 2,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 2,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "newSid",
+          "used": false
+        }
+      },
+      {
+        "event": "register",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 2,
+          "phase": "ready",
+          "process": true,
+          "quota": false,
+          "ready": true,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "newSid",
+          "used": false
+        }
+      }
+    ],
+    "rotated": [
+      {
+        "event": "fresh",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "",
+          "process": false,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "rotate",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      },
+      {
+        "event": "rejected",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 1,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "",
+          "used": false
+        }
+      }
+    ],
+    "symlink": [
+      {
+        "event": "legacyPathLink",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "upgrade",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "quotaDue",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "invalidParams",
+        "state": {
+          "code": "agy_open_unverified",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ],
+    "unverifiedLink": [
+      {
+        "event": "unverifiedLink",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "upgrade",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "quotaDue",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "agy_unavailable",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "agy_unavailable",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ],
+    "wrapper": [
+      {
+        "event": "legacyWrapper",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "upgrade",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": true,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "quotaDue",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "spawn",
+        "state": {
+          "code": "",
+          "fence": true,
+          "news": 0,
+          "phase": "held",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "identity",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "starting",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 0,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "code": "",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      },
+      {
+        "event": "invalidParams",
+        "state": {
+          "code": "agy_open_unverified",
+          "fence": false,
+          "news": 0,
+          "phase": "opening",
+          "process": true,
+          "quota": false,
+          "ready": false,
+          "recreated": false,
+          "resumes": 1,
+          "sid": "original",
+          "used": false
+        }
+      }
+    ]
+  }
+}

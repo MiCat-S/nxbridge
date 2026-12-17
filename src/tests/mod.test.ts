@@ -1321,7 +1321,8 @@ test('Mod 与后台按宿主实际结果处理自动重载：'+scenario,async t=
     await finish('第二次空闲');await finish('第三次空闲');await finish('第四次空闲');await h.tick();
     assert.equal(h.commandRuns.length,3,'未知结果只消耗不同的原生空闲边界');
     assert.equal(reloads().filter(kind=>kind==='unknown').length,3);
-    assert.match(h.statuses.at(-1)!,/连续 3 次没能确认插件已重载.*claude --resume/);
+    assert.match(h.statuses.at(-1)!,/连续 3 次没能确认插件已重载.*重开这个会话/);
+    assert.doesNotMatch(h.statuses.at(-1)!,/claude --resume|reload-plugins/,'重载失败不证明原窗口已退出');
     return;
   }
   assert.equal(reloads().at(-1),scenario==='缓存提示'?'force_required':'deferred');
@@ -1694,7 +1695,7 @@ test('Claude 核验空闲后以新的本地上下文登记：'+mode,async t=>{
   assert.notEqual(f.store.message(wake.id).state,'contextObserved','不能把恢复前未经核验的原文补报为已读');
 });
 
-test('不能自动恢复的托管 Claude 只在当前租约和相关状态页说明',async t=>{
+test('托管 Claude 的会话核对只在当前租约和静默期后的相关状态页提示',async t=>{
   const {broker,store,x}=fixture(t),sessionId='legacy-managed-claude',home=broker.home,native=await processIdentity(process.pid);
   broker.adapters.agy=new AgyAdapter(home,{},async()=>{throw new Error('隔离夹具不启动 AGY');});broker.installRoomSupport();
   const endpoint={mode:'claude-inbox' as const,address:'/tmp/legacy-managed-claude',epoch:'managed-claude',pid:native.pid,procStart:native.startedAt,configHome:home};
@@ -1706,19 +1707,36 @@ test('不能自动恢复的托管 Claude 只在当前租约和相关状态页说
   const proof=await composerAuthority(broker,actor);
   const registrationInput={...registration('claude',sessionId,{endpoint:{...endpoint,modRevision:MOD_REVISION}}),contextStart:true,boundaryStartedAt:boundary-1,
     mod_operation:'status',contextRecoveryCredential:proof.composer_credential};
-  const line='nxbridge 无法确认后台 Claude「隔离后台」的会话切换，消息保留原状态（原会话 ID：legacy-managed-claude）。目前无法自动恢复。';
+  const line='nxbridge 暂时确认不了后台 Claude「隔离后台」现在用的是哪个会话，正在自动核对，消息都留着。';
   const pair=store.pair(peer.id,x.id),partner={host:'codex' as const,sessionId:x.sessionId!,callId:'partner-status'};
-  await assert.rejects(broker.dispatch('register',registrationInput),{code:'stale_context',user_text:line});
-  assert.ok(formatStatus(await broker.dispatch('status',{actor:partner})).includes(line));
-  assert.ok(formatGlobalStatus(await broker.dispatch('status',{})).includes(line));
+  const pairStep='nxbridge unpair --member '+peer.id,roomStep='nxbridge room leave --room '+pair.id+' --member '+peer.id;
+  const realNow=Date.now;
+  let elapsed=0;
+  t.mock.method(Date,'now',()=>realNow()+elapsed);
+  const verify=async(step:string)=>{
+    await assert.rejects(broker.dispatch('register',registrationInput),{code:'stale_context',user_text:line});
+    const status=async()=>formatStatus(await broker.dispatch('status',{actor:partner}));
+    const global=async()=>formatGlobalStatus(await broker.dispatch('status',{}));
+    assert.ok(!(await status()).includes(step));
+    assert.ok(!(await global()).includes(step));
+    elapsed=QUIET_MS;
+    try{
+      for(const view of [await status(),await global()]){
+        assert.ok(view.includes(step),view);
+        assert.ok(!view.includes(sessionId));
+      }
+    }finally{elapsed=0;}
+  };
+  await verify(pairStep);
   const other=store.register(registration('codex','separate-member'));
-  assert.ok(!formatStatus(await broker.dispatch('status',{actor:{host:'codex',sessionId:other.sessionId,callId:'separate'}})).includes(line));
+  elapsed=QUIET_MS;
+  assert.ok(!formatStatus(await broker.dispatch('status',{actor:{host:'codex',sessionId:other.sessionId,callId:'separate'}})).includes(pairStep));
+  elapsed=0;
   store.rooms.promotePair(pair.id,other.id,store.rooms.room(pair.id)!.revision);
-  await assert.rejects(broker.dispatch('register',registrationInput),{code:'stale_context',user_text:line});
-  assert.ok(formatStatus(await broker.dispatch('status',{actor:partner})).includes(line));
-  assert.ok(formatGlobalStatus(await broker.dispatch('status',{})).includes(line));
+  await verify(roomStep);
   await broker.dispatch('register',{...registrationInput,boundaryStartedAt:Date.now()});
-  assert.ok(!formatGlobalStatus(await broker.dispatch('status',{})).includes(line));
+  elapsed=QUIET_MS;
+  assert.ok(!formatGlobalStatus(await broker.dispatch('status',{})).includes(roomStep));
 });
 
 test('共用 daemon 的窗口可能已关：取件提示带上重新打开同一会话的命令，等待人工也不指向 nxbridge open codex',async()=>{
@@ -1776,7 +1794,8 @@ test('Mod 时钟独立通知空闲根，保留系统标签，去重重试回执�
   h.response('monitor',{notices:[{id:'notice-2',wake:true,message:'new incident'}]});h.response('prompt',{drop:'policy denied'});await h.tick();
   await h.consumePrompt();
   assert.equal(h.calls.filter(c=>c.operation==='monitor-ack').at(-1).state,'denied');assert.match(h.statuses.at(-1)!,/通知被宿主策略拒绝.*policy denied/);
-  h.response('monitor',{notices:[]});await h.tick();assert.match(h.statuses.at(-1)!,/通知被宿主策略拒绝/);
+  h.response('monitor',{});await h.tick();assert.match(h.statuses.at(-1)!,/通知被宿主策略拒绝/);
+  h.response('monitor',{notices:[]});await h.tick();assert.doesNotMatch(h.statuses.at(-1)??'',/通知被宿主策略拒绝/);
 });
 
 test('Mod 重新加载后尚未观测到权限模式时，运行时通知等观测到模式再送，不报失败、不丢弃、不反复启动入队进程',async()=>{
@@ -2262,6 +2281,9 @@ test('Mod 只凭原生审核结论记下“自动模式不可用”的事实和�
   for(const phase of ['stopping','launching','binding'])assert.equal(await show({phase}),'正在换成手动模式的副本接着跑（保留对话历史，配对不变），换好后这个会话不再收消息');
   assert.equal(await show({phase:'unknown',error:'副本没登记上'}),'换成手动模式的副本结果不明（副本没登记上），不会自动重试；消息已保留，可运行 nxbridge open claude 在前台处理');
   assert.equal(await show({phase:'blocked',error:'有定时任务在跑'}),'自动模式在这个会话里用不了，nxbridge 没有自动换成手动模式（有定时任务在跑）；消息照常投递，需要安全检查的操作仍会被拒，可运行 nxbridge open claude 处理');
+  const exit='消息已保留。运行 nxbridge unpair --member 123 解除配对。';
+  assert.equal(await show({phase:'unknown',status_text:{zh:exit,en:'Unpair'}}),exit);
+  assert.equal(await show({phase:'unknown',status_text:{zh:'  '}}),'换成手动模式的副本结果不明，不会自动重试；消息已保留，可运行 nxbridge open claude 在前台处理');
   assert.equal(await show({phase:'ready',old_session_id:'session',session_id:'copy'}),undefined);
   h.session('new');assert.equal((await lastFacts()),undefined);
 
@@ -2360,7 +2382,9 @@ test('宿主程序运行中被更新（host_update_unverified）：首次失败�
   assert.match((await h.run('tool.call',{tool:'mcp__nxbridge__reload_plugins'})).result,/^not scheduled: Claude app was updated/);
   await h.run('turn.complete',{});assert.equal(h.commandRuns.length,0);
   h.error('observe',undefined);await receive('bbbb-0004');
-  h.response('status',{paired:true,paused:false,self:{state:'ready'},partner:{state:'ready'}});await h.tick();assert.equal(h.statuses.at(-1),undefined);
+  h.response('status',{paired:true,paused:false,self:{state:'ready'},partner:{state:'ready'}});await h.tick();
+  assert.match(h.statuses.at(-1)!,/重新打开本窗口/);
+  h.session('new-session');await h.tick();assert.equal(h.statuses.at(-1),undefined);
 });
 
 test('reload_plugins 只在本窗口 Mod 过期时登记，本轮正常结束后执行一次，中断轮次和子代理不执行',async()=>{
@@ -3812,11 +3836,11 @@ test('Mod 搭档来信或唤醒不顶掉排队中的本人输入，本人那一�
   assert.deepEqual(h.calls.filter(c=>c.operation==='prompt'&&c.human_turn_id).map(c=>[c.human_origin,c.human_turn_id]),[['composer','human']]);
 });
 
-test('Mod 宿主策略拒绝的通知说明一直保留，但不挡住更需要处理的状态',async()=>{
+test('Mod 宿主策略拒绝在通知仍待处理时保留，但不挡住更需要处理的状态',async()=>{
   const h=await harness({deferPrompts:true});await h.run('session.start',{});
   h.response('monitor',{notices:[{id:'denied',wake:true,message:'new incident'}]});h.response('prompt',{drop:'policy denied'});await h.tick();
   await h.consumePrompt();assert.match(h.statuses.at(-1)!,/通知被宿主策略拒绝/);
-  h.response('monitor',{notices:[]});h.response('status',{paired:true,self:{state:'ready'},partner:{state:'ready',enabled:false},integrationIssues:[]});await h.tick();
+  h.response('status',{paired:true,self:{state:'ready'},partner:{state:'ready',enabled:false},integrationIssues:[]});await h.tick();
   assert.match(h.statuses.at(-1)!,/Codex 的 nxbridge 已关闭/);
   h.response('status',{paired:true,self:{state:'ready'},partner:{state:'ready'},integrationIssues:[]});await h.tick();
   assert.match(h.statuses.at(-1)!,/通知被宿主策略拒绝/,'没有更要紧的状态时仍显示');
@@ -4762,8 +4786,14 @@ test('原生状态栏在旧配对显示续接修复，在无配对时只显示�
     {delivery_admission:{approval_required:false,outbound:admission}},
     {integrationIssues:[{code:'launch_failed',message:'后台启动失败。'}]},
   ])assert.equal(await show(pairedStatus({...bar,...legacy})),user);
-  assert.match((await show(pairedStatus({...bar,delivery_admission:{approval_required:true,inbound:{...admission,held:1}}})))??'',/在等你审核/);
-  assert.match((await show(pairedStatus({...bar,partner:{state:'needsHuman',delivery_wait:{state:'needs_human',reason:'native_approval',name:'Codex'}}})))??'',/在等你批准操作/);
+  const approval={delivery_admission:{approval_required:true,inbound:{...admission,held:1}}};
+  const partner={partner:{state:'needsHuman',delivery_wait:{state:'needs_human',reason:'native_approval',name:'Codex'}}};
+  for(const legacy of [approval,partner]){
+    assert.equal(await show(pairedStatus({...bar,...legacy})),user);
+    assert.equal(await show(pairedStatus({status_bar:{},...legacy})),undefined);
+  }
+  assert.match((await show(pairedStatus(approval)))??'',/在等你审核/);
+  assert.match((await show(pairedStatus(partner)))??'',/在等你批准操作/);
   assert.equal(await show({paired:false,window_recovery:{state:'verifying',continuation:true}}),undefined);
   const choice='这个窗口之前的搭档状态无法确认，请用 nxbridge pair 选择要配对的窗口。';
   assert.equal(await show({paired:false,status_bar:{user:choice}}),choice);

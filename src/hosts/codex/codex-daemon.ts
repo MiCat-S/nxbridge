@@ -4,6 +4,7 @@ import {connectAppServer,type CodexThread,type CodexContextReceipt,type CodexInj
 import { readCodexHistory,type HistoryEvidence } from './codex-history.js';
 import {codexThreadIdle} from './codex-thread-state.js';
 import { readCodexThread } from './codex-evidence.js';
+import { probeLoadedCodexThread } from './codex-runtime-work.js';
 import { injectCodexPickup, codexStartedTurn, submitCodexMutation } from './codex-native-rpc.js';
 import {CodexSubmissions} from './codex-submissions.js';
 import {isCodexIdentityError} from './codex-client-identity.js';
@@ -150,6 +151,19 @@ export class CodexDaemons {
 
     if(!current())return false;
     check.at=Date.now();check.ready=idle;return idle;
+  }
+
+  async inspectTransport(peer:Peer,endpoint:Endpoint,canInspect:()=>boolean):Promise<boolean>{
+    const id=peer.sessionId;
+    if(!id||!endpoint.configHome||!endpoint.daemon||endpoint.daemon.address!==endpoint.address)return false;
+    const home=endpoint.configHome,key=normalizedHome(home),connection=this.clients.get(key);
+    if(!connection||connection.address!==endpoint.address)return false;
+    const {rpc,revision}=connection;
+    const current=()=>!this.closed&&!rpc.closed&&this.clients.get(key)===connection&&connection.revision===revision&&
+      normalizedHome(home)===key&&sameGeneration(endpoint,connection)&&!this.endedThreads.has(this.threadKey(connection,id))&&
+      connection.threads.some(thread=>thread.id===id&&interactive(thread)&&thread.status?.type!=='notLoaded')&&canInspect();
+    try{return await probeLoadedCodexThread(rpc,id,performance.now()+750,current);}
+    catch{return false;}
   }
 
   async queueWakeReady(peer:Peer,endpoint:Endpoint,onIdentity?:(error:BridgeError)=>void):Promise<boolean>{

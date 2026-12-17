@@ -4,6 +4,7 @@ import {agyHolderLifetime} from './holder-lifetime.js';
 import {AgyHolderStream,type AgyHolderLease,type AgyHolderState} from './holder-stream.js';
 import type {AgyTransportValue,AgyWireCommand,AgyWireSnapshot} from './holder-transport-channel.js';
 import {modelProgress,sessionProfileOptions,stopReasonOf,toolActivity} from './protocol.js';
+import {agyToolsStatus,updateAgyTool,type AgyTools} from './background-tools.js';
 import {AgyRpcError,rpcObject,type AgyInbound,type AgyStdio} from './stdio.js';
 
 function failure(error:unknown,model?:string):AgyTransportValue{
@@ -22,7 +23,7 @@ export class AgyNativeHolder {
   private idleProof=true;
   private promptReturned=false;
   private model?:string;
-  private tools=new Map<string,'pending'|'in_progress'>();
+  private tools:AgyTools=new Map();
   private completed=new Set<string>();
 
   constructor(private wire:AgyStdio,private scope:AgyMemberScope,generation:string,changed:(state:AgyHolderState)=>void){
@@ -37,8 +38,14 @@ export class AgyNativeHolder {
     if(!snapshot)return;
 
     const {events,...state}=snapshot;
-    return{...state,sessionId:this.sessionId,nativeNextId:this.wire.nextRequestId,idleProof:this.idleProof,buildId,
-      tools:[...this.tools].map(([id,state])=>({id,state})),completedTools:[...this.completed],contained:this.wire.contained,permission:this.wire.permission};
+    return{...state,sessionId:this.sessionId,nativeNextId:this.wire.nextRequestId,idleProof:this.idleProof,buildId,guardedRearm:true,
+      tools:[...this.tools].map(([id,tool])=>({id,...tool})),completedTools:[...this.completed],contained:this.wire.contained,permission:this.wire.permission};
+  }
+
+  canRearm({sessionId,ack}:{sessionId:string;ack:number}){
+    const state=this.stream.state;
+    return sessionId===this.sessionId&&state.issued===ack&&state.ack===ack&&
+      !state.permissions&&!state.pending&&!state.writing&&agyToolsStatus(this.tools)?.stale!==false;
   }
 
   lifetime(stale:boolean,idleExpired=false,removed=false){
@@ -104,7 +111,7 @@ export class AgyNativeHolder {
     if(command.kind==='notify')return this.wire.notify(method,params);
     const expected=rpcObject(params)?.sessionId,modelId=rpcObject(params)?.modelId;
     if(method==='session/load'||method==='session/resume'){
-      this.loading=method==='session/load';
+      this.loading=true;
       if(typeof expected==='string')this.opening=expected;
     }
     const call=this.wire.request(method,params,command.timeout,(result,error)=>{
@@ -178,12 +185,9 @@ export class AgyNativeHolder {
     const active=this.stream.active;
     if(active)this.stream.progress(active.id,!!tool||progress==='response',progress?{kind:progress,at:receivedAt}:undefined);
     if(tool){
-      const {id,state}=tool,previous=this.tools.get(id);
-      if(!this.completed.has(id)&&previous!==state&&!(previous==='in_progress'&&state==='pending')){
-        if(state!=='terminal')this.tools.set(id,state);
-        else if(this.tools.delete(id))this.completed.add(id);
-        if(active&&(state!=='terminal'||previous))this.stream.progress(active.id,true,{kind:'tool',at:receivedAt});
-      }
+      const {id}=tool;
+      if(updateAgyTool(this.tools,this.completed,tool,receivedAt)&&active)
+        this.stream.progress(active.id,true,{kind:'tool',at:receivedAt});
 
       const inbound={method,receivedAt,params:{sessionId:params.sessionId,
         update:{sessionUpdate:kind,toolCallId:id,status:update?.status}}};

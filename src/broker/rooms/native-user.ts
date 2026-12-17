@@ -11,7 +11,8 @@ import type {NativeFormLease,NativeUserInput,UserWindowOrigin} from '../../share
 import {currentMemberEndpoint,observedMemberFacts} from './member-facts.js';
 import {roomMemberName} from './presentation.js';
 
-type RequestInput=NativeUserInput;
+
+type RequestInput=NativeUserInput&{onAnswer?:(decision:AgyNativeDecision)=>void};
 interface Pending extends RequestInput {
   id:string;
   membershipId:string;
@@ -269,6 +270,7 @@ export class NativeRoomUser implements AgyNativeUserPort {
 
     decisionResult(entry.request,decision);
     entry.approvalPresentation?.decide(decision);
+    entry.onAnswer?.(decision);
     entry.settle?.(decision);
     if(entry.approvalPresentation)this.store.afterCommit('agy_native_answer',()=>entry.finish(decision));
     else entry.finish(decision);
@@ -317,6 +319,11 @@ export class NativeRoomUser implements AgyNativeUserPort {
 
   hasPending(peerId:string):boolean{
     for(const entry of this.pending.values())if(entry.origin.peerId===peerId)return true;
+    return false;
+  }
+
+  involves(peerId:string):boolean{
+    for(const entry of this.pending.values())if(entry.origin.peerId===peerId||entry.request.route.memberId===peerId)return true;
     return false;
   }
 

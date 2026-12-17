@@ -1,7 +1,33 @@
-import { call } from './mod-control.js';
+import { call, captureContext, isCurrentContext, isOff } from './mod-control.js';
 import { nativeForm } from './native-form.js';
 import { debugLog } from './errors.js';
 import { questionForm } from './question-form.js';
+
+
+
+export async function showNativeFeedback($, context, ids) {
+  const current = () => !isOff() && isCurrentContext(context);
+  for (const id of ids) {
+    if (!current() || await captureContext($) !== context) break;
+    try {
+      const began = globalThis.performance?.now?.();
+      const response = await call($, 'native-user-status', { context, feedback_id:id });
+      if (!current() || !response?.user_text) continue;
+      const grant = response.feedback_check;
+      if (grant) {
+        const valid = () => {
+          const now = Date.now();
+          return grant.id === id && grant.at <= now && now < grant.expires_at &&
+            (began === undefined || globalThis.performance.now() - began < grant.expires_at - grant.issued_at);
+        };
+        if (!valid() || await captureContext($) !== context) continue;
+        const checked = await call($, 'native-user-status', { context, feedback_check:id });
+        if (!checked?.feedback_current || await captureContext($) !== context || !current() || !valid()) continue;
+      }
+      $.ui.toast(response.user_text.replace(/。$/, ''));
+    } catch (error) { debugLog($, 'native request feedback', error); }
+  }
+}
 
 
 
@@ -21,7 +47,7 @@ export function createNativeUser() { return { requests: undefined, questions: un
 export function observeNativeRequests(state, status) {
   if (!status || typeof status !== 'object') return;
   state.requests = Array.isArray(status.native_requests) ? status.native_requests.filter(valid) : undefined;
-  state.expired = Array.isArray(status.expired_question_notices) ? status.expired_question_notices.filter(line => typeof line === 'string') : undefined;
+  state.expired = !status.status_bar && !Array.isArray(status.problems) && Array.isArray(status.expired_question_notices) ? status.expired_question_notices.filter(line => typeof line === 'string') : undefined;
   const memberId=status.self_member_id??status.self?.id??status.self?.member_id;
   const mine=memberId&&Array.isArray(status.questions)?status.questions.filter(question=>question?.user_routing?.member_id===memberId):undefined;
 

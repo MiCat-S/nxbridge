@@ -5,17 +5,23 @@ export interface RolloutProjection {
   eventThreadId?:string|null;eventTurnId?:string|null;
   timestamp?:string;callId?:string;retainedTurnId?:string;sampledSequence?:number;historySequence?:number|null;hasContentItemKinds?:true;
   itemType?:string;itemId?:string;itemKind?:string;itemAgentId?:string;itemAgentPath?:string;
+  inputImage?:true;
 }
 
 enum Position { Other, Root, Payload, Native, Metadata, Retained, RetainedId, EventItem, Type, PayloadType, Role, TurnId,
   ThreadId, EventTurnId, ClientAuthored, CompactionOutput, Timestamp, CallId, RetainedTurnId, SampledSequence, HistorySequence, ContentItemKinds,
-  ItemType, ItemId, ItemKind, ItemAgentId, ItemAgentPath }
+  ItemType, ItemId, ItemKind, ItemAgentId, ItemAgentPath, Content, Block, BlockType, ImageUrl, Images, Image, Sources,
+  Source, Provenance, SourceType, BlockKind, Author }
 
 const fields:Partial<Record<Position,Record<string,Position>>>={
   [Position.Root]:{type:Position.Type,payload:Position.Payload,metadata:Position.Metadata,timestamp:Position.Timestamp},
   [Position.Payload]:{type:Position.PayloadType,role:Position.Role,thread_id:Position.ThreadId,turn_id:Position.EventTurnId,
-    call_id:Position.CallId,item:Position.EventItem,internal_chat_message_metadata_passthrough:Position.Native},
-  [Position.Native]:{turn_id:Position.TurnId,content_item_kinds:Position.ContentItemKinds},
+    call_id:Position.CallId,item:Position.EventItem,internal_chat_message_metadata_passthrough:Position.Native,
+    content:Position.Content,images:Position.Images,local_images:Position.Images,source:Position.Author},
+  [Position.Native]:{turn_id:Position.TurnId,content_item_kinds:Position.ContentItemKinds,content_item_metadata:Position.Sources},
+  [Position.Block]:{type:Position.BlockType,image_url:Position.ImageUrl,file_id:Position.ImageUrl},
+  [Position.Source]:{provenance:Position.Provenance},
+  [Position.Provenance]:{type:Position.SourceType},
   [Position.Metadata]:{client_authored:Position.ClientAuthored,compaction_output:Position.CompactionOutput,
     sampled_through_sequence:Position.SampledSequence,history_sequence:Position.HistorySequence,retained_source:Position.Retained},
   [Position.Retained]:{id:Position.RetainedId},
@@ -40,20 +46,46 @@ export class RolloutProjectionReader implements JsonProjection {
   private ambiguous=new Set<Position>();
   private invalid=false;
   private raw?:string;
+  private blockKind?:string;
+  private url=false;
+  private ambiguousImage=false;
+  constructor(private readonly prompt=false){}
 
   push(bytes:Buffer):void{this.reader.push(bytes);}
-  finish():RolloutProjection|undefined{if(!this.invalid&&this.reader.finish())return this.result;}
+  finish():RolloutProjection|undefined{
+    if(this.invalid||!this.reader.finish())return;
+    if(this.ambiguousImage)delete this.result.inputImage;
+    return this.result;
+  }
   clone():RolloutProjectionReader{
-    const copy=new RolloutProjectionReader();
+    const copy=new RolloutProjectionReader(this.prompt);
     copy.reader=this.reader.clone(copy);copy.result={...this.result};copy.seen=new Set(this.seen);copy.ambiguous=new Set(this.ambiguous);
-    copy.invalid=this.invalid;copy.raw=this.raw;return copy;
+    copy.invalid=this.invalid;copy.raw=this.raw;
+    copy.blockKind=this.blockKind;copy.url=this.url;copy.ambiguousImage=this.ambiguousImage;return copy;
   }
 
   field(parent:Position,key:string|undefined):Position{
+    if(parent===Position.Content&&key===undefined)return Position.Block;
+    if(parent===Position.Images&&key===undefined)return Position.Image;
+    if(parent===Position.Sources&&key===undefined)return Position.Source;
+    if(this.prompt&&parent===Position.ContentItemKinds&&key===undefined)return Position.BlockKind;
     const table=this.ambiguous.has(parent)?undefined:fields[parent];
-    return table&&key&&Object.hasOwn(table,key)?table[key]!:Position.Other;
+    const position=table&&key&&Object.hasOwn(table,key)?table[key]!:Position.Other;
+    return position>=Position.Content&&!this.prompt?Position.Other:position;
   }
   start(position:Position,marker:string):boolean{
+
+    if(position>=Position.Content){
+      if(position===Position.SourceType||position===Position.BlockKind||position===Position.Author){
+        this.raw='';return marker==='"';
+      }
+      if(position===Position.Sources&&marker!=='[')this.ambiguousImage=true;
+      if(position===Position.Content&&(marker!=='['||this.seen.has(position)))this.ambiguousImage=true;
+      if(position===Position.Content)this.seen.add(position);
+      if(position===Position.Block){this.blockKind=undefined;this.url=false;}
+      if(position===Position.BlockType)this.raw='';
+      return marker==='"'&&(position===Position.ImageUrl||position===Position.Image||position===Position.BlockType);
+    }
     if(this.seen.has(position)){
       if(position===Position.EventItem){
         this.ambiguous.add(position);
@@ -89,10 +121,18 @@ export class RolloutProjectionReader implements JsonProjection {
     }
     return false;
   }
-  text(_position:Position,raw:string):void{
+  text(position:Position,raw:string):void{
+    if(position===Position.ImageUrl){if(raw.length)this.url=true;return;}
+    if(position===Position.Image){if(raw.length)this.result.inputImage=true;return;}
     if(this.raw!==undefined)this.raw=this.raw.length+raw.length<=256?this.raw+raw:undefined;
   }
   end(position:Position,value?:string):void{
+    if(position===Position.SourceType||position===Position.BlockKind||position===Position.Author){
+      if(!(position===Position.BlockKind?this.raw?.startsWith('user.'):this.raw==='user'))this.ambiguousImage=true;
+      this.raw=undefined;return;
+    }
+    if(position===Position.BlockType){this.blockKind=this.raw;this.raw=undefined;return;}
+    if(position===Position.Block&&this.url&&this.blockKind==='input_image')this.result.inputImage=true;
     if(this.ambiguous.has(position))return;
     if(position===Position.ClientAuthored)this.result.clientAuthored=value==='true';
     else if(position===Position.CompactionOutput)this.result.compactionOutput=value==='true';

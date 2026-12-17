@@ -14,6 +14,7 @@ export interface ModStatus {
   since?:number;
   user_step?:string;
   retrying?:boolean;
+  diagnostic_only?:boolean;
   quiet?:boolean;
   status_text?:Copy;
 }
@@ -47,7 +48,7 @@ export function staleModStatus(store:Store,notices:DeliveryHealth,peer:Peer,evid
   const held=reloadGate?reloadGate(peer,now,evidence.legacyOnly):windowHeld(store,notices,peer,now,evidence.legacyOnly);
   const outcome=reloadStatusView(store,peer,evidence,MOD_REVISION,false,now,held).integrationReloadOutcome;
   const manual=!!outcome?.human_message;
-  const row={since,state:manual?'user':'waiting',quiet:!manual,...(outcome?.user_step?{user_step:outcome.user_step}:{}),
+  const row={since,state:manual?'user':'waiting',quiet:!manual,...(!manual&&!outcome?.clean_boundary?{diagnostic_only:true}:{}),...(outcome?.user_step?{user_step:outcome.user_step}:{}),
     status_text:{zh:outcome?.human_message??waiting.zh,en:outcome?.model_message??waiting.en}};
   const tier=manual?modStaleNotice(store,peer,since,MOD_REVISION,now,scope)?.tier:undefined;
   return{row,tier};

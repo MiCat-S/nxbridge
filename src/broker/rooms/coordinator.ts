@@ -488,6 +488,10 @@ export class RoomCoordinator {
 
 
   replaceClaude(roomId:string,revision:number,previous:string,next:string):void{
+    this.replaceMember(roomId,revision,previous,next);
+  }
+
+  replaceMember(roomId:string,revision:number,previous:string,next:string):void{
     const ledger=this.store.rooms,ids=ledger.members(roomId).map(member=>member.peerId);
     if(!ledger.leave(roomId,previous,revision))throw membershipChanged();
     ledger.join(roomId,next,revision+1);

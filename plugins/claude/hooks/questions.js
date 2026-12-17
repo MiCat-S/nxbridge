@@ -2,6 +2,7 @@ import { modelMessage, processError } from './errors.js';
 import { runHelper, helperCwd, helperOutcomeError, helperValue, helperOwner, assertHelperOwner } from './mod-helper.js';
 import {invocation,observeInvocation,failInvocation,questionFailureText} from './mod-outcome.js';
 import { call, captureContext, protocolContext, unpackContext, modelTime } from './mod-control.js';
+import { withHumanWait } from './turn-receipts.js';
 import { nativeForm, isNativeForm } from './native-form.js';
 import { questionForm } from './question-form.js';
 import { formReattaching, presentForwardedQuestion, submitForm } from './native-user.js';
@@ -166,9 +167,7 @@ async function wait($, requestId,context,outcome) {
   observeInvocation(outcome,'wait',value);return value;
 }
 async function human($, next, run,context) {
-  try { await call($,'state',{state:'needsHuman',context}); } catch {}
-  try { return await run(); }
-  finally { if (!next.signal.aborted) try { await call($,'state',{state:'busy',context}); } catch {} }
+  return withHumanWait($,context,run,next.signal);
 }
 
 

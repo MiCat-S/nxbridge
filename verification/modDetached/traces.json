@@ -1,0 +1,2093 @@
+{
+  "specHash": "c32c1644b1ddc7b95a5767130371a08c43081ae3878e95254462b4cca2ee50ca",
+  "runs": {
+    "activity": [
+      {
+        "event": "launch",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms299999",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "offer",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": true,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "turn",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "active",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "active",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "idleWrite",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "oldToken",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "offer",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": true,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "writer",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "reboot",
+        "state": {
+          "code": "",
+          "held": false,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      }
+    ],
+    "invalidReceipt": [
+      {
+        "event": "stop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "unverifiedReceipt",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms299999",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedAlive",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedStop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms119999",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "noHandle",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "held": false,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      }
+    ],
+    "launch": [
+      {
+        "event": "launch",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "sourceDead",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms299999",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "offer",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": true,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "almost",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "lateLaunch",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedStop",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedStop",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "held": false,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      }
+    ],
+    "lostReceipt": [
+      {
+        "event": "stop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedAlive",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "turn",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedStop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedAlive",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms5000",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedStop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedAlive",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedStop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "noLive",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms299999",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "offer",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 1,
+          "token": true,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "almost",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "code": "",
+          "held": false,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      }
+    ],
+    "receipt": [
+      {
+        "event": "stop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedAlive",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedStop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms119999",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": "manual"
+        }
+      },
+      {
+        "event": "ms30000",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": "manual"
+        }
+      },
+      {
+        "event": "turn",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "otherAlive",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "receipt",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "held": false,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      }
+    ],
+    "retry": [
+      {
+        "event": "launch",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedAlive",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedStop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms14999",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedAlive",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedAlive",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 1,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedStop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 2,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 2,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms30000",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 2,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedAlive",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 2,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedStop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 3,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 3,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms299999",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 3,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ownedAlive",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 3,
+          "token": false,
+          "user_step": "manual"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "held": false,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": -1,
+          "stops": 3,
+          "token": false,
+          "user_step": ""
+        }
+      }
+    ],
+    "scope": [
+      {
+        "event": "stop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "adopt",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms299999",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "offer",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": true,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "code": "takeover_wait",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 300000,
+          "stops": 0,
+          "token": false,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "code": "takeover_wait",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 300000,
+          "stops": 0,
+          "token": false,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "windowConfirm",
+        "state": {
+          "code": "takeover_wait",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "observing",
+          "since": 300000,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "returned",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "offer",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": true,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "oldToken",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": true,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "binding",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "offer",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": true,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "session",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "offer",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": true,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "oldToken",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": true,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "code": "",
+          "held": false,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      }
+    ],
+    "stop": [
+      {
+        "event": "stop",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "adopt",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms299999",
+        "state": {
+          "code": "",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "ms1",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "offer",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": true,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "wrongToken",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": false,
+          "pending": true,
+          "readiness": "",
+          "since": 0,
+          "stops": 0,
+          "token": true,
+          "user_step": "confirm-closed"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "almost",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "almost",
+        "state": {
+          "code": "claude_mod_restart",
+          "held": true,
+          "observing": true,
+          "pending": true,
+          "readiness": "observing",
+          "since": 0,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "code": "",
+          "held": false,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "writer",
+        "state": {
+          "code": "takeover_wait",
+          "held": true,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": 539999,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "foreignExit",
+        "state": {
+          "code": "",
+          "held": false,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "code": "takeover_wait",
+          "held": true,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": 539999,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "code": "takeover_wait",
+          "held": true,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": 539999,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "exitA",
+        "state": {
+          "code": "takeover_wait",
+          "held": true,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": 539999,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      },
+      {
+        "event": "exitB",
+        "state": {
+          "code": "",
+          "held": false,
+          "observing": false,
+          "pending": false,
+          "readiness": "",
+          "since": -1,
+          "stops": 0,
+          "token": false,
+          "user_step": ""
+        }
+      }
+    ]
+  }
+}

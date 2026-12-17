@@ -415,6 +415,7 @@ test('AGY 数据库已登记补建代次但提交前写盘失败，重启后仍�
   assert.equal(f.messages().filter(row=>row.method==='session/new').length,1);
   const {broker,runtime}=await restartFixture(t,f);
   f.due();await broker.pump();await until(()=>records.get(scope)?.emptyRetryUsed===true&&runtime.handoffReady());
+  f.setMode('authenticated');
   f.due();await broker.pump();await until(()=>!!runtime.status(f.room.id)?.retryIncidentId);
   assert.equal(f.messages().filter(row=>row.method==='session/new').length,2);
   assert.equal(f.store.rooms.deliveryFor(first.id,f.target.id)?.attempts,0);
@@ -470,6 +471,18 @@ test('AGY 首建断流后跨协调器重启也只补建一次，过期恢复事�
   await next.broker.pump();await until(()=>records.get(scope)?.emptyRetryUsed===true&&next.runtime.handoffReady());
   const exhausted=records.get(scope)!;
   next=await restartFixture(t,f);
+  const attempts=next.runtime.status(f.room.id)!.providerPause!.attempts;
+  f.due();await next.broker.pump();await until(()=>next.runtime.handoffReady());
+  const pending=next.runtime.status(f.room.id)!;
+  assert.equal(pending.providerPause?.kind,'auth_required','只有 initialize 成功，没有认证证明');
+  assert.equal(pending.providerPause?.attempts,attempts+1);
+  assert.equal(pending.retryIncidentId,undefined);
+  next.runtime.resumeDelivery(f.target.id);
+  assert.equal(next.runtime.status(f.room.id)!.providerPause?.kind,'auth_required');
+  assert.throws(()=>next.runtime.retryHeld(f.room.id,exhausted.generation,f.sender.id,'复核原创建故障'),{code:'incident_changed'});
+  assert.equal(records.get(scope)?.emptyRetryUsed,true);
+  assert.equal(f.messages().some(row=>row.method==='session/prompt'),false);
+  f.setMode('authenticated');
   f.due();await next.broker.pump();await until(()=>!!next.runtime.status(f.room.id)?.retryIncidentId);
   assert.equal(next.runtime.status(f.room.id)?.retryIncidentId,exhausted.generation);
   records.set({...exhausted,generation:'replacement'});
@@ -479,6 +492,59 @@ test('AGY 首建断流后跨协调器重启也只补建一次，过期恢复事�
   assert.equal(records.get(scope)?.generation,'replacement');
   assert.equal(f.messages().filter(row=>row.method==='session/new').length,2);
   assert.equal(f.store.rooms.deliveryFor(first.id,f.target.id)?.attempts,0);
+});
+
+test('Gemini 有会话时重新启用仍保留入口缺失，只有核验成功才接回原会话',async t=>{
+  const f=fixture(t,'ok',true);
+  await f.start();
+  const id=f.target.id,sid=f.store.peer(id).sessionId,command=f.config.agyCommand;
+  f.config.agyCommand=[path.join(f.home,'missing.exe')];
+  const {runtime,broker}=await restartFixture(t,f),status=()=>runtime.status(f.room.id)!;
+  await broker.pump();await until(()=>status().code==='agy_unavailable'&&runtime.handoffReady());
+  const prior=status().turnFailure;
+  runtime.resumeDelivery(id);
+  assert.deepEqual(status().turnFailure,prior);
+  assert.equal(status().rearmPending,undefined);
+  f.store.updatePeer(id,{enabled:false});runtime.poll();
+  assert.equal(status().state,'disabled');
+  f.store.updatePeer(id,{enabled:true});runtime.resumeDelivery(id);
+  assert.equal(status().code,'agy_unavailable');
+  assert.deepEqual(status().turnFailure,prior);
+  assert.equal(f.messages().filter(row=>row.method==='session/prompt').length,1);
+  f.config.agyCommand=command;runtime.launchInputsChanged();
+  await broker.pump();await until(()=>status().state==='ready'&&runtime.handoffReady());
+  assert.equal(status().turnFailure,undefined);
+  assert.deepEqual(f.messages().filter(row=>row.method==='session/resume').map(row=>row.params.sessionId),[sid]);
+  assert.equal(f.messages().filter(row=>row.method==='session/new').length,1);
+});
+
+for(const source of ['旧资格','启动隔离','补建已用完'])test('Gemini 空闲且没有会话时仍复核旧进程，确认退出前不放行，退出后不新建：'+source,async t=>{
+  const f=fixture(t),{store,room,runtime,target}=f,memberId=target.id,roomId=room.id;
+  t.mock.method(f.broker,'pump',async()=>{});
+  const former=store.rooms.membership(roomId,memberId)!;
+  if(source==='旧资格'){store.rooms.leave(roomId,memberId);store.rooms.join(roomId,memberId);}
+  const membershipId=store.rooms.membership(roomId,memberId)!.id,scope={roomId,memberId,membershipId:former.id};
+  const records=new AgyRuntimeRecords(f.home),generation='original',live=await processIdentity(process.pid);
+  const setHolder=(identity:{pid:number;startedAt:string})=>records.set({version:1,ownerMode:'acp',scope,generation,
+    cwd:f.home,executable:process.execPath,...(source==='旧资格'?{phase:'held',process:identity}:
+      {phase:'closed',startFence:{generation:'child',process:identity},emptyRetryUsed:source==='补建已用完'?true:undefined})});
+  setHolder({pid:live.pid,startedAt:live.startedAt});
+  store.setSetting('agyRoomStatus:'+memberId,{memberId,membershipId,...(source==='旧资格'?
+    {state:'held',code:'agy_previous_unresolved'}:{state:'disabled',code:'member_disabled',openingGeneration:generation})});
+  const poll=async()=>{runtime.poll();await until(()=>runtime.handoffReady());};
+  assert.equal(f.status().code,'agy_previous_unresolved');
+  await poll();
+  assert.equal(f.status().code,'agy_previous_unresolved');
+  assert.equal(f.status().retryIncidentId,undefined);
+  assert.equal(f.status().nextAt,undefined);
+  setHolder({pid:2_000_000_000,startedAt:'1'});
+  await poll();
+  assert.equal(f.status().code,'agy_previous_unresolved','退避期内不反复探活');
+  f.due();await poll();
+  assert.equal(records.get(scope)?.startFence,undefined);
+  if(source==='补建已用完')assert.equal(f.status().retryIncidentId,generation);
+  else{assert.equal(f.status().state,'offline');assert.equal(f.status().code,undefined);}
+  assert.equal(f.wires.length,0);
 });
 
 test('AGY 无编号补建前拒绝已有投递历史和无法核实的进程身份',async t=>{
@@ -558,6 +624,56 @@ test('AGY 模型设置回执丢失只影响观察状态，不清空会话的空�
   assert.equal(f.messages().filter(row=>row.method==='session/new').length,1);
   assert.equal(f.messages().filter(row=>row.method==='session/close').length,0);
   assert.equal(f.store.rooms.deliveryFor(first.id,f.target.id)?.attempts,1);
+});
+
+test('Gemini 上轮要求登录，空闲到期只重连原会话，成功后不等下条消息就撤下登录提示',async t=>{
+  const f=fixture(t,'login-turn'),first=await f.start();
+  const original=f.store.rooms.deliveryFor(first.id,f.target.id)!;
+  assert.equal(original.state,'unknown');
+  assert.equal(f.status().turnFailure?.authNeedsLogin,true);
+  f.setMode('login-open');
+  f.due();await f.broker.pump();
+  await until(()=>f.status().providerPause?.attempts===2&&f.runtime.handoffReady());
+  assert.equal(f.status().state,'held');
+  assert.equal(f.status().turnFailure?.phase,'turn');
+  f.setMode('ok');f.due();
+  await f.broker.pump();
+  await until(()=>f.status().state==='ready'&&f.runtime.handoffReady());
+  assert.equal(f.status().turnFailure,undefined);
+  assert.equal(f.status().providerPause,undefined);
+  assert.equal(f.status().status_text,undefined);
+  assert.deepEqual(f.messages().filter(row=>row.method==='session/resume').map(row=>row.params.sessionId),
+    ['saved-field-session','saved-field-session']);
+  assert.equal(f.messages().filter(row=>row.method==='session/new').length,1);
+  assert.equal(f.messages().filter(row=>row.method==='session/prompt').length,1);
+  assert.deepEqual(f.store.rooms.deliveryFor(first.id,f.target.id),original);
+});
+
+test('Gemini 工具过期只接受明确重连，接回原 SID 后只送新消息',async t=>{
+  const f=fixture(t,'stale-tool'),first=await f.start();
+  const original=f.store.rooms.deliveryFor(first.id,f.target.id)!;
+  assert.equal(original.state,'unknown');
+  await until(()=>!!f.status().heldTools);
+  await f.broker.pump();
+  const observed=Date.now;
+  const clock=t.mock.method(Date,'now',()=>observed()+600000);
+  try{
+    assert.equal(f.status().heldTools?.stale,true);
+    assert.match(f.status().status_text!.zh,/中断.+nxbridge on agy/);
+    f.setMode('ok');
+    const second=f.send();
+    await f.broker.pump();
+    assert.equal(f.store.rooms.deliveryFor(second.id,f.target.id)?.state,'accepted');
+    assert.equal(f.wires.length,1);
+    f.runtime.resumeDelivery(f.target.id);
+    await f.broker.pump();
+    await until(()=>!f.status().rearmPending&&f.runtime.handoffReady());
+    await f.broker.pump();
+    await until(()=>f.store.rooms.deliveryFor(second.id,f.target.id)?.state==='contextObserved');
+    assert.deepEqual(f.store.rooms.deliveryFor(first.id,f.target.id),original);
+    assert.deepEqual(f.messages().filter(row=>row.method==='session/resume').map(row=>row.params.sessionId),['saved-field-session']);
+    assert.equal(f.messages().filter(row=>row.method==='session/prompt').length,2);
+  }finally{clock.mock.restore();}
 });
 
 test('AGY 轮次认证错误不会因计时到期冒充就绪，后续新任务恢复且不重放原副本',async t=>{

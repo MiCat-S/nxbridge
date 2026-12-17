@@ -343,7 +343,13 @@ test('无 Mod 立即结束提问，同代次已观测答题支持不被 MCP 覆�
 test('到期、重启、换配对和取消释放等待，旧问题不再投递',async t=>{
   const {broker,store,c,x}=fixture(t);store.pair(c.id,x.id);
   const create=async(callId:string)=>(await broker.dispatch('question.create',{actor:{...cx,callId},questions}) as any).request_id;
-  const expired=await create('expire');const q=store.question(expired);q.expiresAt=Date.now()-1;store.saveQuestion(q);broker.questions.sweep();
+  const expired=await create('expire');const q=store.question(expired);q.expiresAt=Date.now()-1;store.saveQuestion(q);
+  for(const model_view of [true,false]){
+    const view=await broker.dispatch('status',{actor:cx,model_view}) as {questions?:unknown[]};
+    assert.equal(view.questions?.length??0,0);
+    assert.equal(store.question(expired).status,'pending','读取状态不能代替巡检结算问题');
+  }
+  broker.questions.sweep();
   assert.equal(store.question(expired).status,'timed_out');assert.notEqual(store.message(q.messageId).state,'accepted');
   const restarted=await create('restart');broker.questions.recover();assert.equal(store.question(restarted).status,'expired');
   const cancelled=await create('cancel');const waiting=broker.dispatch('question.wait',{actor:cx,request_id:cancelled});await broker.dispatch('question.cancel',{actor:cx,request_id:cancelled});assert.equal((await waiting as any).status,'cancelled');

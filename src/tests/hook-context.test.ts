@@ -6,6 +6,12 @@ import { registration } from './support/registration.js';
 import { temporary } from './support/temporary.js';
 import { hookContextMatches } from '../integration/hooks/session-bindings.js';
 import { Store } from '../storage/store.js';
+import {hookClient} from '../integration/hooks/hook-client.js';
+import {hook as nativeHook} from '../integration/hooks/hook-control.js';
+import {projectCommandInput} from '../integration/hooks/hook-input.js';
+import {writeMemberControls} from '../broker/member-control.js';
+import {overrideEnvironment} from './support/environment.js';
+import {WAKE_NOTICE} from '../types.js';
 
 test('自有 App Server 的离线重复会话不遮住原生 hook；真实活动歧义可见且告警限频',async t=>{
   const {broker,store,x,c}=fixture(t),key=`${process.pid}:test:${x.sessionId}`;
@@ -107,6 +113,46 @@ test('原生主窗口输入 room 或 pair 都使用当前窗口的成员选择�
   }
   const invalid=await submit('nxbridge room 1234');
   assert.equal(invalid.decision,'block');assert.match(invalid.reason,/nxbridge pair 和四位配对码/);
+});
+
+test('关闭或换绑时本地命令仍被拦下，普通输入、工具和唤醒沿用各自的处理方式',async t=>{
+  const {broker,store,x}=fixture(t),home=broker.home;
+  const restore=overrideEnvironment({NXBRIDGE_HOME:home});t.after(restore);
+  const actor={host:'codex',sessionId:'x',callId:'hook'};
+  const input=(prompt:string)=>({session_id:'x',hook_event_name:'UserPromptSubmit',prompt});
+  const deny=()=>assert.fail('停用时不登记、不启用协调器、不确认回执');
+  const disabled=(prompt:string)=>nativeHook('codex',input(prompt),deny,{home,configHome:home,call:deny});
+  const thin=(prompt:string)=>hookClient('codex',input(prompt),deny,deny);
+  const direct=(prompt:string)=>broker.dispatch('hook',input(prompt));
+  const explicit=(prompt:string)=>broker.dispatch('hook',{...input(prompt),actor});
+  const blocked=async(result:Promise<unknown>)=>{
+    const output=await result as any;
+    assert.equal(output.decision,'block');assert.equal(output.hookSpecificOutput,undefined);
+    assert.doesNotMatch(JSON.stringify(output),/1234|private/);
+  };
+  store.updatePeer(x.id,{enabled:false});writeMemberControls(home,store);
+  for(const submit of [disabled,thin,direct,explicit]){
+    for(const prompt of ['nxbridge pair 1234','nxbridge config confirm private','nxbridge config pending'])
+      await blocked(submit(prompt));
+    assert.deepEqual(await submit(WAKE_NOTICE),{continue:false});
+    if(submit!==explicit)assert.deepEqual(await submit('请解释 nxbridge pair 1234'),{});
+  }
+  assert.deepEqual(await hookClient('codex',{...input('nxbridge config confirm private'),hook_event_name:'PreToolUse'},deny,deny),{});
+  store.updatePeer(x.id,{enabled:true});writeMemberControls(home,store);
+  const window=registration('codex','current',{endpoint:{mode:'embedded',address:'',epoch:'current',pid:123,procStart:'native',configHome:home}});
+  const current=store.register(window);
+  await blocked(broker.dispatch('hook',{...input('nxbridge pair 1234'),session_id:current.sessionId,context_key:'123:native:current'}));
+  await blocked(broker.dispatch('hook',{...input('nxbridge pair 1234'),session_id:'unknown',agent_id:'child'}));
+  const aggregate={...input('nxbridge config confirm private'),agent_type:'worker',extra:'x'.repeat(1100000)};
+  projectCommandInput('codex',aggregate,Buffer.byteLength(JSON.stringify(aggregate)));
+  assert.equal(aggregate.agent_type,'worker');
+  await blocked(nativeHook('codex',aggregate,deny,{home,configHome:home,call:deny}));
+  await blocked(nativeHook('codex',input('nxbridge pair 1234'),deny,{home,configHome:home,
+    runtime:{pid:process.pid,procStart:'test',appServer:true,managedDaemon:false},call:async<T>(method:string)=>{
+      assert.equal(method,'hook');store.updatePeer(x.id,{enabled:false});writeMemberControls(home,store);
+      return {hookSpecificOutput:{additionalContext:'private'}} as T;
+    }}));
+  assert.equal(store.setting('lastHook'),undefined);
 });
 
 test('SessionStart 未登记时，后续已核验根 hook 补齐缺失键；跨会话、代次和子代理不补齐',async t=>{

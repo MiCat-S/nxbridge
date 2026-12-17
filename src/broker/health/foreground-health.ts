@@ -9,6 +9,7 @@ import type { SessionProfile } from '../../hosts/codex/codex-session-profile.js'
 export const nativeHealthSchema=z.object({
   turnId:z.string().min(1).max(256),lastProgressAt:z.number().finite().nonnegative(),lastEventAt:z.number().finite().nonnegative(),
   turnSeq:z.number().int().positive().optional(),turnFloor:z.number().int().nonnegative().optional(),terminal:z.literal(true).optional(),
+  waitRevision:z.number().int().positive().optional(),
   state:z.enum(['running','networkRetrying','silent','waitingTool','needsHuman','ready','failed']),tools:z.array(z.string().max(256)).max(64),
   observedProgressAt:z.number().finite().nonnegative().optional(),completion:z.string().max(256).optional(),error:z.string().max(1200).optional(),
   deliveryTurn:z.object({kind:z.enum(['starting','working','completed']),at:z.number().finite().nonnegative()}).optional(),
@@ -18,7 +19,7 @@ export const nativeHealthSchema=z.object({
   claudeRateLimits:z.object({at:z.number().finite().nonnegative(),windows:z.array(z.object({type:z.string().min(1).max(64),
     percentUsed:z.number().finite().nonnegative(),resetsAt:z.string().max(64).optional()})).max(8)}).optional(),
   providerFailureKind:z.enum(['rate_limit','billing_error']).optional(),
-  loginRejection:z.union([z.literal(401),z.literal('authentication_failed')]).optional().catch(undefined),
+  loginRejection:z.union([z.literal(401),z.literal(403),z.literal('authentication_failed')]).optional().catch(undefined),
   humanRequests:z.array(z.object({id:z.string().max(256),method:z.string().max(256),itemId:z.string().max(256).optional()})).max(64).optional(),
   nativeIssue:z.object({kind:z.enum(['tool_failed','approval_denied','sandbox_denied']),turn_id:z.string().max(256),item_id:z.string().max(256).optional(),tool:z.string().max(256).optional(),exit_code:z.number().optional(),message:z.string().max(800).optional(),at:z.number().finite().nonnegative()}).optional(),
 });
@@ -29,12 +30,13 @@ export class ForegroundHealth {
   constructor(private store:Store){}
   reconcile(peer:Peer,turn:SessionProfile['turn']):'ready'|'paused'|undefined{
     const endpoint=this.store.endpoint(peer.id),value=this.get(peer);
-    if(peer.host!=='codex'||!value||!endpoint||!turn||turn.state==='running'||turn.at<value.lastEventAt||['ready','failed'].includes(value.state))return;
+    if(peer.host!=='codex'||!value||!endpoint||!turn||turn.state==='running'||turn.id!==value.turnId||
+      turn.at<value.lastEventAt||['ready','failed'].includes(value.state))return;
     const deliveryTurn=turn.state==='ready'&&turn.id===value.turnId&&value.deliveryTurn?.kind==='working'
       ?{kind:'completed' as const,at:turn.at}:undefined;
     this.store.saveEndpoint({...endpoint,nativeHealth:{...value,state:'ready',completion:turn.state==='paused'?'interrupted':'native-rollout',
       lastEventAt:turn.at,deliveryTurn,tools:[],retry:undefined,humanRequests:undefined}});
-    if(peer.state!=='paused')this.store.updatePeer(peer.id,{state:turn.state==='paused'?'paused':'ready'});
+    if(peer.state!=='paused')this.store.updatePeer(peer.id,turn.state==='paused'?{state:'paused',pauseReason:'interrupted'}:{state:'ready'});
     return turn.state;
   }
   get(peer:Peer,endpoint:Endpoint|undefined=this.store.endpoint(peer.id)):TurnHealth|undefined{

@@ -15,6 +15,7 @@ import {matchesModRefreshMember,matchesModSource,matchModRefreshPermissions,modR
 import type {ManagedIncident} from '../recovery/managed-recovery.js';
 import type {TransportMigration} from '../recovery/transport-migration.js';
 import {modDeliveryHeld} from './mod-inbox.js';
+import {detachedModConflict} from '../recovery/mod-detached.js';
 import {originalPairWindow,pairLossKey,type PairLoss} from '../pairing/pair-loss.js';
 import {pairChangeKey,type PairChange} from '../pairing/pair-changes.js';
 import {storageError} from '../../storage/storage-errors.js';
@@ -153,7 +154,7 @@ interface SnapshotStorage extends HealthStorage {
 function snapshotNoticesHeld(db:DatabaseSync,store:SnapshotStorage,{sender:peer,senderEndpoint:ep}:HealthSnapshot):boolean{
   if(peer.host!=='claude')return false;
   const id=peer.id;
-  if(modDeliveryHeld(store,id)||claudeAutoHolds(store,peer))return true;
+  if(modDeliveryHeld(store,id)||claudeAutoHolds(store,peer)||detachedModConflict(store,id,peer.sessionId))return true;
   const refresh=store.setting<OwnedModRefresh>('modReloadRestart:'+id);
   if(refresh?.committed&&(modStopUnsettled(refresh)||modLaunchUnsettled(refresh)))return true;
   if(peer.owner==='nxbridge'){

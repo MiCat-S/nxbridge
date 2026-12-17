@@ -9,6 +9,7 @@ import { stringify } from 'smol-toml';
 import { registration } from '../tests/support/registration.js';
 import { temporaryDirectory } from '../tests/support/temporary.js';
 import { releaseNativeTestLaunches, startNativeTestHost } from '../tests/support/native-launch.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {delay} from '../shared/time.js';
 import {privateDirectory} from '../process/permissions.js';
@@ -59,7 +60,7 @@ test('官方 TUI 与已记录原生启动环境的专用后台 UA 逐字一致�
   const profileConfig={...DEFAULT_CONFIG},recorded=selectHostLaunch('codex',profileConfig,{home,cwd:root});assert.equal(recorded.method,'profile');
   const {child}=await startNativeTestHost(recorded,['app-server','--listen',endpoint],{home,launchId,stdio:['ignore','ignore','pipe']});
   child.stderr!.on('data',chunk=>output=(output+chunk.toString()).slice(-3500));
-  for(let attempt=0;attempt<50&&!rpc;attempt++){try{rpc=await connectAppServer(endpoint,config,undefined,home);}catch(error){if(attempt===49)throw error;await delay(100);}}
+  rpc=await waitForAppServer(child,signal=>connectAppServer(endpoint,config,undefined,home,{signal}),()=>output);
   const turn=async(label:string)=>{
     try{
       const {thread}=await rpc!.request('thread/start',{cwd:root,approvalPolicy:'never',sandbox:'read-only'});
@@ -84,8 +85,8 @@ test('官方 TUI 与已记录原生启动环境的专用后台 UA 逐字一致�
   await captureUserLaunch(claudeFirstHome,{host:'claude',sessionId:claudePeer.sessionId!,nativePid:claudeNative.pid,nativeGeneration:claudeNative.startedAt,sourcePid:claudeNative.pid,sourceGeneration:claudeNative.startedAt,env:Object.fromEntries(Object.entries(claudeLaunch.env).filter((v):v is [string,string]=>v[1]!==undefined))},claudePeer,claudeNative.pid);
   assert.equal(profileState(claudeFirstHome).profiles.some(value=>value.host==='codex'),false);
   const firstLaunch=selectHostLaunch('codex',config,{home:claudeFirstHome,cwd:root,requesterSession:claudePeer.sessionId!}),firstAddress='unix://'+path.join(run,'claude-first.sock');
-  await startNativeTestHost(firstLaunch,['app-server','--listen',firstAddress],{home,launchId});
-  for(let attempt=0;attempt<50&&!rpc;attempt++){try{rpc=await connectAppServer(firstAddress,config,undefined,home);}catch(error){if(attempt===49)throw error;await delay(100);}}
+  const {child:firstChild}=await startNativeTestHost(firstLaunch,['app-server','--listen',firstAddress],{home,launchId});
+  rpc=await waitForAppServer(firstChild,signal=>connectAppServer(firstAddress,config,undefined,home,{signal}));
   const claudeFirst=await turn('IDENTITY_CLAUDE_FIRST');await rpc!.close();rpc=undefined;
   const beforeSetup=requests.length;rpc=await configClient(profileConfig,home);await rpc.request('config/read',{includeLayers:false});await rpc.close();rpc=undefined;
   assert.equal(requests.length,beforeSetup,'安装控制只读取配置，不发起模型轮次');

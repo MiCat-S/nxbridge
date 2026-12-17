@@ -1,4 +1,4 @@
-import {constants,type BigIntStats} from 'node:fs';
+import {constants,lstatSync,realpathSync,statSync,type BigIntStats} from 'node:fs';
 import {lstat,open,readdir,realpath,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {resolveSafeAgyTranscriptPath} from '../../hosts/agy/hook-bundle.js';
@@ -60,7 +60,7 @@ async function optionalFile(file:string){
 }
 
 
-async function claudeFile(projects:string,sessionId:string,pinned?:string){
+export async function claudeFile(projects:string,sessionId:string,pinned?:string){
   const name=sessionId+'.jsonl';
   let file=pinned;
   if(!file){
@@ -127,7 +127,25 @@ export async function takeoverTranscript(store:Store,lease:Takeover,peer:Peer):P
   try{
     const source=origins(store,lease,peer);
     if(!source)return;
-    const {homes,paths,proof}=source,{sessionId}=lease;
+    return (await observeTranscript(store,peer,lease.sessionId,source,lease.agy?.configHome))?.sample;
+  }catch{return;}
+}
+
+
+export async function detachedClaudeTranscript(store:Store,peer:Peer,sessionId:string,configHome:string,paths:string[],proof?:HistoryProof){
+  if(peer.host!=='claude'||!/^[a-zA-Z0-9_-]+$/.test(sessionId))return;
+  const homes=[configHome];
+  if(proof){
+    if(proof.host!=='claude'||proof.sessionId!==sessionId)return;
+    homes.push(proof.configHome);paths=[...paths,proof.file];
+  }
+  if(![...homes,...paths].every(absolute))return;
+  return observeTranscript(store,peer,sessionId,{homes,paths,proof});
+}
+
+async function observeTranscript(store:Store,peer:Peer,sessionId:string,source:NonNullable<ReturnType<typeof origins>>,agyHome?:string){
+  try{
+    const {homes,paths,proof}=source;
     const roots=new Map<string,string>();
     const root=async(directory:string,name?:string)=>{
       const actual=await realpath(directory),info=await stat(actual,{bigint:true});
@@ -137,7 +155,7 @@ export async function takeoverTranscript(store:Store,lease:Takeover,peer:Peer):P
       roots.set(directory,identity(info));return actual;
     };
     const home=await root(homes[0]!);
-    if(proof&&!samePath(proof.realHome,home)||lease.agy&&!samePath(lease.agy.configHome,home))return;
+    if(proof&&!samePath(proof.realHome,home)||agyHome!==undefined&&!samePath(agyHome,home))return;
     for(const dir of homes.slice(1))if(!samePath(await root(dir),home))return;
     for(const p of paths)if(!(await lstat(p)).isFile())return;
     let file:string|undefined,other:string|undefined,modifiedAt=0;
@@ -170,6 +188,12 @@ export async function takeoverTranscript(store:Store,lease:Takeover,peer:Peer):P
     if(!samePath(await realpath(file),file))return;
     const after=await lstat(file,{bigint:true});
     if(!after.isFile()||version(after)!==stamp)return;
-    return{file,configHome:home,stamp:[...roots.values(),stamp,other].join('|'),modifiedAt:Math.max(Number(after.mtimeMs),modifiedAt)};
+    const sample={file,configHome:home,stamp:[...roots.values(),stamp,other].join('|'),modifiedAt:Math.max(Number(after.mtimeMs),modifiedAt)};
+
+    const current=()=>{
+      for(const [directory,id] of roots)if(identity(statSync(directory,{bigint:true}))!==id)return false;
+      return paths.every(p=>samePath(realpathSync.native(p),sample.file))&&version(lstatSync(sample.file,{bigint:true}))===stamp;
+    };
+    return{sample,current};
   }catch{return;}
 }

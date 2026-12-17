@@ -93,17 +93,19 @@ function matchHolders(store:Store,lease:Takeover,peer:Peer,returning:boolean):bo
   });
 }
 
-export function takeoverPaused(store:Store,peer:Peer):boolean{
-  return !memberEnabled(store,peer)||peer.state==='paused'||!!store.cooperationFor(peer.id)?.paused;
+export function takeoverPaused(store:Store,peer:Peer,operation?:'release'):boolean{
+
+  const restart=operation==='release'&&peer.host==='codex'&&peer.pauseReason==='restart_incomplete';
+  return !memberEnabled(store,peer)||peer.state==='paused'&&!restart||!!store.cooperationFor(peer.id)?.paused;
 }
 
-function activeOriginalMember(store:Store,lease:Takeover,peer:Peer):boolean{
-  return !lease.passive&&takeoverMembershipMatches(store,lease)&&!takeoverPaused(store,peer)&&originalHolders(store,lease,peer);
+function activeOriginalMember(store:Store,lease:Takeover,peer:Peer,operation?:'release'):boolean{
+  return !lease.passive&&takeoverMembershipMatches(store,lease)&&!takeoverPaused(store,peer,operation)&&originalHolders(store,lease,peer);
 }
 
 
-export function activeTakeoverMember(store:Store,lease:Takeover,peer:Peer):boolean{
-  return lease.assertedAt===undefined&&!lease.foreign?.length&&!lease.window?.previousClaudeBinding&&activeOriginalMember(store,lease,peer);
+export function activeTakeoverMember(store:Store,lease:Takeover,peer:Peer,operation?:'release'):boolean{
+  return lease.assertedAt===undefined&&!lease.foreign?.length&&!lease.window?.previousClaudeBinding&&activeOriginalMember(store,lease,peer,operation);
 }
 
 export function followTakeover(store:Store,lease:Takeover,peer:Peer):boolean{

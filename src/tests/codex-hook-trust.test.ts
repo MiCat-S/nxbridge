@@ -285,7 +285,11 @@ test('原生失败区分重新信任与旧会话重启，状态和通知包含�
   const settle=async()=>{await Promise.allSettled([(f.broker as any).runtimeHealth.waitForIdle()]);};
   emit('failed');await settle();
   let status:any=f.broker.status({host:'codex',sessionId:'x',callId:'check'});
-  assert.match(status.integrationIssues.find((issue:any)=>issue.code==='hooks_trust_required').message,/\/hooks.*nxbridge/);
+  const issue=status.integrationIssues.find((row:any)=>row.code==='hooks_trust_required'&&row.peerId===f.x.id);
+  assert.equal(issue.config_home,home);
+  const problem=status.problems.find((row:any)=>row.code===issue.code&&row.member_id===f.x.id);
+  assert.equal(problem.owner,'user');assert.ok(problem.zh.includes(home));
+  assert.match(problem.zh,/\/hooks.*nxbridge/);assert.match(problem.en,/\/hooks.*nxbridge/);
   assert.equal(f.broker.pairAnomalies.hookTimings(f.x)?.failure?.cause,'hooks_trust_required');
   trust='trusted';(f.broker as any).runtimeHealth.refreshNoticeConditions(pair);await settle();
   status=f.broker.status({host:'codex',sessionId:'x',callId:'check2'});

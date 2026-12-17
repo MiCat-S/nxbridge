@@ -25,11 +25,21 @@ test('升级待办按登记时间静默五分钟，覆盖过时服务提示且�
   assert.match(generic.zh,/其他会话/);assert.doesNotMatch(generic.zh+generic.en,/Gemini|nxbridge update/);
 });
 
+test('原后台迟到写入只折叠派生的恢复故障，独立窗口冲突与旧接管提示仍保留',()=>{
+  const member={member_id:'c',name:'Claude',address:'claude',host:'claude',state:'ready',enabled:true,
+    mod_reload_restart:{state:'conflict',since:1,quiet:false,status_text:{zh:'原后台又有写入',en:'Unexpected write'}}} as const;
+  const rows=(incident_id:string,precondition='session_conflict')=>projectStatus({members:[
+    {...member,recovery:{state:'blocked',incident_id,precondition}}]}).problems.map(p=>p.code).sort();
+  assert.deepEqual(rows('recovery'),['takeover_wait']);
+  assert.deepEqual(rows('conflict:c'),['session_conflict','takeover_wait']);
+  assert.deepEqual(rows('legacy:c','legacy_takeover_unverified'),['legacy_takeover_unverified','takeover_wait']);
+});
+
 test('Codex 拒图提示仅在同轮图片已结算后说明暂停，收件窗口无法唤醒时保留安全步骤',()=>{
   const receiver={member_id:'c',host:'claude',name:'Claude',address:'claude',state:'ready',enabled:true} as const;
   const member={member_id:'x',name:'Codex',address:'codex',host:'codex',owner:'nxbridge',state:'ready',enabled:true,
     health:{state:'failed',lastProgressAt:1,error:'private',imageRejection:{status:415}}} as const;
-  const matched={...member,health:{...member.health,bridgeImagesPaused:true as const}};
+  const matched={...member,sessionId:'s',takeover_ready:true,health:{...member.health,bridgeImagesPaused:true as const}};
   const native=projectStatus({members:[member]}).problems[0]!;
   assert.match(native.zh,/拒收了图片.*原 Codex 窗口/);
   assert.doesNotMatch(native.zh+native.en,/暂停|\/model|paused|private|nxbridge open|回退/);
@@ -57,16 +67,20 @@ test('工具等待满五分钟显示预计结束时间，期限已过不继续�
   assert.doesNotMatch(problem(3600000).zh,/预计|卡住/);
 });
 
-test('无错误码的配对启动失败显示脱敏原因和原成员重试命令，房间不套用配对步骤',()=>{
-  const members=[{member_id:'x',name:'Codex',address:'codex',host:'codex',state:'offline',enabled:true,
-    launchFailure:{message:'入口不可用 token=sample-secret',at:123}}] as const;
-  const project=(kind:'pair'|'room')=>projectStatus({members,room:{kind,id:'r',paused:false}}).problems[0]!;
-  const pair=project('pair');
-  assert.equal(pair.owner,'user');
-  assert.match(pair.zh,/入口不可用.*nxbridge open codex --member x/);
-  assert.match(pair.en,/入口不可用/);
-  assert.doesNotMatch(pair.zh+pair.en,/sample-secret/);
-  assert.doesNotMatch(project('room').zh,/入口不可用|nxbridge open/);
+test('配对启动失败仅能重试经确认的后台，所有视图均不透出原始诊断',()=>{
+  const member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'offline',enabled:true,
+    launchFailure:{message:'入口不可用 token=sample-secret',at:123}} as const;
+  const project=(kind:'pair'|'room',ready:boolean,code?:string)=>projectStatus({members:[{...member,
+    launchFailure:{...member.launchFailure,code},
+    ...(ready?{owner:'nxbridge' as const,sessionId:'s',takeover_ready:true}:{})}],room:{kind,id:'r',paused:false}}).problems;
+  for(const kind of ['pair','room'] as const)for(const ready of [false,true])for(const code of ['launch_owner_unverified','spawn_failed','unknown_launch_result',undefined]){
+    const problems=project(kind,ready,code);
+    assert.equal(problems.length,1);
+    const row=problems[0]!;
+    assert.equal(row.owner,'user');
+    assert.doesNotMatch(row.zh+row.en,/入口不可用|sample-secret/);
+    assert.equal(row.zh.includes('nxbridge open codex --member x'),ready&&kind==='pair'&&code==='launch_owner_unverified');
+  }
 });
 
 test('关闭成员时区分房间暂存和旧配对拒收新消息',()=>{
@@ -158,7 +172,10 @@ test('房间投影按实际等待和归属排序，跳过原生表单，保留�
   assert.match(view.problems[0]!.en,/nxbridge open codex --member x1/);
   assert.match(view.problems[1]!.zh,/nxbridge room resume --room room-key/);
   assert.equal(view.problems.find(problem=>problem.member_id==='g1')?.owner,'user');
-  assert.match(view.status_bar.info??'',/正在等待自动恢复/);
+  assert.equal(view.status_bar.info,undefined);
+  assert.equal(view.problems.find(problem=>problem.code==='managed_recovery')?.quiet,true);
+  const active=projectStatus({room,members:[{...members[1]!,recovery:{...members[1]!.recovery,since:now}}]},now+300000);
+  assert.match(active.status_bar.info??'',/正在等待自动恢复/);
   for(const [fact,owner] of [
     [agy('offline','agy_quota',now+60_000),'auto'],
     [agy('held','agy_recovery_resetting'),'auto'],
@@ -173,13 +190,30 @@ test('房间投影按实际等待和归属排序，跳过原生表单，保留�
   assert.match(recovery.zh,/nxbridge room leave --room room-key --member c1/);
 });
 
+test('Gemini 已收到重连请求后自动等待旧进程核验，五分钟内静默，不再要求用户处理',()=>{
+  const since=1000,members=[{member_id:'g',name:'Gemini',address:'gemini',host:'agy',state:'offline',enabled:true}] as const;
+  for(const code of ['agy_previous_unresolved','agy_recovery_close_unverified']){
+    const project=(elapsed:number,rearmPending?:true)=>{
+      const now=since+elapsed,agy={memberId:'g',membershipId:'member',state:'held' as const,code,since,rearmPending};
+      return projectStatus({members,agy:{...agy,status_text:agyStatusText({...agy,now})}},now);
+    };
+    assert.equal(project(0).problems[0]?.owner,'user');
+    const pending=project(299999,true);
+    assert.equal(pending.problems[0]?.owner,'auto');
+    assert.equal(pending.problems[0]?.quiet,true);
+    assert.equal(pending.status_bar.user,undefined);
+    assert.equal(project(300000,true).problems[0]?.quiet,false);
+  }
+});
+
 test('房间续接修复保留操作元数据，原生审批优先，暂停时仍列出修复提示',()=>{
   const room={id:'room',paused:true},self={member_id:'self',name:'Claude',address:'claude',host:'claude',state:'ready',enabled:true} as const;
   const continuation={member_id:self.member_id,owner:'user' as const,code:'continuation_pair_conflict',
     repair_command:'nxbridge pair --claude self --codex original --replace',zh:'请换回原搭档。',en:'Switch to the original partner.'};
   const status=projectStatus({room,selfId:self.member_id,members:[self],continuation});
-  assert.deepEqual(status.problems[0],continuation);
-  assert.match(status.status_bar.user??'',/^请换回原搭档/);
+  assert.equal(status.problems[0]?.code,'room_paused');
+  assert.deepEqual(status.problems[1],continuation);
+  assert.match(status.status_bar.user??'',/暂停/);
   const codex={member_id:'codex',name:'Codex',address:'codex',host:'codex',state:'needsHuman',enabled:true,
     delivery_wait:{host:'codex',member_id:'codex',session_id:'session',name:'Codex',state:'needs_human',pending:1,message:'等待原生审批。'}} as const;
   const awaiting=projectStatus({room,selfId:self.member_id,members:[self,codex],continuation});
@@ -203,11 +237,11 @@ test('原生额度暂停进入统一状态行，覆盖重复的失败说明，Ge
   assert.deepEqual(agy.problems,[{member_id:'g',owner:'auto',...agyCopy}]);
 });
 
-test('成员主动关闭后只说明当前设置，不持续要求用户重新开启',()=>{
+test('成员主动关闭后显示重新开启的命令，交给用户决定',()=>{
   const status=projectStatus({members:[{member_id:'x',name:'Codex',address:'codex',host:'codex',state:'ready',enabled:false}]});
-  assert.equal(status.status_bar.user,undefined);
-  assert.equal(status.problems[0]?.owner,'auto');
-  assert.match(status.status_bar.info??'',/nxbridge on codex --member x/);
+  assert.equal(status.status_bar.info,undefined);
+  assert.equal(status.problems[0]?.owner,'user');
+  assert.match(status.status_bar.user??'',/nxbridge on codex --member x/);
 });
 
 test('刷新预检被损坏的重启档案阻止时，退出选项立即出现在用户状态栏',()=>{
@@ -225,8 +259,8 @@ test('重启暂停只复用已核验的处理命令，不把退出等待写成�
   const member={member_id:'x',name:'Codex',address:'codex',host:'codex',owner:'nxbridge',state:'paused',enabled:true,
     pause_reason:'restart_incomplete',pause_detail:{code:'service_tier_mismatch',saved:'priority',live:'default'}} as const;
   const unknown=projectStatus({members:[member]});
-  assert.equal(unknown.status_bar.user,undefined);
-  assert.match(unknown.status_bar.info??'',/priority.*default/);
+  assert.equal(unknown.status_bar.info,undefined);
+  assert.match(unknown.status_bar.user??'',/priority.*default/);
   for(const command of ['nxbridge open codex --member x','nxbridge restart codex --member x']){
     const status=projectStatus({members:[member],integrationIssues:[{peerId:'x',code:'hooks_refresh_pending',
       state:'held',error_code:'restart_incomplete',retry_command:command}]});
@@ -237,7 +271,7 @@ test('重启暂停只复用已核验的处理命令，不把退出等待写成�
   const exit={zh:'若想退出等待，运行 nxbridge room leave --room r --member x。',en:'Leave this room to stop waiting.'};
   const status=projectStatus({members:[member],integrationIssues:[{peerId:'x',code:'hooks_refresh_pending',state:'held',
     error_code:'restart_incomplete',exit_command:'nxbridge room leave --room r --member x',human_message:exit.zh,model_message:exit.en}]});
-  assert.deepEqual(status.problems,[{member_id:'x',owner:'user',...exit}]);
+  assert.deepEqual(status.problems,[{member_id:'x',owner:'user',code:'restart_incomplete',...exit}]);
 });
 
 test('三宿主房间的普通、快速和模型状态包含同一范围的问题，旧 Mod 字段不扩大',async t=>{
@@ -320,7 +354,7 @@ test('读大会话记录的刷新等待是自动行：前 5 分钟不显示，�
 });
 
 test('未配对 Codex 的全局状态也按执行原因和静默时间显示刷新等待',()=>{
-  const now=600000,member={member_id:'x',name:'Codex',address:'x',host:'codex',enabled:true,state:'busy',owner:'nxbridge'} as const;
+  const now=600010,member={member_id:'x',name:'Codex',address:'x',host:'codex',enabled:true,state:'busy',owner:'nxbridge'} as const;
   const issue={peerId:'x',code:'hooks_refresh_pending',state:'blocked',refresh_wait:'children',since:1};
   const show=(health?:Parameters<typeof projectStatus>[0]['members'][number]['health'],since=1)=>{
     const integrationIssues=[{...issue,since}];
@@ -467,8 +501,10 @@ test('恢复行接管启动故障的步骤，状态和诊断只显示同一处�
 test('空闲核验只在已有定时重查时列为自动等待，暂停或未知结果仍保留用户步骤',()=>{
   const member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'offline',enabled:true} as const;
   for(const code of ['codex_socket_idle_unverified','runtime_workload_unverified']){
-    const active=projectStatus({members:[{...member,recovery:{state:'blocked',precondition:code,next_at:Date.now()+30000,
-      user_step:'nxbridge 会继续核对，确认后自动接着原会话，消息都在。'}}]});
+    const project=(since?:number)=>projectStatus({members:[{...member,recovery:{state:'blocked',precondition:code,next_at:Date.now()+30000,
+      since,user_step:'nxbridge 会继续核对，确认后自动接着原会话，消息都在。'}}]});
+    assert.equal(project().problems[0]?.quiet,true);
+    const active=project(Date.now()-300000);
     assert.equal(active.problems[0]?.owner,'auto');
     assert.match(active.status_bar.info??'',/会继续核对/);
     for(const recovery of [

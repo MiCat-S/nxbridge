@@ -7,7 +7,7 @@ import {codexHome} from '../shared/local-paths.js';
 import { MOD_REVISION } from '../mod-revision.js';
 import { codexResumeCommand } from '../hosts/codex/codex-hook-text.js';
 
-test('原生集成故障在普通及 Mod 状态提供用户会话、非默认配置目录和启动重试信息',async t=>{
+test('普通及 Mod 状态提供用户会话和非默认配置目录，不把用户窗口当成可重试的后台',async t=>{
   const f=fixture(t),home=temporary(t);f.store.pair(f.c.id,f.x.id);
   f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,configHome:home});
   const binding=f.store.bindings.activate({host:'claude',configHome:path.resolve('/guidance-status'),pid:101,procStart:'native'},f.c.id,'c','verified');
@@ -18,7 +18,9 @@ test('原生集成故障在普通及 Mod 状态提供用户会话、非默认配
   for(const issues of [scoped.integrationIssues,all.capabilities.integrationIssues,fast.integrationIssues]){
     for(const code of ['hooks_restart_required','contract_inactive']){const issue=issues.find((row:any)=>row.peerId===f.x.id&&row.code===code);assert.equal(issue.owner,'user');assert.equal(issue.session_id,'x');assert.equal(issue.name,f.x.name);assert.equal(issue.resume_command,codexResumeCommand('x',home));}
     assert.equal(issues.find((row:any)=>row.peerId===f.x.id&&row.code==='hooks_trust_required').config_home,home);
-    const launch=issues.find((row:any)=>row.peerId===f.x.id&&row.code==='launch_failed');assert.match(launch.message,/原入口不存在/);assert.equal(launch.retry_command,`nxbridge open codex --member ${f.x.id}`);
+    const launch=issues.find((row:any)=>row.peerId===f.x.id&&row.code==='launch_failed');
+    assert.match(launch.message,/原入口不存在/);assert.equal(launch.retry_command,undefined);
+    assert.doesNotMatch(launch.message,/nxbridge open/);
   }
   f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,configHome:codexHome()});
   assert.equal(Object.hasOwn((f.broker.status(actor) as any).integrationIssues.find((row:any)=>row.code==='hooks_trust_required'),'config_home'),false);

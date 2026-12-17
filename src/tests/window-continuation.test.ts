@@ -192,8 +192,13 @@ for(const link of ['根会话','已分叉','多条父链'])test('已组队的同
   const earlier=recovery.register({...input,name:'旧回调',boundaryStartedAt:Date.now()});
   assert.equal(f.store.peer(current.id).name,input.name,'读取原生父链时登记仍未提交');
   const updated=f.store.register({...input,kind:link==='已分叉'?'fork':'root',name:'新回调',cwd:next,permission:'bypass'});
-  assert.deepEqual(await earlier,updated);
-  assert.deepEqual(f.store.peer(current.id),updated);
+
+  const saved=f.store.peer(current.id);
+  assert.equal(updated.id,current.id);
+  assert.deepEqual(saved,JSON.parse(JSON.stringify(updated)));
+  assert.deepEqual([saved.cwd,saved.name,saved.permission,saved.activityAt],[next,'新回调','bypass',updated.activityAt]);
+  assert.deepEqual(await earlier,saved);
+  assert.deepEqual(f.store.peer(current.id),saved);
   assert.equal(f.store.bindings.current(current.id)?.epoch,binding.epoch);
   assert.equal(f.store.cooperationFor(current.id)?.id,pair.id);
   assert.equal(f.store.setting<Record<string,unknown>>('windowRecoveryPending')?.[current.id],undefined);

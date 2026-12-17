@@ -7,7 +7,8 @@ import { existsSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs';
 import { Store } from '../storage/store.js';
 import { processRegistryDirectory } from '../process/owned-processes.js';
-import { captureNativeProcess, forgetNativeOwnership, nativeOwnership, nativeOwnershipForSession, nativeOwnershipRecords, saveNativeOwnership, type NativeOwnership } from '../process/owned-native.js';
+import { beginNativeLaunch, captureNativeProcess, forgetNativeOwnership, nativeOwnership, nativeOwnershipForSession, nativeOwnershipRecords, saveNativeOwnership, type NativeOwnership } from '../process/owned-native.js';
+import {compareWindowScope,currentWindowScope,prepareWindowScope} from '../process/window-scope.js';
 import { temporary } from './support/temporary.js';
 
 function proof(t:TestContext):NativeOwnership{
@@ -15,6 +16,22 @@ function proof(t:TestContext):NativeOwnership{
   return{version:1,id:randomUUID(),home,peerId:randomUUID(),configHome:home,phase:'bound',createdAt:Date.now(),sessionId:randomUUID(),handle:'abc00001'};
 }
 const filename=(value:NativeOwnership)=>path.join(processRegistryDirectory(value.home),'native-'+value.peerId+'.json');
+
+test('协调器没有取得开机基线时，原生启动在登记前补取并保存同一台机器的本代证据',async t=>{
+  const home=temporary(t),store=new Store(':memory:');
+  const peer=store.placeholder('claude',home);
+  try{
+    const intent=await beginNativeLaunch(home,peer,home);
+    await prepareWindowScope();
+    const current=currentWindowScope();
+    if(!current){t.skip('当前主机无法核对开机标识');return;}
+    assert.equal(compareWindowScope(intent.launchScope,current),'same');
+    assert.deepEqual(nativeOwnership(home,peer.id)?.launchScope,intent.launchScope);
+  }finally{
+    const binding=nativeOwnership(home,peer.id);if(binding)forgetNativeOwnership(binding);
+    store.close();
+  }
+});
 
 test('旧版双写中断留下的数据库分歧不否定已提交文件，也不能恢复过期归属',async t=>{
   const current=proof(t),store=new Store(path.join(current.home,'nxbridge.db'));

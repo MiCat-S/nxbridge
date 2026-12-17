@@ -11,14 +11,10 @@ import { readCodexThread } from './codex-evidence.js';
 import { stopOwnedProcess } from '../../process/process-stop.js';
 import { retireDeadOwnedProcess, ownedProcesses, ownedRecordState, releaseOwnedProcess, type OwnedProcessRecord } from '../../process/owned-processes.js';
 import { runtimeFor, removeManagedRuntime, saveManagedRuntime, type ManagedRuntime } from '../managed-runtimes.js';
-import { assertRuntimeWorkloadIdle, codexNativeHelperInfrastructure, createMcpWorkload, mcpCommands, nativeMcpPath, nxbridgeMcpCommands, nxbridgeRuntimeInfrastructure, ownedWindowsConsoleInfrastructure, pluginMcpCommands } from '../../process/runtime-workload.js';
-import type {McpCommandContext} from '../../process/mcp-command.js';
+import { assertRuntimeWorkloadIdle, ownedWindowsConsoleInfrastructure } from '../../process/runtime-workload.js';
 import type {McpCleanupReceipt} from '../../process/posix/mcp-groups.js';
-import {runCli} from '../../process/host-command.js';
-import {loadConfig} from '../../config/load.js';
-import {profileMatchesLogin,profileState} from '../launch-profiles.js';
-import {codexControlLaunch} from './codex-launch.js';
-import {cleanInstanceEnvironment,environmentPath} from '../../process/environment.js';
+import {codexMcpWorkload,codexWorkloadCommands} from './codex-workload.js';
+export {codexMcpCommandContext} from './codex-workload.js';
 import type { TargetSelector } from '../../broker/pairing/admin-target.js';
 import { verifyCodexNativeGeneration, verifyDedicatedCodex } from './codex-isolation.js';
 import { codexThreadIdle } from './codex-thread-state.js';
@@ -56,18 +52,6 @@ interface CodexStopOptions extends SessionProfileReadOptions {
 function runtimeOwners(home:string,saved:ManagedRuntime):OwnedProcessRecord[]{
   return ownedProcesses(home).records.filter(value=>value.proof.launchId===saved.id||saved.kind==='legacy'&&value.proof.launchId===saved.endpoint
     ||value.role==='codex-runtime'&&value.identity.pid===saved.pid&&value.identity.startedAt===saved.procStart);
-}
-
-export async function codexMcpCommandContext(home:string,saved:ManagedRuntime,native:ProcessIdentity,cwd:string):Promise<McpCommandContext>{
-  let environment=saved.launchEnvironment;
-
-  if(!environment){
-    const launchProfile=saved.profileId?profileState(home).profiles.find(value=>value.host==='codex'&&value.id===saved.profileId&&!value.kind&&!value.owned&&
-      value.capturedAt<=saved.createdAt&&profileMatchesLogin(value,saved.configHome,saved.configHomeExplicit)):undefined;
-    const captured=launchProfile?cleanInstanceEnvironment(launchProfile.env).env:undefined;
-    if(captured)environment={path:environmentPath(captured),pathExt:Object.entries(captured).find(([key])=>key.toUpperCase()==='PATHEXT')?.[1]};
-  }
-  return{cwd,path:await nativeMcpPath(native)??environment?.path,pathExt:environment?.pathExt};
 }
 
 
@@ -170,22 +154,12 @@ export async function stopCodexRuntime(options:CodexStopOptions):Promise<{oldPid
     const thread=await readIdleThread(!!deliveryChildren,deliveryChildren&&options.deliveryTurns);
     return{thread,children};
   };
-  let owners:OwnedProcessRecord[]|undefined,mcpWorkload:ReturnType<typeof createMcpWorkload>|undefined,inspectWorkload:(()=>Promise<void>)|undefined;
+  let owners:OwnedProcessRecord[]|undefined,mcpWorkload:Awaited<ReturnType<typeof codexMcpWorkload>>|undefined,inspectWorkload:(()=>Promise<void>)|undefined;
   const prepareWorkload=async()=>{
-    const config=(await timeCodexRestart('native_config',()=>rpc.request('config/read',{cwd:peer.cwd},{timeout:3000}))).config;
-
-    let inventory:unknown;
-    if(saved.configHome&&config?.features?.plugins!==false){
-      const settings=loadConfig(home);
-      try{
-        const launch=codexControlLaunch(home,settings,{...saved,sessionId:id},peer.cwd);
-        inventory=JSON.parse(await runCli('codex',['plugin','list','--json'],{home,cwd:peer.cwd,config:settings,launch,timeout:10000}));
-      }catch{                                   }
-    }
-    const commands=[...mcpCommands(config?.mcp_servers),...(saved.configHome?[...nxbridgeMcpCommands(home,'codex',saved.configHome),...pluginMcpCommands(inventory,saved.configHome)]:[])];
-    const native=await verify(),commandContext=await codexMcpCommandContext(home,saved,native,peer.cwd);
+    const commands=await codexWorkloadCommands(home,{...saved,sessionId:id},peer.cwd,rpc);
+    const native=await verify();
+    mcpWorkload=await codexMcpWorkload(home,saved,peer.cwd,native,commands);
     owners=timeCodexRestart('owners_read',()=>runtimeOwners(home,saved));
-    mcpWorkload=createMcpWorkload(native,commands,commandContext,async root=>await codexNativeHelperInfrastructure(native,root)||await nxbridgeRuntimeInfrastructure(home,root));
     inspectWorkload=()=>timeCodexRestart('runtime_workload',()=>assertRuntimeWorkloadIdle({native,owners:owners!,infrastructure:async(candidate,scope)=>ownedWindowsConsoleInfrastructure(candidate,scope)||await mcpWorkload!.infrastructure(candidate,scope)}));
     return native;
   };

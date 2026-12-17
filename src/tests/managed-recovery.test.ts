@@ -2,6 +2,7 @@ import {claimDirectWindow} from './support/takeover-direct.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {QUIET_MS} from '../shared/status-visibility.js';
 import { ManagedRecovery, managedRecoveryKey, recoveryUserStep, type ManagedIncident } from '../broker/recovery/managed-recovery.js';
 import {BridgeError,RuntimeRecoveryHold} from '../shared/errors.js';
 import {fixture, lifecycle} from './support/broker-fixture.js';
@@ -91,9 +92,49 @@ test('适配器释放后只结清本次启动，仍核验原成员和提交代�
   assert.equal(began,kind!=='预检撤销');assert.equal(controls.pending,undefined);
   assert.equal(worker,kind==='插件更新'?'worker':undefined);
   const attempts=engine.get(peer.id)?.attempts??[];
+  if(options.claimedAttempt)assert.equal(attempts.at(-1)?.workerLaunchId,began?'worker':undefined);
   assert.deepEqual(attempts.map(a=>[a.id,a.state]),options.claimedAttempt?
     [[options.claimedAttempt,kind==='回执中断'?'unknown':kind==='预检撤销'?'claimed':'ready']]:[]);
   if(kind==='迁移')assert.equal(members.transportMigrations.get(peer.id)?.attempts,1);
+});
+
+for(const stage of ['旧版等待原因已丢失','退役清单暂时不可读','清理后的复查暂时失败'] as const)
+test('房间重启后复核已提交的停止，只在同一原生事故清理完毕后恢复一次：'+stage,async t=>{
+  const stale=stage==='旧版等待原因已丢失',retired=stage==='清理后的复查暂时失败';
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
+  const f=fixture(t),{store,broker,c,x}=f,members=lifecycle(broker),engine=broker.managedRecovery;
+  store.rooms.create([c.id,x.id]);
+  const peer=store.updatePeer(c.id,{owner:'nxbridge',state:'offline'}),id=c.id;
+  const incident=engine.observe(peer,store.cooperationFor(id)!,store.endpoint(id));
+  store.deactivate(id);
+  store.setSetting(managedRecoveryKey(id),{...incident,claudeStop:'submitted',...(stale?{}:{state:'blocked',preconditionCode:'claude_native_recovery_waiting'})});
+  await members.reconcileMembersAtStartup(member=>store.endpoint(member));
+  let checks=0;
+  t.mock.method(f.claude,'wake',async(...[,,,beforeLaunch,affinity]:Parameters<ClaudeAdapter['wake']>)=>{
+    checks++;
+    const submitted=!retired||checks===1;
+    assert.equal(affinity?.submittedStopId,submitted?incident.id:undefined);
+    if(!stale&&!retired&&checks===1)throw new BridgeError('claude_native_retirement_waiting',stage);
+    if(submitted){
+      affinity!.retiredStop!('旧事故');
+      assert.throws(()=>engine.claim(engine.get(id)!),{code:'recovery_uncertain'});
+      affinity!.retiredStop!(incident.id);
+    }
+    if(retired&&checks===1)throw new BridgeError('claude_native_recovery_waiting',stage);
+    await beforeLaunch!();
+    assert.equal(engine.get(id)?.attempts.length,1);
+  });
+  await members.schedulePairedRecovery(id,false);
+  if(!stale){
+    assert.equal(engine.get(id)?.preconditionCode,'claude_native_recovery_waiting');
+    assert.equal(engine.get(id)?.claudeStop,retired?undefined:'submitted');assert.equal(engine.get(id)?.attempts.length,0);
+    now+=31000;await members.schedulePairedRecovery(id,false);
+  }
+  assert.equal(checks,stale?1:2);
+  const result=engine.get(id)!;
+  assert.equal(result.claudeStop,undefined);assert.equal(result.state,'ready');
+  assert.equal(result.attempts.length,1);assert.equal(result.attempts[0]?.state,'ready');
+  assert.equal(store.peer(id).sessionId,peer.sessionId);
 });
 
 test('原生登记晚到时复核同一启动，反复等待不耗尽额度；确认退出后才允许下次启动',async t=>{
@@ -282,7 +323,9 @@ test('普通托管接续取得新订阅后按原回收尝试结算未知消息�
   const attach=f.codex.attach.bind(f.codex);
   f.codex.attach=async(...args)=>{const rpc=await attach(...args);attached=true;return rpc;};
   f.codex.hasSubscription=()=>attached;
-  Object.assign(f.codex,{recycleHost:()=>({})});
+  Object.assign(f.codex,{recycleHost:()=>({inspectOld:async(proof:typeof fresh)=>{
+    assert.deepEqual(proof,fresh);return 'alive';
+  }})});
   const members=lifecycle(f.broker);
   assert.equal(recovery.due(recovery.get(peer.id)!),true);
   assert.equal(await members.recover(peer),true);
@@ -357,18 +400,23 @@ for(const gate of ['人工审批','会话冲突','解除配对'] as const)test(`
     profile:{sourceId:old.runtimeId,sessionId:peer.sessionId!,file:'original-rollout',settingsKey:'original-settings'},
     decision:{revision:'original-revision',facts:'original-facts',work:{activeTurnIds:[],progress:'idle',roles:[],unresolved:[]},since:now,noticeId:'original-notice',autoEligible:true},
   }},()=>recovery.recordRecycle(peer.id,now));
-  let inspected=0;
-  Object.assign(f.codex,{inspectRecycleOld:async(proof:typeof old)=>{assert.deepEqual(proof,old);inspected++;return 'alive';}});
+  let inspected=0,observed='unknown';
+  Object.assign(f.codex,{inspectRecycleOld:async(proof:typeof old)=>{assert.deepEqual(proof,old);inspected++;return observed;}});
   const members=lifecycle(f.broker);
   if(gate==='会话冲突')f.store.setSetting('managedSessionConflict:'+peer.id,true);
   if(gate==='解除配对')f.store.unpair(pair.id);
   else if(gate==='人工审批')await assert.rejects(f.broker.dispatch('open',{host:'codex',...await windowRequest()}),{code:'restart_in_progress'});
-  now+=15000;
+  now+=10000;
+  await Promise.all(members.schedulePairedRecoveries().values());
+  assert.equal(members.codexRecycle.fenced(peer.id),true);
+  assert.equal(recovery.get(peer.id)?.recycle?.step,'original-step');
+  observed='alive';now+=5000;
   await Promise.all(members.schedulePairedRecoveries().values());
   const current=recovery.get(peer.id);
   assert.equal(current?.state,gate==='人工审批'?'recovering':'closed');
   assert.equal(current?.recycle?.phase,'stop_requested');
-  assert.equal(inspected,0);
+  assert.equal(inspected,gate==='人工审批'?0:2);
+  assert.equal(!!current?.detached,gate!=='人工审批');
   assert.equal(recovery.lastRecycle(peer.id),now-15000);
   if(gate==='人工审批'){
     await assert.rejects(f.broker.dispatch('open',{host:'codex',...await windowRequest()}),{code:'restart_in_progress'});
@@ -662,6 +710,7 @@ test(`外部打开触发已核验的 Claude 交回，随后真正崩溃仍受限
 });
 
 test('三次冷恢复后再次掉线，延后第四次并持久显示后台重试',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),recovery=new ManagedRecovery(f.store),incident=recovery.observe(f.c,pair,f.store.endpoint(f.c.id));
   for(let index=0;index<3;index++){recovery.claim(incident);recovery.settled(incident);}
   assert.throws(()=>recovery.claim(incident),{code:'recovery_exhausted'});
@@ -672,7 +721,10 @@ test('三次冷恢复后再次掉线，延后第四次并持久显示后台重�
   const view=status.peers.find(peer=>peer.id===f.c.id)?.recovery;
   assert.ok(view);assert.equal(view.state,'exhausted');assert.match(view.error,/自动恢复已尝试三次/);
   assert.equal(view.user_step,undefined);assert.equal(view.action,'retry');assert.equal(view.incident_id,incident.id);
-  const {formatGlobalStatus}=await import('../integration/mcp/presentation.js'),text=formatGlobalStatus(status);
+  const {formatGlobalStatus}=await import('../integration/mcp/presentation.js');
+  assert.doesNotMatch(formatGlobalStatus(status),/暂时没能恢复|启动失败|nxbridge open/);
+  t.mock.timers.tick(QUIET_MS);
+  const text=formatGlobalStatus(f.broker.status());
   assert.match(text,/后台 Claude 暂时没能恢复/);assert.match(text,/稍后也会自动重试/);assert.doesNotMatch(text,/启动失败|nxbridge open/);
   f.store.updatePeer(f.x.id,{state:'offline'});
   assert.match(recoveryUserStep(f.store,f.c,exhausted)!,/独立终端运行 nxbridge open claude --member .*（切到前台）/);

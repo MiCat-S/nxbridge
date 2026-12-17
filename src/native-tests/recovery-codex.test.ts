@@ -21,6 +21,7 @@ import {resolveCli} from '../process/host-command.js';
 import { listenBroker } from '../ipc/ipc.js';
 import { connectAppServer } from '../hosts/codex/adapter.js';
 import { startNativeTestHost } from '../tests/support/native-launch.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import { CODEX_DEVELOPER_ANCHOR } from '../broker/recovery/recovery.js';
 import {deliveryHealthKey} from '../broker/health/contracts.js';
 import { nativeDescendant } from '../process/process.js';
@@ -75,7 +76,7 @@ test('实际 Codex 自动压缩恢复；超时 hook 的取件保留未知且不�
   const launch={executable:resolveCli('codex'),configHome:codexhome,cwd:root,env:process.env},endpoint='unix://'+path.join(await socketDirectory(home),'recovery.sock');
   const {child,record}=await startNativeTestHost(launch,['--dangerously-bypass-hook-trust','app-server','--listen',endpoint],{home});
   const wait=async(check:()=>boolean|Promise<boolean>,reason:string,ms=30000)=>{const end=Date.now()+ms;while(!await check()){assert.ok(Date.now()<end,reason+'；'+errors.join(';'));await delay(40);}};
-  await wait(async()=>{try{client=await connectAppServer(endpoint,{...DEFAULT_CONFIG,codexHome:codexhome},undefined,home);return true;}catch{return false;}},'原生 App Server 未就绪');
+  client=await waitForAppServer(child,signal=>connectAppServer(endpoint,{...DEFAULT_CONFIG,codexHome:codexhome},undefined,home,{signal}),()=>errors.join('\n'));
   const hooks=(await client!.request('hooks/list',{cwds:[root]})).data.flatMap((v:any)=>v.hooks??[]);assert.equal(hooks.length,4);
 
   await client!.request('config/batchWrite',{edits:[{keyPath:'hooks.state',value:Object.fromEntries(hooks.map((h:any)=>[h.key,{trusted_hash:h.currentHash}])),mergeStrategy:'upsert'}],filePath:path.join(codexhome,'config.toml'),reloadUserConfig:true},{mutation:true});

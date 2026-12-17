@@ -33,6 +33,19 @@ test('原生 hook 标准输入跨数据块切开中文与 Emoji 时仍逐字保�
   assert.equal(value.result.prompt,prompt);
 });
 
+test('旧协调器漏回命令结果或子代理通信出错，确认行和配对码都留在本地',async()=>{
+  const event={hook_event_name:'UserPromptSubmit'};
+  for(const execute of ['async()=>({})',"async()=>{throw Error('窗口已过期')}"]){
+    const value=await invoke(script(execute),{...event,agent_id:'child',prompt:'nxbridge config confirm private'});
+    assert.equal(value.result.decision,'block');assert.doesNotMatch(value.out+value.err,/private/);
+  }
+  const pair=await invoke(script('async()=>({hookSpecificOutput:{additionalContext:"不能采用"}})'),{...event,prompt:'nxbridge pair 1234'});
+  assert.equal(pair.result.decision,'block');assert.doesNotMatch(pair.out,/1234|不能采用/);
+  assert.match(pair.result.reason,/可能已经执行.*nxbridge status/);
+  const picker=await invoke(script('async()=>({hookSpecificOutput:{additionalContext:"打开选择框"}})'),{...event,prompt:'nxbridge pair'});
+  assert.equal(picker.result.hookSpecificOutput.additionalContext,'打开选择框');
+});
+
 test('协调器启动退避时命令 hook 不刷屏，保留锚点、命令拦截、唤醒和工具准入',async()=>{
   const control=pathToFileURL(path.join(PACKAGE_ROOT,'dist/integration/hooks/hook-control.js')).href;
   const failure=(uncertain=false)=>`throw Object.assign(Error('协调器启动退避'),{code:'broker_start_backoff',uncertain:${uncertain}})`;

@@ -152,11 +152,17 @@ export async function serveAgyHolder(options:ServeOptions):Promise<{close():Prom
     const answer=(value:unknown)=>sendFrame(socket,{type:'answer',rpc,value});
     switch(operation.op){
       case 'query':answer(stream.query(client,operation.id));break;
+      case 'idle':answer(operation.sessionId===native.sessionId&&operation.ack===stream.state.ack&&
+        !stream.state.closed&&native.lifetime(client.stale).idle);break;
       case 'inbound':answer(stream.requestValue(operation.seq)?.inbound);break;
       case 'submit':answer(native.submit(client,operation.id,operation.command,client.stale));break;
       case 'confirm':answer(client.sent===operation.seq&&stream.acknowledge(client,operation.seq));break;
       case 'retire':
       case 'close':{
+        if(operation.op==='close'&&operation.rearm&&!native.canRearm(operation.rearm)){
+          answer('busy');
+          break;
+        }
         const policy=native.lifetime(client.stale);
         if(operation.op==='retire'&&native.retireEnded(operation.endedSession))policy.canRetire=true;
         const result=stream.stop(client,operation,policy);

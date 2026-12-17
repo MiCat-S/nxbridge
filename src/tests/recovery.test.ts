@@ -8,10 +8,11 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { WebSocketServer } from 'ws';
 import { CodexAdapter } from '../hosts/codex/adapter.js';
+import { CODEX_WAKE_RETRY_MS, CodexWakeSignals } from '../hosts/codex/codex-wake.js';
 import { exitedOwnedCodexRoute } from '../hosts/codex/codex-owned-routes.js';
 import { Broker, type Adapters } from '../broker/coordinator.js';
 import { Store } from '../storage/store.js';
-import {BridgeError,RuntimeRecoveryHold} from '../shared/errors.js';
+import {BridgeError,DeliveryError,RuntimeRecoveryHold} from '../shared/errors.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { FakeAdapter } from './support/fake-adapter.js';
 import {fixture, lifecycle} from './support/broker-fixture.js';
@@ -44,19 +45,79 @@ for(const pending of [false,true])test('统一恢复调度'+(pending?'有待发�
   assert.deepEqual(f.claude.delivered.map(message=>message.id),queued?[queued.id]:[]);
 });
 
-for(const backoff of ['protocol','transient','delivery-clock'] as const)test('待发成员掉线后恢复不等待投递退避：'+backoff,async t=>{
+for(const backoff of ['protocol','transient','delivery-clock'] as const)test('待发成员离线后立即恢复，原线路的投递仍遵守退避：'+backoff,async t=>{
   t.mock.timers.enable({apis:['Date'],now:100000});
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),endpoint=f.store.endpoint(f.x.id)!;
   const queued=f.store.accept(pair,f.c,'等待原会话恢复','queued'),unknown=f.store.accept(pair,f.c,'结果不明不能重发','unknown');f.store.claim(unknown.id);f.store.transition(unknown.id,'unknown');
-  f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'offline'});f.store.deactivate(f.x.id);
-  if(backoff==='delivery-clock')lifecycle(f.broker).delayRetry(f.x.id,30000);
-  else{
-    const incident=(f.broker as any).incidents.failed(f.store.peer(f.x.id),endpoint,new BridgeError(backoff==='protocol'?'-32600':'disconnected','旧代次投递失败'),[queued.id]);
-    if(backoff==='protocol')assert.equal(incident.retryAt-incident.lastFailureAt,900000,'最坏的十五分钟投递退避也不能延后下一次恢复调度');
+  const peer=f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'}),delay={protocol:900000,transient:1000,'delivery-clock':30000}[backoff];
+  if(backoff==='delivery-clock'){
+    f.codex.emit('disconnected',endpoint.address);
+    lifecycle(f.broker).delayRetry(peer.id,delay);
+  }else{
+
+    const code=backoff==='protocol'?'-32600':'disconnected';
+    const failure=t.mock.method(f.codex,'injectionState',async()=>{throw new BridgeError(code,'投递预检失败');});
+    await f.broker.pump();failure.mock.restore();
+    const incident=f.broker.incidents.current(peer,endpoint);
+    assert.equal(incident?.code,code);
+    assert.equal(incident?.retryAt,Date.now()+delay);
+    f.store.updatePeer(peer.id,{state:'offline'});
   }
   let attempts=0;t.mock.method(lifecycle(f.broker),'recover',async()=>{attempts++;f.store.saveEndpoint({...endpoint,active:true});f.store.updatePeer(f.x.id,{state:'ready'});return true;});
   await f.broker.pump();assert.equal(attempts,1,'首次 pump 即恢复，正常空闲定时器至多等待五秒');assert.equal(f.store.peer(f.x.id).state,'ready');
-  assert.equal(f.codex.woken.length,0,'旧代次的投递仍遵守原有退避');assert.equal(f.store.message(queued.id).state,'accepted');assert.equal(f.store.message(unknown.id).state,'unknown');
+  t.mock.timers.tick(delay-1);await f.broker.pump();
+  assert.equal(f.codex.woken.length,0);assert.equal(f.codex.injected.length,0);
+  assert.equal(f.store.message(queued.id).state,'accepted');assert.equal(f.store.message(unknown.id).state,'unknown');
+  t.mock.timers.tick(1);await f.broker.pump();
+  assert.deepEqual(f.codex.delivered.map(message=>message.id),[queued.id]);
+  assert.equal(f.store.message(unknown.id).state,'unknown');
+});
+
+test('提交期间断线又接回同一进程，旧故障不拦住新线路，结果不明的原文不重发',async t=>{
+  const {broker,store,c,x,codex}=fixture(t),pair=store.pair(c.id,x.id),source=store.endpoint(x.id)!;
+  const peer=store.updatePeer(x.id,{owner:'nxbridge',state:'ready'}),uncertain=store.accept(pair,c,'已经提交','uncertain');
+  const failed=t.mock.method(codex,'inject',async()=>{
+    codex.emit('disconnected',source.address);
+    throw new DeliveryError('disconnected','提交后断线',true);
+  });
+  await broker.pump();
+  assert.equal(failed.mock.callCount(),1);failed.mock.restore();
+  assert.equal(store.message(uncertain.id).state,'unknown');
+  assert.equal(store.endpoint(x.id),undefined);
+  const late=new BridgeError('-32600','断线前的协议错误');
+  broker.incidents.failed(peer,source,late);
+  assert.equal(store.setting('runtimeIncident:'+x.id),undefined);
+  await codex.attach(peer,source);
+  const current=store.endpoint(x.id)!;
+  assert.equal(current.epoch,source.epoch);assert.notEqual(current.deliveryRevision,source.deliveryRevision);
+  broker.incidents.failed(peer,source,late);
+  assert.equal(broker.incidents.current(peer,current),undefined);
+  const queued=store.accept(pair,c,'尚未提交','next');
+  await broker.pump();await broker.pump();
+  assert.deepEqual(codex.delivered.map(message=>message.id),[queued.id]);
+  assert.equal(store.message(uncertain.id).state,'unknown');assert.equal(store.message(uncertain.id).attempts,1);
+});
+
+test('远程唤醒提交后断线，同一进程重新登记仍沿用原文的取件退避和次数',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:100000});
+  const {broker,store,c,x,codex}=fixture(t),pair=store.pair(c.id,x.id),wake=new CodexWakeSignals(store);
+  store.saveEndpoint({...store.endpoint(x.id)!,address:'ws://remote-test'});
+  const source=store.endpoint(x.id)!,peer=store.updatePeer(x.id,{owner:'nxbridge',state:'ready'});
+  const queued=store.accept(pair,c,'等待取件','queued');
+  const failed=t.mock.method(codex,'wake',async()=>{
+    codex.emit('disconnected',source.address);
+    throw new DeliveryError('disconnected','唤醒结果不明',true);
+  });
+  await broker.pump();failed.mock.restore();
+  const reservation=wake.status(x.id)!;
+  assert.equal(reservation.anchor,queued.id);assert.equal(reservation.attempts,1);
+  await codex.attach(peer,source);
+  assert.notEqual(store.endpoint(x.id)!.deliveryRevision,source.deliveryRevision);
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS-1);await broker.pump();
+  assert.deepEqual(wake.status(x.id),reservation);assert.equal(codex.woken.length,0);
+  t.mock.timers.tick(1);await broker.pump();
+  assert.equal(codex.woken.length,1);assert.equal(wake.status(x.id)?.attempts,2);
+  assert.equal(store.message(queued.id).state,'accepted');assert.equal(store.message(queued.id).attempts,0);
 });
 
 test('独立恢复预算仍阻止尚未到期的后台启动',async t=>{
@@ -247,7 +308,7 @@ test('投递仍被阻塞时健康后台照常完成一分钟稳定恢复观察',
   const peer=f.store.peer(f.x.id),queued=f.store.accept(pair,f.c,'等待投递策略恢复','queued');let now=0;
   const recovery=f.broker.managedRecovery;t.mock.method(recovery as any,'now',()=>now);t.mock.method(recovery as any,'monotonic',()=>now);
   const incident=recovery.observe(peer,pair,endpoint);recovery.settled(incident);(f.broker as any).incidents.failed(peer,endpoint,new BridgeError('-32600','投递协议仍被阻塞'),[queued.id]);
-  for(;now<=60000;now+=5000)await(lifecycle(f.broker) as any).recoverPairedPeer(peer.id,true);
+  for(;now<=60000;now+=5000)await lifecycle(f.broker).schedulePairedRecovery(peer.id,true);
   assert.equal(recovery.get(peer.id)?.state,'closed');assert.equal(f.store.message(queued.id).state,'accepted');
 });
 
@@ -357,12 +418,12 @@ for(const phase of ['stopped','handoff','user'] as const)test('统一恢复准�
   const f=fixture(t);f.store.pair(f.c.id,f.x.id);f.store.updatePeer(f.c.id,{owner:'nxbridge',state:'offline'});f.store.deactivate(f.c.id);
   mkdirSync(path.join(f.broker.home,'run'),{recursive:true});atomicJson(claudeChildFile(f.broker.home,f.c.id),{version:1,peerId:f.c.id,sessionId:f.c.sessionId,cwd:f.c.cwd,address:'test',phase,hasSession:true,updatedAt:Date.now()});
   let attempts=0;t.mock.method(lifecycle(f.broker),'recover',async()=>{attempts++;return false;});
-  await(lifecycle(f.broker) as any).recoverPairedPeer(f.c.id,false);assert.equal(attempts,phase==='stopped'?1:0);
+  await lifecycle(f.broker).schedulePairedRecovery(f.c.id,false);assert.equal(attempts,phase==='stopped'?1:0);
 });
 
 for(const state of ['paused','needsHuman'] as const)test('统一恢复准入保留人工暂停：'+state,async t=>{
   const f=fixture(t);f.store.pair(f.c.id,f.x.id);f.store.updatePeer(f.c.id,{owner:'nxbridge',state});f.store.deactivate(f.c.id);
-  t.mock.method(lifecycle(f.broker),'recover',async()=>{assert.fail('人工暂停不能触发恢复');});await(lifecycle(f.broker) as any).recoverPairedPeer(f.c.id,true);
+  t.mock.method(lifecycle(f.broker),'recover',async()=>{assert.fail('人工暂停不能触发恢复');});await lifecycle(f.broker).schedulePairedRecovery(f.c.id,true);
 });
 
 for(const replaced of [false,true])test('用户观察通道异步重连'+(replaced?'不能重新激活已替换端点':'保留连接期间更新的原生证据'),async t=>{

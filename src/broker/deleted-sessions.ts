@@ -20,11 +20,13 @@ import { implicitPartnerKey, implicitPartnerMayHaveStarted, replacementMayHaveSt
 import {clearImplicitPartner,implicitPartner} from './pairing/implicit-partner.js';
 import {formationLaunchPending} from './rooms/formation-activation.js';
 import {ownedCreationWasAbsent} from '../hosts/owned-launch-policy.js';
+import {RoomDeletedSessions,type RoomDeletionPorts} from './rooms/deleted-sessions.js';
 
 export type SessionPresence='present'|'absent'|'unknown';
 interface Replacement {lossId:string;sessionId:string|null;memberId:string;state:'staged'|'ready'|'failed'|'uncertain';nextAt:number;attempts?:number;error?:string;creationPending?:boolean;loss?:PairLoss;bootstrap?:string}
 interface DeletedProof {sessionId:string|null;endpoint:string;pairId:string;at:number}
 interface Dependencies {
+  room?:RoomDeletionPorts;
   patrolReads?:()=>SessionHistoryPatrol['reads'];
   holder:(peer:Peer)=>Promise<'alive'|'dead'|'unknown'>;
   busy:(peer:Peer)=>boolean;
@@ -73,14 +75,20 @@ export class DeletedSessions {
   private nextCheck=0;
   private checking?:Promise<void>;
   private history=new Map<string,SessionHistoryPatrol>();
-  constructor(private store:Store,private config:BridgeConfig,private deps:Dependencies){}
+  readonly rooms?:RoomDeletedSessions;
+  constructor(private store:Store,private config:BridgeConfig,private deps:Dependencies){
+    if(deps.room)this.rooms=new RoomDeletedSessions(store,deps.room,deps.holder);
+  }
   observe(peer:Peer,endpoint:Endpoint,file=endpoint.nativeSession?.transcriptPath):void{
     if(!['root','fork'].includes(peer.kind)||!memberEnabled(this.store,peer))return;
     recordSessionHistory(this.store,peer,endpoint,file);
+    this.rooms?.observe(peer,endpoint);
     if(this.store.setting(proofKey(peer.id))&&sessionHistoryState(this.store,peer,endpoint)==='present')this.store.setSetting(proofKey(peer.id),null);
   }
   deleted(peer:Peer,endpoint:Endpoint):void{
-    const pair=this.store.pairFor(peer.id);if(!memberEnabled(this.store,peer)||!peer.sessionId||!pair)return;
+    if(!memberEnabled(this.store,peer)||!peer.sessionId)return;
+    const pair=this.store.pairFor(peer.id);
+    if(!pair){this.rooms?.deleted(peer,endpoint);this.nextCheck=0;return;}
     this.store.setSetting(proofKey(peer.id),{sessionId:peer.sessionId,endpoint:endpoint.epoch,pairId:pair.id,at:Date.now()} satisfies DeletedProof);
     this.nextCheck=0;
   }
@@ -149,6 +157,7 @@ export class DeletedSessions {
       if(!patrol?.paused)return state;
       this.history.set(peer.id,patrol);return'deferred' as const;
     };
+    await this.rooms?.sweep(verify);
     for(const source of this.replacementSources())try{
       const key=replacementKey(source.id),claim=this.store.setting<Replacement>(key);if(!claim||claim.state==='ready'||this.ownsReservation(source.id,claim.memberId))continue;
       const selected=this.store.pairFor(source.id);

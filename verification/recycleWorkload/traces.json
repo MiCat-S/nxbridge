@@ -1,0 +1,5290 @@
+{
+  "specHash": "27a17af78a92e510297eb430cbfe8064dd57a413d2dce6a8caaea0240295e41a",
+  "runs": {
+    "attention": [
+      {
+        "event": "roomWindow",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "attention",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "claimFirst",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "secondAttention",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [
+                1
+              ],
+              "required": [
+                1,
+                2
+              ],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "resolved",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [
+                1
+              ],
+              "required": [
+                2
+              ],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "toast",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [
+                1
+              ],
+              "required": [
+                2
+              ],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "oldClaim",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [
+                1
+              ],
+              "required": [
+                2
+              ],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "claimSecond",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1,
+                2
+              ],
+              "required": [
+                2
+              ],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "toast",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1,
+                2
+              ],
+              "required": [
+                2
+              ],
+              "shown": [
+                2
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "resolvedSecond",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1,
+                2
+              ],
+              "required": [],
+              "shown": [
+                2
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      }
+    ],
+    "census": [
+      {
+        "event": "initPair",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "midWork",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "midProfile",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "missingCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "census",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "approveCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "census",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "delay",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "census",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "nxbridge unpair --member X",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "census",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "nxbridge unpair --member X",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "missingCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "census",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "nxbridge unpair --member X",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1300000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "censusSignal": [
+      {
+        "event": "initRoom",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "approveCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "sampledCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "almostExpired",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "sampledCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "rechecking",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "expireAtSignal",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "lapsed",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "open",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "changedConsent": [
+      {
+        "event": "initRoom",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "approveCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "delay",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "rechecking",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "changedJob",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "changedScope": [
+      {
+        "event": "initPair",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "approveCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "sampledCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "partialRole",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "delayed": [
+      {
+        "event": "roomWindow",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "delay",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "rewind",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "delay",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "toast",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      }
+    ],
+    "descendants": [
+      {
+        "event": "initRoom",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "lateTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "staleConsent",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "consentRotated",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 3,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "firstGone",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stopped",
+              "pinned": 3,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stopped",
+              "pinned": 3,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stopped",
+              "pinned": 3,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "middleAlive",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stopped",
+              "pinned": 3,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stopped",
+              "pinned": 3,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "nxbridge room leave --room R --member X",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stopped",
+              "pinned": 3,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "nxbridge room leave --room R --member X",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "cleared",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "launch_requested",
+              "pinned": 3,
+              "results": 0,
+              "resumes": 0,
+              "since": 1300000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "matched",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "verifying",
+              "pinned": 3,
+              "results": 0,
+              "resumes": 1,
+              "since": 1300000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "exactAck",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 3,
+              "results": 0,
+              "resumes": 1,
+              "since": 1300000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "finishCrash",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 3,
+              "results": 0,
+              "resumes": 1,
+              "since": 1300000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 3,
+              "results": 0,
+              "resumes": 1,
+              "since": 1300000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 3,
+              "results": 1,
+              "resumes": 1,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 3,
+              "results": 1,
+              "resumes": 1,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 3,
+              "results": 1,
+              "resumes": 1,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "detached": [
+      {
+        "event": "initPair",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "cleared",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "launch_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "matched",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "verifying",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "exactAck",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "finishCrash",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": true,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": true,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": true,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": true,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": true,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "expiry": [
+      {
+        "event": "pairWindow",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "second",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "rewind",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      }
+    ],
+    "handback": [
+      {
+        "event": "initRoom",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "cleared",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "launch_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "launch_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "unknownLaunch",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "launch_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "handback",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "handback",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "thirdGeneration",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 3,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 3,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 1,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "infrastructure": [
+      {
+        "event": "helper",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "idle",
+              "unattested": 0,
+              "unresolved": false
+            }
+          ]
+        }
+      },
+      {
+        "event": "helperAlias",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "unknown_work",
+              "unattested": 1,
+              "unresolved": false
+            }
+          ]
+        }
+      },
+      {
+        "event": "helperArgs",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "unknown_work",
+              "unattested": 1,
+              "unresolved": false
+            }
+          ]
+        }
+      },
+      {
+        "event": "configuredChild",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "idle",
+              "unattested": 0,
+              "unresolved": false
+            }
+          ]
+        }
+      },
+      {
+        "event": "pluginChild",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "idle",
+              "unattested": 0,
+              "unresolved": false
+            }
+          ]
+        }
+      },
+      {
+        "event": "pluginDisabled",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "unknown_work",
+              "unattested": 1,
+              "unresolved": false
+            }
+          ]
+        }
+      },
+      {
+        "event": "brokerPath",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "unknown_work",
+              "unattested": 1,
+              "unresolved": false
+            }
+          ]
+        }
+      },
+      {
+        "event": "foreignChild",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "unknown_work",
+              "unattested": 1,
+              "unresolved": false
+            }
+          ]
+        }
+      },
+      {
+        "event": "reusedPid",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "unknown_work",
+              "unattested": 1,
+              "unresolved": false
+            }
+          ]
+        }
+      },
+      {
+        "event": "mixed",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "unknown_work",
+              "unattested": 1,
+              "unresolved": false
+            }
+          ]
+        }
+      },
+      {
+        "event": "active",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "active_turn",
+              "unattested": 2,
+              "unresolved": false
+            }
+          ]
+        }
+      },
+      {
+        "event": "childStarts",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "active_turn",
+              "unattested": 2,
+              "unresolved": true
+            }
+          ]
+        }
+      },
+      {
+        "event": "childStops",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "active_turn",
+              "unattested": 2,
+              "unresolved": true
+            }
+          ]
+        }
+      },
+      {
+        "event": "noHistory",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "unknown_work",
+              "unattested": 2,
+              "unresolved": true
+            }
+          ]
+        }
+      },
+      {
+        "event": "noCensus",
+        "state": {
+          "notice": [],
+          "recovery": [],
+          "workload": [
+            {
+              "kind": "unknown_work",
+              "unattested": 0,
+              "unresolved": true
+            }
+          ]
+        }
+      }
+    ],
+    "lapsedConsent": [
+      {
+        "event": "initPair",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "lastCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "endWait",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "lapsed",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "open",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "missingCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "lapsed",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "open",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "legacyMod": [
+      {
+        "event": "pairWindow",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "oldModRead",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "oldClaim",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "claimFirst",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "toast",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [
+                1
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [
+                1
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "oldClaim",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [
+                1
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      }
+    ],
+    "lost": [
+      {
+        "event": "roomWindow",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "attention",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "lostReply",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "toast",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "delay",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "resolved",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      }
+    ],
+    "newGeneration": [
+      {
+        "event": "initRoom",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "cleared",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "launch_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "matched",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "verifying",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "verifying",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "missingAck",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "handback",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "thirdGeneration",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "handback",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "handback",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "subscribed",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "handback",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "thirdGeneration",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 3,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 3,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 1,
+              "resumes": 1,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "nextLease": [
+      {
+        "event": "initRoom",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "midRevoke",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "afterClose",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "ordinaryFirst": [
+      {
+        "event": "initPair",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "ordinaryGap",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "approveOrdinaryGap",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingGap",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingGap",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "missingCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1299999,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1299999,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "sampledCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1299999,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "expireAtSignal",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "lapsed",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "open",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "originalLease": [
+      {
+        "event": "initPair",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "midRevoke",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "lastRevoke",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "stableLease",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "pair": [
+      {
+        "event": "pairWindow",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "modRead",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "toast",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [
+                1
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [
+                1
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [
+                1
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [
+                1
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [
+                1
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "toast",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1
+              ],
+              "required": [],
+              "shown": [
+                1
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      }
+    ],
+    "promotion": [
+      {
+        "event": "pairWindow",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "second",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                2
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                2
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "toast",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                2
+              ],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      }
+    ],
+    "queuedConsent": [
+      {
+        "event": "initRoom",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "midCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "missingCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "rechecking",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "sampledCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "rechecking",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "missingCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "rechecking",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "sampledCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "rechecking",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 1,
+              "results": 0,
+              "resumes": 0,
+              "since": 1300000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "quiet": [
+      {
+        "event": "pairWindow",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "toast",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      }
+    ],
+    "rejoin": [
+      {
+        "event": "roomWindow",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "user",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "second",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "session",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      }
+    ],
+    "revertedClock": [
+      {
+        "event": "initRoom",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "observeTool",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "awaiting_partner",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "approveCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "delay",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "rechecking",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "delay",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "rechecking",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "delay",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "checkingCensus",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "rechecking",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "rewind",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "lapsed",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "open",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "missingCensus",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "lapsed",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "open",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "room": [
+      {
+        "event": "roomWindow",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "attention",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1
+              ],
+              "issued": [],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": [
+                1
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "second",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1,
+                2
+              ],
+              "issued": [],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": [
+                1,
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "unrelated",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1,
+                2
+              ],
+              "issued": [],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": [
+                1,
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "disabled",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1,
+                2
+              ],
+              "issued": [],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": [
+                1,
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "staleRecipient",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1,
+                2
+              ],
+              "issued": [],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": [
+                1,
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "oldModRead",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                1,
+                2
+              ],
+              "issued": [],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": [
+                1,
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "claimFirst",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "claimFirst",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "toast",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [
+                1
+              ],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [
+                1
+              ],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "reload",
+        "state": {
+          "notice": [
+            {
+              "feedback": [
+                2
+              ],
+              "issued": [
+                1
+              ],
+              "required": [
+                1
+              ],
+              "shown": [
+                1
+              ],
+              "stored": [
+                2
+              ]
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1,
+                2
+              ],
+              "required": [
+                1
+              ],
+              "shown": [
+                1
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "toast",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1,
+                2
+              ],
+              "required": [
+                1
+              ],
+              "shown": [
+                1,
+                2
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "resolved",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [
+                1,
+                2
+              ],
+              "required": [],
+              "shown": [
+                1,
+                2
+              ],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      }
+    ],
+    "staleObserver": [
+      {
+        "event": "initPair",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "promoteDuringRead",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": true,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "freshObserver",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "uncertain": [
+      {
+        "event": "initPair",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "observing",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": -1,
+              "step": "",
+              "stops": 0
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "unknownOld",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "nxbridge unpair --member X",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "unknownOld",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stop_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1000000,
+              "step": "nxbridge unpair --member X",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "unknownOwner",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 0,
+              "phase": "stopped",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1300000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "cleared",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "launch_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1300000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "delay",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "launch_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1300000,
+              "step": "nxbridge unpair --member X",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "launch_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1300000,
+              "step": "nxbridge unpair --member X",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "wrongGeneration",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "launch_requested",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 0,
+              "since": 1300000,
+              "step": "nxbridge unpair --member X",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "matched",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "verifying",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1600000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "wrongAck",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "verifying",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1600000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "delay",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "verifying",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1600000,
+              "step": "nxbridge unpair --member X",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "verifying",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1600000,
+              "step": "nxbridge unpair --member X",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "exactAck",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "verifying",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1600000,
+              "step": "nxbridge unpair --member X",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "missingAck",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 0,
+              "detached": false,
+              "launches": 1,
+              "phase": "handback",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "subscribed",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 0,
+              "resumes": 1,
+              "since": 1900000,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      },
+      {
+        "event": "finish",
+        "state": {
+          "notice": [],
+          "recovery": [
+            {
+              "admitted": 2,
+              "detached": false,
+              "launches": 1,
+              "phase": "ready",
+              "pinned": 0,
+              "results": 1,
+              "resumes": 1,
+              "since": -1,
+              "step": "",
+              "stops": 1
+            }
+          ],
+          "workload": []
+        }
+      }
+    ],
+    "unrelated": [
+      {
+        "event": "roomWindow",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "otherRecipient",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "claimFirst",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "toast",
+        "state": {
+          "notice": [
+            {
+              "feedback": [],
+              "issued": [],
+              "required": [],
+              "shown": [],
+              "stored": []
+            }
+          ],
+          "recovery": [],
+          "workload": []
+        }
+      }
+    ]
+  }
+}

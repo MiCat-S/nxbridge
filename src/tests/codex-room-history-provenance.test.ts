@@ -35,10 +35,10 @@ test('运行中恢复观察只结算持久回执，当前原生工具回调才�
   t.mock.method(f.codex,'observeActive',async()=>{});
   const read=t.mock.method(f.codex,'injectionState',async()=>snapshot);
   const refresh=async()=>{
-    f.codex.emit('state',actor.sessionId,'busy',endpoint.address);
+    f.codex.emit('state',actor.sessionId,'busy',endpoint.address,endpoint);
     await runtimeHealth.waitForIdle();
   };
-  f.codex.emit('native',{address:endpoint.address,message:{method:'turn/started',params:{threadId:actor.sessionId,turn:{id:actor.turnId}}}});
+  f.codex.emit('native',{address:endpoint.address,sender:endpoint,message:{method:'turn/started',params:{threadId:actor.sessionId,turn:{id:actor.turnId}}}});
   f.codex.emit('turnOriginObserved',f.x.id,actor.turnId,'partner');
   const native={...first.receipt,address:endpoint.address,sessionId:actor.sessionId};
   f.codex.emit('contextObserved',{...native,runtime:{runtimeId:'retired-runtime',pid:endpoint.pid,procStart:endpoint.procStart}});

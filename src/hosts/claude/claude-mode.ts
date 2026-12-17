@@ -1,6 +1,6 @@
 import {sameDirectory} from '../../shared/files.js';
 import {BridgeError,RuntimeRecoveryHold} from '../../shared/errors.js';
-import {isNativeResumeObservation,nativeOwnershipForSession,nativeResumeUnsubmitted,type NativeOwnership} from '../../process/owned-native.js';
+import {isNativeResumeObservation,nativeOwnershipForSession,nativeResumeUnsubmitted,priorBootIntent,type NativeOwnership} from '../../process/owned-native.js';
 import {ownedGroupState,ownedProcessState} from '../../process/process-stop.js';
 import {predatesLinuxBoot} from '../../process/owned-processes.js';
 import {sameLiteralPath} from '../launch-profiles.js';
@@ -28,7 +28,7 @@ export function assertWorkerMode(home:string,peerId:string,sessionId:string,nati
     native.configHomeExplicit!==undefined&&native.configHomeExplicit!==worker.configHomeExplicit))
     throw new BridgeError('original_home_changed','恢复观察记录所在目录与托管 Claude 的启动目录不同，未启动托管 Claude。');
   if(native&&(!sameDirectory(native.home,home)||native.peerId!==peerId||native.sessionId!==sessionId||
-    !nativeHandback(native,sessionId,worker)&&!nativeResumeUnsubmitted(native)))throw claudeModePending();
+    !nativeHandback(native,sessionId,worker)&&!nativeResumeUnsubmitted(native)&&!priorBootIntent(native)))throw claudeModePending();
 }
 
 
@@ -42,6 +42,6 @@ export async function workerExited(child:ClaudeChildRecord):Promise<boolean>{
 
 
 export function canResumeNatively(child:ClaudeChildRecord):boolean{
-  return !!child.configHome&&child.hasSession&&['stopped','released','failed'].includes(child.phase)&&
+  return !child.workerStart&&!!child.configHome&&child.hasSession&&['stopped','released','failed'].includes(child.phase)&&
     !child.handoffId&&!child.foreground&&child.launchSourcePermission===undefined&&!Object.keys(child.modelProfile??{}).length;
 }

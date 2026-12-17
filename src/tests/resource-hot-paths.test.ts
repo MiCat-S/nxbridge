@@ -110,12 +110,13 @@ test('代表性长历史的空闲监控只读取元数据，保留未回复和�
 test('连续原生文本增量不查询成员 SQL，轮次与 hook 完成仍更新集成证据',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),address=f.store.endpoint(f.x.id)!.address;
   const peerReads=t.mock.method(f.store,'peers',f.store.peers.bind(f.store)),endpointReads=t.mock.method(f.store,'endpoints',f.store.endpoints.bind(f.store));
+  const sessionReads=t.mock.method(f.store,'peersForSession',f.store.peersForSession.bind(f.store));
   const emit=(method:string,params:Record<string,unknown>={})=>f.codex.emit('native',{address,message:{method,params:{threadId:f.x.sessionId,turnId:'resource-turn',...params}}});
   const cpu=process.cpuUsage(),began=performance.now();
   for(let n=0;n<10000;n++)emit('item/agentMessage/delta',{delta:'继续'});
   const used=process.cpuUsage(cpu);
-  assert.equal(peerReads.mock.callCount(),0);assert.equal(endpointReads.mock.callCount(),0);
-  emit('turn/started',{turn:{id:'resource-turn'}});assert.ok(peerReads.mock.callCount()>0);
+  assert.equal(peerReads.mock.callCount(),0);assert.equal(endpointReads.mock.callCount(),0);assert.equal(sessionReads.mock.callCount(),0);
+  emit('turn/started',{turn:{id:'resource-turn'}});assert.ok(sessionReads.mock.callCount()>0);
   const key='integration:'+f.x.id;assert.equal(f.store.setting<any>(key).turnsWithoutHook,1);
   emit('hook/completed',{run:{source:'plugin',sourcePath:'nxbridge/hooks',status:'completed'}});
   assert.equal(f.store.setting<any>(key).turnsWithoutHook,0);assert.equal(f.store.currentPair()!.id,pair.id);

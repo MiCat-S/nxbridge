@@ -348,6 +348,11 @@ export class Takeovers {
     if(gated||agy?.gated)value.window={...newTakeoverWindow('gated'),...(!gated?{legacy:true}:{})};
     return this.store.transaction(()=>{
       this.permissions?.opened(value,peer);
+
+      if(peer.host==='codex'){
+        this.store.setSetting('memberHookBoundary:'+peer.id,{id:value.id,at:value.startedAt});
+        this.store.deleteSetting('codexInput:'+peer.id);
+      }
       this.store.setSetting(key(peer.id),value);this.store.event('takeover.requested',{peerId:peer.id,leaseId:value.id,sessionId:peer.sessionId});return value;
     });
   }
@@ -734,6 +739,7 @@ export class Takeovers {
     if(lease.membershipId)this.store.rooms.recordSettlement(lease.membershipId);
     if(lease.foreground&&this.store.setting<{sessionId:string}>('takeoverAsserted:'+lease.peerId)?.sessionId===lease.sessionId)
       this.store.setSetting('takeoverAsserted:'+lease.peerId,null);
+    if(this.store.getPeer(lease.peerId)?.host==='codex')this.store.deleteSetting('codexInput:'+lease.peerId);
     this.store.setSetting(key(lease.peerId),null);
     this.store.event('takeover.returned',{peerId:lease.peerId,leaseId:lease.id,backend});
   }

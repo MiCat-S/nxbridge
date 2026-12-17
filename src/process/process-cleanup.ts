@@ -10,6 +10,7 @@ import { forgetNativeOwnership, isNativeResumeObservation, nativeLaunchUnsubmitt
 import { migrateLegacyOwnership } from './legacy-owned.js';
 import { managedRuntimes, managedRuntimeNativeState, removeManagedRuntime } from '../hosts/managed-runtimes.js';
 import {BridgeError,describeError} from '../shared/errors.js';
+import {retireClaudeStop,type ClaudeStopRecovery} from '../shared/recovery-scope.js';
 import {sameDirectory} from '../shared/files.js';
 import {processRetirementsKey,retirementRoute,type ClaudeNativeRetirement,type NativeRetirementRef,type RetirementRecord} from '../storage/process-retirements.js';
 import {type BridgeConfig,type Endpoint,type Peer} from '../types.js';
@@ -133,9 +134,13 @@ async function releaseRecordedClaude(store:Store,claude:ClaudeAdapter,peer:Peer,
     });
     if(!retirement.settled)throw new BridgeError('claude_native_retirement_waiting','Claude 原生后台预约尚未确认停止，已保留原会话与退役记录。');
   }
-  claude.cleanupNativeRetirement(id,reservation,retirement.settled,guard);
+  const incidentId=claude.cleanupNativeRetirement(id,reservation,retirement.settled,guard);
   store.transaction(()=>{
     guard();
+    if(incidentId){
+      const key='managedRecovery:'+id,value=store.setting<ClaudeStopRecovery>(key);
+      if(value&&retireClaudeStop(value,incidentId))store.setSetting(key,{...value,updatedAt:Date.now()});
+    }
     const pending=retirements();delete pending[id];store.setSetting(processRetirementsKey,pending);
   });
   return{peerId:id,launchId:reservation.launchId,sessionId:reservation.sessionId};

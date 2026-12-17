@@ -165,7 +165,10 @@ test('同一对话更换租约和配对保留上下文档位及压缩去重，�
   f.coop.usage(f.x,{tokens:650000,at:Date.now()});f.coop.compacted(f.x,'compact');assert.equal(f.store.setting<any>('cooperation:'+f.x.id).pendingBand,undefined);
   const other=f.store.register(registration('claude','replacement',{state:'ready'}));f.store.pair(other.id,f.x.id,true);f.coop.usage(f.x,{tokens:650000,at:Date.now()});assert.equal(f.store.setting<any>('cooperation:'+f.x.id).pendingBand,undefined,'更换配对也不重放同一对话的上下文档位');
   assert.equal(f.store.events(0,1000).filter(e=>e.type==='communication.contextReset').length,1);
-  f.store.updatePeer(f.x.id,{sessionId:'new-context'});f.store.bindings.activate(window,f.x.id,'new-context','reset');f.coop.usage(f.store.peer(f.x.id),{tokens:650000,at:Date.now()});
+  const next=f.store.updatePeer(f.x.id,{sessionId:'new-context'});
+  assert.equal(next.state,'ready','切换会话不能沿用原会话的忙碌状态');
+  f.store.bindings.activate(window,f.x.id,'new-context','reset');
+  f.coop.usage(f.store.updatePeer(f.x.id,{state:'busy'}),{tokens:650000,at:Date.now()});
   pulse(t,f,15*minute);assert.match(f.tips.syncTip(f.x,30)!,/long context/);
 });
 

@@ -6,6 +6,7 @@ import {connectAgyHolder,type AgyHolderWire,type AgyWireValue} from './holder-wi
 import type {AgyHolderQuery} from './holder-stream.js';
 import {AgyHolderExitUnverified,type AgyCustodySnapshot,type AgyReattachOptions} from './custody.js';
 import type {Runtime} from './adapter-runtime.js';
+import {restoreAgyTools} from './background-tools.js';
 import {detached,unverified} from './adapter-custody.js';
 import {decodeTranscriptRoot,type AgyRuntimeRecord} from './runtime-record.js';
 
@@ -19,7 +20,7 @@ export async function attachHolder(home:string,record:AgyRuntimeRecord|undefined
   {access}:AgyReattachOptions,check:()=>void,save:(snapshot:AgyCustodySnapshot)=>void):Promise<AgyHolderWire|undefined>{
   const {scope,generation}=snapshot;
 
-  if(!record||record.generation!==generation||record.ownerMode!=='acp'||!record.process?.startedAt||
+  if(!record||record.startFence||record.generation!==generation||record.ownerMode!=='acp'||!record.process?.startedAt||
     !Number.isSafeInteger(record.process.pid)||record.process.pid<=0||snapshot.sessionId&&record.sessionId!==snapshot.sessionId)throw unverified();
   const descriptor=await discoverAgyHolder(home,scope,generation,snapshot.holder);
   check();
@@ -75,7 +76,7 @@ export function recoveredRuntime(record:AgyRuntimeRecord,snapshot:AgyCustodySnap
     turnUsage:snapshot.turnUsage,recoveryPending:snapshot.recoveryPending,
     state:'held',enabled:state.access==='control',closing:false,configuring:false,cancelling:false,promptSent:false,
     opening:false,replaying:false,idleProof:state.idleProof,
-    backgroundTools:new Map(state.tools.map(tool=>[tool.id,tool.state])),completedTools:new Set(state.completedTools),
+    backgroundTools:restoreAgyTools(state.tools),completedTools:new Set(state.completedTools),
   };
 }
 

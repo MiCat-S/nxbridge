@@ -955,7 +955,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     for(const problem of visibleStatusProblems(problems)){
       if(!problem?.zh||!problem.en)continue;
       const member=members.find(value=>problem.member_id&&(value.id??value.member_id)===problem.member_id);
-      const name=member&&statusNamesMember(problem.zh,member)?undefined:member?`${member.name??hostLabel(member.host)}（ID ${problem.member_id}）`:problem.member_id;
+      const name=member&&!statusNamesMember(problem.zh,member)?member.name??hostLabel(member.host):undefined;
       addIssue({severity:problem.owner==='user'?'error':'info',area:'成员状态',code:'member_problem',
         zh:name?`${name}：${problem.zh}`:problem.zh,en:problem.en});
     }
@@ -990,7 +990,8 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     }
   };
   if(options.current){
-    if(Array.isArray(report.problems))addProblems(report.problems,report.status?.members);
+    if(Array.isArray(report.problems??report.status?.problems))
+      addProblems(report.problems??report.status.problems,report.status?.members??[report.status?.self,report.status?.partner].filter(Boolean));
     else for(const member of report.status?.members??[report.status?.self,report.status?.partner])showFallbackMember(member,report.status?.room?.kind==='pair'?undefined:report.status?.room?.id);
   }
   if(bridge){
@@ -1018,8 +1019,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
         const room=bridge.rooms?.find((room:any)=>room.kind==='room'&&room.members?.some((member:any)=>member.member_id===peer.id));
         showFallbackMember(peer,room?.id);
       }
-    }
-    for(const idIssue of bridge.capabilities?.identityIssues??[]){
+      for(const idIssue of bridge.capabilities?.identityIssues??[]){
         if(idIssue?.message)addIssue({severity:'error',area:'Codex 身份',code:'codex_identity',zh:idIssue.human_message??idIssue.message,en:VERDICT_TEXT_TABLE.codexIdentityIssue(idIssue.model_message??idIssue.message)});
       }
       for(const dup of bridge.capabilities?.runtime_duplicates??[]){
@@ -1036,6 +1036,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       for(const warn of bridge.capabilities?.profile_warnings??[]){
         addIssue({severity:'warning',area:'默认模型',code:'profile_warning',zh:clipText(warn,200),en:VERDICT_TEXT_TABLE.profileWarning(clipText(warn,160))});
       }
+    }
   }
   if(options.current&&Array.isArray(report.degraded)&&report.degraded.length){
     addIssue({severity:'warning',area:'协调器',code:'broker_degraded',...stageDiagnosis(report.degraded)});

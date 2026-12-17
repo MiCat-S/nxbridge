@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import type {EffectScope} from './effect-scope.js';
+import type {DeliveryScope} from './effect-scope.js';
 import type {DatabaseSync} from 'node:sqlite';
 import {BridgeError,legacyPairExitError} from '../shared/errors.js';
 import {validateMessageText} from '../shared/message-content.js';
@@ -96,14 +96,14 @@ export function canTransitionDelivery(before:RoomDeliveryState,state:RoomDeliver
 export class RoomLedger {
   readonly topics:RoomTopics;
   onAccepted?:(message:RoomMessage,deliveries:readonly RoomDelivery[])=>void;
-  onDelivery?:(delivery:RoomDelivery,previous:RoomDeliveryState,effect?:EffectScope)=>void;
+  onDelivery?:(delivery:RoomDelivery,previous:RoomDeliveryState,effect?:DeliveryScope)=>void;
   onQueueChange?:(peerId:string)=>void;
   onPause?:(peerId:string)=>void;
 
   onMembershipChange?:(peerId:string)=>void;
   constructor(private db:DatabaseSync,private transaction:Transaction,private media:MediaLedger,
     private legacyContext:(copy:RoomDelivery,requireRetired:boolean)=>LegacyDeliveryOrigin|undefined,
-    private onPairResponded:(messageId:string)=>void,private assertAcquirable:(peerId:string)=>void,
+    private onPairResponded:(messageId:string,previous:RoomDeliveryState)=>void,private assertAcquirable:(peerId:string)=>void,
     private activeDeliveryEpochs:(peerId:string)=>{active:Set<string>;proven:Set<string>},
     private expirePair:(copy:RoomDelivery)=>void){
     this.topics=new RoomTopics(db,transaction,id=>this.onQueueChange?.(id));
@@ -184,7 +184,7 @@ export class RoomLedger {
     if(pairResponse&&(copy?.state==='runtimeQueued'||copy?.state==='contextObserved')){
       const responded=this.transition({messageId,membershipId},'responded',{
         evidence:copy.evidence??undefined,error:copy.error??undefined,now});
-      if(responded)this.onPairResponded(messageId);
+      if(responded)this.onPairResponded(messageId,copy.state);
     }
   }
 
@@ -710,11 +710,12 @@ export class RoomLedger {
       WHERE m.id=? AND m.sender_membership_id=? AND d.membership_id=? AND d.addressed=1`)
       .get(messageId,senderMembershipId,recipientMembershipId);
   }
-  claimParticipants(messageId:string,membershipId:string):{roomId:string;senderId:string;peerId:string}|undefined{
-    return statement(this.db,`SELECT d.room_id AS roomId,m.sender_id AS senderId,d.peer_id AS peerId
+  claimParticipants(messageId:string,membershipId:string):{roomId:string;senderId:string|null;peerId:string}|undefined{
+    return statement(this.db,`SELECT d.room_id AS roomId,CASE WHEN sender.left_at IS NULL THEN m.sender_id END AS senderId,d.peer_id AS peerId
       FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
-      JOIN room_members sender ON sender.id=m.sender_membership_id AND sender.left_at IS NULL
-      WHERE d.message_id=? AND d.membership_id=?`).get(messageId,membershipId) as {roomId:string;senderId:string;peerId:string}|undefined;
+      JOIN room_members recipient ON recipient.id=d.membership_id AND recipient.left_at IS NULL
+      JOIN room_members sender ON sender.id=m.sender_membership_id
+      WHERE d.message_id=? AND d.membership_id=?`).get(messageId,membershipId) as {roomId:string;senderId:string|null;peerId:string}|undefined;
   }
   promotedPairOriginal(roomId:string,messageId:string,membershipId:string):boolean{
     const row=statement(this.db,`SELECT m.call_id,m.via,m.sender_id,p.session_id FROM room_messages m
@@ -935,11 +936,12 @@ export class RoomLedger {
       UNION ALL SELECT 1 FROM room_messages WHERE room_id=? AND sender_membership_id=? LIMIT 1`).get(membershipId,roomId,membershipId);
   }
 
-  hasReplacementWork(membershipId:string):boolean{
+  hasReplacementWork(membershipId:string,allowUnclaimed=false):boolean{
     return !!statement(this.db,`SELECT 1 FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
       WHERE (d.membership_id=? OR m.sender_membership_id=?) AND d.eligibility IN ('ready','deferred')
-      AND (d.state IN ('accepted','sending','runtimeQueued','held','unknown')
-        OR (d.state='contextObserved' AND ${openRoomReply})) LIMIT 1`).get(membershipId,membershipId);
+      AND (d.state IN ('sending','runtimeQueued','held','unknown')
+        OR (d.state='accepted' AND (NOT ? OR d.attempts>0))
+        OR (d.state='contextObserved' AND ${openRoomReply})) LIMIT 1`).get(membershipId,membershipId,Number(allowUnclaimed));
   }
   pendingReplyAttempts(membershipId:string){
     return statement(this.db,`SELECT d.message_id,d.attempts,d.delivery_epoch,m.sender_id,${replyClosure} AS closure ${replyDutySource}
@@ -1078,7 +1080,7 @@ export class RoomLedger {
     return !!row;
   }
   transition(key:RoomDeliveryKey,state:RoomDeliveryState,options:{expected?:Pick<RoomDelivery,'attempts'|'epoch'>;
-    evidence?:string;error?:string;now?:number;historyOnly?:true;effect?:EffectScope}={}):RoomDelivery|undefined{
+    evidence?:string;error?:string;now?:number;historyOnly?:true;effect?:DeliveryScope}={}):RoomDelivery|undefined{
     return this.transaction(()=>{
       const original=statement(this.db,`SELECT d.*,m.left_at,past.value AS past_entry,${closedClaimDeadline} AS deadline
         FROM message_recipients d JOIN room_members m ON m.id=d.membership_id${pastDeliveryJoin}

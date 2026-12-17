@@ -1,6 +1,7 @@
 import type {ProfileSources} from '../profiles/frozen-profile.js';
 import type {ProviderPause} from '../health/provider-pause.js';
-export {providerPauseWaiting,type ProviderPause} from '../health/provider-pause.js';
+import {providerPauseWaiting} from '../health/provider-pause.js';
+export {providerPauseWaiting,type ProviderPause};
 
 export interface AgyTurnFailure {
   code:string;
@@ -14,10 +15,32 @@ export interface AgyTurnFailure {
   at:number;
   retryAfterMs?:number;
   authNeedsLogin?:true;
+  customLogin?:true;
   turnId?:string;
 }
 
 const TRANSIENT_DELAYS=[60000,300000,900000] as const;
+export const agyAuthPending=(pause:ProviderPause|undefined)=>pause?.kind==='auth_required'&&!pause.released;
+export const agyPauseBlocks=(pause:ProviderPause|undefined,now=Date.now())=>agyAuthPending(pause)||providerPauseWaiting(pause,now);
+
+
+export function agyFailurePause(failure:AgyTurnFailure,fingerprint:string,previous?:ProviderPause,prior?:AgyTurnFailure){
+  if(!previous||!agyAuthPending(previous))return providerPauseFor(failure,fingerprint,previous);
+  const attempts=previous.attempts+1,observedAt=failure.at;
+  if(prior?.authNeedsLogin)failure.authNeedsLogin=true;
+  return{...previous,attempts,observedAt,configFingerprint:fingerprint,authSince:previous.authSince??previous.observedAt,
+    resumeAt:observedAt+agyAuthRetryDelay(attempts,failure.authNeedsLogin)};
+}
+
+export function agyRetryAt(nextAt:number|undefined,pause:ProviderPause|undefined,now=Date.now()){
+  const due=nextAt??(!pause?.released?pause?.resumeAt:undefined);
+  return due!==undefined&&due>now?due:undefined;
+}
+
+export function agyRecoverySince(previous:{code?:string;since?:number|null}|undefined,code?:string,now=Date.now()){
+  if(!previous||code&&code!==previous.code)return now;
+  return previous.since===undefined?null:previous.since;
+}
 
 export const agyAuthRetryDelay=(attempts:number,needsLogin=false):number=>
   (needsLogin?TRANSIENT_DELAYS:[30000,60000,120000,300000])[Math.min(Math.max(0,attempts-1),needsLogin?2:3)]!;

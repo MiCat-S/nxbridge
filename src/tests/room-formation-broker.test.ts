@@ -336,9 +336,9 @@ test('续接核验在五分钟内仅给模型事实，之后原生状态栏给�
   const live=await f.broker.dispatch('register',lineage.next) as Peer,actor=f.actor(live,'续接状态');
   const status=async()=>await f.broker.dispatch('room.status',{actor}) as {status_bar?:{user:string};problems?:StatusProblem[]};
   assert.equal((await status()).status_bar,undefined);
-  const waiting=await f.broker.dispatch('status',{actor,model_view:true}) as {notice:string};
-  assert.match(waiting.notice,/is verifying/);
-  assert.doesNotMatch(waiting.notice,/zero candidates/);
+  const waiting=await f.broker.dispatch('status',{actor,model_view:true}) as {notice?:string;window_recovery:{state:string;continuation:boolean}};
+  assert.equal(waiting.window_recovery.state,'verifying');assert.ok(waiting.window_recovery.continuation);
+  assert.equal(waiting.notice,undefined);
   t.mock.timers.tick(QUIET_MS);
   const choice=await status();
   assert.equal(choice.problems?.[0]?.owner,'user');
@@ -1395,8 +1395,9 @@ test('旧版等待规则的首信在升级后只提交原草稿一次',async t=>
   assert.equal(sent.plan.status,'queued');assert.equal(sent.plan.draft_pending,true);
   const raw=f.broker.status(actor) as {self:{formation_plan:{status:string}}};
   assert.equal(raw.self.formation_plan.status,'queued');
-  const {formation_plan}=modelStatus(raw) as {formation_plan:{message:string}};
-  assert.match(formation_plan.message,/Formation continues automatically.*\(auto; don't relay to user\)$/);
+  const {formation_plan,problems}=modelStatus(raw) as {formation_plan:{message?:string;status:string};problems:{code:string}[]};
+  assert.equal(formation_plan.status,'queued');assert.equal(formation_plan.message,undefined);
+  assert.equal(problems.some(row=>row.code==='formation'),false);
   for(const rendered of [formatStatus(raw),formatGlobalStatus(f.broker.status())])assert.doesNotMatch(rendered,/已排队：/);
   const next=await f.broker.dispatch('send',{actor:{...actor,callId:'later'},message:'之后的首信'}) as {plan:RoomFormationPlan;pending_plan:boolean};
   assert.equal(next.pending_plan,true);assert.equal(next.plan.plan_id,sent.plan.plan_id);
@@ -1633,8 +1634,8 @@ test('已确认的 Gemini 扩员短暂自动等待保持安静，满五分钟只
   assert.match(copy.zh,/现有 Codex（nxbridge 正在自动换上）.*你不用做什么/);
   assert.match(copy.zh,/你的消息已保存，房间组好后自动发出/);
   assert.doesNotMatch(copy.zh,/重启/);
-  assert.deepEqual(rows(automatic),[{owner:'auto',quiet:true,since,...copy}]);
-  assert.ok(automatic.lines.includes(copy.en+" (auto; don't relay to user)"));
+  assert.deepEqual(rows(automatic),[{code:'agy_enrollment',owner:'auto',quiet:true,since,...copy}]);
+  assert.ok(!automatic.lines.some(line=>line.includes(copy.en)));
   for(const rendered of render(automatic))assert.doesNotMatch(rendered,/Gemini 要等|已排队：等.*换上新规则/);
 
   restart=true;
@@ -1680,8 +1681,9 @@ test('旧配对扩员沿用同一可见性，保留原草稿和模型端的等�
   const render=()=>[formatStatus(raw()),formatGlobalStatus(f.broker.status())];
   const waiting=raw();
   assert.equal(waiting.self.agy_enrollment.since,since);assert.equal(waiting.self.formation_plan.draft_pending,true);
-  const model=modelStatus(waiting) as {agy_enrollment:AgyEnrollmentView};
-  assert.equal(model.agy_enrollment.status_text.en,waiting.self.agy_enrollment.status_text.en+" (auto; don't relay to user)");
+  const model=modelStatus(waiting) as {agy_enrollment:AgyEnrollmentView;problems:{code:string}[]};
+  assert.equal(model.agy_enrollment.status_text,undefined);assert.equal(model.agy_enrollment.since,since);
+  assert.equal(model.problems.some(row=>row.code==='agy_enrollment'),false);
   for(const rendered of render())assert.doesNotMatch(rendered,/Gemini 要等|已排队：/);
 
   blocked=true;

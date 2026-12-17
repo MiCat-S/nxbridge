@@ -42,7 +42,7 @@ type Port={
   modRead(actor:Actor,operation:'status',receipt:unknown,epoch:string):Promise<unknown>;
   modReadView(actor:Actor,operation:'status',peer:Peer,endpoint:Endpoint,pair:Pair|undefined,write:false):View;
 };
-type Ledger={targetRevision:string;scope:string;attemptId:string;attemptedAt?:number;blocked?:unknown;progress?:{kind:string;unknowns?:number}};
+type Ledger={targetRevision:string;scope:string;attemptId:string;eligibility?:{firstCleanAt?:number};attemptedAt?:number;blocked?:unknown;progress?:{kind:string;unknowns?:number}};
 type Refresh=OwnedModRefresh&{continuousSince?:number};
 const START=1_000_000,OLD='0.0.1',REV='f'.repeat(16);
 const elapsed=(at?:number)=>at===undefined?-1:at-START;
@@ -89,7 +89,7 @@ function refreshFields(event:string):Partial<OwnedModRefresh>{
   }
 }
 const modCode=(code?:string)=>code==='mod_stale'||code==='mod_missing'||code==='claude_mod_restart';
-function compareView(view:View,id:string,frame:Frame,fast:boolean,step:string){
+function compareView(view:View,id:string,frame:Frame,fast:boolean,step:string,cleanBoundary=false){
   const {row}=frame,copy=fast?frame.modReadView:frame.statusSnapshot;
   const issues=view.integrationIssues.filter(issue=>issue.peerId===id&&modCode(issue.code));
 
@@ -121,7 +121,9 @@ function compareView(view:View,id:string,frame:Frame,fast:boolean,step:string){
   }
   if(!fast){
     const problems=view.problems?.filter(p=>p.member_id===id&&modCode(p.code))??[];
-    assert.deepEqual(problems.map(p=>p.code),row.code?[row.code]:[],step);
+
+    const projected=row.code==='mod_stale'&&!row.visible&&!cleanBoundary?'':row.code;
+    assert.deepEqual(problems.map(p=>p.code),projected?[projected]:[],step);
     const p=problems[0];
     if(p){
       assert.equal(p.quiet!==true,row.visible,step);
@@ -305,11 +307,14 @@ for(const [name,trace] of modelTraces<Frame>('modRevision'))test('Claude 插件�
     assert.equal(!!track(),state.tracked,step);
     assert.equal(!!owned&&!!current&&owned.scope===current.scope&&owned.continuousSince===current.continuousSince,state.continuous,step);
     const full=broker.status(actor()) as View,quick=port().modReadView(actor(),'status',p,ep,store.pairFor(id),false);
-    const visible=compareView(full,id,state,false,step);
+    const cleanBoundary=!!current&&record?.targetRevision===MOD_REVISION&&record.scope===current.scope&&
+      record.eligibility?.firstCleanAt!==undefined&&member?.paused!==true&&p.state==='ready'&&
+      !anomalies.reloadGate?.(p,Date.now(),current.legacyOnly);
+    const visible=compareView(full,id,state,false,step,cleanBoundary);
     assert.deepEqual(compareView(quick,id,state,true,step),visible,step);
     const bg=full.integrationIssues.find(issue=>issue.peerId===id&&issue.code==='claude_mod_restart');
-    assert.equal(!!bg,!!state.refresh,step);
-    if(bg)assert.equal(bg.state,refreshFields(state.refresh==='update'?'syncFailed':state.refresh).phase,step);
+    assert.equal(!!bg,state.row.code==='claude_mod_restart',step);
+    if(bg)assert.equal(bg.state,state.refresh?refreshFields(state.refresh==='update'?'syncFailed':state.refresh).phase:'detached',step);
     assert.deepEqual(snapshot(),saved,step+' 只读投影不能写账本');
     if(name!=='promoted')compareNotices(broker,p,state,visible,step);
   }

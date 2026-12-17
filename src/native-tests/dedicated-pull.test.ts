@@ -19,6 +19,7 @@ import { processIdentity } from '../process/process.js';
 import { connectAppServer } from '../hosts/codex/adapter.js';
 import { releaseRecordedProcesses } from '../process/owned-processes.js';
 import { startNativeTestHost } from '../tests/support/native-launch.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 
 test('官方专用 Codex HTTP：空闲成对注入、忙碌真实取件、中断与重启去重、续跑失败保留历史证据',{timeout:120000},async t=>{
   const temp=temporaryDirectory(),root=temp.directory,home=path.join(root,'bridge'),codexHome=path.join(root,'codex'),claudeHome=path.join(root,'claude');
@@ -56,7 +57,7 @@ test('官方专用 Codex HTTP：空闲成对注入、忙碌真实取件、中断
   const {child}=await startNativeTestHost(launch,['app-server','--listen',endpoint,...option('model','gpt-5.1-codex'),...option('model_provider','pull_http'),...option('model_providers.pull_http.name','本地 HTTP 取件验收'),...option('model_providers.pull_http.base_url',`http://127.0.0.1:${(model.address() as any).port}/v1`),...option('model_providers.pull_http.wire_api','responses'),...option('model_providers.pull_http.requires_openai_auth',false),...option('model_providers.pull_http.request_max_retries',0),...option('model_providers.pull_http.stream_max_retries',0),...option('features.apps',false),...option('features.remote_plugin',false),...option('web_search','disabled')],{home,launchId,stdio:['ignore','ignore','pipe']});
   child.stderr!.on('data',data=>stderr=(stderr+data).slice(-3000));
   const wait=async(check:()=>boolean|Promise<boolean>,timeout=20000)=>{const end=Date.now()+timeout;while(!await check()){if(Date.now()>=end){t.diagnostic(JSON.stringify({completed:[...completed.values()],requests:requests.map(body=>({tools:body.tools?.map((tool:any)=>({name:tool.name,tools:tool.tools?.map((value:any)=>value.name)})),inputTypes:body.input?.slice(-5).map((item:any)=>({type:item.type,call_id:item.call_id,name:item.name,namespace:item.namespace}))})),status:await diagnostics?.(),events:(await brokerCall<any[]>('events',{}, {home})).filter(event=>/blocked|failed|unknown/.test(event.type)).map(event=>({type:event.type,data:event.data}))}));assert.fail('等待原生取件超时 '+stderr);}await delay(50);}};
-  await wait(async()=>{try{client=await connectAppServer(endpoint,config,undefined,home);return true;}catch{return false;}});
+  client=await waitForAppServer(child,signal=>connectAppServer(endpoint,config,undefined,home,{signal}),()=>stderr);
   client!.on('notification',message=>{if(message.method==='turn/completed')completed.set(message.params.turn.id,message.params.turn);if(message.method==='item/completed')nativeItems.push(message.params.item);});
   const waitForBrokerReady=()=>wait(async()=>!(await brokerCall<any>('ping',{}, {home})).handoff?.pending);
   await waitForBrokerReady();

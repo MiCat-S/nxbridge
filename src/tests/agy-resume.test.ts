@@ -149,7 +149,8 @@ function adapterFor(home:string,launching:()=>void){
 
 test('Gemini 接续后普通巡检直接恢复原 SID，前台无退出证明也不伪造关闭或重放提示',async t=>{
   const f=await setup(t),{store,config,home,id,scope,sessionId,records}=f;
-  const {adapter,frames,closed}=adapterFor(home,()=>assert.deepEqual(records.get(scope),f.record));
+  let launching:ReturnType<typeof records.get>;
+  const {adapter,frames,closed}=adapterFor(home,()=>{launching=records.get(scope);});
   const runtime=new AgyRoomRuntime(store,config,adapter,{wake:()=>{},wakeWork:()=>[],render:async()=>assert.fail('不应重发提示')});
   try{
     runtime.poll();
@@ -161,8 +162,15 @@ test('Gemini 接续后普通巡检直接恢复原 SID，前台无退出证明也
     assert.equal(runtime.status(scope.roomId)?.state,'ready',runtime.status(scope.roomId)?.code);
     assert.deepEqual(frames,[{method:'initialize',sessionId:undefined},{method:'session/resume',sessionId}]);
     assert.deepEqual(closed,[]);
-    assert.equal(records.get(scope)?.ownerMode,'acp');
-    assert.equal(records.get(scope)?.recoveryUsed,true);
+
+    const {startFence,...foreground}=launching!;
+    assert.deepEqual(foreground,f.record);
+    const active=records.get(scope)!;
+    assert.equal(active.ownerMode,'acp');
+    assert.equal(active.recoveryUsed,true);
+    assert.equal(startFence?.generation,active.generation);
+    assert.notEqual(active.generation,f.record.generation);
+    assert.equal(active.startFence,undefined);
     assert.equal(store.setting('agyForegroundResume:'+id),undefined);
     assert.deepEqual(store.setting('takeoverResumed:'+id),f.resumed);
   }finally{await runtime.stop();}

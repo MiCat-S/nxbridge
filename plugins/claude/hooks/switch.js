@@ -15,7 +15,7 @@ export async function switchCall($,e,next){
   if(input.user_requested!==true||input.target!==undefined&&!['self','partner'].includes(input.target)||typeof input.enabled!=='boolean')return{deny:'nxbridge set_enabled: need target_member_id or target=self, enabled bool, user_requested true'};
 
   if(input.enabled)return{result:enableRefusal(input.target_member_id)};
-  try{const value=await call($,'switch',{target:input.target,target_member_id:input.target_member_id,enabled:false});if(value?.self??input.target==='self')markOff(true);return{result:value?.message??'nxbridge off'};}
+  try{const value=await call($,'switch',{target:input.target,target_member_id:input.target_member_id,enabled:false});if(value?.self??input.target==='self')await markOff(true,$);return{result:value?.message??'nxbridge off'};}
   catch(error){return{result:'not switched: '+(error?.model_message?modelMessage(error):error?.message||'call failed')};}
 }
 
@@ -27,6 +27,6 @@ export async function switchCommand($,e){
   const source=await inputSource($,e);
   if(!attestedHuman(e,source))return refuseHuman($,'switch',source,'开关命令必须由你本人在这个 Claude 窗口的输入框里提交。也可以在系统终端（Terminal.app、Windows Terminal 等，不是 Claude 里的终端面板）运行 nxbridge on claude、nxbridge on codex 或 nxbridge on agy。');
   const host=match[2]==='self'?undefined:match[2]==='gemini'?'agy':match[2],target=host&&host!=='claude'?'partner':'self';
-  try{const value=await call($,'switch',{target,host,enabled:match[1]==='on',origin:'composer'});if(target==='self')markOff(match[1]!=='on');return{text:value?.message??(match[1]==='on'?'已开启':'已关闭')};}
+  try{const value=await call($,'switch',{target,host,enabled:match[1]==='on',origin:'composer'});if(target==='self')await markOff(match[1]!=='on',$);return{text:value?.message??(match[1]==='on'?'已开启':'已关闭')};}
   catch(error){return{text:error?.user_text??'未切换：'+userMessage(error)};}
 }

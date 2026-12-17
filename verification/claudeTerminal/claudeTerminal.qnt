@@ -27,7 +27,7 @@ module claudeTerminal {
     else if (e == "oldSession") deliver(s,s.seq,false,true,s.proof)
     else if (e == "wrongProof") deliver(s,s.seq,true,true,if (s.proof == "interrupted") "failed" else "interrupted")
     // 切换到另一已核验的会话后，本地和后台都不能把旧证据当成新会话的终态。
-    else if (e == "switch" and not(s.closed)) { ...initial, peer:s.peer }
+    else if (e == "switch" and not(s.closed)) initial
     // 同一绑定结束再打开，即使后台从未收到开轮，也不能重放上一段的终态。
     else if (e == "reopen" and s.closed) { ...s, closed:false }
     else if (s.closed) s
@@ -58,7 +58,7 @@ module claudeTerminal {
     val start = open and s.seq < 2 and starts.contains(e)
     val finish = open and s.seq > 0 and s.proof == "" and finishes.contains(e)
     and {
-      (open and e == "switch") implies (t == { ...initial, peer:s.peer }),
+      (open and e == "switch") implies (t == initial),
       e != "switch" implies t.seq >= s.seq,
       ((s.closed and e != "reopen") or stale.contains(e) or e == "stepError") implies t == s,
       start implies (t.seq == s.seq + 1 and t.peer == (if (unseen.contains(e)) s.peer else if (e == "human" or s.peer != "paused") "busy" else "paused")
@@ -115,6 +115,10 @@ module claudeTerminal {
     .then(take("latePaused")).then(take("complete")).then(take("heartbeat"))
   run switchReplayTest = init.then(take("start")).then(take("abort")).then(take("switch"))
     .then(take("reload")).then(take("start")).then(take("retry")).then(take("heartbeat"))
+  run switchPausedReplayTest = init.then(take("start")).then(take("abort")).then(take("retry"))
+    .then(take("switch")).then(take("oldSession")).then(take("heartbeat"))
+  run switchWaitReplayTest = init.then(take("start")).then(take("legacyWait"))
+    .then(take("switch")).then(take("oldEpoch")).then(take("heartbeat"))
   run pauseReplayTest = init.then(take("start")).then(take("abort")).then(take("retry"))
     .then(take("start")).then(take("latePaused")).then(take("complete")).then(take("retry")).then(take("heartbeat"))
   run resumeReplayTest = init.then(take("start")).then(take("abort")).then(take("human"))

@@ -1,41 +1,15 @@
 import {lifecycle} from './support/broker-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { Store } from '../storage/store.js';
-import { Broker, type Adapters } from '../broker/coordinator.js';
-import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {type RegisterInput} from '../types.js';
-import {ensureHome} from '../ipc/home.js';
+import {claudeResumeFixture as setup} from './support/claude-resume-fixture.js';
 import { claudeAutoKey, claudeAutoStatus, claudeAutoHolds, observeClaudeAuto, type ClaudeAutoFallback } from '../hosts/claude/claude-auto-mode.js';
 import { holdMarkerWrite } from '../broker/health/mod-inbox.js';
 import { MOD_REVISION } from '../mod-revision.js';
 import { MOD_RELOAD_STABLE_MS, reloadAction, recordReloadAttempt } from '../integration/mod/mod-reload.js';
 import {BridgeError} from '../shared/errors.js';
-import { nativeOwnership, saveNativeOwnership, type NativeOwnership } from '../process/owned-native.js';
-import { FakeAdapter } from './support/fake-adapter.js';
-import { registration } from './support/registration.js';
+import { nativeOwnership, saveNativeOwnership } from '../process/owned-native.js';
 import { returnUnstarted,windowRequest } from './support/takeover-controller.js';
-import { temporary } from './support/temporary.js';
-import type { TestContext } from 'node:test';
-
-async function setup(t:TestContext){
-  const home=temporary(t);await ensureHome(home);const store=new Store(':memory:'),claude=new FakeAdapter(),codex=new FakeAdapter();
-  const broker=new Broker(store,DEFAULT_CONFIG,{claude,codex} as unknown as Adapters,home);
-  t.after(async()=>{await broker.stop();store.close();});
-  const source=registration('claude',randomUUID(),{state:'ready'});Object.assign(source.endpoint,{configHome:path.join(home,'claude'),nativePermission:{mode:'auto',permission:'prompting',observedAt:1},nativeAutoMode:{observedAt:2,unavailable:{at:2,tool:'Agent'}},nativeBackground:{tasks:0,crons:0,observedAt:3},nativeHealth:{turnId:'done',state:'ready',tools:[],lastEventAt:3,lastProgressAt:3}});
-  const c=store.register(source),x=store.register(registration('codex','sender'));store.updatePeer(c.id,{owner:'nxbridge'});const pair=store.pair(c.id,x.id);
-  const proof:NativeOwnership={version:1,id:randomUUID(),home,peerId:c.id,configHome:source.endpoint.configHome!,phase:'bound',createdAt:1,handle:'11111111',sessionId:c.sessionId!,native:{pid:process.pid,startedAt:'test'}};saveNativeOwnership(proof);
-  let launches=0,stops=0;
-  const target: RegisterInput={...registration('claude',randomUUID(),{state:'ready'}),contextReason:'fork',endpoint:{...source.endpoint,epoch:'new-generation',pid:process.pid+1,procStart:'new-generation',nativePermission:{mode:'default',permission:'prompting',observedAt:4},nativeAutoMode:{observedAt:4}}};
-  const agent={status:'idle',pid:proof.native!.pid,id:proof.handle};
-  (claude as any).release=async(_peer:unknown,guard:Function)=>{const commit=await guard(agent);commit?.();stops++;};
-  (claude as any).createManualCopy=async(_peer:unknown,_source:unknown,guard:Function)=>{await guard();launches++;saveNativeOwnership({...proof,id:randomUUID(),sessionId:target.sessionId,handle:'22222222',native:{pid:target.endpoint.pid!,startedAt:target.endpoint.procStart!}});store.register(target);return target.sessionId;};
-  (claude as any).manualCopyRegistration=async()=>target;
-  const sweep=()=> lifecycle(broker).sweepClaudeAuto() as Promise<void>;
-  return{home,store,broker,claude,c:store.peer(c.id),x,pair,source,proof,target,sweep,agent,counts:()=>({launches,stops})};
-}
 
 test('既有压缩、重载命令和独立写入先结算，权限恢复等待期间不再接受新操作',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
@@ -81,7 +55,7 @@ test('权限切换在原生停止提交点重读工作、收件箱和原生代�
     };
     try{await f.sweep();}finally{port.handoff=undefined;adapter.release=release;}
     assert.equal(submitted,false,change);assert.deepEqual(f.counts(),{stops:0,launches:0});
-    assert.equal(claudeAutoStatus(store,c)?.phase,change==='handoff'?'stopping':'pending');
+    assert.equal(claudeAutoStatus(store,c)?.phase,change==='generation'?undefined:'pending');
     store.saveEndpoint(ep);t.mock.timers.tick(1300);
     await f.sweep();assert.deepEqual(f.counts(),{stops:1,launches:1},change);
   }
@@ -136,8 +110,11 @@ test('崩溃后的已知 handle 只接续已启动副本，未知启动结果只
   saveNativeOwnership({...f.proof,id:randomUUID(),phase:'intent',handle:undefined,native:undefined});
   await f.sweep();assert.equal(claudeAutoStatus(store,c)?.phase,'unknown');assert.deepEqual(f.counts(),{launches:0,stops:0});
   await f.sweep();assert.deepEqual(f.counts(),{launches:0,stops:0});
-  store.setSetting(claudeAutoKey(c.id),{...value,phase:'launching',source:f.proof});
-  saveNativeOwnership({...f.proof,id:randomUUID(),sessionId:f.target.sessionId,handle:'22222222'});store.register(f.target);
+  const next=f.targetProof();f.closeSource();
+  store.setSetting(claudeAutoKey(c.id),{...value,phase:'launching',source:f.proof,stopped:true,launch_id:next.id});
+  saveNativeOwnership({...next,id:randomUUID()});store.register(f.target);
+  await f.sweep();assert.equal(store.peer(c.id).sessionId,c.sessionId);
+  saveNativeOwnership(next);
   await f.sweep();assert.equal(claudeAutoStatus(store,store.peer(c.id))?.phase,'ready');assert.deepEqual(f.counts(),{launches:0,stops:0});
 });
 
@@ -148,7 +125,7 @@ test('显式切换权限结束故障处理；换过代次的后台不使用旧�
   await f.sweep();assert.equal(claudeAutoStatus(f.store,f.c)?.phase,'resolved');assert.deepEqual(f.counts(),{launches:0,stops:0});
   const g=await setup(t);observeClaudeAuto(g.store,g.c,g.store.endpoint(g.c.id)!);
   g.store.deactivate(g.c.id);g.store.saveEndpoint({...g.store.endpoints(g.c.id)[0]!,epoch:'another-process',active:true});
-  await g.sweep();assert.equal(claudeAutoStatus(g.store,g.c)?.phase,'blocked');assert.deepEqual(g.counts(),{launches:0,stops:0});
+  await g.sweep();assert.equal(claudeAutoStatus(g.store,g.c),undefined);assert.deepEqual(g.counts(),{launches:0,stops:0});
 });
 
 test('空闲副本可凭原生启动证明接续；实际模式矛盾时保留记录且不重复启动',async t=>{
@@ -163,16 +140,18 @@ test('等待期间关闭成员以及停止后关闭配对都不会创建替代�
   const f=await setup(t);f.store.updatePeer(f.c.id,{enabled:false});await f.sweep();assert.deepEqual(f.counts(),{launches:0,stops:0});
   f.store.updatePeer(f.c.id,{enabled:true});
   (f.claude as any).release=async(_peer:unknown,guard:Function)=>{const commit=await guard(f.agent);commit?.();f.store.setPaused(true,f.pair.id);};
-  await f.sweep();assert.equal(claudeAutoStatus(f.store,f.c)?.phase,'unknown');assert.deepEqual(f.counts(),{launches:0,stops:0});
+  await f.sweep();assert.equal(claudeAutoStatus(f.store,f.c)?.phase,'stopping');assert.deepEqual(f.counts(),{launches:0,stops:0});
 });
 
-test('保留有定时任务的原会话；旧后台计数和过期等待都不会形成永久投递阻塞',async t=>{
+test('定时任务允许继续收信；空闲证据过期只等待新快照，不凭计时器绕过核验',async t=>{
   const f=await setup(t);f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,nativeBackground:{tasks:0,crons:1,observedAt:4}});
   await f.sweep();assert.equal(claudeAutoStatus(f.store,f.c)?.phase,'blocked');assert.equal(claudeAutoHolds(f.store,f.c),false);assert.deepEqual(f.counts(),{launches:0,stops:0});
   const g=await setup(t);g.store.saveEndpoint({...g.store.endpoint(g.c.id)!,nativeBackground:{tasks:0,crons:0,observedAt:1}});
   await g.sweep();assert.equal(claudeAutoStatus(g.store,g.c)?.phase,'pending');assert.deepEqual(g.counts(),{launches:0,stops:0});
   g.store.setSetting(claudeAutoKey(g.c.id),{...g.store.setting<ClaudeAutoFallback>(claudeAutoKey(g.c.id))!,idle_at:Date.now()-120001});
-  await g.sweep();assert.equal(claudeAutoStatus(g.store,g.c)?.phase,'blocked');assert.equal(claudeAutoHolds(g.store,g.c),false);
+  await g.sweep();assert.equal(claudeAutoStatus(g.store,g.c)?.phase,'pending');assert.equal(claudeAutoHolds(g.store,g.c),true);
+  g.store.saveEndpoint({...g.store.endpoint(g.c.id)!,nativeBackground:{tasks:0,crons:0,observedAt:5}});
+  await g.sweep();assert.deepEqual(g.counts(),{launches:1,stops:1});
 });
 
 test('副本身份查询瞬时失败继续核验；超时后不重启旧会话，显式打开可接续已证明的副本',async t=>{
@@ -193,7 +172,8 @@ test('首次核验手动模式后用户可切换模式；超时重载先检查�
   f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,nativePermission:{mode:'acceptEdits',permission:'prompting',observedAt:8}});
   await f.sweep();assert.equal(claudeAutoStatus(f.store,f.store.peer(f.c.id))?.phase,'ready');assert.equal(claudeAutoHolds(f.store,f.store.peer(f.c.id)),false);
   const g=await setup(t);observeClaudeAuto(g.store,g.c,g.store.endpoint(g.c.id)!);
-  g.store.setSetting(claudeAutoKey(g.c.id),{...g.store.setting<ClaudeAutoFallback>(claudeAutoKey(g.c.id))!,phase:'binding',phase_at:Date.now()-60001,source:g.proof});
+  const next=g.targetProof();g.closeSource();saveNativeOwnership(next);g.store.register(g.target);
+  g.store.setSetting(claudeAutoKey(g.c.id),{...g.store.setting<ClaudeAutoFallback>(claudeAutoKey(g.c.id))!,phase:'binding',phase_at:Date.now()-60001,source:g.proof,stopped:true,launch_id:next.id});
   await g.sweep();assert.equal(claudeAutoStatus(g.store,g.store.peer(g.c.id))?.phase,'ready');assert.deepEqual(g.counts(),{launches:0,stops:0});
 });
 

@@ -67,13 +67,24 @@ test('通道丢失保留用户窗口状态及 Mod 只读能力，发送者立即
   for(const self of [false,true]){
     const actor=self?{host:'claude',memberId:f.c.id,sessionId:'c',callId:'model-self',binding:{key:binding.key,epoch:binding.epoch}}:{host:'codex',sessionId:'x',callId:'model-partner'};
     const view=await f.broker.dispatch('status',{actor,model_view:true}) as any;
-    const problem=view.incidents.find((item:any)=>item.code==='claude_inbox_missing');
-    assert.equal(Object.hasOwn(problem,'userText'),false);assert.doesNotMatch(problem.action.text,/本窗口/);
-    assert.match(problem.message,self?/Your Claude inbox/:/Claude partner inbox/);
+    const facts=view.incidents.find((item:any)=>item.code==='claude_inbox_missing');
+    assert.equal(Object.hasOwn(facts,'userText'),false);assert.equal(Object.hasOwn(facts,'message'),false);
+    assert.deepEqual(facts.action,{owner:'user'});
+    assert.ok(!view.notes?.some((note:any)=>note.incidentId===facts.id));
+    const problem=view.problems.find((item:any)=>item.code==='runtime_blocked'&&item.member_id===f.c.id);
+    assert.equal(problem.owner,'user');assert.doesNotMatch(problem.en,/本窗口/);
+    assert.match(problem.en,self?/Your Claude inbox.*this Claude window/:/Claude partner inbox.*that Claude window/);
+    assert.match(problem.en,/--resume c.*do not resend.*Uncertain sends are never replayed/);
   }
   f.broker.incidents.succeeded(f.c,f.store.endpoint(f.c.id));
-  const recovered=await f.broker.dispatch('status',{actor:{host:'codex',sessionId:'x',callId:'model-recovered'},model_view:true}) as any;
-  assert.match(recovered.incidents[0].message,/transport is responding again/);
+  const actor={host:'codex' as const,sessionId:'x',callId:'model-recovered'};
+  const raw=f.broker.status(actor) as any;
+  const recovering=raw.problems.find((item:any)=>item.code==='runtime_incident'&&item.member_id===f.c.id);
+  assert.equal(recovering.quiet,true);assert.match(recovering.en,/transport recovered.*Observing stability/);
+  const recovered=await f.broker.dispatch('status',{actor,model_view:true}) as any;
+  assert.equal(recovered.incidents[0].state,'recovering');assert.equal(recovered.incidents[0].action,undefined);
+  assert.ok(!recovered.problems.some((p:any)=>p.member_id===f.c.id&&['runtime_blocked','runtime_incident'].includes(p.code)));
+  assert.doesNotMatch(JSON.stringify(recovered),/--resume c/);
 });
 
 function ownedFixture(t:Parameters<typeof fixture>[0]){
