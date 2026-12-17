@@ -40,7 +40,7 @@ const guidance:Record<string,string>={
   turn_silent:'No recent progress was observed. Continue independent work without interrupting the turn.',
   progress_unverified:'Progress cannot be verified. Continue independent work without assuming the turn has stalled.',
 };
-export function roomHealthText(subject:Peer,issue:PairIssue,health:TurnHealth|undefined,ids:string[],tier:3|4):string|undefined{
+export function roomHealthText(subject:Peer,issue:PairIssue,health:TurnHealth|undefined,ids:string[]):string|undefined{
   const prefix=`${subject.name} (${subject.host}) since ${displayTimestamp(issue.firstSeenAt)}. `;
   if(ids.length){
     const state=issue.kind.slice('delivery_'.length);
@@ -74,7 +74,7 @@ export function roomHealthText(subject:Peer,issue:PairIssue,health:TurnHealth|un
       return prefix+(issue.terminal?'Automatic hook refresh stopped without confirming a restart. Reassign urgent work without replaying messages.':
         'Updated hooks have not loaded yet. Continue independent work without interrupting the current session.');
     case 'mod_stale':
-      return prefix+(tier===4?'Claude Mod is outdated. Call reload_plugins once now. This schedules a reload attempt after a clean turn ends and the window is idle.':issue.message);
+      return prefix+issue.message;
     default:return guidance[issue.kind]?prefix+guidance[issue.kind]:undefined;
   }
 }

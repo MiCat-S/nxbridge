@@ -147,7 +147,7 @@ export class GroupHealthNotices {
       issueTier(issue,subject,now,health,{...work,daemon:issue.kind==='contract_inactive'&&!!this.store.endpoint(subject.id)?.daemon});
     if(tier!==3&&tier!==4)return;
     const ids=rows.map(m=>m.id);
-    const body=issue.kind==='provider_pause'&&pause?pauseText(subject,pause,waiting):roomHealthText(subject,issue,health,ids,tier);
+    const body=issue.kind==='provider_pause'&&pause?pauseText(subject,pause,waiting):roomHealthText(subject,issue,health,ids);
     if(!body)return;
     const fact=ids.length?JSON.stringify(ids):issue.factKey??JSON.stringify([issue.kind,issue.firstSeenAt]);
     const message='nxbridge runtime monitor (system notice). '+redactDiagnosticText(body).slice(0,1400);

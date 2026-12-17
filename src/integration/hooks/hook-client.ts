@@ -9,6 +9,7 @@ import {isEmbeddedWake,type Actor,type Host} from '../../types.js';
 import {lineSplitter} from '../../shared/line-splitter.js';
 import {hookMemberCommand} from './hook-output.js';
 import {claudeFallbackRpcName} from '../../hosts/claude/mcp-authority.js';
+import {checkHookRequest} from './hook-input.js';
 import {CLAUDE_MOD_END_REQUEST_MS,commandHookStart,hookBudget,hookDeadline,hookStartedAt,remainingTime} from '../../shared/time-budget.js';
 
 export const CLAUDE_SESSION_END_METHOD='hook.session-end.claude';
@@ -24,11 +25,13 @@ function setupDisabled(home:string):boolean{
 
 async function request(home:string,method:string,params:unknown,timeout:number):Promise<any>{
   let token:string;try{token=ipcToken(home);}catch(error){throw Object.assign(error as Error,{hookUnsubmitted:true});}
+  const body=JSON.stringify({jsonrpc:'2.0',id:1,method,params,token});
+  checkHookRequest(body);
   return new Promise((resolve,reject)=>{
     const socket=net.createConnection(ipcAddress(home));let submitted=false,done=false;
     const finish=(error?:unknown,result?:unknown,verifiedReply=false)=>{if(done)return;done=true;clearTimeout(timer);socket.destroy();if(error)reject(Object.assign(error as Error,submitted?(verifiedReply?{}:{uncertain:true,phase:'enqueue'}):{hookUnsubmitted:true}));else resolve(result);};
     const timer=setTimeout(()=>finish(new BridgeError('timeout','hook 客户端等待协调器超时，结果尚未确认。')),Math.max(1,timeout));
-    socket.setEncoding('utf8');socket.once('connect',()=>{const body=JSON.stringify({jsonrpc:'2.0',id:1,method,params,token});submitted=true;socket.write(body+'\n');});
+    socket.setEncoding('utf8');socket.once('connect',()=>{submitted=true;socket.write(body+'\n');});
     socket.on('error',error=>finish(error));socket.on('close',()=>finish(new BridgeError('disconnected','hook 客户端连接已断开，结果尚未确认。')));
     socket.on('data',lineSplitter(4*1024*1024,{line:line=>{
       try{

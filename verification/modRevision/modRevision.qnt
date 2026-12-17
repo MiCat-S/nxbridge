@@ -160,14 +160,14 @@ module modRevision {
     else s
   }
 
-  // 旧插件的 30 秒回执期、120 秒核验期和 180 秒兜底只决定候选档位，不能提前对外提示。
+  // 此模型没有新的原生完成轮次。主动上报缺失不能证明插件没有自动重载能力；
+  // 已满足重载条件的计时与旧版能力由 modReload 的窗口轨迹覆盖。
   pure def candidate(s: Book): int = {
     val p = phase(s)
     val age = s.now - s.ledger.at
-    if (s.member == 0 or not(stale(s))) 0
+    if (s.member == 0 or not(stale(s)) or s.busy) 0
     else if (p == "unavailable" or p == "unconfirmed_limit") 3
-    else if ((p == "executed" or p == "legacy") and not(s.busy) and age >= 120000) 3
-    else if ((p == "offered" and age >= 30000) or (p == "" and s.now - s.key.since >= 180000)) 4
+    else if ((p == "executed" or p == "legacy") and age >= 120000) 3
     else 0
   }
   // since 是条件起点。retrying 表示仍在核验或重试的失败，failed 表示已停止重试的常驻事实。
@@ -182,19 +182,19 @@ module modRevision {
     val since = if (bg) s.refresh.at else if (missing) missingAt else if (stale(s)) s.key.since else -1
     val standing = bg and s.refresh.phase == "failed"
     val manual = if (bg) Set("userStep","update").contains(s.refresh.phase)
-      else code == "mod_stale" and not(s.managed) and (phase(s) == "legacy" or candidate(s) == 3 or
-        (not(s.busy) and phase(s) == "waiting" and s.now - since >= 300000))
+      // 托管权已经移交，原启动或停止仍须按原请求结算，期间不能提示用户重载。
+      else code == "mod_stale" and not(s.managed or s.busy or unsettled(s)) and terminal.contains(phase(s)) and
+        (phase(s) != "executed" or s.now - s.ledger.at >= 120000)
     val kind = if (code == "") "" else if (manual) "user" else if (standing) "standing" else "auto"
     val userStep = if (not(manual)) "" else if (not(bg)) "windowStep"
       else if (s.refresh.phase == "update") "nxbridge update" else "userStep"
-    val visible = code != "" and (kind != "auto" or s.now - since >= 300000)
+    val visible = code != "" and (kind != "auto" or code != "mod_stale" and s.now - since >= 300000)
     { code: code, kind: kind, userStep: userStep, since: since, visible: visible, timed: visible and kind == "auto" }
   }
   // 同一个候选只能进入当前配对或当前房间，不能仅靠升房丢掉它。后台不唤醒模型去操作用户窗口。
   pure def notice(s: Book): int = {
     val row = projection(s)
     if (not(row.visible) or row.code != "mod_stale") 0
-    else if (s.managed and candidate(s) == 4) 3
     else candidate(s)
   }
   // 两种状态读取共享后端双语文案。符号表示文案类别，回放对照对应语言，插件回退只取中文槽。
@@ -217,7 +217,7 @@ module modRevision {
     val row = projection(s)
     val text = statusText(row)
     val tier = notice(s)
-    val hint = if (tier == 0) "" else if (tier == 4) "reload_plugins" else "status_text"
+    val hint = if (tier == 0) "" else "status_text"
     { endpoint: s.endpoint, loaded: s.loaded, target: s.key.target, verified: s.verified,
       composer: s.confirmed or s.endpoint.rev < 0 or s.endpoint.rev == s.key.target.rev,
       fast: fast(s), since: s.key.since, eligible: eligible(s),
@@ -337,15 +337,15 @@ module modRevision {
     val longWait = advance(advance(advance(outdated,"ms120000"),"registerOld"),"ms59999")
     and {
       not(eligible(before)), eligible(advance(before,"ms1")),
-      candidate(waiting) == 0, candidate(advance(waiting,"ms1")) == 4, notice(advance(waiting,"ms1")) == 0,
-      candidate(longWait) == 0, candidate(advance(longWait,"ms1")) == 4, notice(advance(longWait,"ms1")) == 0,
+      candidate(waiting) == 0, candidate(advance(waiting,"ms1")) == 0, notice(advance(waiting,"ms1")) == 0,
+      candidate(longWait) == 0, candidate(advance(longWait,"ms1")) == 0, notice(advance(longWait,"ms1")) == 0,
       reports.forall(p => {
         val early = advance(advance(reported(p),"ms119999"),"registerOld")
         val exact = advance(early,"ms1")
         val immediate = Set("unavailable","unconfirmed_limit").contains(p)
         notice(early) == (if (immediate) 3 else 0) and
           notice(exact) == (if (terminal.contains(p)) 3 else 0) and
-          notice(advance(exact,"busy")) == (if (immediate) 3 else 0) and
+          notice(advance(exact,"busy")) == 0 and not(projection(advance(exact,"busy")).visible) and
           notice(advance(exact,"promote")) == notice(exact)
       }),
     }
@@ -373,8 +373,8 @@ module modRevision {
     val code = if (restarts.contains(p)) "claude_mod_restart" else p
     val immediate = Set("userStep","failed").contains(p)
     a.code == code and z.code == code and a.since == s.now and z.since == s.now and
-      presented(s,immediate) and presented(b,immediate) and presented(after,true) and
-      not(a.timed) and z.timed == not(immediate) and (p != "failed" or z.kind == "standing")
+      presented(s,immediate) and presented(b,immediate) and presented(after,p != "mod_stale") and
+      not(a.timed) and z.timed == (p != "mod_stale" and not(immediate)) and (p != "failed" or z.kind == "standing")
   }))
   run noticeRoutesTest = init.expect(phases.union(Set("")).forall(p => Set(false,true).forall(owned => {
     val first = if (p == "") outdated else reported(p)
@@ -383,15 +383,15 @@ module modRevision {
     val exact = advance(early,"ms1")
     val room = advance(exact,"promote")
     val immediate = not(owned) and terminal.contains(p)
-    val tier = if (terminal.contains(p)) 3 else if (p != "" and p != "offered") 0 else if (owned) 3 else 4
-    val hint = if (tier == 4) "reload_plugins" else if (tier == 3) "status_text" else ""
+    val tier = if (immediate) 3 else 0
+    val hint = if (tier == 3) "status_text" else ""
     and {
       presented(early,immediate), presented(advance(early,"promote"),immediate),
-      presented(exact,true), presented(room,true),
+      presented(exact,immediate), presented(room,immediate),
       notice(exact) == tier, notice(room) == tier, notice(advance(room,"leave")) == 0,
       view(exact).pairNotice == hint, view(exact).roomNotice == "",
       view(room).roomNotice == hint, view(room).pairNotice == "",
-      projection(room).timed == (not(immediate) and (p != "waiting" or owned)),
+      not(projection(room).timed),
     }
   })))
   run managedUpdateTest = init.expect({
@@ -485,15 +485,15 @@ module modRevision {
     .then(take("ms120000")).then(take("registerOld")).then(take("promote")).expect(state.tier == 0)
     .then(take("ms120000")).then(take("ms20000")).then(take("ms19999")).then(take("registerOld"))
     .expect(state.tier == 0 and not(state.row.visible))
-    .then(take("ms1")).expect(state.tier == 3 and state.row.timed)
+    .then(take("ms1")).expect(state.tier == 0 and not(state.row.visible))
   run noticeReplayTest = init.then(take("registerOld")).then(take("wrongLegacy")).then(take("ms120000"))
     .then(take("registerOld")).then(take("ms59999")).then(take("ms1")).then(take("offer"))
     .then(take("ms29999")).then(take("ms1")).then(take("blocked")).then(take("offline"))
     .then(take("ms120000")).then(take("online")).then(take("registerOld")).then(take("offer"))
   run quietReplayTest = init.then(take("registerOld")).then(take("ms299999")).then(take("registerOld"))
-    .then(take("read")).expect(state.candidate == 4 and state.tier == 0 and state.pluginFallback == "")
-    .then(take("ms1")).then(take("read")).expect(state.pairNotice == "reload_plugins" and state.roomNotice == "")
-    .then(take("promote")).expect(state.pairNotice == "" and state.roomNotice == "reload_plugins")
+    .then(take("read")).expect(state.candidate == 0 and state.tier == 0 and state.pluginFallback == "")
+    .then(take("ms1")).then(take("read")).expect(state.pairNotice == "" and not(state.row.visible))
+    .then(take("promote")).expect(state.roomNotice == "" and not(state.row.visible))
     .then(take("registerCurrent")).expect(state.roomNotice == "" and state.tier == 0)
   run missingReplayTest = init.then(take("mcp")).then(take("ms299999")).then(take("ms1"))
     .then(take("registerOld")).then(take("ms119999")).then(take("ms1")).then(take("ms299999"))
@@ -508,7 +508,7 @@ module modRevision {
     .then(take("offer")).then(take("executed")).then(take("ms120000")).then(take("registerOld"))
     .then(take("promote")).expect(state.candidate == 3 and state.tier == 0 and state.roomNotice == "")
     .then(take("ms120000")).then(take("registerOld")).then(take("ms20000")).then(take("ms19999"))
-    .expect(not(state.row.visible)).then(take("ms1")).expect(state.roomNotice == "status_text" and state.row.userStep == "")
+    .expect(not(state.row.visible)).then(take("ms1")).expect(state.roomNotice == "" and state.row.userStep == "")
     .then(take("launching")).then(take("ms120000")).then(take("registerOld")).then(take("restartedOld"))
     .expect(state.row.userStep == "nxbridge update" and state.roomNotice == "" and not(state.row.timed))
   run retryingReplayTest = init.then(take("managed")).then(take("registerOld")).then(take("ms20000"))
@@ -527,14 +527,19 @@ module modRevision {
     .then(take("rejoin")).then(take("repair")).then(take("settleOriginal"))
   run launchReplayTest = init.then(take("managed")).then(take("registerOld")).then(take("ms20000"))
     .then(take("offer")).then(take("unavailable")).then(take("launching")).then(take("adopt"))
+    .expect(not(state.row.visible) and state.tier == 0)
     .then(take("repair")).then(take("managed")).then(take("session")).then(take("restart"))
     .then(take("settleOriginal"))
+  run detachedStopReplayTest = init.then(take("managed")).then(take("registerOld")).then(take("ms20000"))
+    .then(take("offer")).then(take("unavailable")).then(take("stopping")).then(take("adopt"))
+    .expect(not(state.row.visible) and state.tier == 0)
+    .then(take("settleOriginal")).expect(state.row.userStep == "windowStep" and state.tier == 3)
   run stalledReplayTest = init.then(take("registerOld")).then(take("ms20000")).then(take("offer"))
     .then(take("waiting")).then(take("ms120000")).then(take("registerOld")).then(take("ms120000"))
     .then(take("registerOld")).then(take("ms20000")).then(take("ms19999")).expect(not(state.row.visible))
-    .then(take("ms1")).expect(state.row.userStep == "windowStep" and state.tier == 0)
+    .then(take("ms1")).expect(not(state.row.visible) and state.tier == 0)
     .then(take("promote")).then(take("read")).then(take("busy")).expect(state.row.userStep == "")
-    .then(take("idle")).expect(state.row.since == 0 and state.row.userStep == "windowStep")
+    .then(take("idle")).expect(state.row.since == 0 and not(state.row.visible))
     .then(take("registerCurrent")).expect(not(state.row.visible))
   run waitingReplayTest = init.then(take("registerOld")).then(take("ms20000")).then(take("offer"))
     .then(take("waiting")).then(take("ms120000")).then(take("registerOld")).then(take("upgrade"))

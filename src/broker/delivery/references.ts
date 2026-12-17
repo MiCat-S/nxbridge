@@ -4,9 +4,9 @@ import type {RoomMessage} from '../../shared/room-model.js';
 import type { Store } from '../../storage/store.js';
 import {resolvePairMessageId,resolveVisibleRoomMessageId} from '../rooms/message-ids.js';
 import {ambiguousMessageError} from '../../shared/message-ids.js';
+import {REFERENCE_BYTES} from '../../shared/message-content.js';
 import {markdownInline,markdownProse,trimTrailingPunctuation} from './markdown-spans.js';
 
-const limit=256*1024;
 const agentId=/^\/?[\w-]+(?:\/[\w-]+)*$/;
 interface Reference {start:number;end:number;kind:'msg'|'agent';id:string}
 function* referencesIn(text:string):Generator<Reference>{
@@ -33,6 +33,18 @@ export class References {
   capture(peer:Peer,id:string,text:string):void{
     if(!agentId.test(id)||!text.trim())throw new BridgeError('agent_incomplete','子代理最终答案不可用。');
     this.check(text);this.store.setSetting(`ref:agent:${peer.id}:${id}`,text);
+  }
+
+  captureCompletion(peer:Peer,id:string,path:unknown,text:unknown):void{
+    if(!agentId.test(id))return;
+    const available=typeof text==='string'&&Buffer.byteLength(text)<=REFERENCE_BYTES&&text.trim();
+    this.store.transaction(()=>{
+      for(const name of typeof path==='string'&&agentId.test(path)?[id,path]:[id]){
+        const key=`ref:agent:${peer.id}:${name}`;
+        if(available)this.store.setSetting(key,text);
+        else this.store.deleteSetting(key);
+      }
+    });
   }
   message(message:Message):string{
     return this.roomMessage(message);
@@ -90,5 +102,5 @@ export class References {
     throw new BridgeError('ref_missing','nxref 不存在，或不属于当前会话及配对。');
   }
   private check(text:string):void{this.checkBytes(Buffer.byteLength(text));}
-  private checkBytes(bytes:number):void{if(bytes>limit)throw new BridgeError('ref_too_large','展开正文超过 256 KiB。');}
+  private checkBytes(bytes:number):void{if(bytes>REFERENCE_BYTES)throw new BridgeError('ref_too_large','展开正文超过 256 KiB。');}
 }

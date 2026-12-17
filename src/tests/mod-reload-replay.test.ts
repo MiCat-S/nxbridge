@@ -69,10 +69,11 @@ test('Claude 用户窗口重载回放 '+name,async t=>{
     live:()=>live,actor:peer,enabled:()=>true,restarting:()=>false,refreshing:()=>false,compacted:()=>{},wake:()=>{},
   },async records=>records.map(()=>exited?'dead':'alive'));
   let ops=open();
+  store.onDeliveryChange=member=>ops.changed(member);
   const post=(request:Request)=>ops.reload({...request,actor:actor(),native});
   const compact=(phase:'enter'|'finish')=>ops.compaction({actor:actor(),native,phase,compact_id:'root'});
   const beat=()=>evidence.integration(peer(),{mod:true,...(loaded?{modVersion:version,modRevision:MOD_REVISION}:old)});
-  let loaded=false,boundary=0,clean=false,localCompact=false,busy=false,localUsed=0,previousRuns=0;
+  let loaded=false,boundary=0,completedAt=0,clean=false,localCompact=false,busy=false,localUsed=0,previousRuns=0;
   let route='',copy:RoomDelivery|undefined,checking:ReloadCommand|undefined;
   let request:Pending|undefined,prior:Request|undefined,legacy:Omit<Request,'update'>|undefined;
   let reporting=false,releaseWrite:(()=>void)|undefined,releaseOther:(()=>void)|undefined;
@@ -180,7 +181,12 @@ test('Claude 用户窗口重载回放 '+name,async t=>{
     switch(event){
       case'init':case'beat':beat();break;
       case'read':break;
-      case'cleanTurn':boundary++;clean=true;busy=false;break;
+      case'cleanTurn':case'repeatEnd':
+
+        if(event==='cleanTurn'){boundary++;completedAt=Date.now();clean=true;busy=false;}
+        ops.completed(peer(),'turn-'+boundary,completedAt);
+        break;
+      case'pause':case'unpause':store.setPaused(event==='pause',group.id);break;
       case'turn':clean=false;break;
       case'form':case'tool':case'agent':busy=true;break;
       case'idle':busy=false;break;
@@ -250,9 +256,12 @@ test('Claude 用户窗口重载回放 '+name,async t=>{
         prior=request;reply(post(request));await work;reporting=false;
         break;
       case'lateReport':assert.ok(prior);assert.throws(()=>post(prior!),{code:'reload_attempt_stale'});break;
-      case'drain':case'seal':case'acquire':live=false;break;
+      case'drain':case'seal':case'acquire':
+        live=false;ops.gatesChanged();
+        if(event==='seal')ops.close();
+        break;
       case'resume':
-        live=true;ops=open();await ops.patrol();
+        live=true;ops=open();ops.gatesChanged();await ops.patrol();
         if(!localCompact&&ops.status(peer(),false).integrationCompact)compact('finish');
         break;
       case'crash':localUsed=0;clean=false;await launch();break;
@@ -325,11 +334,13 @@ test('Claude 用户窗口重载回放 '+name,async t=>{
     assert.equal(deliverable(),state.deliverable,step);
     if(live){
       const issue=evidence.modStatus(peer(),true);
+      if(!state.row.visible)assert.equal(view.integrationReloadOutcome?.user_step,undefined,step+' 静默时不通过插件返回手动步骤');
       if(state.row.code==='userStep'&&state.phase===''){
         assert.match(issue?.status_text?.zh??'',/已等 5 分钟.*空闲时输入 \/reload-plugins/,step);
         assert.match(issue?.status_text?.en??'',/5 min.*\/reload-plugins/,step);
         assert.equal(issue?.user_step,'/reload-plugins',step);
         assert.equal(view.integrationReloadOutcome?.human_message,issue?.human_message,step);
+        assert.equal(view.integrationReloadOutcome?.model_message,issue?.model_message,step);
       }
       const code=issue?.code==='claude_mod_reload_pending'?'commandPending':issue?.state==='user'?'userStep':issue?.code??'';
       assert.deepEqual({code,since:issue?.since===undefined?-1:issue.since-start,visible:!!issue?.status_text,

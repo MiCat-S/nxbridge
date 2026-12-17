@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reloadAction, reloadOutcome, reloadStatusView, recordReloadAttempt, modStaleNotice, MOD_RELOAD_STABLE_MS, MOD_RELOAD_ATTEMPT_MS, MOD_STALE_NOTICE_MS, MOD_RELOAD_SETTLE_MS, type ReloadUpdate } from '../integration/mod/mod-reload.js';
+import {observeReloadEligibility,reloadRecord} from '../integration/mod/mod-reload-ledger.js';
+import {requiresManualReload} from '../integration/mod/mod-capabilities.js';
+import { reloadAction, reloadOutcome, reloadStatusView, recordReloadAttempt, modStaleNotice, MOD_RELOAD_STABLE_MS, MOD_RELOAD_SETTLE_MS, type ReloadUpdate } from '../integration/mod/mod-reload.js';
 import { MOD_REVISION } from '../mod-revision.js';
 import {QUIET_MS} from '../shared/status-visibility.js';
 import { VERSION } from '../version.js';
@@ -1768,7 +1770,7 @@ test('旧协议领取后等原命令返回才能使用新边界，迟到回报�
   const {attemptId}=get()!;
   const report=(update:ReloadUpdate)=>recordReloadAttempt(store,'c',attemptId,REV,evidence(since),now,update);
   report({kind:'waiting'});
-  assert.equal(modStaleNotice(store,{id:'c',state:'ready'},since,REV,now+MOD_RELOAD_ATTEMPT_MS),undefined);
+  assert.equal(modStaleNotice(store,{id:'c',state:'ready'},since,REV,now+30_000),undefined);
   report({kind:'reserve',completed_at:now});
   assert.equal(reloadOutcome(store,'c',REV,evidence(since),now)?.kind,'unknown');
   assert.equal(get(),undefined,'旧版领取后可直接调用宿主');
@@ -1791,7 +1793,47 @@ test('旧协议领取后等原命令返回才能使用新边界，迟到回报�
   assert.equal(reloadOutcome(store,'c',REV),undefined,'新窗口能正常重载同一版');
 });
 
-test('首次下发在等收件箱时不误报旧插件，写入结束仍能按原策略提示',t=>{
+test('独立监测的写入标记在同一事务扣除同一进程的占用时间，回滚不改变时钟',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1_000_000});
+  t.mock.method(performance,'now',()=>Date.now()-1_000_000);
+  const {store,c,x,broker}=fixture(t,{},undefined,false,'disk');
+  store.pair(c.id,x.id);
+  const ep=store.endpoint(c.id)!,native={pid:ep.pid!,procStart:ep.procStart!};
+  store.saveEndpoint({...ep,questionSupport:true});
+  const beat=()=>broker.pairAnomalies.integration(c,{mod:true,modVersion:VERSION,modRevision:REV});
+  beat();t.mock.timers.tick(MOD_RELOAD_STABLE_MS);
+  const stale=()=>broker.pairAnomalies.modStale(c)!.evidence;
+  assert.ok(reloadAction(store,c.id,stale(),MOD_REVISION));
+  t.mock.timers.tick(1);
+  const start=Date.now(),key='modReload:'+c.id;
+  observeReloadEligibility(store,c.id,reloadRecord(store,c.id,start)!,start,stale(),0,false,{turnId:'ok',completedAt:start});
+  const mark=(id:string,rollback=false)=>updateHealthSnapshot(broker.home,'claude',c.sessionId!,undefined,(_health,_value,storage)=>{
+    holdMarkerWrite(storage,id,performance.now()+19_800,native);
+    if(rollback)throw new Error('撤销标记');
+  },native);
+  t.mock.timers.tick(10_000);
+  const prior=store.rawSetting(key);
+  assert.throws(()=>mark(c.id,true));assert.equal(store.rawSetting(key),prior);
+  mark(x.id);
+  t.mock.timers.tick(5000);mark(c.id);
+  for(let i=0;i<5;i++){t.mock.timers.tick(60_000);beat();}
+  const visible=()=>reloadStatusView(store,c,stale(),MOD_REVISION,false).integrationReloadOutcome?.user_step;
+  t.mock.timers.tick(9999);assert.equal(visible(),undefined);
+  t.mock.timers.tick(1);assert.equal(visible(),'/reload-plugins');
+});
+
+test('后台端点和通知的普通观察不作废重启预检，真实写入仍会作废',t=>{
+  const {store,peer,broker,group}=backgroundFixture(t),hooks=modHooks(broker);
+  const revision=()=>hooks.modOperationRevision(peer),prior=revision(),ep=store.endpoint(peer.id)!;
+  store.saveEndpoint({...ep,seenAt:Date.now()});
+  broker.deliveryHealth.enqueue(group.id,peer.id,{id:'test',kind:'explicit_recovery',state:'pending',message:'通知'});
+  assert.equal(revision(),prior);
+  const release=inboxWrites(store).submit(ep);
+  release();
+  assert.notEqual(revision(),prior);
+});
+
+test('等待收件箱的首次下发在写入结束后恢复，不把缺少回执误判成需要手动重载',t=>{
   const since=1_000_000,now=since+QUIET_MS;
   t.mock.timers.enable({apis:['Date'],now:since});
   const {store,c,broker}=fixture(t),old={mod:true,modVersion:VERSION,modRevision:'f'.repeat(16)} as const;
@@ -1806,30 +1848,41 @@ test('首次下发在等收件箱时不误报旧插件，写入结束仍能按�
   assert.doesNotMatch(held.row.status_text.zh,/\/reload-plugins/);
   assert.equal(held.tier,undefined);
   finish();
-  assert.equal(status().tier,4);
-  assert.match(status().row.status_text.zh,/\/reload-plugins/);
+  assert.equal(status().tier,undefined);
+  assert.equal(status().row.quiet,true);
+  assert.ok(reloadAction(store,c.id,evidence,MOD_REVISION));
 });
 
-test('旧插件已接收但空闲五分钟后仍未重载，直接给出手动入口并保留原许可',t=>{
+test('原窗口只累计符合重载条件的空闲时间，过期和下发时间不代替完成事实',()=>{
   const store=memory(),since=1_000_000,now=since+MOD_RELOAD_STABLE_MS,peer={id:'c',owner:'user',state:'ready',sessionId:'session'} as const;
-  t.mock.timers.enable({apis:['Date'],now});
-  const {attemptId}=reloadAction(store,peer.id,evidence(since),REV)!;
-  const copy=(state:'ready'|'busy'|'paused'='ready')=>reloadStatusView(store,{...peer,state},evidence(since),REV,false).integrationReloadOutcome?.human_message;
-  t.mock.timers.tick(QUIET_MS-MOD_RELOAD_STABLE_MS-1);
-  assert.equal(copy(),undefined);
-  t.mock.timers.tick(1);
-  assert.match(copy()!,/旧版插件.*\/reload-plugins/);
-  assert.doesNotMatch(copy()!,/自动/);
-  recordReloadAttempt(store,peer.id,attemptId,REV,evidence(since),Date.now(),{kind:'waiting'});
-  assert.match(copy()!,/已等 5 分钟.*空闲时输入 \/reload-plugins.*消息不受影响/);
-  assert.doesNotMatch(copy()!,/下次对话|会自动尝试/);
-  assert.equal(reloadAction(store,peer.id,evidence(since),REV)?.attemptId,attemptId);
-  t.mock.timers.tick(2*60*60_000);
-  assert.match(copy()!,/已等 2 小时/);
-  t.mock.timers.tick(24*60*60_000);
-  assert.match(copy()!,/已等 1 天/);
-  for(const state of ['busy','paused'] as const)assert.doesNotMatch(copy(state)!,/\/reload-plugins/);
-  assert.equal(reloadStatusView(store,peer,{scope:'新窗口',since},REV,false).integrationReloadOutcome?.human_message?.includes('自动尝试'),false);
+  const action=reloadAction(store,peer.id,evidence(since),REV,now)!;
+  const record=()=>reloadRecord(store,peer.id,now)!;
+  const copy=(at:number,state:'ready'|'busy'|'paused'='ready')=>reloadStatusView(store,{...peer,state},evidence(since),REV,false,at).integrationReloadOutcome?.human_message;
+  assert.equal(copy(now+QUIET_MS),undefined);
+  recordReloadAttempt(store,peer.id,action.attemptId,REV,evidence(since),now,{kind:'waiting'});
+  assert.equal(copy(now+QUIET_MS),undefined);
+  const start=now+QUIET_MS;
+  observeReloadEligibility(store,peer.id,record(),start,evidence(since),0,false,{turnId:'有效轮次',completedAt:start});
+  assert.equal(copy(start+QUIET_MS-1),undefined);
+  assert.match(copy(start+QUIET_MS)!,/已等 5 分钟.*空闲时输入 \/reload-plugins.*消息不受影响/);
+  assert.equal(reloadAction(store,peer.id,evidence(since),REV,start+QUIET_MS)?.attemptId,action.attemptId);
+  assert.match(copy(start+26*3600000)!,/已等 26 小时/);
+  assert.match(copy(start+48*3600000)!,/已等 2 天/);
+  for(const state of ['busy','paused'] as const)assert.equal(copy(start+QUIET_MS,state),undefined);
+  assert.equal(reloadStatusView(store,peer,{scope:'新窗口',since},REV,false,start+QUIET_MS).integrationReloadOutcome?.human_message,undefined);
+});
+
+test('只有已知不支持预约的插件才立即提示原窗口，既不下发也不授权旧尝试',()=>{
+  const store=memory(),since=1_000_000,now=since+MOD_RELOAD_STABLE_MS,peer={id:'c',owner:'user',state:'ready',sessionId:'session'} as const;
+  assert.ok(requiresManualReload('1dc379f322b0603e'));
+  assert.equal(requiresManualReload('ffffffffffffffff'),false);
+  const old={...evidence(since),legacyOnly:true};
+  const view=reloadStatusView(store,peer,old,REV,true,now);
+  assert.match(view.integrationReloadOutcome?.human_message??'',/不能自动换新.*\/reload-plugins/);
+  assert.equal(view.integrationAction,undefined);
+  assert.equal(reloadStatusView(store,{...peer,owner:'nxbridge'},old,REV,true,now).integrationReloadOutcome?.human_message,undefined);
+  const action=reloadAction(store,peer.id,evidence(since),REV,now)!;
+  assert.throws(()=>recordReloadAttempt(store,peer.id,action.attemptId,REV,old,now,{kind:'reserve',completed_at:now}),{code:'reload_attempt_stale'});
 });
 
 test('插件重载等待已核验的阻塞项，每个结束边界只记录一次且不消耗自动机会',()=>{
@@ -1838,35 +1891,34 @@ test('插件重载等待已核验的阻塞项，每个结束边界只记录一�
   const report=(update:ReloadUpdate)=>recordReloadAttempt(store,peer.id,attemptId,REV,evidence(since),now,update);
   const copy=()=>reloadStatusView(store,peer,evidence(since),REV,false).integrationReloadOutcome?.human_message;
   report({kind:'blocked',completed_at:now,blocker:'subagent'});report({kind:'blocked',completed_at:now,blocker:'subagent'});
-  assert.match(copy()!,/要等后台子代理结束/);
-  report({kind:'blocked',completed_at:now+1,blocker:'unknown'});assert.doesNotMatch(copy()!,/\/reload-plugins/);
+  assert.equal(copy(),undefined);
+  assert.equal(reloadRecord(store,peer.id,now)?.blocked?.turns,1);
+  report({kind:'blocked',completed_at:now+1,blocker:'unknown'});
   report({kind:'blocked',completed_at:now+2,blocker:'workflow'});
-  assert.match(copy()!,/要等后台工作流结束.*空闲时输入 \/reload-plugins/);
-  assert.doesNotMatch(reloadStatusView(store,{...peer,owner:'nxbridge'},evidence(since),REV,false).integrationReloadOutcome!.human_message!,/\/reload-plugins/);
+  assert.equal(copy(),undefined);
+  assert.equal(reloadRecord(store,peer.id,now)?.blocked?.kind,'workflow');
+  assert.equal(reloadStatusView(store,{...peer,owner:'nxbridge'},evidence(since),REV,false).integrationReloadOutcome?.human_message,undefined);
   assert.equal(reloadAction(store,peer.id,evidence(since),REV,now)?.attemptId,attemptId);
   report({kind:'reserve',completed_at:now+3});report({kind:'executed',completed_at:now+3});
   assert.match(copy()!,/插件已重载/);
 });
 
-test('插件过期提醒模型：旧插件下发后不报告尝试就叫醒一次（第 4 档）；新插件试过后在途不提醒，空闲后仍过期才第 3 档',()=>{
+test('没有下发或没有收到回报不会唤醒模型，已尝试的旧协议仍保留被动核验',()=>{
   const store=memory(),since=1_000_000;
-
-  assert.equal(modStaleNotice(store,{id:'c',state:'ready'},since,REV,since+MOD_STALE_NOTICE_MS-1),undefined);
-  assert.deepEqual(modStaleNotice(store,{id:'c',state:'ready'},since,REV,since+MOD_STALE_NOTICE_MS),{tier:4});
-
+  assert.equal(modStaleNotice(store,{id:'c',state:'ready'},since,REV,since+QUIET_MS),undefined);
   const offered=since+MOD_RELOAD_STABLE_MS,action=reloadAction(store,'c',evidence(since),REV,offered)!;
-  assert.equal(modStaleNotice(store,{id:'c',state:'ready'},since,REV,offered+MOD_RELOAD_ATTEMPT_MS-1),undefined,'新插件一个状态周期内就会报告，先等');
-  assert.deepEqual(modStaleNotice(store,{id:'c',state:'busy'},since,REV,offered+MOD_RELOAD_ATTEMPT_MS),{tier:4},'旧插件：忙时也叫醒（原生收件箱在轮中排队，模型登记本轮结束后重载）');
+  for(const state of ['ready','busy'] as const)
+    assert.equal(modStaleNotice(store,{id:'c',state},since,REV,offered+QUIET_MS),undefined);
 
   const store2=memory(),action2=reloadAction(store2,'c',evidence(since),REV,offered)!;recordReloadAttempt(store2,'c',action2.attemptId,REV,evidence(since),offered+10000);
   assert.equal(modStaleNotice(store2,{id:'c',state:'busy'},since,REV,offered+3600000),undefined,'本轮还没结束，重载排在空闲时执行');
   assert.equal(modStaleNotice(store2,{id:'c',state:'ready'},since,REV,offered+10000+MOD_RELOAD_SETTLE_MS-1),undefined);
   assert.deepEqual(modStaleNotice(store2,{id:'c',state:'ready'},since,REV,offered+10000+MOD_RELOAD_SETTLE_MS),{tier:3},'空闲后仍过期：自动重载没成功，不叫醒地告诉模型');
-  assert.deepEqual(modStaleNotice(store2,{id:'c',state:'ready'},since,NEXT,since+MOD_STALE_NOTICE_MS),{tier:4},'试的是旧目标版本，不挡住新版本');
+  assert.deepEqual(modStaleNotice(store2,{id:'c',state:'ready'},since,NEXT,since+QUIET_MS),undefined,'旧目标版本的尝试不会触发新版本的通知');
   assert.ok(action.attemptId);
 });
 
-test('用户窗口：旧插件过期且超过静默期时只提示一次，新插件报告尝试后不排队给模型',async t=>{
+test('用户窗口没有有效完成事实时无论有无等待回执都不通知模型',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   for(const mod of ['old','new'] as const){
     const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),health=f.broker.deliveryHealth;
@@ -1881,16 +1933,8 @@ test('用户窗口：旧插件过期且超过静默期时只提示一次，新�
     for(let i=0;i<4;i++){t.mock.timers.tick(15000);beat();f.broker.pairAnomalies.observe(pair,f.store.peer(f.c.id));}
     assert.deepEqual(health.peek(pair.id,f.c.id),[],'旧版模型提醒不能绕过五分钟静默');
     t.mock.timers.tick(QUIET_MS-(Date.now()-observation!.since));beat();f.broker.pairAnomalies.observe(pair,f.store.peer(f.c.id));
-    const pending=health.peek(pair.id,f.c.id);
-    if(mod==='new'){assert.equal(pending.length,0,'新插件自己在空闲时重新加载，不惊动模型');continue;}
-    assert.equal(pending.length,1);const notice=health.get(pair.id,f.c.id,pending[0]!.id)!;
-    assert.equal(notice.tier,3);assert.equal(notice.wake,false,'用户窗口只随正常取件收到操作提示');assert.ok(notice.factKey);
-    assert.match(notice.message,/Call reload_plugins once now[\s\S]*Do not schedule it again/,'提醒时写明要做的一步，不让模型以“还在频繁更新”为由跳过');
-    assert.ok(health.prepare(pair.id,f.c.id,notice.id,notice.scope));health.outcome(pair.id,f.c.id,notice.id,'submitted');
-
-    for(let i=0;i<8;i++){t.mock.timers.tick(15000);beat();f.broker.pairAnomalies.observe(pair,f.store.peer(f.c.id));}
-    t.mock.timers.tick(600001);beat();f.broker.pairAnomalies.observe(pair,f.store.peer(f.c.id));
-    assert.equal(health.peek(pair.id,f.c.id).length,0,'同一事实只提醒一次');
+    assert.deepEqual(health.peek(pair.id,f.c.id),[],'缺少回报和等待空闲都不通知模型');
+    assert.equal(f.broker.pairAnomalies.modStatus(f.store.peer(f.c.id),true)?.quiet,true);
   }
 });
 

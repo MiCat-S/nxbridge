@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {holdsInbox,occupied,reloadRecord,returningReload,type ModReloadRecord} from '../integration/mod/mod-reload-ledger.js';
+import {holdsInbox,observeReloadEligibility,occupied,reloadRecord,returningReload,tracksReload,type CleanTurn,type ModReloadRecord} from '../integration/mod/mod-reload-ledger.js';
 import {MOD_REVISION} from '../mod-revision.js';
 import {probeProcesses} from '../process/process.js';
 import {BridgeError} from '../shared/errors.js';
@@ -11,7 +11,7 @@ import type {DeliveryHealth} from './health/delivery.js';
 import type {PairAnomalies} from './pairing/pair-anomalies.js';
 import {actorSchema,processSchema} from './requests/contracts.js';
 import {currentMemberEndpoint} from './rooms/member-facts.js';
-import {compactKey,inboxWrites,modDeliveryHeld,ModMergeBusy,reloadInboxHeld,reloadWindowBusy} from './health/mod-inbox.js';
+import {compactKey,inboxWrites,markerUntil,modDeliveryHeld,ModMergeBusy,reloadInboxHeld,reloadWindowBusy} from './health/mod-inbox.js';
 
 const completed_at=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const blocker=z.enum(RELOAD_BLOCKERS),lease_id=z.string().uuid();
@@ -45,11 +45,55 @@ interface ModPorts {
 
 export class ModOperations {
   private pending?:Set<string>;
+  private readonly clocks=new Set<string>();
   private nextProbe=0;
   constructor(private store:Store,private evidence:PairAnomalies,private notices:DeliveryHealth,private ports:ModPorts,
-    private probe=probeProcesses){}
+    private probe=probeProcesses){
+    evidence.reloadGate=(peer,now,legacyOnly)=>this.manualHeld(peer,now,legacyOnly);
+    store.onModWindowChange=id=>{
+      if(this.clocks.has(id))store.afterCommit('mod_window',()=>this.observe(id));
+    };
+    inboxWrites(store).gateChanged=()=>this.gatesChanged();
+  }
+  private closed=false;
+  close(){
+    this.closed=true;
+    this.store.onModWindowChange=undefined;
+    inboxWrites(this.store).gateChanged=undefined;
+    this.evidence.reloadGate=undefined;
+    this.clocks.clear();
+  }
   revision(id:string){return inboxWrites(this.store).revision(id);}
-  changed(id:string){inboxWrites(this.store).changed(id);}
+  changed(id:string){
+    inboxWrites(this.store).changed(id);
+    this.observe(id);
+  }
+
+  gatesChanged(){
+    if(this.closed)return;
+    this.store.faults.sync('mod_clock_index',()=>this.holds());
+    for(const id of this.clocks)this.observe(id);
+  }
+  completed(peer:Peer,turnId:string,completedAt:number){
+    if(peer.owner==='user')this.observe(peer.id,{turnId,completedAt});
+  }
+  private observe(id:string,completion?:CleanTurn){
+    if(this.closed||!completion&&!this.clocks.has(id))return;
+    this.store.faults.sync('mod_clock:'+id,()=>{
+      const now=Date.now(),record=this.store.setting<ModReloadRecord>('modReload:'+id),peer=this.store.getPeer(id);
+      const evidence=peer&&peer.owner==='user'&&this.evidence.modEvidence(peer);
+      if(!record||!peer||!evidence||record.scope!==evidence.scope||record.targetRevision!==MOD_REVISION||evidence.legacyOnly){
+        this.clocks.delete(id);
+        return;
+      }
+      const endpoint=currentMemberEndpoint(this.store,peer);
+      const gate=endpoint?.mode==='claude-inbox'&&endpoint.questionSupport&&!this.otherOwner(peer)&&!this.reloadHeld(peer,endpoint)
+        ?markerUntil(this.store,id,endpoint):undefined;
+      const busy=peer.state!=='ready'||reloadWindowBusy(endpoint);
+      if(observeReloadEligibility(this.store,id,record,now,evidence,gate,busy,completion))this.clocks.add(id);
+      else this.clocks.delete(id);
+    });
+  }
   private pendingReload(id:string){return occupied(this.store.setting<ModReloadRecord>('modReload:'+id));}
   private compact(id:string){return this.store.setting<Compaction>(compactKey(id));}
 
@@ -59,7 +103,9 @@ export class ModOperations {
       for(const key of this.store.settingKeys('modReload')){
         const id=key.slice('modReload:'.length);
 
-        if(occupied(this.store.setting<ModReloadRecord>(key)))ids.add(id);
+        const record=this.store.setting<ModReloadRecord>(key);
+        if(occupied(record))ids.add(id);
+        if(record&&tracksReload(record))this.clocks.add(id);
       }
       for(const key of this.store.settingKeys('modCompact'))if(this.store.setting(key))ids.add(key.slice('modCompact:'.length));
       this.pending=ids;
@@ -123,14 +169,24 @@ export class ModOperations {
   }
 
   private reloadHeld(peer:Peer,endpoint=currentMemberEndpoint(this.store,peer)){
-    return !!this.compact(peer.id)||this.ports.refreshing(peer)||this.ports.restarting(peer)||
+    return !this.ports.live()||!this.ports.enabled(peer.id)||peer.state==='paused'||!!this.compact(peer.id)||
+      this.ports.refreshing(peer)||this.ports.restarting(peer)||
       reloadInboxHeld(this.store,this.notices,peer,endpoint);
+  }
+  private offerHeld(peer:Peer,now:number,endpoint=currentMemberEndpoint(this.store,peer)){
+    return !endpoint||this.reloadHeld(peer,endpoint)||markerUntil(this.store,peer.id,endpoint)>now;
+  }
+  private manualHeld(peer:Peer,now:number,legacyOnly?:boolean){
+    const endpoint=currentMemberEndpoint(this.store,peer);
+    return !!this.otherOwner(peer)||this.offerHeld(peer,now,endpoint)||reloadWindowBusy(endpoint,legacyOnly);
   }
   status(peer:Peer,offer:boolean){
     const current=this.evidence.modStale(peer)?.evidence,other=this.otherOwner(peer);
     const owner=other??peer.id,compact=this.compact(owner),endpoint=currentMemberEndpoint(this.store,peer);
-    const available=!!current&&this.ports.live()&&!other&&!this.reloadHeld(peer,endpoint);
-    const view=reloadStatusView(this.store,peer,current,MOD_REVISION,offer&&available,Date.now(),!available||reloadWindowBusy(endpoint));
+    const now=Date.now(),available=!!current&&!other&&!this.offerHeld(peer,now,endpoint);
+    const view=reloadStatusView(this.store,peer,current,MOD_REVISION,offer&&available,now,!available||reloadWindowBusy(endpoint,current?.legacyOnly));
+    if(view.integrationAction&&peer.owner==='user'&&!this.clocks.has(peer.id))
+      this.store.afterCommit('mod_offer',()=>this.clocks.add(peer.id));
     if(other||view.integrationReloadCommand||this.holds().has(owner)&&endpoint?.modRevision===MOD_REVISION){
       const command=reloadCommand(this.store,owner);
       if(command&&sameProcess(command.source,endpoint)&&(!command.legacy||endpoint?.modRevision===MOD_REVISION)){
@@ -179,9 +235,10 @@ export class ModOperations {
     throw new BridgeError('reload_attempt_stale','自动重新加载的记录已过期。');
   }
   private released(id:string){
-    this.changed(id);
+    inboxWrites(this.store).changed(id);
 
     if(!this.compact(id)&&!this.pendingReload(id))this.pending?.delete(id);
+    this.gatesChanged();
     this.ports.wake(id);
   }
   private updateReload(p:z.infer<typeof reloadRequest>){
@@ -189,13 +246,17 @@ export class ModOperations {
     const peer=this.ports.actor(p.actor),source=this.source(peer,p.actor);
     const kind=p.update?.kind;
     if(!this.ports.enabled(peer.id)&&(!kind||['reserve','blocked','waiting','invoke'].includes(kind)))return {recorded:false};
-    if((kind==='reserve'||kind==='invoke')&&(this.otherOwner(peer)||this.reloadHeld(peer)))return {recorded:false};
+
+    if((kind==='reserve'||kind==='invoke')&&(this.otherOwner(peer)||this.offerHeld(peer,Date.now())))return {recorded:false};
     const evidence=p.target_revision===MOD_REVISION?this.evidence.modStale(peer)?.evidence:undefined;
     const result=recordReloadAttempt(this.store,peer.id,p.attempt_id,p.target_revision,evidence,Date.now(),p.update,source);
     if(result.recorded)this.store.afterCommit('mod_reload',()=>{
       if(kind&&kind!=='waiting'&&kind!=='blocked'&&kind!=='reserve'&&kind!=='invoke')return this.released(peer.id);
-      this.changed(peer.id);
-      if(kind==='reserve'||kind==='invoke')this.pending?.add(peer.id);
+      inboxWrites(this.store).changed(peer.id);
+      if(kind==='reserve'||kind==='invoke'){
+        this.pending?.add(peer.id);
+        this.gatesChanged();
+      }else this.observe(peer.id);
     });
     return result;
   }
@@ -233,7 +294,7 @@ export class ModOperations {
     if(held)return {granted:held.id===id&&held.binding.epoch===actor.binding.epoch&&held.binding.key===actor.binding.key};
     if(this.busy(peer,true)||this.ports.restarting(peer)||this.ports.refreshing(peer))return {granted:false};
     this.store.setSetting(compactKey(peer.id),{id,source,binding:actor.binding} satisfies Compaction);
-    this.store.afterCommit('mod_compact',()=>{this.changed(peer.id);this.pending?.add(peer.id);});
+    this.store.afterCommit('mod_compact',()=>{inboxWrites(this.store).changed(peer.id);this.pending?.add(peer.id);this.gatesChanged();});
     return {granted:true};
   }
 

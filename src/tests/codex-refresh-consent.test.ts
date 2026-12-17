@@ -292,6 +292,24 @@ test('历史复查在请求登记前等待或失败时保留原凭据和已展�
   assert.equal(f.store.message(message).state,'unknown');assert.equal(f.codex.injected.length,0);
 });
 
+test('用户确认后仍有进程时撤销旧命令并保留消息，维护进度不能自动重提',async t=>{
+  const {f,id,ep,send,observe,token,issue,stops}=await consentFixture(t);
+  const message=send(),request=randomUUID();
+  let work=0;Object.assign(f.hooks,{workProgress:()=>work});
+  await observe();t.mock.timers.tick(300001);
+  const shown=token();work++;
+  f.controller.consent(id,shown,request);
+  f.controller.finishConsent(request,Object.assign(new BridgeError('runtime_workload_active','原进程仍在运行'),{
+    restartPhase:'before_stop',restartBlocker:{pid:ep.pid,procStart:ep.procStart}}));
+  assert.equal(issue()?.blocker?.pid,ep.pid);
+  assert.equal(issue()?.retry_command,undefined);assert.equal(issue()?.unconfirmed,undefined);
+  assert.throws(()=>f.controller.consent(id,shown),{code:'refresh_consent_changed'});
+  const reads=t.mock.method(f.hooks,'readiness',async()=>({ready:false}));
+  f.reload();await observe();assert.equal(reads.mock.callCount(),0);
+  work++;await f.sweep();assert.equal(reads.mock.callCount(),1);
+  assert.equal(f.store.message(message).state,'unknown');assert.equal(stops(),0);
+});
+
 test('历史缺口复查不重复扣维护次数，同一风险沿用原令牌，历史补全后自动继续',async t=>{
   const {f,id,ep,peer,send,observe,token}=await consentFixture(t);
   send();

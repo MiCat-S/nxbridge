@@ -5,7 +5,7 @@ import {
   reloadAction,reloadBlocked,reloadCommand,reloadCommandPending,reloadOutcome,reloadStatusView,
   MOD_RELOAD_SETTLE_MS,MOD_RELOAD_STABLE_MS,type ReloadSource,type ReloadUpdate,
 } from '../integration/mod/mod-reload.js';
-import type {ModReloadRecord} from '../integration/mod/mod-reload-ledger.js';
+import {holdReloadClock,observeReloadEligibility,type ModReloadRecord} from '../integration/mod/mod-reload-ledger.js';
 
 const id='c',target='a'.repeat(16),next='b'.repeat(16),since=1_000_000,now=since+MOD_RELOAD_STABLE_MS,due=now+MOD_RELOAD_SETTLE_MS;
 const source:ReloadSource={sessionId:'session',pid:10,procStart:'start',bindingEpoch:'binding',epoch:'epoch'};
@@ -35,6 +35,16 @@ function ledger(){
   return{store,raw,offer,report,reserve};
 }
 
+test('新心跳已落盘但观察回调尚未执行时，标记写入只结算中断前后的有效时间',()=>{
+  const {store,raw}=ledger(),start=now+1;
+  observeReloadEligibility(store,id,raw(),start,evidence,0,false,{turnId:'clean',completedAt:start});
+  const resume=start+240_000;
+  store.setSetting('integration:'+id,{modSeenAt:resume,modContinuousSince:resume,modPreviousUntil:start+120_000});
+  holdReloadClock(store,id,resume+5000,resume+8000);
+  assert.equal(raw().eligibility?.elapsed,125_000);
+  assert.equal(raw().eligibility?.openAt,resume+8000);
+});
+
 test('租约只允许一次执行，原命令归还后仍可在期限内补报结果',()=>{
   const {store,raw,offer,report,reserve}=ledger();
   assert.equal(offer.leaseProtocol,1);
@@ -62,8 +72,8 @@ test('租约只允许一次执行，原命令归还后仍可在期限内补报�
   assert.equal(reloadBlocked(store,id,due),false);
   const verifyAt=due-1+MOD_RELOAD_SETTLE_MS;
   const status=(at:number,state:'ready'|'busy'='ready')=>reloadStatusView(store,{...peer,state},evidence,target,false,at).integrationReloadOutcome!;
-  assert.doesNotMatch(status(verifyAt-1).human_message!,/nxbridge update/);
-  assert.doesNotMatch(status(verifyAt,'busy').model_message!,/nxbridge update/);
+  assert.equal(status(verifyAt-1).human_message,undefined);
+  assert.equal(status(verifyAt,'busy').model_message,undefined);
   assert.match(status(verifyAt).model_message!,/nxbridge update/);
 });
 
@@ -74,12 +84,12 @@ test('重载领取撤下旧阻塞原因，最终核验仍可在同一边界报�
   report({kind:'blocked',blocker:'subagent',completed_at:now});
   const first=reserve();
   report({kind:'deferred',blocker:'workflow',...first});
-  assert.match(copy(),/后台工作流/);
+  assert.equal(raw().blocked?.kind,'workflow');assert.equal(copy(),undefined);
   assert.equal(raw().blocked?.turns,1);
   report({kind:'blocked',blocker:'teammate',completed_at:now+1});
   const second=reserve(now+1);
   report({kind:'deferred',...second});
-  assert.doesNotMatch(copy(),/后台工作流|队友/);
+  assert.ok(raw().blocked?.cleared);assert.equal(copy(),undefined);
   assert.equal(raw().blocked?.turns,2);
   assert.equal(unknowns(raw()),0);
   assert.throws(()=>report({kind:'invoke',...second}),stale);

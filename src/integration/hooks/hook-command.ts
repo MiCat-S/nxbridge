@@ -2,9 +2,9 @@ import {BridgeError,describeError,referenceDeny} from '../../shared/errors.js';
 import {claudeFallbackTool} from '../../hosts/claude/mcp-authority.js';
 import {isEmbeddedWake,type Host} from '../../types.js';
 import {brokerStartBlocked,CLAUDE_END_FAILURE,codexSessionAnchor,hookControlPrompt,hookTimeoutMessage} from './hook-output.js';
+import {CommandInput,needsReferenceDeny,projectCommandInput} from './hook-input.js';
 import {hookBudget,hookStartedAt} from '../../shared/time-budget.js';
 
-const needsReferenceDeny=(input:any)=>input?.hook_event_name==='PreToolUse'&&typeof input?.tool_input?.message==='string'&&input.tool_input.message.includes('nxref:');
 function hookErrorResult(rawHost:string|undefined,input:any,error:unknown,reason='hook result unconfirmed'):unknown{
   const control=input?.hook_event_name==='UserPromptSubmit'&&!input.agent_id&&!input.agent_transcript_path&&hookControlPrompt(input.prompt);
   const authorization=rawHost==='claude'&&input?.hook_event_name==='PreToolUse'&&claudeFallbackTool(input.tool_name);
@@ -19,6 +19,10 @@ function hookErrorResult(rawHost:string|undefined,input:any,error:unknown,reason
 export async function hookCommand(args:string[],execute:(host:Host,input:any,provided:(ack:()=>Promise<void>)=>void)=>Promise<unknown>):Promise<void>{
   const hostIndex=args.indexOf('--host'),rawHost=hostIndex<0?undefined:args[hostIndex+1];let input:any,writing=false,flushed=false,expired=false,guard:NodeJS.Timeout|undefined,flushGuard:NodeJS.Timeout|undefined;
   const startedAt=hookStartedAt();
+  let budget=hookBudget(rawHost,rawHost==='codex'?'SessionEnd':undefined);
+  const remaining=(limit:number)=>limit-(performance.timeOrigin-startedAt)-performance.now();
+  const reader=new CommandInput(rawHost,event=>arm(hookBudget(rawHost,event)));
+  const failure=(error:unknown,reason?:string)=>input?hookErrorResult(rawHost,input,error,reason) as object:reader.failure();
   const write=(output:string)=>{
     writing=true;
     return new Promise<boolean>(resolve=>{
@@ -33,34 +37,41 @@ export async function hookCommand(args:string[],execute:(host:Host,input:any,pro
     });
   };
 
-  const arm=(budget:ReturnType<typeof hookBudget>)=>{
-    clearTimeout(guard);if(rawHost!=='codex'&&rawHost!=='claude')return;
-    guard=setTimeout(()=>{
-      expired=true;if(flushed){process.exit(0);return;}
+  const expire=()=>{
+    expired=true;if(flushed){process.exit(0);return;}
 
-      flushGuard=setTimeout(()=>process.exit(1),150);
-      if(!writing){
-        const marker=hookTimeoutMessage(budget.hostSeconds);
-        if(input?.hook_event_name==='SessionEnd'){process.stderr.write((rawHost==='claude'?CLAUDE_END_FAILURE:marker)+'\n',()=>process.exit(1));return;}
-        const error=new BridgeError('timeout','本次 hook 已到总时间上限，结果尚未确认。');
-        process.stderr.write('nxbridge hook：'+error.message+'\n');
-        void write(JSON.stringify({...hookErrorResult(rawHost,input,error) as object,systemMessage:marker})+'\n');
-      }
-    },Math.max(0,budget.process-(performance.timeOrigin-startedAt)-performance.now()));
+    flushGuard=setTimeout(()=>process.exit(1),150);
+    if(!writing){
+      const marker=hookTimeoutMessage(budget.hostSeconds);
+      if(reader.event==='SessionEnd'){process.stderr.write((rawHost==='claude'?CLAUDE_END_FAILURE:marker)+'\n',()=>process.exit(1));return;}
+      const error=new BridgeError('timeout','本次 hook 已到总时间上限，结果尚未确认。');
+      process.stderr.write('nxbridge hook：'+error.message+'\n');
+      void write(JSON.stringify({...failure(error),systemMessage:marker})+'\n');
+    }
   };
-  arm(hookBudget(rawHost,rawHost==='codex'?'SessionEnd':undefined));
+
+  const arm=(next:typeof budget)=>{
+    if(expired||guard&&budget===next||rawHost!=='codex'&&rawHost!=='claude')return;
+    clearTimeout(guard);budget=next;
+    guard=setTimeout(expire,Math.max(0,remaining(budget.process)));
+  };
+  arm(budget);
   try{
-    process.stdin.setEncoding('utf8');let data='';for await(const chunk of process.stdin){data+=chunk;if(data.length>2*1024*1024)throw new BridgeError('input_too_large','输入超过限制。');}input=JSON.parse(data);
-    arm(hookBudget(rawHost,input.hook_event_name));
+    input=await reader.read(process.stdin);
     let acknowledge:(()=>Promise<void>)|undefined;
     if(rawHost!=='claude'&&rawHost!=='codex')throw new BridgeError('invalid_arguments','hook 宿主必须为 claude 或 codex。');
+    projectCommandInput(rawHost,input,reader.bytes);
+
+    if(expired)return;
+    if(remaining(budget.request)<=0){expire();return;}
     const host=rawHost,value=await execute(host,input,ack=>{acknowledge=ack;});
     if(writing)return;
     const result=host==='codex'?codexSessionAnchor(input,value):value;
     if(!await write(JSON.stringify(result,null,2)+'\n'))return;
     try{await acknowledge?.();}catch(error){process.stderr.write('nxbridge 通知回执：'+describeError(error)+'\n');}
   }catch(error){
-    if(rawHost==='claude'&&input?.hook_event_name==='SessionEnd'){
+    if(expired)return;
+    if(rawHost==='claude'&&reader.event==='SessionEnd'){
       process.stderr.write(CLAUDE_END_FAILURE+'\n');process.exitCode=1;
     }else{
       if(!brokerStartBlocked(error))process.stderr.write('nxbridge hook：'+describeError(error)+'\n');
@@ -69,7 +80,7 @@ export async function hookCommand(args:string[],execute:(host:Host,input:any,pro
       if(!writing&&needsReferenceDeny(input)){
         try{reason=(await import('./hook-control.js')).modelError(error).message;}catch{}
       }
-      if(!writing)await write(JSON.stringify(hookErrorResult(rawHost,input,error,reason),null,2)+'\n');
+      if(!writing)await write(JSON.stringify(failure(error,reason),null,2)+'\n');
     }
   }finally{clearTimeout(guard);if(!expired)clearTimeout(flushGuard);}
 }

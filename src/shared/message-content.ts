@@ -1,6 +1,7 @@
 import {BridgeError} from './errors.js';
 
 export type MessageContent = {kind:'text';text:string}|{kind:'attachment_ref';ref:string};
+export const REFERENCE_BYTES=256*1024;
 
 
 export function legacyMessageText(content:string|MessageContent):string{

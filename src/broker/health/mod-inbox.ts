@@ -1,4 +1,4 @@
-import {holdsInbox,reloadRecord,type SettingStore} from '../../integration/mod/mod-reload-ledger.js';
+import {holdReloadClock,holdsInbox,reloadRecord,type SettingStore} from '../../integration/mod/mod-reload-ledger.js';
 import {BridgeError} from '../../shared/errors.js';
 import type {Store} from '../../storage/store.js';
 import type {Endpoint,Peer} from '../../types.js';
@@ -23,14 +23,21 @@ export const modDeliveryHeld=(store:SettingStore,id:string)=>!!store.setting(com
 
 
 
-export function holdMarkerWrite(store:SettingStore,id:string,deadline:number,native?:Native){
-  const until=Date.now()+Math.ceil(deadline-performance.now())+200;
+export function holdMarkerWrite(store:SettingStore&Pick<Store,'bindings'>,id:string,deadline:number,native?:Native){
+  const now=Date.now(),until=now+Math.ceil(deadline-performance.now())+200;
   for(const key of [markerKey(id),nativeKey(native)])if(key&&(store.setting<number>(key)??0)<until)store.setSetting(key,until);
+  holdReloadClock(store,id,now,until);
+  if(native?.pid&&native.procStart)for(const other of store.bindings.activePeerIds('claude')){
+    if(other===id)continue;
+    const binding=store.bindings.current(other);
+    if(binding?.pid===native.pid&&binding.procStart===native.procStart)holdReloadClock(store,other,now,until);
+  }
 }
 
 
 
 class InboxWrites {
+  gateChanged?:()=>void;
   private readonly active=new Set<{id:string;native:Native;deadline:number}>();
   private readonly revisions=new Map<string,number>();
   constructor(private store:Store){}
@@ -46,10 +53,13 @@ class InboxWrites {
     const write={id,native:{pid,procStart},deadline};
     this.active.add(write);
     this.changed(id);
-    return ()=>this.active.delete(write);
+    this.gateChanged?.();
+    return ()=>{if(this.active.delete(write))this.gateChanged?.();};
   }
   held(id:string,native?:Native){
-    if(markerUntil(this.store,id,native)>Date.now())return true;
+    return markerUntil(this.store,id,native)>Date.now()||this.writing(id,native);
+  }
+  writing(id:string,native?:Native){
     for(const write of this.active){
       if(native?.pid&&native.procStart&&write.native.pid&&write.native.procStart
         ?native.pid===write.native.pid&&native.procStart===write.native.procStart:write.id===id)return true;
@@ -80,14 +90,15 @@ export function inboxWrites(store:Store){
 
 
 export function reloadInboxHeld(store:Store,notices:DeliveryHealth,peer:Peer,endpoint:Endpoint|undefined){
-  if(inboxWrites(store).held(peer.id,endpoint))return true;
+  if(inboxWrites(store).writing(peer.id,endpoint))return true;
   const group=store.cooperationFor(peer.id);
-  return !!group&&(store.hasSendingDelivery(peer.id,group)||notices.submissionOpen(group.id,peer.id)||
-    !group.paused&&store.hasReadyDelivery(peer.id,group));
+  return !!group&&(group.paused||store.hasSendingDelivery(peer.id,group)||notices.submissionOpen(group.id,peer.id)||
+    store.hasReadyDelivery(peer.id,group));
 }
 
-export function reloadWindowBusy(endpoint:Endpoint|undefined){
+export function reloadWindowBusy(endpoint:Endpoint|undefined,legacyOnly=false){
   const health=endpoint?.nativeHealth;
-  return !!(endpoint?.nativeBackground?.tasks||health&&
+
+  return !!(!legacyOnly&&(endpoint?.nativeBackground?.tasks||endpoint?.nativeBackground?.crons)||health&&
     (!['ready','failed'].includes(health.state)||health.tools.length||health.humanRequests?.length));
 }

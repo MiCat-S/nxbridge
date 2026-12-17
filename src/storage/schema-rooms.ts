@@ -26,7 +26,17 @@ export const codexWindowCandidate=`NOT json_valid(data) OR instr(data,'\\u') OR
 
 export const uncertainEndpointPeer=`CASE WHEN json_valid(data) THEN
   json_extract(data,'$.peerId') IS NOT peer_id OR instr(data,'\\u') OR data GLOB '*"peerId"*"peerId"*' ELSE 1 END`;
+
+const runtimeAddress=`CASE WHEN NOT json_valid(data) OR instr(data,'\\u00') THEN 0
+  WHEN data GLOB '*"address"*"address"*' AND json_type(json_remove(data,'$.address'),'$.address') IS NOT NULL THEN 0
+  ELSE json_extract(data,'$.address') END`;
+
+const runtimeConflicts=['mode','pid','procStart','runtimeId'].map(key=>
+  `WHEN json_extract(data,'$.${key}') NOT IN (0,'',?) AND json_type(json_remove(data,'$.${key}'),'$.${key}') IS NULL THEN 0`).join('\n');
+export const appServerCandidate=`${runtimeAddress} IN (?,0) AND CASE WHEN ${runtimeAddress}=0 THEN 1
+  ${runtimeConflicts} ELSE 1 END`;
 const routeIndexes=`
+  CREATE INDEX IF NOT EXISTS endpoint_runtime_address ON endpoints(${runtimeAddress});
   CREATE INDEX IF NOT EXISTS endpoint_daemon ON endpoints(peer_id) WHERE ${daemonCandidate};
   CREATE INDEX IF NOT EXISTS endpoint_pending_context ON endpoints(peer_id) WHERE ${pendingContextCandidate};
   CREATE INDEX IF NOT EXISTS endpoint_uncertain_peer ON endpoints(peer_id) WHERE ${uncertainEndpointPeer};

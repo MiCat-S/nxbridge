@@ -143,6 +143,7 @@ export function readMonitorSnapshot(home:string,host:Host,sessionId:string,nativ
   return store?store.readSnapshot(read):readSnapshot(home,read);
 }
 interface SnapshotStorage extends HealthStorage {
+  bindings:SessionBindings;
   pairFor(id:string):Pair|undefined;
   noticesHeld():boolean;
 }

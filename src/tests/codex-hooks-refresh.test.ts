@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -368,7 +368,7 @@ test('旧唤醒阻挡插件刷新满五分钟只被动提醒，不重新提交',
   const since=Math.max(issues[0]!.since??0,pending().at);
   assert.equal(issueTier(issue,f.x,since+299999,undefined,{}),1);
   assert.equal(issueTier(issue,f.x,since+300000,undefined,{}),3);
-  const text=roomHealthText(f.x,issue,undefined,[],3)!;
+  const text=roomHealthText(f.x,issue,undefined,[])!;
   assert.match(text,/wake turn ended.*may arrive late.*Do not resend/);assert.doesNotMatch(text,/original-turn/);
   assert.equal(hookPairIssues(issues,undefined,undefined,pending)[0]!.factKey,issue.factKey);
   assert.deepEqual(hookPairIssues(issues),[]);
@@ -516,14 +516,19 @@ test('一次短暂的只读核验失败不会清掉快照重试上限',async t=>
   f.advance(20000);await f.sweep();f.advance(40000);await f.sweep();assert.equal(attempts,2);assert.equal(f.controller.deliveryHold(f.x.id),undefined);
 });
 
-test('快照自身短暂进程不断换号并退出不会重置失败退避或再次开始快照循环',async t=>{
-  const f=harness(t);let attempts=0;Object.assign(f.hooks,{workProgress:()=>0});
+for(const interrupted of [false,true])test('快照自身短暂进程不断换号并退出不会重置失败退避，后续读取中断 '+interrupted,async t=>{
+  const f=harness(t);let attempts=0;Object.assign(f.hooks,{workProgress:(f.broker as any).codexHooks.hooks.workProgress});
   f.hooks.restart=async(_peer,_endpoint,onRequest)=>{
     const requestId=randomUUID();onRequest(requestId);f.controller.committing(requestId);attempts++;f.progress();
     throw Object.assign(new BridgeError('runtime_workload_active','短暂进程仍未退出'),{restartPhase:'before_stop',restartBlocker:{pid:2147483000+attempts,procStart:'synthetic-process'}});
   };
   f.mark();await f.sweep();for(let index=0;index<5;index++){f.advance(100);await f.sweep();}assert.equal(attempts,1);
   f.advance(5000);await f.sweep();assert.equal(attempts,2);
+  if(interrupted){
+    const ready=f.hooks.readiness;
+    f.hooks.readiness=async()=>({ready:false,blocker:{kind:'unverified',threadId:f.x.sessionId!},code:'timeout',error:'临时核验失败'});
+    f.advance(10000);await f.sweep();f.hooks.readiness=ready;
+  }
   for(const delay of [10000,20000,40000,60000]){f.advance(delay);await f.sweep();}assert.equal(attempts,2);
 });
 
@@ -828,19 +833,133 @@ test('旧版误记为阻塞的已删除助手只触发一次完整重查，核�
   assert.equal(f.calls.length,2);
 });
 
-test('活进程阻塞结论只在同一份就绪证据内复用，新进展或精确代次退出后重新核验',async t=>{
+async function runningBlocker(t:TestContext,home:string){
+  const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{windowsHide:true,stdio:'ignore'}),closed=once(child,'close');
+  const owner=await rememberOwnedChild(home,child,'host-control');assert.ok(owner);
+  const stop=async()=>{await releaseOwnedProcess(owner);await closed;};
+  t.after(stop);
+  return{identity:owner.identity,stop};
+}
+
+test('活进程阻塞结论只在同一份工作证据内复用，新进展或精确代次退出后重新核验',async t=>{
   for(const change of ['progress','exit']){
     const f=harness(t);f.mark();
-    const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{windowsHide:true,stdio:'ignore'}),closed=once(child,'close');
-    const owner=await rememberOwnedChild(f.home,child,'host-control');assert.ok(owner);
-    t.after(async()=>{await releaseOwnedProcess(owner);await closed;});
+    const owner=await runningBlocker(t,f.home);
     const succeed=f.hooks.restart;
     f.hooks.restart=async(peer,endpoint,onRequest)=>{f.calls.push({peerId:peer.id,endpoint});onRequest(randomUUID());throw Object.assign(new BridgeError('runtime_workload_active','后台 Git 还没有结束'),{restartPhase:'before_stop',restartBlocker:{pid:owner.identity.pid,procStart:owner.identity.startedAt}});};
     await f.sweep();f.advance(60000);f.reload();await f.sweep();assert.equal(f.calls.length,1);
-    if(change==='exit'){await releaseOwnedProcess(owner);await closed;}else f.progress();
+    if(change==='exit')await owner.stop();else f.progress();
     f.hooks.restart=succeed;await f.sweep();assert.equal(f.calls.length,2);
     if(change==='progress')assert.equal(await ownedProcessState(owner.identity),'alive');
   }
+});
+
+test('旧版进程等待缺少工作进度时先保留阻塞，下一次重建仍能识别真正的工作变化',async t=>{
+  const f=harness(t),owner=await processIdentity(process.pid),restart=f.hooks.restart;
+  const reads=t.mock.method(f.hooks,'readiness');let work=0;
+  Object.assign(f.hooks,{workProgress:()=>work});
+  f.hooks.restart=async(_peer,_endpoint,onRequest)=>{
+    onRequest(randomUUID());
+    throw Object.assign(new BridgeError('runtime_workload_active','进程尚未退出'),{restartPhase:'before_stop',
+      restartBlocker:{pid:owner.pid,procStart:owner.startedAt}});
+  };
+  f.mark();await f.sweep();
+  const prior=f.store.setting<{entries:[string,{workProgress?:string}][]}>('codexHookRestarts')!;
+  delete prior.entries[0]![1].workProgress;
+  f.store.setSetting('codexHookRestarts',prior);f.hooks.restart=restart;
+  f.progress();f.reload();await f.sweep();
+  f.advance(610000);f.progress();await f.sweep();
+  assert.equal(reads.mock.callCount(),1);assert.equal(f.calls.length,0);
+  work++;f.reload();await f.sweep();assert.equal(f.calls.length,1);
+});
+
+test('暂停后台丢失和恢复同一轮观察不解除进程等待，新一轮工作才重新核验',async t=>{
+  const f=harness(t),id=f.x.id,endpoint=await activeRefreshEndpoint(f),pair=f.store.pairFor(id)!;
+  f.store.rooms.adoptPair(pair.id,f.store.rooms.room(pair.id)!.revision);
+  f.store.rooms.setPaused(pair.id,true);f.store.updatePeer(id,{state:'paused',pauseReason:'interrupted'});
+  const broker=f.broker as any,production=broker.codexHooks.hooks;
+  Object.assign(f.hooks,{progress:production.progress,workProgress:production.workProgress});
+  const reads=t.mock.method(f.hooks,'readiness');
+  f.hooks.restart=async(_peer,_route,onRequest)=>{
+    onRequest(randomUUID());
+    throw Object.assign(new BridgeError('runtime_workload_active','原进程仍在运行'),{restartPhase:'before_stop',
+      restartBlocker:{pid:endpoint.pid,procStart:endpoint.procStart}});
+  };
+  const turn=(turnId:string)=>{
+    for(const method of ['turn/started','turn/completed'])f.broker.health.observe(endpoint.address,{
+      method,params:{threadId:f.x.sessionId,turn:{id:turnId,status:method==='turn/started'?'inProgress':'completed'}}});
+  };
+  turn('first');f.mark();await f.sweep();
+  f.broker.health.forget(endpoint.address);f.reload();await f.sweep();
+  assert.equal(reads.mock.callCount(),1,'重建丢失空闲轮次的内存快照');
+  turn('first');await f.sweep();assert.equal(reads.mock.callCount(),1,'恢复相同的已完成轮次');
+  const history=t.mock.method(broker.codexWake.history,'state',()=>'closed');
+  const checking=t.mock.method(broker.subagentCompletions,'refreshWait',()=>'children');
+  await f.sweep();history.mock.restore();checking.mock.restore();await f.sweep();
+  assert.equal(reads.mock.callCount(),1,'临时历史和子任务检查不能改变工作范围');
+  turn('next');await f.sweep();assert.equal(reads.mock.callCount(),2);
+  f.broker.health.forget(endpoint.address);f.reload();await f.sweep();assert.equal(reads.mock.callCount(),2);
+  f.broker.pairAnomalies.integration(f.store.peer(id),{turn:true,turnId:'last'});
+  await f.sweep();assert.equal(reads.mock.callCount(),3,'新轮次的持久开始证据也能解除等待');
+});
+
+test('根会话断连和同一副本重试不解除进程等待，副本结清后重新核验',async t=>{
+  const f=harness(t),id=f.x.id,endpoint=await activeRefreshEndpoint(f),production=(f.broker as any).codexHooks.hooks;
+  Object.assign(f.hooks,{progress:production.progress,workProgress:production.workProgress});
+  const reads=t.mock.method(f.hooks,'readiness');
+  f.hooks.restart=async(_peer,_route,onRequest)=>{
+    onRequest(randomUUID());
+    throw Object.assign(new BridgeError('runtime_workload_active','原进程仍在运行'),{restartPhase:'before_stop',
+      restartBlocker:{pid:endpoint.pid,procStart:endpoint.procStart}});
+  };
+  const copy=f.store.accept(f.store.pairFor(id)!,f.c,'仍在投递的输入','process-wait');
+  const claim=f.store.claimPair(copy.id);
+  assert.ok(claim);
+  f.mark();await f.sweep();assert.equal(reads.mock.callCount(),1);
+  f.store.updatePeer(id,{state:'offline'});f.reload();await f.sweep();
+  assert.equal(reads.mock.callCount(),1,'失去订阅不是新的工作');
+  f.store.updatePeer(id,{state:'ready'});
+  assert.ok(f.store.settlePairAttempt(copy.id,claim,'accepted'));
+  await f.sweep();assert.equal(reads.mock.callCount(),1);
+  assert.ok(f.store.claim(copy.id));
+  f.store.transition(copy.id,'runtimeQueued');await f.sweep();
+  assert.equal(reads.mock.callCount(),1,'同一副本重新提交不改变待办');
+  f.store.transition(copy.id,'contextObserved');await f.sweep();
+  assert.equal(reads.mock.callCount(),2);
+});
+
+test('启动握手只丢失子端点时保留进程等待，同代子代理的新一轮才重新核验',async t=>{
+  const f=harness(t),endpoint=await activeRefreshEndpoint(f),broker=f.broker as any,production=broker.codexHooks.hooks;
+  f.store.updatePeer(f.x.id,{state:'paused',pauseReason:'interrupted'});
+  const input=registration('codex','child',{kind:'subagent',parentId:f.x.sessionId!,state:'ready',endpoint});
+  const child=f.store.register(input);
+  Object.assign(f.hooks,{progress:production.progress,workProgress:production.workProgress});
+  const reads=t.mock.method(f.hooks,'readiness');
+  f.hooks.restart=async(_peer,_route,onRequest)=>{
+    onRequest(randomUUID());
+    throw Object.assign(new BridgeError('runtime_workload_active','原进程仍在运行'),{restartPhase:'before_stop',
+      restartBlocker:{pid:endpoint.pid,procStart:endpoint.procStart}});
+  };
+  f.mark();await f.sweep();assert.equal(reads.mock.callCount(),1);
+
+  t.mock.method(broker,'armSchedulers',()=>{});
+  f.codex.observe=async()=>{};
+  f.codex.connect=async()=>{throw new BridgeError('timeout','握手超时');};
+  await f.broker.start();await new Promise<void>(resolve=>setImmediate(resolve));
+  assert.equal(f.store.endpoint(child.id),undefined);assert.equal(f.store.peer(child.id).state,'offline');
+  assert.deepEqual(codexRuntimeRoute(f.store.endpoint(f.x.id)!),codexRuntimeRoute(endpoint));
+  const history=t.mock.method(f.store,'endpoints');
+  production.workProgress(f.store.peer(f.x.id),endpoint,{});
+  assert.ok(history.mock.calls.every(call=>call.arguments[0]),'进程等待只读取当前运行时的候选端点');
+  history.mock.restore();
+  f.reload();await f.sweep();assert.equal(reads.mock.callCount(),1,'失去子端点观察不能重启预检');
+  assert.equal(f.store.register(input).id,child.id);assert.ok(f.store.endpoint(child.id));
+  f.store.register(registration('codex','other',{kind:'subagent',parentId:f.x.sessionId!,state:'offline',
+    endpoint:{...endpoint,runtimeId:'previous-runtime'}}));
+  f.store.register(registration('codex','unrelated',{kind:'subagent',parentId:'other-root',state:'offline',endpoint}));
+  await f.sweep();assert.equal(reads.mock.callCount(),1,'同代重连、旧代端点和其他父链都不是当前会话的新工作');
+  f.broker.pairAnomalies.integration(f.store.peer(child.id),{turn:true,turnId:'new-child-turn'});
+  await f.sweep();assert.equal(reads.mock.callCount(),2);
 });
 
 for(const until of ['rollback','sealed','retry','target'] as const)test('过期的 hooks 检查不能写入失败记录或启动会话 '+until,async t=>{
@@ -1272,7 +1391,7 @@ test('信任不明时区分禁用、缓存缺失、原生超时和未知原因',
   renameSync(path.join(f.home,'plugins'),path.join(f.home,'previous-plugins'));assert.match(row().message,/nxbridge update/);
 });
 
-interface RefreshFrame {phase:string;gate:string;strikes:number;late:boolean}
+interface RefreshFrame {phase:string;gate:string;strikes:number;late:boolean;changed:boolean}
 for(const [name,frames] of modelTraces<RefreshFrame>('refreshScheduler'))test('Quint 插件自动刷新 '+name,async t=>{
   const f=harness(t),id=f.x.id;
   let epoch=0,blocked=false,fault=false,queued=false,request='',stops=0;
@@ -1284,10 +1403,23 @@ for(const [name,frames] of modelTraces<RefreshFrame>('refreshScheduler'))test('Q
   const oldProgress=f.hooks.progress;
   f.hooks.progress=peer=>{if(fault&&peer.id===id)throw Error('独立记录故障');return oldProgress(peer);};
   Object.assign(f.hooks,{epoch:()=>epoch,blocked:()=>blocked});
+  const processCase=frames.some(frame=>frame.event.endsWith('Process'));
+  const child=frames.some(frame=>frame.event==='exit')?await runningBlocker(t,f.home):undefined;
+  let nativeProgress=0,readStarted:(()=>void)|undefined;
+  if(processCase){
+
+    const pair=f.store.pairFor(id)!;
+    f.store.rooms.adoptPair(pair.id,f.store.rooms.room(pair.id)!.revision);
+    f.store.rooms.setPaused(pair.id,true);f.store.updatePeer(id,{state:'paused',pauseReason:'interrupted'});
+    const production=(f.broker as any).codexHooks.hooks;
+    Object.assign(f.codex,{hookRestartProgress:()=>nativeProgress});
+    Object.assign(f.hooks,{progress:production.progress,workProgress:production.workProgress});
+    if(frames.some(frame=>frame.event==='genericProcess'))Reflect.deleteProperty(f.hooks,'workProgress');
+  }
   f.hooks.readiness=async peer=>{
     if(peer.id!==id)return{ready:true};
     if(queued)return{ready:false,blocker:{kind:'queue',threadId:peer.sessionId!}};
-    await new Promise<void>(resolve=>read=resolve);return{ready:true};
+    await new Promise<void>(resolve=>{read=resolve;readStarted?.();});return{ready:true};
   };
   const normal=f.hooks.restart;
   f.hooks.restart=async(peer,route,onRequest)=>{
@@ -1342,17 +1474,48 @@ for(const [name,frames] of modelTraces<RefreshFrame>('refreshScheduler'))test('Q
         case'busy':f.store.updatePeer(id,{state:'busy'});break;
         case'queue':queued=true;break;
         case'unknown':f.setTrust('unknown');break;
-        case'ready':blocked=false;fault=false;queued=false;f.store.updatePeer(id,{state:'ready'});f.setTrust('trusted');await f.trust.check(f.home,f.home);break;
+        case'ready':
+          blocked=false;fault=false;queued=false;
+          if(!processCase){f.store.updatePeer(id,{state:'ready'});f.setTrust('trusted');await f.trust.check(f.home,f.home);}
+          break;
         case'tick':
           await f.controller.refresh();await flush();
           assert.equal(issue()?.refresh_wait,state.gate);
           if(queued){assert.match(issue()!.message,/还有排队的输入/);assert.doesNotMatch(issue()!.message,/nxbridge open/);}
           break;
-        case'patrol':case'edge':
-          f.advance(60_000);f.progress();
+        case'patrol':case'edge':{
+          if(!processCase){f.advance(60_000);f.progress();}
+          const started=new Promise<void>(resolve=>readStarted=resolve);
           if(event==='edge'&&issue())f.controller.nativeEdge(endpoint.address);else await f.controller.refresh();
-          await flush();
+
+          await Promise.race([started,f.settle()]);
           assert.equal(!!read,state.phase==='reading',event);break;
+        }
+        case'progressOnly':nativeProgress++;break;
+        case'work':f.store.updatePeer(id,{model:'changed-model'});break;
+        case'config':
+          f.setTrust('trusted');await f.trust.check(f.home,f.home);
+          if(finish)assert.throws(()=>f.controller.checkRequest(request),{code:'handoff_retry'});
+          break;
+        case'exit':await child!.stop();break;
+        case'liveProcess':case'unknownProcess':case'recordedProcess':case'genericProcess':{
+          const identity=child?.identity??owner;
+          const restartBlocker={pid:identity.pid,procStart:event==='unknownProcess'?'unknown-generation':identity.startedAt};
+          const error={code:'runtime_workload_active',message:'停止前发现其他工作',restartPhase:'before_stop',restartMaintenanceResumeSubmitted:true,restartBlocker};
+          if(event==='recordedProcess'){
+            if(finish){epoch++;await release(old());f.reload();}
+            f.requests.delete(request);
+            f.store.event('codex.restart.result',{requestId:request,error});
+            f.hooks.autoRefresh=()=>false;await f.sweep();f.hooks.autoRefresh=()=>true;
+          }else await release(Object.assign(new BridgeError(error.code,error.message),error));
+          const row=issue();
+          assert.equal(f.controller.deliveryHold(id),undefined);
+          assert.equal(row?.maintenance_attempts??0,state.strikes);
+          assert.equal(row?.blocker?.pid,identity.pid);
+          assert.equal(row?.retry_command,undefined);
+          assert.doesNotMatch(row!.message,/nxbridge restart/);
+          break;
+        }
         case'read':await enter();assert.ok(finish);break;
         case'commit':
           if(state.phase==='committing'){
@@ -1382,9 +1545,11 @@ for(const [name,frames] of modelTraces<RefreshFrame>('refreshScheduler'))test('Q
             assert.equal(issue()?.maintenance_attempts,state.strikes);break;
           }
           await release(Object.assign(new BridgeError('native_prepare_failed','维护核验未通过'),{restartPhase:'before_stop',restartMaintenanceResumeSubmitted:true}));
+          if(processCase)f.advance(5000);
           assert.equal(issue()?.maintenance_attempts,state.strikes);break;
         case'reboot':
           if(finish){epoch++;f.requests.add(request);await release(old());}
+          if(processCase)Object.assign(f.broker,{runtime:{generation:randomUUID()}});
           f.reload();break;
         case'intact':
           f.requests.delete(request);
@@ -1408,6 +1573,9 @@ for(const [name,frames] of modelTraces<RefreshFrame>('refreshScheduler'))test('Q
         default:assert.fail(event);
       }
       if(state.phase==='uncertain'||state.phase==='stopped'&&!finish)assert.equal(f.controller.deliveryHold(id),'restart_incomplete',event);
+    }
+    if(processCase){
+      assert.equal(f.store.peer(id).pauseReason,'interrupted');assert.equal(f.store.cooperationFor(id)?.paused,true);
     }
     assert.equal(stops,Number(frames.some(frame=>frame.state.phase==='stopped')));
   }finally{

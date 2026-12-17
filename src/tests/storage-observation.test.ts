@@ -3,7 +3,9 @@ import type {DatabaseSync} from 'node:sqlite';
 import test,{type TestContext} from 'node:test';
 import {Store} from '../storage/store.js';
 import {observedRows,statement} from '../storage/sql-statements.js';
-import {repairRoomSchema} from '../storage/schema-rooms.js';
+import {ledgerVersion,repairRoomSchema} from '../storage/schema-rooms.js';
+import {BrokerPerf} from '../broker/health/broker-perf.js';
+import {codexRuntimeEndpoint} from '../hosts/codex/codex-lineage.js';
 import {codexUserWindow} from '../types.js';
 import {registration} from './support/registration.js';
 import {DeliveryHealth} from '../broker/health/delivery.js';
@@ -96,6 +98,77 @@ test('路由巡检走部分索引和成员主键，旧账本缺索引及修复�
   check();
   repairRoomSchema(db);repairRoomSchema(db);
   check();
+});
+
+test('进程等待按地址查询，保留同代失活端点且不解码其他地址和旧进程',t=>{
+  const {store,x,db}=setup(t),runtime={...store.endpoint(x.id)!,runtimeId:'当前代次'};
+  const version=ledgerVersion(db);
+  db.exec('DROP INDEX endpoint_runtime_address');
+  store.saveEndpoint(runtime);
+  const inactive={...runtime,active:false};
+  store.saveEndpoint({...inactive,epoch:'已停用'});
+  store.saveEndpoint({...inactive,epoch:'旧版缺少代次',pid:null,procStart:null,runtimeId:undefined});
+  for(let i=0;i<4096;i++){
+    const address='unix://other-'+i;
+    store.saveEndpoint({...inactive,epoch:'其他地址-'+i,address,daemon:{address}});
+  }
+  for(let i=0;i<16;i++){
+    store.saveEndpoint({...inactive,epoch:'其他进程-'+i,pid:process.pid+1});
+    store.saveEndpoint({...inactive,epoch:'启动时间不同-'+i,procStart:'旧进程'});
+    store.saveEndpoint({...inactive,epoch:'运行时不同-'+i,runtimeId:'旧代次'});
+  }
+  const prepare=db.prepare.bind(db);
+  let sql='';
+  t.mock.method(db,'prepare',(query:string)=>{
+    if(query.startsWith('SELECT * FROM endpoints WHERE'))sql=query;
+    return prepare(query);
+  });
+  const read=(indexed:boolean)=>(indexed?store.appServerCandidates(runtime):store.endpoints()).filter(ep=>codexRuntimeEndpoint(ep,runtime));
+  const expected=read(false);
+  assert.deepEqual(read(true),expected,'旧账本尚未补建索引时结果一致');
+  const start=performance.now();
+  repairRoomSchema(db);
+  const repairMs=performance.now()-start;
+  repairRoomSchema(db);
+  assert.equal(ledgerVersion(db),version);
+  assert.deepEqual(read(false),expected,'旧版查询仍能读取原端点');
+  assert.deepEqual(read(true),expected);
+  const plan=prepare('EXPLAIN QUERY PLAN '+sql).all().map(row=>row.detail).join('\n');
+  assert.match(plan,/SEARCH endpoints USING INDEX endpoint_runtime_address/);
+  const iterations=16;
+  const measure=(indexed:boolean)=>{
+    const perf=new BrokerPerf(),started=performance.now();
+    for(let i=0;i<iterations;i++)read(indexed);
+    const ms=performance.now()-started,snapshot=perf.snapshot();
+    assert.ok('totals'in snapshot&&snapshot.totals);
+    const {store:{jsonParse,endpointsScans},readBytesByFamily}=snapshot.totals;
+    return{ms,jsonParse,endpointsScans,readBytes:Object.values(readBytesByFamily).reduce((sum,n)=>sum+n,0)};
+  };
+  const before=measure(false),after=measure(true);
+  t.diagnostic(JSON.stringify({version,repairMs,plan,iterations,before,after}));
+  assert.equal(after.jsonParse,3*iterations);
+  assert.equal(after.endpointsScans,0);
+});
+
+test('进程等待保留重复键、转义键及缺少进程身份的记录，坏行单独诊断',t=>{
+  const {store,x,db}=setup(t),runtime={...store.endpoint(x.id)!,runtimeId:'当前代次'};
+  const insert=db.prepare('INSERT INTO endpoints(peer_id,epoch,data) VALUES(?,?,?)');
+  const raw=(epoch:string)=>JSON.stringify({...runtime,epoch,active:false});
+  insert.run(x.id,'重复地址',raw('重复地址').replace('{','{"address":"其他地址",'));
+  insert.run(x.id,'转义键',raw('转义键').replace('"address"','"addr\\u0065ss"'));
+  insert.run(x.id,'重复代次',raw('重复代次').replace('{','{"mode":"embedded","pid":-1,"procStart":"旧进程","runtimeId":"旧代次",'));
+  insert.run(x.id,'坏行','{');
+  const matching=()=>store.appServerCandidates(runtime).filter(ep=>codexRuntimeEndpoint(ep,runtime));
+  const damaged=()=>store.faults.status().some(row=>row.stage==='record:endpoint:'+x.id+':坏行');
+  assert.deepEqual(matching().map(ep=>ep.epoch),[runtime.epoch,'重复地址','转义键','重复代次']);
+  assert.ok(damaged());
+  store.saveEndpoint({...runtime,epoch:'坏行',active:false});
+  assert.equal(matching().at(-1)?.epoch,'坏行');
+  assert.ok(!damaged());
+  const legacy={...runtime,pid:null,procStart:null,runtimeId:undefined};
+  store.saveEndpoint({...runtime,epoch:'不同进程',active:false,pid:process.pid+1,procStart:'其他',runtimeId:'其他'});
+  assert.deepEqual(store.appServerCandidates(legacy).filter(ep=>codexRuntimeEndpoint(ep,legacy)),
+    store.endpoints().filter(ep=>codexRuntimeEndpoint(ep,legacy)));
 });
 
 for(const legacy of [true,false])test(`${legacy?'旧':'当前'}账本保留列与记录不符、转义键和旧式真值，回滚后重新核对`,t=>{

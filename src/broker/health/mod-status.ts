@@ -1,8 +1,8 @@
 import {modStaleNotice,reloadStatusView,type ModReloadEvidence} from '../../integration/mod/mod-reload.js';
 import {MOD_REVISION} from '../../mod-revision.js';
-import {applyStatusVisibility,QUIET_MS} from '../../shared/status-visibility.js';
+import {applyStatusVisibility} from '../../shared/status-visibility.js';
 import {currentMemberEndpoint} from '../rooms/member-facts.js';
-import {compactKey,reloadInboxHeld,reloadWindowBusy} from './mod-inbox.js';
+import {compactKey,markerUntil,reloadInboxHeld,reloadWindowBusy} from './mod-inbox.js';
 import type {DeliveryHealth} from './delivery.js';
 import type {Store} from '../../storage/store.js';
 import type {Peer} from '../../types.js';
@@ -41,17 +41,20 @@ export function modIntegrationIssue(peer:Peer,code:string,row:ModStatus,includeM
 export function missingModStatus(since:number){return{state:'waiting',since,status_text:missing};}
 
 
-export function staleModStatus(store:Store,notices:DeliveryHealth,peer:Peer,evidence:ModReloadEvidence,now=Date.now()){
+export function staleModStatus(store:Store,notices:DeliveryHealth,peer:Peer,evidence:ModReloadEvidence,now=Date.now(),
+  reloadGate?:(peer:Peer,now:number,legacyOnly?:boolean)=>boolean){
   const {since,scope}=evidence;
-  const endpoint=now-since>=QUIET_MS?currentMemberEndpoint(store,peer):undefined;
-  const held=!!endpoint&&(!!store.setting(compactKey(peer.id))||reloadInboxHeld(store,notices,peer,endpoint));
-  const candidate=modStaleNotice(store,peer,since,MOD_REVISION,now,scope,held)?.tier;
-  const busy=held||reloadWindowBusy(endpoint);
-  const outcome=reloadStatusView(store,peer,evidence,MOD_REVISION,false,now,busy).integrationReloadOutcome;
-  const legacy=outcome&&'legacy'in outcome&&outcome.legacy;
-  const state=peer.owner==='user'&&(legacy||candidate===3||outcome?.user_step)?'user':'waiting';
-  const row={since,state,...(outcome?.user_step?{user_step:outcome.user_step}:{}),
+  const held=reloadGate?reloadGate(peer,now,evidence.legacyOnly):windowHeld(store,notices,peer,now,evidence.legacyOnly);
+  const outcome=reloadStatusView(store,peer,evidence,MOD_REVISION,false,now,held).integrationReloadOutcome;
+  const manual=!!outcome?.human_message;
+  const row={since,state:manual?'user':'waiting',quiet:!manual,...(outcome?.user_step?{user_step:outcome.user_step}:{}),
     status_text:{zh:outcome?.human_message??waiting.zh,en:outcome?.model_message??waiting.en}};
-  const tier=!candidate||modProblem(peer.id,'mod_stale',row,now).quiet?undefined:peer.owner==='nxbridge'?3:candidate;
+  const tier=manual?modStaleNotice(store,peer,since,MOD_REVISION,now,scope)?.tier:undefined;
   return{row,tier};
+}
+
+function windowHeld(store:Store,notices:DeliveryHealth,peer:Peer,now:number,legacyOnly?:boolean){
+  const endpoint=currentMemberEndpoint(store,peer);
+  return !endpoint||!!store.setting(compactKey(peer.id))||markerUntil(store,peer.id,endpoint)>now||
+    reloadInboxHeld(store,notices,peer,endpoint)||reloadWindowBusy(endpoint,legacyOnly);
 }

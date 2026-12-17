@@ -56,6 +56,7 @@ test('协调器启动退避时命令 hook 不刷屏，保留锚点、命令拦�
 
 test('短事件总预算覆盖未关闭 stdin、异步模块加载和悬挂写后回执',{timeout:20000},async t=>{
   const stdin=await invoke(script('async()=>({})'),{}, {openStdin:true});assert.match(stdin.result.systemMessage,/timed out after 3s/);assert.ok(stdin.wall<3000,JSON.stringify(stdin));
+  assert.equal(stdin.result.continue,undefined,'没有读到事件时不能擅自中止当前轮');
 
   const directory=temporary(t),entry=path.join(directory,'hook-entry.mjs');copyFileSync(path.join(PACKAGE_ROOT,'publish/hook-entry.mjs'),entry);
   writeFileSync(path.join(directory,'hook-control.mjs'),'await new Promise(()=>{});export async function hook(){}','utf8');

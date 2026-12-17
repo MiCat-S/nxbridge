@@ -7,8 +7,8 @@ import { classifyCodexPermission, codexMetadataEvidence } from '../hosts/codex/c
 import { codexPermission } from '../hosts/codex/adapter.js';
 import { permissionGuidance } from '../integration/mcp/permission-guidance.js';
 import { nativeDeliveryWait } from '../broker/delivery/delivery-guidance.js';
-import { pairIssues } from '../broker/pairing/pair-anomalies.js';
-import { MOD_STALE_NOTICE_MS } from '../integration/mod/mod-reload.js';
+import { DELIVERY_GRACE_MS, pairIssues } from '../broker/pairing/pair-anomalies.js';
+import { recordReloadAttempt, reloadAction, type ReloadUpdate } from '../integration/mod/mod-reload.js';
 import { MOD_REVISION } from '../mod-revision.js';
 import { VERSION } from '../version.js';
 import { processIdentity } from '../process/process.js';
@@ -136,22 +136,40 @@ test('问答控制和不带修订的监测不抹去已核验 Mod；真正版本�
   assert.equal(broker.pairAnomalies.evidence(changed).modRevision,undefined);assert.equal(store.endpoint(changed.id)!.modRevision,undefined);
 });
 
-test('Mod 异常只由本窗口处理；缺失或最近回执失败才给对端有界提示，恢复后撤销未送副本',async t=>{
+test('Mod 重载已明确不可用时原窗口被动提示，回执失败才给对端副本，恢复后撤销',async t=>{
   t.mock.timers.enable({apis:['Date'],now:2000000});
   const {store,broker,c,x}=fixture(t),pair=store.pair(c.id,x.id),input=registration('claude','c',{endpoint:{...store.endpoint(c.id)!,questionSupport:true}});
   const registered=await broker.dispatch('register',input) as typeof c;assert.equal(registered.id,c.id,'沿用夹具的原生配置目录，重复登记仍属于本窗口');
-  broker.pairAnomalies.integration(c,{mod:true,modVersion:'0.1.0',modRevision:'0'.repeat(16)});t.mock.timers.tick(120001);
   const detect=()=>broker.pairAnomalies.observe(pair,store.peer(c.id));
-  broker.pairAnomalies.integration(c,{mod:true});detect();assert.equal(broker.deliveryHealth.hasPending(pair.id,x.id),false);
-  t.mock.timers.tick(MOD_STALE_NOTICE_MS);broker.pairAnomalies.integration(c,{mod:true});detect();assert.equal(broker.deliveryHealth.hasPending(pair.id,c.id),true);
+  broker.pairAnomalies.integration(c,{mod:true,modVersion:'0.1.0',modRevision:'0'.repeat(16)});
+  const queued=store.accept(pair,x,'已经交给宿主的正文','queued'),claim=store.claimPair(queued.id);
+  assert.ok(claim);assert.ok(store.settlePairAttempt(queued.id,claim,'runtimeQueued'));
+  t.mock.timers.tick(DELIVERY_GRACE_MS);broker.pairAnomalies.integration(c,{mod:true});detect();
+  assert.ok(broker.pairAnomalies.issues(c.id).some(issue=>issue.kind==='delivery_runtimeQueued'));
+  assert.equal(broker.deliveryHealth.hasPending(pair.id,c.id),false,'只有旧版心跳时不唤醒原窗口');
+  const evidence=broker.pairAnomalies.modStale(store.peer(c.id))!.evidence;
+  const action=reloadAction(store,c.id,evidence,MOD_REVISION);assert.ok(action);
+  t.mock.timers.tick(1);
+  const completed_at=Date.now(),report=(update:ReloadUpdate)=>recordReloadAttempt(store,c.id,action.attemptId,MOD_REVISION,evidence,Date.now(),update);
+  const {leaseId}=report({kind:'reserve',completed_at,lease_protocol:1});assert.ok(leaseId);
+  report({kind:'invoke',completed_at,lease_id:leaseId});
+  report({kind:'unavailable',completed_at,lease_id:leaseId,trigger:'turn'});detect();
+  const [own]=broker.deliveryHealth.peek(pair.id,c.id);
+  assert.ok(own,'已经交给宿主的正文不占用原窗口的重载提示');assert.equal(own.tier,3);assert.equal(own.wake,false);
+  assert.equal(broker.deliveryHealth.hasPending(pair.id,x.id),false);
   const diagnostic={consecutive:1,last_error:{at:Date.now(),op:'state',code:'receipt_failed'}};
   await broker.dispatch('register',{...input,mod_operation:'state',mod_diagnostics:diagnostic});detect();
-  const fallback=broker.deliveryHealth.peek(pair.id,x.id)[0]!;assert.match(fallback.message,/do not relay this to Claude/);assert.equal(broker.deliveryHealth.hasPending(pair.id,c.id),true);
+  const fallback=broker.deliveryHealth.peek(pair.id,x.id)[0]!;assert.match(fallback.message,/do not relay this to Claude/);assert.equal(fallback.wake,false);
+  assert.equal(broker.deliveryHealth.peek(pair.id,c.id)[0]?.id,own.id,'对端兜底时沿用原窗口的同一次提醒');
   t.mock.timers.tick(1);await broker.dispatch('register',{...input,mod_operation:'state',mod_diagnostics:diagnostic});detect();
   assert.equal(broker.deliveryHealth.hasPending(pair.id,x.id),true,'同一次失败仍被上报时，不能让较新的心跳掩盖它');
   assert.equal(store.events().filter(event=>event.type==='mod.receipt.failure').length,1,'重复上报保留最新观察时间，不重复生成失败事件');
   t.mock.timers.tick(1);broker.pairAnomalies.integration(c,{mod:true});detect();assert.equal(broker.deliveryHealth.hasPending(pair.id,x.id),false,'修复回执但仍旧版时也撤销对端旧副本');
-  const own=broker.deliveryHealth.peek(pair.id,c.id)[0]!;broker.deliveryHealth.outcome(pair.id,c.id,own.id,'submitted');detect();assert.equal(broker.deliveryHealth.hasPending(pair.id,c.id),false,'已递交提醒不重新排队');
+  const monitored=await broker.dispatch('health.monitor',{actor:{host:'claude',sessionId:'c',callId:'old-mod-monitor'}}) as {notices:{id:string;message:string}[]};
+  assert.deepEqual(monitored.notices.map(notice=>notice.id),[own.id]);
+  assert.equal(monitored.notices[0]!.message,own.message);assert.doesNotMatch(own.message,/Call reload_plugins/);
+  broker.deliveryHealth.outcome(pair.id,c.id,own.id,'submitted');detect();assert.equal(broker.deliveryHealth.hasPending(pair.id,c.id),false,'已递交提醒不重新排队');
+  assert.ok(store.settlePairAttempt(queued.id,claim,'contextObserved'));
   broker.pairAnomalies.integration(c,{mod:true,modVersion:VERSION,modRevision:MOD_REVISION});detect();assert.deepEqual(broker.pairAnomalies.issues(c.id),[]);
   assert.equal(broker.deliveryHealth.get(pair.id,x.id,fallback.id)?.state,undefined);
 });

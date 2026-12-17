@@ -24,8 +24,8 @@ type Version={pkg:number;rev:number};
 type Copy={zh:string;en:string};
 type Frame={
   endpoint:Version;loaded:Version;target:Version;verified:number;composer:boolean;fast:boolean;
-  since:number;eligible:boolean;phase:string;tool:string;candidate:number;tier:number;pairIssue:boolean;
-  pairNotice:string;roomNotice:string;modReadView:Copy;statusSnapshot:Copy;pluginFallback:string;
+  since:number;eligible:boolean;phase:string;tool:string;candidate:0|3;tier:0|3;pairIssue:boolean;
+  pairNotice:''|'status_text';roomNotice:''|'status_text';modReadView:Copy;statusSnapshot:Copy;pluginFallback:string;
   refresh:string;tracked:boolean;continuous:boolean;
   row:{code:string;kind:string;since:number;visible:boolean;timed:boolean;userStep:string};
 };
@@ -144,15 +144,21 @@ function refreshNotices(broker:Broker,peer:Peer){
     })});
   return store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(id,peer.id))?.notices.filter(n=>n.state==='pending')??[];
 }
-function compareNotices(broker:Broker,peer:Peer,frame:Frame,step:string){
+function compareNotices(broker:Broker,peer:Peer,frame:Frame,visible:Copy|undefined,step:string){
   const member=broker.store.cooperationFor(peer.id);
   if(!member){assert.equal(frame.tier,0,step);return;}
   const {kind}=member,notices=refreshNotices(broker,peer).filter(n=>n.kind?.endsWith(':mod_stale'));
   assert.deepEqual(notices.map(n=>n.tier),frame.tier?[frame.tier]:[],step);
-  const hint=notices[0]?/Call reload_plugins once/.test(notices[0].message)?'reload_plugins':'status_text':'';
+  const notice=notices[0];
+  if(notice){
+    assert.equal(peer.owner,'user',step);
+    assert.equal(notice.tier,3,step);assert.notEqual(notice.wake,true,step);
+    assert.ok(visible?.en&&notice.message.includes(visible.en),step+' 提醒应沿用当前英文状态');
+    assert.doesNotMatch(notice.message,/Call reload_plugins/i,step);
+  }
+  const hint=notice?'status_text':'';
   assert.equal(kind==='pair'?hint:'',frame.pairNotice,step);
   assert.equal(kind==='room'?hint:'',frame.roomNotice,step);
-  if(peer.owner==='nxbridge'&&notices[0])assert.doesNotMatch(notices[0].message,/reload[-_]plugins/,step);
 }
 
 for(const [name,trace] of modelTraces<Frame>('modRevision'))test('Claude 插件修订回放 '+name,async t=>{
@@ -305,7 +311,7 @@ for(const [name,trace] of modelTraces<Frame>('modRevision'))test('Claude 插件�
     assert.equal(!!bg,!!state.refresh,step);
     if(bg)assert.equal(bg.state,refreshFields(state.refresh==='update'?'syncFailed':state.refresh).phase,step);
     assert.deepEqual(snapshot(),saved,step+' 只读投影不能写账本');
-    if(name!=='promoted')compareNotices(broker,p,state,step);
+    if(name!=='promoted')compareNotices(broker,p,state,visible,step);
   }
 });
 

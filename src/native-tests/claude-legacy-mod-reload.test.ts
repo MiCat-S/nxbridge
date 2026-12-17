@@ -203,6 +203,7 @@ for(const disabled of [false,true])test(`Windows 官方 Claude W2a.1 旧 Mod ${d
 
 
   assert.ok(attempted.attemptedAt);
+  assert.ok(attempted.offeredAt);
   const fixture=new DatabaseSync(path.join(home,'nxbridge.db'));
   try{
     fixture.exec('PRAGMA busy_timeout=1000');

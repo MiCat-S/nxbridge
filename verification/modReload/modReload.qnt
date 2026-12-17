@@ -10,7 +10,8 @@ module modReload {
   type Book = {
     now: int, beat: int, since: int, key: int, native: int, current: bool, broker: str, managed: bool, enabled: bool, member: int,
     continuity: int, proof: int, work: Set[str], boundary: int, clean: bool,
-    route: str, inbox: str, writers: Set[str], markerUntil: int, queued: bool, waiting: bool,
+    route: str, inbox: str, writers: Set[str], markerUntil: int, queued: bool,
+    offered: int, firstClean: int, eligible: int, paused: bool, legacyOnly: bool,
     localCompact: bool, compact: bool, probe: str, serial: int, ledger: Ticket, lease: Lease,
     localUsed: int, token: int, command: int, held: int, legacyCommand: bool, commandAt: int, checking: int, runs: int,
     receipt: Result, prior: Result, bg: Refresh
@@ -23,7 +24,8 @@ module modReload {
   pure val initial = {
     now: 0, beat: 0, since: 0, key: 1, native: 1, current: false, broker: "live", managed: false, enabled: true, member: 1,
     continuity: 1, proof: 1, work: Set(), boundary: 0, clean: false,
-    route: "", inbox: "", writers: Set(), markerUntil: -1, queued: false, waiting: false,
+    route: "", inbox: "", writers: Set(), markerUntil: -1, queued: false,
+    offered: -1, firstClean: -1, eligible: 0, paused: false, legacyOnly: false,
     localCompact: false, compact: false, probe: "", serial: 0, ledger: emptyTicket, lease: emptyLease,
     localUsed: 0, token: 0, command: 0, held: 0, legacyCommand: false, commandAt: -1, checking: 0, runs: 0,
     receipt: emptyResult, prior: emptyResult, bg: emptyRefresh
@@ -43,7 +45,7 @@ module modReload {
     "originalGone","launch","launched","verifyNew","verifyOld","mismatch","settleDetached")
   pure val events = delays.keys().union(priorReservations.keys()).union(routes).union(workloads).union(probes).union(outcomes).union(refreshEvents).union(
     writers.union(releases.keys())).union(
-    Set("waiting","oldReserve","marker","queue","dequeue","beat","newVersion","upgrade","rebind","managed","adopt","rejoin","disable","enable","idle","cleanTurn",
+    Set("waiting","offer","olderMod","repeatEnd","pause","unpause","oldReserve","marker","queue","dequeue","beat","newVersion","upgrade","rebind","managed","adopt","rejoin","disable","enable","idle","cleanTurn",
       "compact","compactGrant","compactEnd","submit","deliveryUnknown","observed","reserve","accepted","invoke","cancel",
       "checkCommand","commandEnded","sourceExited",
       "report","lateReport","crash","hostReturned","legacy","drain","seal","acquire","resume","read"))
@@ -64,14 +66,27 @@ module modReload {
   pure def noWriter(s: Book): bool =
     live(s) and s.enabled and not(writing(s)) and not(s.compact) and
       s.held == 0 and (s.lease.id == 0 or s.lease.invoked)
-  pure def reloadReady(s: Book): bool = noWriter(s) and not(s.queued) and not(s.localCompact) and s.lease.id == 0
+  pure def reloadReady(s: Book): bool = noWriter(s) and not(s.paused or s.queued or s.localCompact) and s.lease.id == 0
+  // 插件过期时长只用于说明。降级到手动入口必须经过真实的可执行结束边界。
+  pure def userWindow(s: Book): bool =
+    not(s.managed or s.current) and reloadReady(s) and s.work == Set() and s.bg.phase == "" and
+      s.ledger.blocked <= s.ledger.used
+  pure def openWindow(s: Book): bool =
+    userWindow(s) and not(s.legacyOnly or terminal.contains(phase(s)))
+  // 一次跳时可以跨过标记、预约到期和心跳失效。按同一时刻结算；未归还的命令仍然占用窗口。
+  pure def openTime(s: Book, delta: int): int = {
+    val unmarked = if (s.markerUntil > s.now) s.markerUntil else s.now
+    val start = if (s.lease.id > 0 and s.lease.at + 120000 > unmarked) s.lease.at + 120000 else unmarked
+    val end = if (s.now + delta < s.beat + 120000) s.now + delta else s.beat + 120000
+    if (s.firstClean >= 0 and start < end and openWindow(expire({ ...s, now: start }))) end - start else 0
+  }
   pure def brokerFree(s: Book): bool = noWriter(s) and s.inbox == "" and not(s.localCompact)
   pure def mayCompact(s: Book): bool = noWriter(s) and not(committed(s))
   pure def vacant(s: Book): bool = brokerFree(s) and s.lease.id == 0
   pure def deliverable(s: Book): bool = brokerFree(s) and not(committed(s))
   pure def freeLocal(s: Book): bool = s.clean and not(s.localCompact) and s.work.intersect(localBlockers) == Set()
   pure def opportunity(s: Book): bool =
-    reloadReady(s) and not(committed(s)) and stale(s) and s.bg.phase == "" and not(terminal.contains(phase(s))) and freeLocal(s) and
+    reloadReady(s) and not(s.legacyOnly or committed(s)) and stale(s) and s.bg.phase == "" and not(terminal.contains(phase(s))) and freeLocal(s) and
       s.boundary > s.ledger.used and s.boundary > s.localUsed
   pure def changed(s: Book): Book = { ...s, probe: "", proof: s.proof + 1 }
 
@@ -90,7 +105,7 @@ module modReload {
     val lease = { id: s.serial + 1, key: s.key, native: s.native, invoked: false, at: s.now, boundary: s.boundary, trigger: s.probe, oldCount: 0 }
     val t = s.ledger
     if (s.probe == "" or not(opportunity(s))) s
-    else { ...s, serial: lease.id, lease: lease, ledger: { ...t, used: s.boundary }, waiting: false, probe: "", token: 0 - lease.id }
+    else { ...s, serial: lease.id, lease: lease, ledger: { ...t, used: s.boundary }, probe: "", token: 0 - lease.id }
   }
   // unknowns 只计连续已结算的未知。第 3 份预约仍能得到确定结果，丢失则在原期限直接封顶。
   pure def resolve(s: Book, kind: str): Book = {
@@ -113,7 +128,7 @@ module modReload {
     else returned
   }
   pure def invoke(s: Book): Book =
-    if (live(s) and s.enabled and reserved(s) and s.token == s.lease.id and s.held == 0 and
+    if (live(s) and s.enabled and not(s.paused or s.legacyOnly) and reserved(s) and s.token == s.lease.id and s.held == 0 and
         s.boundary == s.lease.boundary and freeLocal(s) and stale(s) and not(writing(s)) and not(s.queued) and not(s.compact))
       { ...s, command: s.token, held: s.token, legacyCommand: false, lease: { ...s.lease, invoked: true }, commandAt: s.now, token: 0, runs: s.runs + 1 }
     else s
@@ -147,10 +162,10 @@ module modReload {
   pure def refresh(s: Book, e: str): Book = {
     val b = s.bg
     val p = b.phase
-    val authorized = owns(s) and s.enabled
+    val authorized = owns(s) and s.enabled and not(s.paused)
     val idle = authorized and vacant(s) and stale(s) and s.work == Set() and b.key == s.key
     val old = s.now - b.at >= 120000
-    if (e == "arm" and p == "" and s.managed and vacant(s) and stale(s) and needsRecovery(s))
+    if (e == "arm" and p == "" and s.managed and not(s.paused) and vacant(s) and stale(s) and needsRecovery(s))
       { ...s, probe: "", bg: { ...emptyRefresh, phase: "waiting", member: s.member, native: s.native, key: s.key, since: s.now, at: s.now } }
     // 自动同步只面向已核验的安装和原配置。临时繁忙以后重试，不把缓存写入成功当成已加载。
     else if (e == "resync" and idle and p == "waiting") { ...s, bg: { ...b, phase: "syncing" } }
@@ -184,7 +199,7 @@ module modReload {
     else if (e == "settleDetached" and committed(s) and
         (not(owns(s)) or (p == "verifying" and b.key != s.key and not(s.current)))) { ...s, bg: emptyRefresh }
     else if (e == "verifyNew" and Set("verifying","mismatch").contains(p) and authorized and (s.current or b.key == s.key))
-      { ...s, bg: emptyRefresh, current: true, beat: s.now }
+      { ...s, bg: emptyRefresh, current: true, beat: s.now, legacyOnly: false }
     else if (e == "verifyOld" and p == "verifying" and old and authorized and s.key == b.key and not(s.current)) {
       val nextBg = if (b.synced) { ...b, phase: "update" } else emptyRefresh
       { ...s, bg: nextBg, beat: s.now }
@@ -195,7 +210,10 @@ module modReload {
   // 操作完成与结果回报分开。负 token 是领取应答尚未到达，正 token 仅能执行一次。
   // crash 只说明 JS 已丢失。宿主返回、匹配命令结束或原进程退出才能解除执行中的占用。
   pure def advance(s: Book, e: str): Book = {
-    if (delays.keys().contains(e)) expire({ ...s, now: s.now + delays.get(e) })
+    if (delays.keys().contains(e)) {
+      val delta = delays.get(e)
+      expire({ ...s, now: s.now + delta, eligible: s.eligible + openTime(s,delta) })
+    }
     else if ((e == "drain" and live(s)) or e == "seal" or e == "acquire") {
       val mode = if (e == "drain") "draining" else if (e == "seal") "sealed" else "acquiring"
       changed({ ...s, broker: mode, route: "", token: 0 })
@@ -214,7 +232,13 @@ module modReload {
     else if (workloads.contains(e))
       changed({ ...s, work: s.work.union(Set(e)), clean: s.clean and e != "turn" and e != "workflow" })
     else if (e == "idle") changed({ ...s, work: Set() })
-    else if (e == "cleanTurn") changed({ ...s, work: s.work.exclude(Set("turn","workflow")), boundary: s.boundary + 1, clean: true })
+    else if (e == "cleanTurn") {
+      val t = changed({ ...s, work: s.work.exclude(Set("turn","workflow")), boundary: s.boundary + 1, clean: true })
+      if (t.offered >= 0 and t.now > t.offered and t.firstClean < 0 and openWindow(t) and stale(t))
+        { ...t, firstClean: t.now } else t
+    }
+    // 同一轮的重复上报没有新边界。完成时门禁关闭的轮次也不能以后补记。
+    else if (e == "repeatEnd") s
     else if (not(live(s))) s
     else if (priorReservations.keys().contains(e) and s.serial == 0 and opportunity(s))
       predecessor(s,priorReservations.get(e))
@@ -232,12 +256,14 @@ module modReload {
         else if (b.phase == "stopped" and e == "newVersion") { ...b, phase: "verifying", at: s.now } else b
       { ...t, current: e == "newVersion", key: s.key + 1, since: s.now, beat: s.now, route: "",
         native: if (e == "rebind") s.native + 1 else s.native,
+        legacyOnly: e == "upgrade" and s.legacyOnly,
         clean: s.clean and e != "rebind", continuity: if (e == "rebind") s.continuity + 1 else s.continuity,
-        ledger: emptyTicket, waiting: false, localUsed: 0, bg: nextBg }
+        ledger: emptyTicket, offered: -1, firstClean: -1, eligible: 0, localUsed: 0, bg: nextBg }
     }
     else if (e == "managed" or e == "adopt" or e == "rejoin") {
       val t = changed(s)
       { ...t, managed: e != "adopt", member: s.member + 1, continuity: s.continuity + 1, route: "",
+        offered: -1, firstClean: -1, eligible: 0,
         bg: if (committed(s) and s.bg.phase != "stopped") s.bg else emptyRefresh }
     }
     else if (e == "enable" or e == "disable")
@@ -252,7 +278,11 @@ module modReload {
     else if (e == "marker" and s.held == 0) changed({ ...s, markerUntil: s.now + 20000 })
     // queued 仅指尚未领取、当前可投递的 accepted，托管重启后仍可领取。已经写入的未知回执由 inbox 表示。
     else if (e == "queue" or e == "dequeue") { ...s, queued: e == "queue" }
-    else if (e == "waiting" and stale(s) and reloadReady(s) and s.ledger == emptyTicket) { ...s, waiting: true }
+    else if (e == "pause" or e == "unpause")
+      changed({ ...s, paused: e == "pause", bg: if (e == "unpause" and s.paused) recoverSync(s.bg) else s.bg })
+    else if (e == "olderMod" and not(s.current)) { ...s, legacyOnly: true }
+    else if ((e == "offer" or e == "waiting") and s.offered < 0 and not(s.legacyOnly) and stale(s) and reloadReady(s))
+      { ...s, offered: s.now }
     else if (e == "compactGrant" and s.localCompact and mayCompact(s))
       changed({ ...s, compact: true })
     else if (probes.contains(e)) probeAt(s,e)
@@ -274,7 +304,7 @@ module modReload {
     }
     else if (e == "lateReport") resultOf(s,s.prior)
     // 旧协议只登记尝试。拒绝执行必须经异常通道传递，否则旧插件仍会调用宿主。
-    else if (e == "legacy" and s.enabled and s.ledger == emptyTicket and stale(s))
+    else if (e == "legacy" and s.enabled and not(s.paused) and s.ledger == emptyTicket and stale(s))
       { ...s, ledger: { ...emptyTicket, phase: "legacy", at: s.now } }
     else if (refreshEvents.contains(e)) refresh(s,e)
     else s
@@ -295,15 +325,13 @@ module modReload {
       else if (b.phase == "mismatch") "restartFact"
       else if (pending) "claude_mod_restart"
       else if (not(fresh(s))) "mod_missing"
-      else if (not(s.managed) and s.waiting and s.now - s.since >= 300000 and
-          s.work == Set() and s.ledger.turns == 0 and reloadReady(s)) "userStep"
-      else if (not(s.managed) and terminal.contains(p) and
-          (p != "executed" or (not(s.work.contains("turn")) and s.now - s.ledger.at >= 120000))) "userStep"
+      else if (userWindow(s) and (if (terminal.contains(p)) p != "executed" or s.now - s.ledger.at >= 120000
+          else s.legacyOnly or s.firstClean >= 0 and s.eligible >= 300000)) "userStep"
       else "mod_stale"
     val since = if (code == "") -1 else if (code == "commandPending") s.commandAt
       else if (pending) b.since else if (code == "mod_missing") s.beat + 120000 else s.since
     val automatic = Set("mod_stale","mod_missing","claude_mod_restart","commandPending").contains(code)
-    val visible = code != "" and (not(automatic) or s.now - since >= 300000)
+    val visible = code != "" and code != "mod_stale" and (not(automatic) or s.now - since >= 300000)
     { code: code, since: since, visible: visible, timed: visible and automatic and not(timeout) }
   }
   type Frame = { phase: str, used: int, localUsed: int, unknowns: int, blocked: int, force: bool, retry: str,
@@ -410,11 +438,53 @@ module modReload {
     via(ready,["oldProbe",e,"oldReserve"]).runs == 0 and
     advance(advance(reservedOnce,e),"invoke").runs == 0))
   run waitingStepTest = init.expect({
-    val before = via(stable,["waiting","ms120000","ms119999","ms20000","ms20000","beat"])
+    val idle = via(stable,["waiting","ms299999","beat","ms1","waiting","repeatEnd"])
+    val before = via(idle,["cleanTurn","ms60000","beat","ms60000","beat","ms60000","beat","ms119999","beat"])
     val due = advance(before,"ms1")
-    not(row(before).visible) and row(due).code == "userStep" and row(due).since == 0 and
-      Set("managed","turn","write","marker","queue","compact").forall(e => row(advance(due,e)).code != "userStep") and
+    not(row(idle).visible) and not(row(before).visible) and row(due).code == "userStep" and row(due).since == 0 and
+      Set("managed","turn","write","marker","queue","compact","pause","disable").forall(e => row(advance(due,e)).code != "userStep") and
       via(due,["cleanTurn","oldProbe","oldReserve"]).runs == 1
+  })
+  run windowAuthorityTest = init.expect({
+    val manual = attempt(stable,"manual_required")
+    val old = advance(stable,"olderMod")
+    val eligible = via(stable,["offer","ms1","cleanTurn"])
+    val lost = via(eligible,["ms299999","beat","ms1"])
+    val pending = via(claim(eligible),["ms60000","beat"])
+    and {
+      lost.eligible == 100000, not(row(lost).visible),
+      via(eligible,["marker","ms60000"]).eligible == 40000,
+      advance(pending,"ms120000").eligible == 60000,
+      via(pending,["ms60000","ms60000"]).eligible == advance(pending,"ms120000").eligible,
+      via(pending,["invoke","ms120000"]).eligible == 0,
+      Set(manual,unavailable,old).forall(s => row(s).code == "userStep" and
+        Set("pause","turn","write","tool","disable","compact","queue").forall(e => row(advance(s,e)).code != "userStep")),
+      via(old,["cleanTurn","probeStatus","reserve","accepted","invoke"]).runs == 0,
+      not(advance(old,"rebind").legacyOnly), not(via(old,["newVersion","upgrade"]).legacyOnly),
+      advance(old,"upgrade").legacyOnly,
+      via(reservedOnce,["pause","invoke"]).runs == 0,
+      via(checked,["pause","stop"]).bg.stops == 0, via(checked,["pause","unpause","stop"]).bg.stops == 0,
+      via(checked,["pause","unpause","preflight","stop"]).bg.stops == 1,
+      via(stopping,["pause","originalGone","launch"]).bg.launches == 0,
+    }
+  })
+  run endEligibilityTest = init.expect({
+    val offered = advance(stable,"offer")
+    val eligible = via(offered,["ms1","cleanTurn"])
+    val stops = Map("pause"->"unpause","disable"->"enable","write"->"endWrite","queue"->"dequeue",
+      "turn"->"idle","tool"->"idle","compact"->"compactEnd")
+    and {
+      via(offered,["cleanTurn","ms1","repeatEnd"]).firstClean == -1,
+      via(stable,["cleanTurn","offer","ms1","repeatEnd"]).firstClean == -1,
+      via(eligible,["upgrade","ms20000","offer","ms1","repeatEnd"]).firstClean == -1,
+      row(advance(stable,"olderMod")).code == "userStep",
+      stops.keys().forall(k => {
+        val resumed = via(eligible,["ms19999",k,"ms299999",stops.get(k),"beat","repeatEnd"])
+        val missed = via(offered,["ms1",k,"cleanTurn",stops.get(k),"repeatEnd"])
+        resumed.eligible == 19999 and not(row(resumed).visible) and
+          (k == "turn" or missed.firstClean == -1)
+      })
+    }
   })
   run compactBoundaryTest = init.expect({
     val early = via(ready,["probeStatus","reserve","compact","accepted"])
@@ -631,7 +701,8 @@ module modReload {
       advance(detached,"settleDetached").bg == emptyRefresh,
     }
   })
-  run visibilityTest = init.expect(Set(initial,armed,checked,via(armed,["resync","locked"])).forall(s => {
+  run visibilityTest = init.expect(not(row(via(initial,["ms299999","beat","ms1"])).visible) and
+    Set(armed,checked,via(armed,["resync","locked"])).forall(s => {
     val before = via(s,["ms299999","beat"])
     val after = advance(before,"ms1")
     row(before).since == s.now and not(row(before).visible) and row(after).since == s.now and
@@ -685,8 +756,24 @@ module modReload {
   run waitingStepReplayTest = init.then(take("ms20000")).then(take("waiting")).then(take("ms60000"))
     .then(take("beat")).then(take("ms60000")).then(take("beat")).then(take("ms60000")).then(take("beat"))
     .then(take("ms60000")).then(take("beat")).then(take("ms20000")).then(take("ms19999")).then(take("ms1"))
-    .then(take("read")).then(take("write")).then(take("endWrite")).then(take("cleanTurn")).then(take("oldProbe")).then(take("oldReserve"))
-    .then(take("executed")).then(take("report")).then(take("newVersion"))
+    .then(take("read")).expect(not(state.row.visible)).then(take("write")).then(take("cleanTurn"))
+    .then(take("endWrite")).then(take("repeatEnd")).then(take("ms1")).then(take("cleanTurn"))
+    .then(take("ms60000")).then(take("beat")).then(take("pause")).then(take("ms60000")).then(take("beat"))
+    .then(take("unpause")).then(take("ms60000")).then(take("beat")).then(take("ms60000")).then(take("beat"))
+    .then(take("ms60000")).then(take("beat")).then(take("ms60000")).expect(state.row.code == "userStep")
+    .then(take("oldProbe")).then(take("oldReserve"))
+    .then(take("executed")).then(take("report")).expect(not(state.row.visible)).then(take("newVersion"))
+  run gapEligibilityReplayTest = init.then(take("ms20000")).then(take("waiting")).then(take("ms1"))
+    .then(take("cleanTurn")).then(take("ms299999")).then(take("beat")).then(take("ms1"))
+    .expect(not(state.row.visible)).then(take("marker")).then(take("ms60000")).then(take("beat"))
+    .then(take("ms60000")).then(take("beat")).then(take("ms60000")).then(take("beat"))
+    .then(take("ms20000")).then(take("ms19999")).expect(not(state.row.visible))
+    .then(take("ms1")).expect(state.row.code == "userStep")
+  run pausedInvocationReplayTest = init.then(take("ms20000")).then(take("cleanTurn")).then(take("probeTurn"))
+    .then(take("reserve")).then(take("accepted")).then(take("pause")).then(take("invoke")).expect(state.runs == 0)
+    .then(take("cancel")).then(take("unpause")).then(take("cleanTurn")).then(take("probeTurn"))
+    .then(take("reserve")).then(take("accepted")).then(take("invoke")).then(take("manual_required")).then(take("report"))
+    .then(take("pause")).expect(not(state.row.visible)).then(take("unpause")).expect(state.row.code == "userStep")
   run compactReplayTest = init.then(take("ms20000")).then(take("cleanTurn")).then(take("notice"))
     .then(take("compact")).then(take("submit")).then(take("probeStatus")).then(take("reserve"))
     .then(take("compactEnd")).then(take("submit")).then(take("observed")).then(take("probeTurn"))
@@ -755,7 +842,8 @@ module modReload {
     .expect({
       val before = via(book,["ms120000","ms119999","ms20000","ms20000","beat"])
       val after = advance(before,"ms1")
-      not(row(before).visible) and row(after).visible and row(after).timed and row(after).since == 0
+      not(row(before).visible) and not(row(after).visible) and row(after).since == 0 and
+        row(advance(after,"arm")).code == "claude_mod_restart"
     })
     .then(take("cleanTurn")).then(take("probeStatus")).then(take("reserve")).then(take("ms119999"))
     .then(take("beat")).then(take("arm")).then(take("ms1")).then(take("arm")).then(take("resync"))

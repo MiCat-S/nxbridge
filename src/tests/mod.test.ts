@@ -18,7 +18,7 @@ import {processIdentity} from '../process/process.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {hook} from '../integration/hooks/hook-control.js';
 import {formatGlobalStatus,formatStatus} from '../integration/mcp/presentation.js';
-import {reloadAction, reloadStatusView, MOD_RELOAD_STABLE_MS} from '../integration/mod/mod-reload.js';
+import {reloadAction, reloadStatusView, MOD_RELOAD_SETTLE_MS, MOD_RELOAD_STABLE_MS} from '../integration/mod/mod-reload.js';
 import {MOD_REVISION} from '../mod-revision.js';
 import {QUIET_MS} from '../shared/status-visibility.js';
 import {temporaryAlias} from './support/temporary.js';
@@ -1316,7 +1316,8 @@ test('Mod 与后台按宿主实际结果处理自动重载：'+scenario,async t=
       f.broker.pairAnomalies.integration(peer,{mod:true,modRevision:'f'.repeat(16)});
     }
     await h.tick();
-    assert.match(h.statuses.at(-1)!,/尚未确认新版插件是否已加载/);
+    assert.equal(reloadStatusView(f.store,peer,evidence(),MOD_REVISION,false).integrationReloadOutcome?.kind,'unknown');
+    assert.doesNotMatch(h.statuses.at(-1)??'',/新版插件|reload-plugins/);
     await finish('第二次空闲');await finish('第三次空闲');await finish('第四次空闲');await h.tick();
     assert.equal(h.commandRuns.length,3,'未知结果只消耗不同的原生空闲边界');
     assert.equal(reloads().filter(kind=>kind==='unknown').length,3);
@@ -1328,7 +1329,12 @@ test('Mod 与后台按宿主实际结果处理自动重载：'+scenario,async t=
   await finish('下一次空闲');
   assert.deepEqual(h.commandRuns,[{command:'reload-plugins'},scenario==='缓存提示'?{command:'reload-plugins',args:'--force'}:{command:'reload-plugins'}]);
   assert.equal(reloads().at(-1),'executed');
+  const executedAt=Date.now();
   await finish('又一轮空闲');assert.equal(h.commandRuns.length,2);
+  t.mock.timers.tick(executedAt+MOD_RELOAD_SETTLE_MS-Date.now()-1);
+  f.broker.pairAnomalies.integration(peer,{mod:true,modRevision:'f'.repeat(16)});
+  await h.tick();assert.doesNotMatch(h.statuses.at(-1)??'',/插件已重载|nxbridge update/);
+  t.mock.timers.tick(1);
   await h.tick();assert.match(h.statuses.at(-1)!,/插件已重载，但本窗口仍在用旧版；/);
   f.broker.pairAnomalies.integration(peer,{mod:true,modRevision:MOD_REVISION});
   await h.tick();assert.doesNotMatch(h.statuses.at(-1)??'',/插件重载/);

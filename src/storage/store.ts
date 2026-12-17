@@ -27,7 +27,7 @@ import type { PartnerQuestion } from '../integration/mcp/questions.js';
 import { runtimeProfile } from '../broker/profiles/runtime-profile.js';
 import {emptyDeliveryCounts,type DeliveryCounts} from '../broker/health/contracts.js';
 import { initializeSchema, RECONCILABLE_MESSAGE_STATES } from './schema.js';
-import {activePairRow,activePairRows,codexWindowCandidate,daemonCandidate,endpointMayBeActive,initializeRoomSchema,ledgerVersion,pairRoomDispatchSource,pairRoomMessageColumns,patrolCandidate,patrolState,pendingContextCandidate,repairRoomSchema,uncertainEndpointPeer} from './schema-rooms.js';
+import {activePairRow,activePairRows,appServerCandidate,codexWindowCandidate,daemonCandidate,endpointMayBeActive,initializeRoomSchema,ledgerVersion,pairRoomDispatchSource,pairRoomMessageColumns,patrolCandidate,patrolState,pendingContextCandidate,repairRoomSchema,uncertainEndpointPeer} from './schema-rooms.js';
 import {ROOM_SCHEMA_VERSION} from '../shared/room-schema-version.js';
 import {canTransitionDelivery,RoomLedger,type OutstandingDeliveryFact} from './rooms.js';
 import {pastDeliveryJoin,visibleDelivery} from './room-past-delivery.js';
@@ -100,6 +100,7 @@ export class Store {
   onRoomAccepted?:RoomLedger['onAccepted'];
   onRoomDelivery?:RoomLedger['onDelivery'];
   onDeliveryChange?:(peerId:string)=>void;
+  onModWindowChange?:(peerId:string)=>void;
   windowAcquisitionError?:(peerId:string)=>BridgeError|undefined;
   acquireWindow?:(peerId:string,operation:'join'|'switch')=>boolean;
   windowIdentityChanged?:(peerId:string)=>void;
@@ -471,6 +472,9 @@ export class Store {
     return this.roomBatches<T>(membershipId,'codex',unsettledOnly).map(entry=>entry.batch);
   }
   private deliveryGateChanged(key:string):void{
+
+    if(this.onModWindowChange&&(key.startsWith('turnHealthDelivery:')||key.startsWith('modReloadRestart:')))
+      this.onModWindowChange(key.slice(key.lastIndexOf(':')+1));
 
     if(!this.onDeliveryChange)return;
     const id=/^(?:codexIdentity|codexIdentityConsent|managedSessionConflict|managedRuntimeConflict|hosting|takeover|takeoverAsserted|takeoverPermission|providerPause):(.+)$/.exec(key)?.[1];
@@ -858,6 +862,7 @@ export class Store {
   saveEndpoint(endpoint: Endpoint): void {
     statement(this.db,'INSERT INTO endpoints(peer_id,epoch,data) VALUES(?,?,?) ON CONFLICT(peer_id,epoch) DO UPDATE SET data=excluded.data').run(endpoint.peerId,endpoint.epoch,JSON.stringify(endpoint));
     if(endpoint.mode==='app-server'||endpoint.mode==='embedded')this.deliveryChanged(endpoint.peerId);
+    else if(endpoint.mode==='claude-inbox')this.onModWindowChange?.(endpoint.peerId);
   }
   observeRuntimeModel(peer:Peer,model:string|null|undefined,observedAt?:number):boolean{
     if(model===undefined||!peer.sessionId)return false;
@@ -879,6 +884,12 @@ export class Store {
       statement(this.db,'SELECT * FROM endpoints WHERE peer_id=?').all(peerId):statement(this.db,'SELECT * FROM endpoints').all());
   }
   endpoints(peerId?: string): Endpoint[] {return this.readEndpoints(this.endpointRows(peerId));}
+
+  appServerCandidates(runtime:Endpoint):Endpoint[]{
+    const rows=statement(this.db,`SELECT * FROM endpoints WHERE ${appServerCandidate} ORDER BY +rowid`)
+      .all(runtime.address,'app-server',runtime.pid||null,runtime.procStart||null,runtime.runtimeId||null);
+    return this.readEndpoints(rows);
+  }
 
   codexPatrolRoutes(kind:'daemon'|'window'){
 

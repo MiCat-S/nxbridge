@@ -19,6 +19,7 @@ export interface ModObservation {
   currentModVersion?:string;
   modConfirmed?:true;
   modContinuousSince?:number;
+  modPreviousUntil?:number;
   modStale?:{targetVersion:string;targetRevision:string;since:number;scope?:string};
 }
 
@@ -91,7 +92,11 @@ export function observeMod(value:ModObservation,input:Fields,version:string,now:
     value.modConfirmed=true;
     if(accepted.revision===MOD_REVISION){value.currentModAt=now;value.currentModVersion=version;}
   }
-  if(value.modSeenAt===undefined||now-value.modSeenAt>=MOD_HEARTBEAT_MS)value.modContinuousSince=now;
+  if(value.modSeenAt===undefined||now-value.modSeenAt>=MOD_HEARTBEAT_MS){
+
+    if(value.modSeenAt!==undefined)value.modPreviousUntil=value.modSeenAt+MOD_HEARTBEAT_MS;
+    value.modContinuousSince=now;
+  }
   value.modSeenAt=now;
   return accepted;
 }
@@ -161,6 +166,9 @@ export function registerMod(store:Store,peer:Peer,endpoint:Endpoint,previous:End
 }
 
 export function changeModOwner(store:Store,id:string){
+
+  const attempt='modReload:'+id,old=store.setting<{offeredAt?:number;eligibility?:unknown}>(attempt);
+  if(old?.offeredAt!==undefined||old?.eligibility)store.setSetting(attempt,{...old,offeredAt:undefined,eligibility:undefined});
 
   const key='modReloadRestart:'+id,record=store.setting<{committed?:true;detached?:true}>(key);
   if(record&&!record.detached)store.setSetting(key,record.committed?{...record,detached:true}:null);

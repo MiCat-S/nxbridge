@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {BridgeError} from '../../shared/errors.js';
+import {MOD_HEARTBEAT_MS,type ModObservation} from '../../storage/mod-observation.js';
 import type {Endpoint} from '../../types.js';
 
 export const MOD_RELOAD_STABLE_MS=20_000;
@@ -18,7 +19,9 @@ type ReloadResult={kind:ReloadResultKind;completed_at:number;lease_id?:string;te
 export type ReloadUpdate={kind:'waiting'}|{kind:'blocked';completed_at:number;blocker:ReloadBlocker}
   |{kind:'reserve';completed_at:number;lease_protocol?:1}
   |{kind:'invoke';completed_at:number;lease_id:string}|{kind:'returned';completed_at:number;lease_id:string}|ReloadResult;
-export interface ModReloadEvidence {scope:string;since:number;continuousSince?:number}
+export interface ModReloadEvidence {
+  scope:string;since:number;continuousSince?:number;seenAt?:number;previousUntil?:number;legacyOnly?:boolean;
+}
 export interface ReloadAction {
   kind:'reload_plugins';targetRevision:string;attemptId:string;outcomes:true;leaseProtocol?:1;
   completedAfter?:number;force?:true;retryTrigger?:ReloadTrigger;
@@ -32,9 +35,12 @@ interface ReloadPhase {
   retryTrigger?:ReloadTrigger;policy?:true;leaseId?:string;leaseProtocol?:1;source?:ReloadSource;invoked?:true;
 }
 interface ReloadBlock {kind:ReloadBlocker;completedAt:number;turns:number;cleared?:true}
+interface ReloadEligibility {
+  turnId?:string;firstCleanAt?:number;elapsed:number;openAt?:number;
+}
 export interface ModReloadRecord {
-  targetRevision:string;attemptId:string;offeredAt:number;scope?:string;attemptedAt?:number;
-  progress?:{kind:'waiting'}|ReloadPhase;blocked?:ReloadBlock;command?:ReloadCommand;
+  targetRevision:string;attemptId:string;offeredAt?:number;scope?:string;attemptedAt?:number;
+  progress?:{kind:'waiting'}|ReloadPhase;blocked?:ReloadBlock;command?:ReloadCommand;eligibility?:ReloadEligibility;
 }
 export interface SettingStore {setting<T>(key:string):T|undefined;setSetting(key:string,value:unknown):void}
 const key=(peerId:string)=>'modReload:'+peerId;
@@ -46,6 +52,62 @@ export const occupied=(record?:ModReloadRecord)=>!!record?.command||record?.prog
 
 export const holdsInbox=(record?:ModReloadRecord)=>!!record?.command||record?.progress?.kind==='reserved'&&
   (!record.progress.invoked||!record.progress.source);
+
+export function tracksReload(record:ModReloadRecord){
+  return record.offeredAt!==undefined&&record.attemptedAt===undefined&&!terminal(record.progress);
+}
+
+export function eligibleElapsed(clock:ReloadEligibility,now:number,evidence:Pick<ModReloadEvidence,'seenAt'|'continuousSince'|'previousUntil'>){
+  if(clock.firstCleanAt===undefined||clock.openAt===undefined)return clock.elapsed;
+  const end=Math.min(now,(evidence.seenAt??now)+MOD_HEARTBEAT_MS);
+
+  const from=evidence.continuousSince;
+  if(from!==undefined&&clock.openAt<from&&evidence.previousUntil!==undefined)
+    return clock.elapsed+Math.max(0,Math.min(end,evidence.previousUntil)-clock.openAt)+Math.max(0,end-from);
+  return clock.elapsed+Math.max(0,end-clock.openAt);
+}
+
+export interface CleanTurn {turnId:string;completedAt:number}
+
+export function observeReloadEligibility(store:SettingStore,id:string,raw:ModReloadRecord,now:number,
+  evidence:ModReloadEvidence,availableAt:number|undefined,busy:boolean,completion?:CleanTurn){
+
+  const record=project(raw,now);
+  if(!tracksReload(record))return false;
+  const prior=record.eligibility,phase=record.progress;
+  if(record.command||record.blocked&&!record.blocked.cleared||now>=(evidence.seenAt??now)+MOD_HEARTBEAT_MS)
+    availableAt=undefined;
+  else if(availableAt!==undefined&&phase?.kind==='reserved')availableAt=(phase.unknowns??0)+1>=MOD_RELOAD_UNKNOWN_LIMIT?
+    undefined:Math.max(availableAt,phase.at+MOD_RELOAD_SETTLE_MS);
+
+  const previous=prior?prior.openAt:record.offeredAt;
+  let openAt=availableAt===undefined?undefined:Math.max(availableAt,evidence.continuousSince??0,
+    previous===undefined||previous>now?now:previous);
+  let firstCleanAt=prior?.firstCleanAt,turnId=prior?.turnId;
+  if(firstCleanAt===undefined&&completion&&completion.turnId!==turnId){
+    turnId=completion.turnId;
+    if(!busy&&openAt!==undefined&&completion.completedAt>record.offeredAt!&&
+      completion.completedAt>=openAt&&completion.completedAt<=now)firstCleanAt=openAt=now;
+  }
+
+  if(firstCleanAt!==undefined&&busy)openAt=undefined;
+  if(openAt===previous&&turnId===prior?.turnId&&firstCleanAt===prior?.firstCleanAt)return true;
+  const elapsed=prior?eligibleElapsed(prior,Math.min(now,openAt??now),evidence):0;
+  store.setSetting(key(id),{...raw,eligibility:{turnId,firstCleanAt,elapsed,openAt}});
+  return true;
+}
+
+
+export function holdReloadClock(store:SettingStore,id:string,now:number,until:number){
+  const record=store.setting<ModReloadRecord>(key(id));
+  if(!record||!tracksReload(record))return;
+  const prior=record.eligibility,openAt=prior?prior.openAt:record.offeredAt;
+  if(openAt===undefined||openAt>=until)return;
+  const observation=store.setting<ModObservation>('integration:'+id);
+  const elapsed=prior?eligibleElapsed(prior,now,{seenAt:observation?.modSeenAt,
+    continuousSince:observation?.modContinuousSince,previousUntil:observation?.modPreviousUntil}):0;
+  store.setSetting(key(id),{...record,eligibility:{...prior,elapsed,openAt:until}});
+}
 
 
 function reloadBlock(previous:ReloadBlock|undefined,kind:ReloadBlocker,completedAt:number):ReloadBlock{
@@ -143,7 +205,7 @@ export function modReloadNeedsRecovery(store:SettingStore,id:string,evidence:Mod
 
 
 export function reloadAction(store:SettingStore,peerId:string,evidence:ModReloadEvidence|undefined,targetRevision:string,now=Date.now()):ReloadAction|undefined{
-  if(!evidence||now-evidence.since<MOD_RELOAD_STABLE_MS)return;
+  if(!evidence||evidence.legacyOnly||now-evidence.since<MOD_RELOAD_STABLE_MS)return;
   let record=reloadRecord(store,peerId,now);
   if(occupied(record))return;
   if(!record?.attemptId||record.targetRevision!==targetRevision||record.scope!==evidence.scope){
@@ -152,6 +214,10 @@ export function reloadAction(store:SettingStore,peerId:string,evidence:ModReload
   }
   const progress=record.progress;
   if(record.attemptedAt!==undefined||terminal(progress))return;
+  if(record.offeredAt===undefined){
+    record={...record,attemptId:randomUUID(),offeredAt:now};
+    store.setSetting(key(peerId),record);
+  }
   return{kind:'reload_plugins',targetRevision,attemptId:record.attemptId,outcomes:true,leaseProtocol:1,
     ...(progress&&progress.kind!=='waiting'?{completedAfter:progress.completedAt,...(progress.force?{force:true}:{}),
       ...(progress.retryTrigger?{retryTrigger:progress.retryTrigger}:{})}:{})};
@@ -177,7 +243,7 @@ export function recordReloadAttempt(store:SettingStore,peerId:string,attemptId:s
   const current=evidence&&record.scope===evidence.scope;
   const previous=record.progress,phase=previous&&previous.kind!=='waiting'?previous:undefined;
   if(!update||update.kind==='waiting'||update.kind==='blocked'||update.kind==='reserve'){
-    if(!current||occupied(record)||terminal(previous))throw stale();
+    if(!current||record.offeredAt===undefined||evidence.legacyOnly||occupied(record)||terminal(previous))throw stale();
     if(!update){
       if(previous)throw stale();
       save({...record,attemptedAt:now});
@@ -206,7 +272,7 @@ export function recordReloadAttempt(store:SettingStore,peerId:string,attemptId:s
   const authorized=phase.source?source&&sameSource(phase.source,source):current;
   if(!authorized)throw stale();
   if(update.kind==='invoke'){
-    if(!current||phase.kind!=='reserved'||phase.invoked||record.command)throw stale();
+    if(!current||record.offeredAt===undefined||evidence.legacyOnly||phase.kind!=='reserved'||phase.invoked||record.command)throw stale();
     save({...record,progress:{...phase,invoked:true},command:commandFor(record,phase,now)});
   }else if(update.kind==='returned'){
     if(!phase.invoked)throw stale();

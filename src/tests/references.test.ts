@@ -8,6 +8,7 @@ import { codexAgentPath } from '../hosts/codex/adapter.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { hook } from '../integration/hooks/hook-control.js';
+import {projectCommandInput} from '../integration/hooks/hook-input.js';
 
 const cx={host:'codex' as const,sessionId:'x',callId:'ref'},cc={host:'claude' as const,sessionId:'c',callId:'ref'};
 const code=(expected:string)=>(error:unknown)=>error instanceof BridgeError&&error.code===expected;
@@ -73,6 +74,36 @@ for(const subagentSend of ['allow-verified','deny'] as const)test('Codex hook �
   assert.equal(result.hookSpecificOutput.permissionDecision,'allow');assert.deepEqual(result.hookSpecificOutput.updatedInput,{...tool,message:'任务 '+wrap('agent:child','子代理最终答案')});
   for(const name of ['collaborationspawn_agent','collaboration.spawn_agent'])assert.deepEqual((await broker.dispatch('hook',{...hook,tool_name:name}) as any).hookSpecificOutput.updatedInput,result.hookSpecificOutput.updatedInput);
   for(const changed of [{session_id:'unknown'},{context_key:'foreign'},{tool_input:{message:'nxref:msg:missing'}}])assert.equal((await broker.dispatch('hook',{...hook,...changed}) as any).hookSpecificOutput.permissionDecision,'deny');
+});
+
+test('子代理答案恰好 256 KiB 可完整保留，超限仍登记完成，编号和已核验路径不沿用旧答案',async t=>{
+  const {store,broker,c,x}=fixture(t);store.pair(c.id,x.id);
+  const home=temporary(t),transcript_path=path.join(home,'rollout-time-x.jsonl'),agent_transcript_path=path.join(home,'child.jsonl');
+  const context_key=process.pid+':test:'+transcript_path,agent_id='child',agent_path='/root/child';
+  writeFileSync(transcript_path,JSON.stringify({type:'session_meta',payload:{id:'x',session_id:'x'}})+'\n','utf8');
+  writeFileSync(agent_transcript_path,JSON.stringify({type:'session_meta',payload:{id:agent_id,session_id:'x',agent_path}})+'\n','utf8');
+  await broker.dispatch('hook',{session_id:'x',hook_event_name:'SessionStart',context_key});
+  const stop={session_id:'x',hook_event_name:'SubagentStop',agent_id,transcript_path,agent_transcript_path,agent_path:'/unverified'};
+  const submit=(input:typeof stop)=>{
+    projectCommandInput('codex',input,Buffer.byteLength(JSON.stringify(input)));
+    assert.equal(input.agent_path,undefined);
+    return hook('codex',input,()=>{},{home,configHome:home,runtime:{pid:process.pid,procStart:'test',appServer:true} as any,
+      call:((method:string,params:unknown)=>broker.dispatch(method,params)) as any});
+  };
+  const answer='中'.repeat(87381)+'!';
+  assert.equal(Buffer.byteLength(answer),256*1024);
+  const first={...stop,turn_id:'one',last_assistant_message:answer,extension:'x'.repeat(2*1024*1024)};
+  await submit(first);
+  assert.equal(Object.hasOwn(first,'extension'),false);
+  await broker.dispatch('hook',{...stop,context_key:'foreign',turn_id:'foreign',last_assistant_message:answer+'!'});
+  for(const id of [agent_id,agent_path])assert.equal(store.setting('ref:agent:'+x.id+':'+id),answer);
+  for(const [turn_id,project] of [['two',true],['three',false]] as const){
+    const next={...stop,turn_id,last_assistant_message:answer+'!'};
+    if(project)await submit(next);else await broker.dispatch('hook',{...next,context_key,agent_path});
+    assert.equal(Object.hasOwn(next,'last_assistant_message'),!project);
+    for(const id of [agent_id,agent_path])assert.throws(()=>broker.references.expand(x,'nxref:agent:'+id),code('ref_missing'));
+  }
+  assert.deepEqual(store.events().filter(row=>row.type==='subagent.completed').map(row=>(row.data as any).childTurnId),['one','two','three']);
 });
 
 test('V2 路径从原生元数据读取，同时核验根和子线程，允许宿主独立 home',t=>{

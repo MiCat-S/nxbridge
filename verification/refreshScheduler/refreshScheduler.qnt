@@ -4,14 +4,20 @@
 // 故障与过期回调留在所属后台，不能占住其他成员。重建时失去提交结果，只凭原进程及原请求证明解除。
 // stopped 表示原生停止已提交但尚未完整恢复；只有确认恢复或换会话才可放行。
 module refreshScheduler {
-  type Session = { phase:str, gate:str, strikes:int, late:bool }
-  pure val initial = {phase:"pending",gate:"ready",strikes:0,late:false}
+  // changed 表示当前工作或信任配置与原请求取得的证据不同。交接和重建不能把旧请求重新绑定到新范围。
+  type Session = { phase:str, gate:str, strikes:int, late:bool, changed:bool }
+  pure val initial = {phase:"pending",gate:"ready",strikes:0,late:false,changed:false}
   pure val legacy = initial.with("phase","legacy").with("strikes",3)
   pure val gates = Set("ready","busy","paused","human","queue","delivery","trust","unknown","window","handoff","fault")
   pure val attempts = Set("edge","patrol")
+  // 同一后台、会话和安装版本内，停止前发现进程时，按工作和信任配置记住 PID 与启动代次。
+  // 原代仍在与无法证明退出等价。recordedProcess 是结果已落盘而回调丢失，genericProcess 是只提供通用进度的接入方。
+  pure val processResults = Set("liveProcess","unknownProcess","recordedProcess","genericProcess")
+  pure def waiting(s:Session):bool = s.phase=="process" or s.phase=="genericProcess"
   // legacy 只表示没有在途停止的旧预算。已占用的旧重启仍按原请求核对，不得按版本变化重置。
   pure val legacyHeld = initial.with("phase","uncertain").with("strikes",2)
-  pure val events = gates.union(attempts).union(Set("tick","mark","build","legacyUpgrade","clean","read","commit","stop","reject","fail",
+  pure val events = gates.union(attempts).union(processResults).union(Set("exit","work","config","progressOnly",
+    "tick","mark","build","legacyUpgrade","clean","read","commit","stop","reject","fail",
     "verified","session","reboot","lost","oldCallback","otherPeer","unsubmitted","intact"))
   pure def pinned(s:Session):bool = s.phase=="stopped" or s.phase=="uncertain"
   pure def eligible(s:Session):bool = s.gate=="ready" and s.strikes<3
@@ -21,18 +27,24 @@ module refreshScheduler {
     else if (pinned(s)) "held"
     else if (s.strikes==3) "limit"
     else if (s.gate=="trust") "trust"
+    else if (waiting(s)) "blocked"
     else if (not(s.late)) "none"
     else if (s.gate=="ready") "checking" else s.gate
   pure def advance(s:Session,e:str):Session = {
-    val queued = s.with("phase","pending")
+    val queued = s.with("phase","pending").with("changed",false)
     if (e=="session" or e=="verified") initial.with("phase","done")
     else if (s.phase=="legacy") { if (e=="legacyUpgrade") initial else s }
+    else if ((e=="work" or e=="config") and Set("checking","committing","uncertain").contains(s.phase)) s.with("changed",true)
+    else if (processResults.contains(e) and (s.phase=="checking" or s.phase=="committing" or
+      s.phase=="uncertain" and e=="recordedProcess")) {
+      if (s.changed) queued else s.with("phase",if (e=="genericProcess") "genericProcess" else "process")
+    }
     else if (s.phase=="uncertain" and e=="intact" or s.phase=="committing" and e=="reject") queued
     else if ((s.phase=="committing" or s.phase=="uncertain") and e=="unsubmitted") queued.with("strikes",s.strikes+1)
     else if (held(s)) {
       if (gates.contains(e) and s.gate!=e and s.phase!="stopped") s.with("phase","uncertain").with("gate",e)
       else if (s.phase=="committing" and Set("reboot","lost","clean","mark","build").contains(e)) s.with("phase","uncertain")
-      else if (s.phase=="committing" and e=="stop") s.with("phase","stopped")
+      else if (s.phase=="committing" and e=="stop") s.with("phase","stopped").with("changed",false)
       else s
     }
     else if (e=="mark" or e=="build") {
@@ -40,10 +52,12 @@ module refreshScheduler {
     }
     else if (s.phase=="done" or e=="clean") initial.with("phase","done")
     else if (e=="tick") s.with("late",true)
+    // 只有精确代次退出或工作范围改变才重新排队。即使解除等待，也必须重新读取、预检和提交。
+    else if (waiting(s) and (e=="exit" or e=="work" or e=="config" or e=="progressOnly" and s.phase=="genericProcess")) queued
     else if (gates.contains(e)) {
-      if (s.gate==e) s else queued.with("gate",e)
+      if (s.gate==e) s else if (waiting(s)) s.with("gate",e) else queued.with("gate",e)
     }
-    else if (e=="reboot" or e=="reject") queued
+    else if ((e=="reboot" or e=="reject") and not(waiting(s))) queued
     else if (e=="fail" and s.phase=="checking") queued.with("strikes",s.strikes+1)
     else if (attempts.contains(e) and s.phase=="pending" and eligible(s)) s.with("phase","reading")
     else if (e=="read" and s.phase=="reading") s.with("phase","checking")
@@ -66,10 +80,18 @@ module refreshScheduler {
     val t = advance(s,e)
     all {
       (not(pinned(s)) and t.phase=="stopped") implies (e=="stop" and s.phase=="committing" and s.gate=="ready" and s.strikes<3),
-      (pinned(s) and e!="verified" and e!="session" and not((e=="intact" or e=="unsubmitted") and s.phase=="uncertain")) implies (held(t) and pinned(t)),
+      (pinned(s) and e!="verified" and e!="session" and not(Set("intact","unsubmitted","recordedProcess").contains(e) and s.phase=="uncertain")) implies (held(t) and pinned(t)),
       Set("reading","checking","committing").contains(t.phase) implies eligible(t),
       (e=="legacyUpgrade") implies (if (s.phase=="legacy") t==initial else t==s),
-      (s.phase=="committing" and not(Set("session","verified","unsubmitted","reject").contains(e))) implies held(t),
+      (s.phase=="committing" and not(Set("session","verified","unsubmitted","reject").union(processResults).contains(e))) implies held(t),
+      (Set("checking","committing","uncertain").contains(s.phase) and (e=="work" or e=="config")) implies t==s.with("changed",true),
+      ((s.phase=="committing" or s.phase=="uncertain") and e=="reboot") implies t.changed==s.changed,
+      (processResults.contains(e) and (s.phase=="checking" or s.phase=="committing" or s.phase=="uncertain" and e=="recordedProcess"))
+        implies (not(held(t)) and t.strikes==s.strikes and (if (s.changed) t.phase=="pending" else waiting(t))),
+      (waiting(s) and (attempts.contains(e) or e=="reboot" or e=="progressOnly" and s.phase=="process")) implies t==s,
+      (waiting(s) and gates.contains(e)) implies t==s.with("gate",e),
+      (waiting(s) and (Set("work","config","exit").contains(e) or e=="progressOnly" and s.phase=="genericProcess"))
+        implies (t.phase=="pending" and t.strikes==s.strikes and (eligible(t) implies advance(t,"patrol").phase=="reading")),
       (e=="oldCallback" or (e=="lost" and s.phase!="committing") or e=="otherPeer") implies t==s,
       (e=="edge" and eligible(s) and s.phase=="pending") implies t.phase=="reading",
       progress(t),
@@ -125,4 +147,25 @@ module refreshScheduler {
   run isolatedReplayTest = init.then(take("fault")).then(take("tick")).then(take("otherPeer")).then(take("ready")).then(take("patrol"))
     .then(take("read")).then(take("clean"))
   run handoffReplayTest = init.then(take("patrol")).then(take("handoff")).then(take("ready")).then(take("oldCallback")).then(take("stop"))
+  run processExitReplayTest = init.then(take("patrol")).then(take("read")).then(take("fail"))
+    .then(take("patrol")).then(take("read")).then(take("liveProcess")).then(take("progressOnly")).then(take("edge"))
+    .then(take("handoff")).then(take("ready")).then(take("reboot")).then(take("progressOnly")).then(take("patrol"))
+    .expect(state.phase=="process" and state.strikes==1)
+    .then(take("exit")).then(take("patrol")).then(take("read")).then(take("commit")).then(take("stop"))
+  run processWorkReplayTest = init.then(take("patrol")).then(take("read")).then(take("unknownProcess"))
+    .then(take("progressOnly")).then(take("patrol")).then(take("work")).then(take("edge")).then(take("read")).then(take("clean"))
+  run processReceiptReplayTest = init.then(take("patrol")).then(take("read")).then(take("recordedProcess"))
+    .then(take("progressOnly")).then(take("edge")).then(take("reboot")).then(take("patrol")).then(take("config"))
+    .then(take("patrol")).then(take("read")).then(take("clean"))
+  run processCommitReplayTest = init.then(take("edge")).then(take("read")).then(take("commit")).then(take("reboot"))
+    .then(take("progressOnly")).then(take("recordedProcess")).then(take("progressOnly")).then(take("patrol")).then(take("work"))
+    .then(take("edge")).then(take("read")).then(take("clean"))
+  run processLateWorkReplayTest = init.then(take("patrol")).then(take("read")).then(take("commit")).then(take("reboot"))
+    .then(take("work")).then(take("recordedProcess")).then(take("patrol")).expect(state.phase=="reading").then(take("read")).then(take("clean"))
+  run processLateConfigReplayTest = init.then(take("patrol")).then(take("read")).then(take("commit")).then(take("config"))
+    .then(take("reboot")).then(take("recordedProcess")).then(take("patrol")).expect(state.phase=="reading").then(take("read")).then(take("clean"))
+  run processChangedReplayTest = init.then(take("patrol")).then(take("read")).then(take("work")).then(take("liveProcess"))
+    .then(take("edge")).expect(state.phase=="reading").then(take("read")).then(take("clean"))
+  run processGenericReplayTest = init.then(take("patrol")).then(take("read")).then(take("genericProcess"))
+    .then(take("patrol")).then(take("progressOnly")).then(take("patrol")).then(take("read")).then(take("clean"))
 }
