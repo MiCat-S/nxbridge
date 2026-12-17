@@ -1,6 +1,6 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { VERSION } from '../../version.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { McpStdioTransport } from './stdio-transport.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { z } from 'zod';
@@ -137,7 +137,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
 
     const empty=new Server({name:'nxbridge_window',version:VERSION},{capabilities:{tools:{}}});
     empty.setRequestHandler(ListToolsRequestSchema,async()=>({tools:[]}));
-    await empty.connect(options.transport??new StdioServerTransport());
+    await empty.connect(options.transport??new McpStdioTransport(host));
     return empty;
   }
   const instructions=host==='agy'?AGY_MCP_INSTRUCTIONS:host==='codex'?CODEX_MCP_INSTRUCTIONS:CLAUDE_PARTNER_INSTRUCTIONS;
@@ -443,7 +443,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       return result(detail,true);
     }
   });
-  const transport=options.transport??new StdioServerTransport(),onEnd=()=>{void server.close();};
+  const transport:Transport=options.transport??new McpStdioTransport(host);
   const send=transport.send.bind(transport);
   transport.send=async(message,sendOptions)=>{
     try{
@@ -451,8 +451,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       if('id'in message&&message.id!==undefined){const receipt=hookReceipts.get(message.id);hookReceipts.delete(message.id);if(receipt&&'result'in message)hooks.acknowledge(receipt);}
     }catch(error){if('id'in message&&message.id!==undefined)hookReceipts.delete(message.id);throw error;}
   };
-  if(!options.transport)process.stdin.once('end',onEnd);
-  server.onclose=()=>{closing=true;startup?.close();clearTimeout(reconnect);hooks.close();hookReceipts.clear();connection.close();process.stdin.off('end',onEnd);};
+  server.onclose=()=>{closing=true;startup?.close();clearTimeout(reconnect);hooks.close();hookReceipts.clear();connection.close();};
   await server.connect(transport);
 
   if(startup&&!closing)void maintain();

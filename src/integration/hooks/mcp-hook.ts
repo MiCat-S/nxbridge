@@ -15,8 +15,32 @@ const temporary=new Set(['timeout','disconnected','broker_timeout','ENOENT','ECO
 const oversized=()=>new BridgeError('input_too_large','Codex hook 输入超过限制，未提交本次请求。');
 
 
+function toolHealth(response:Record<string,unknown>){
+  const result:Record<string,unknown>={};
+  for(const key of ['exit_code','exitCode','isError','is_error','status']){
+    const value=response[key];
+    if(typeof value==='number'||typeof value==='boolean'||typeof value==='string'&&value.length<=128)result[key]=value;
+  }
+  const error=response.error;
+  if(error&&typeof error==='object'){
+    const {code,message}=error as Record<string,unknown>;
+
+    result.error={
+      ...(typeof code==='string'&&code.length<=128?{code}:{}),
+      ...(typeof message==='string'&&message.length<=8192?{message}:{}),
+    };
+  }else if(error)result.error=true;
+  return result;
+}
+
 function hookInput(event:Record<string,unknown>,threadId:string){
   const tool=codexBridgeTool(event.tool_name,event.tool_namespace);
+
+  if(tool===undefined&&typeof event.tool_name==='string'&&!/(?:receive|read)_messages$/.test(event.tool_name)){
+    const {tool_input:_input,tool_response:response,...context}=event;
+    return response&&typeof response==='object'?{...context,tool_response:toolHealth(response as Record<string,unknown>)}:context;
+  }
+
   const response=event.tool_response as {content?:unknown}|undefined;
   if(event.session_id!==threadId||!['receive_messages','read_messages'].includes(tool??'')||
     !Array.isArray(response?.content)||!response.content.some(item=>item?.type==='image'))return event;
