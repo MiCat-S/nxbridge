@@ -42,7 +42,7 @@ import {claudeRegistration} from './identity.js';
 import {assertClaudeResumeOptions,claudePtyHistoryMatches} from './claude-resume.js';
 import {assertRuntimeWorkloadIdle,configuredMcpInfrastructure,mcpCommands,nxbridgeMcpCommands,nxbridgeRuntimeInfrastructure} from '../../process/runtime-workload.js';
 
-interface NativeAgent {id:string;sessionId:string;kind?:string;pid?:number;status?:string;state?:string}
+interface NativeAgent {id:string;sessionId:string;kind?:string;pid?:number;status?:string;waitingFor?:string;state?:string}
 interface NativeInventory {agents:NativeAgent[];supervisor:ProcessIdentity;launch:HostLaunch}
 type BeforeCreation=(scope?:{runtimeId:string})=>void|Promise<void>;
 interface CreationAuthority {reservation:string;guard:(runtimeId?:string)=>void}
@@ -447,13 +447,18 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     return{...registration,state:inventoryState(agent)};
   }
 
-  async inspectIdleRestart(peer:Peer,endpoint:Endpoint,proof:NativeOwnership):Promise<void>{
+  async nativeInboxIdle(peer:Peer,endpoint:Endpoint,proof:NativeOwnership):Promise<boolean>{
     const agents=await this.officialResumeInventory(proof);
     const matches=agents?.filter(row=>row.id===proof.handle||row.sessionId===peer.sessionId&&
       (row.pid||!['completed','exited','failed','stopped'].includes(row.state??'')));
     const agent=matches?.length===1?matches[0]:undefined;
-    if(!agent||agent.kind!=='background'||agent.id!==proof.handle||agent.pid!==endpoint.pid||
-      agent.sessionId!==peer.sessionId||agent.status!=='idle')
+    return !!agent&&agent.kind==='background'&&agent.id===proof.handle&&!!agent.pid&&agent.pid===endpoint.pid&&
+      agent.sessionId===peer.sessionId&&agent.state!=='working'&&inventoryState(agent)==='ready'&&
+      (await processGeneration(agent.pid)).startedAt===endpoint.procStart;
+  }
+
+  async inspectIdleRestart(peer:Peer,endpoint:Endpoint,proof:NativeOwnership):Promise<void>{
+    if(!await this.nativeInboxIdle(peer,endpoint,proof))
       throw new BridgeError('claude_idle_stop_unverified','尚未核实原后台空闲，未停止会话。');
     await this.preflightRestart(peer,endpoint,false,'inspect');
     await this.assertIdleWorkload(peer,endpoint);

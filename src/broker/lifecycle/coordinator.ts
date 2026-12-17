@@ -159,6 +159,7 @@ export class BrokerLifecycleCoordinator {
   private recoveryDeliveryWaits=new WeakSet<Promise<boolean>>();
   private preparing=new Map<string,Promise<ClaudeChildLaunchCause|void>>();
   private creationChecks=new Map<string,Promise<void>>();
+  private claudeWaitChecks=new Map<string,number>();
   private retiring=new Set<string>();
   private releases=new Map<string,Promise<OwnedReleaseResult>>();
   private retryAt=new Map<string,{until:number;route?:{sessionId:Peer['sessionId'];endpoint:Endpoint}}>();
@@ -2138,6 +2139,41 @@ export class BrokerLifecycleCoordinator {
     }
     finally{this.restoringMembers.delete(peer.id);}
   }
+
+
+  private async reconcileClaudeWait(peer:Peer,membership:CooperationMembership):Promise<void>{
+    const {store,adapters}=this.environment,id=peer.id,now=Date.now();
+    if((this.claudeWaitChecks.get(id)??0)>now)return;
+    const current=()=>{
+      const member=store.getPeer(id);
+      if(!member?.sessionId||member.owner!=='nxbridge'||member.state!=='needsHuman'||member.stateSince!==peer.stateSince||
+        member.sessionId!==peer.sessionId||!store.membershipMatches(id,membership)||store.cooperationFor(id)?.paused||
+        !this.enabled(id)||this.hooks.producersPaused()||this.hooks.stopped()||this.isPreparing(id)||this.isRestarting(id)||
+        this.isRetiring(id)||this.services.takeovers.get(id)||store.setting('managedSessionConflict:'+id))return;
+      const ep=currentMemberEndpoint(store,member),health=ep?.nativeHealth;
+      if(ep?.mode!=='claude-inbox'||ep.pendingContext||!ep.pid||!ep.procStart||ep.managedSessionId!==member.sessionId||
+        health&&(!['ready','failed'].includes(health.state)||health.humanRequests?.length||health.tools.length)||
+        store.questions(true).some(q=>q.to===id||q.from===id))return;
+      const source=this.claudeOwnedGeneration(member,ep);
+      if(source?.kind!=='native'||!source.proof.handle)return;
+      return{ep,proof:source.proof};
+    };
+    const before=current();if(!before)return;
+    this.claudeWaitChecks.set(id,now+30000);
+    try{
+      if(!await adapters.claude.nativeInboxIdle(peer,before.ep,before.proof))return;
+      store.transaction(()=>{
+        const live=current();
+        if(!live||live.proof.id!==before.proof.id||live.proof.handle!==before.proof.handle||
+          !matchesModSource(this.modGeneration(peer,before.ep),live.ep))return;
+        assertClaudeUnwatched(live.proof.configHome,peer.sessionId!,{pid:live.ep.pid!,procStart:live.ep.procStart!});
+        store.updatePeer(id,{state:'ready'});
+      });
+    }catch(error){
+      if(error instanceof BridgeError&&['session_changed','claude_attachment_unverified'].includes(error.code))return;
+      throw error;
+    }
+  }
   private async recoverPairedPeer(id:string,hasPending:boolean):Promise<void|typeof SKIPPED>{
     const {store}=this.environment;
     const peer=store.getPeer(id),pair=store.pairFor(id),membership=store.cooperationFor(id);
@@ -2157,6 +2193,7 @@ export class BrokerLifecycleCoordinator {
       }else if(await this.advanceOwnedModRefresh(peer))return;
     }
     if(this.blockUnresolvedNativeLaunch(peer)||membership?.kind==='room'&&formationActivation(store,id,membership))return;
+    if(peer.state!=='needsHuman'&&this.claudeWaitChecks.size)this.claudeWaitChecks.delete(id);
     if(membership?.kind==='room'&&peer.host==='claude'){
 
       if(peer.state==='offline'&&peer.sessionId&&this.claudeRestartAuthority(peer,membership)&&!this.isRestarting(id)&&
@@ -2170,9 +2207,12 @@ export class BrokerLifecycleCoordinator {
           return;
         }
       }
-      await this.checkRoomClaudeInbox(peer,membership);
+      if(peer.state==='needsHuman')await this.reconcileClaudeWait(peer,membership);
+      else await this.checkRoomClaudeInbox(peer,membership);
       return;
     }
+    if(membership&&peer.host==='claude'&&peer.owner==='nxbridge'&&peer.state==='needsHuman')
+      return this.reconcileClaudeWait(peer,membership);
     if(!membership||membership.paused||peer.host==='agy'||membership.kind==='room'&&(peer.host!=='codex'||!peer.sessionId)||!this.enabled(id)||claudeAutoHolds(store,peer)||this.retiring.has(id)||this.isRestarting(id)
       ||store.setting('managedSessionConflict:'+id)||hostingRecord(store,peer)?.released||recoveryPaused(peer)){
       if(peer.host==='codex')this.codexRecycle.reconcileAuthority(peer);
