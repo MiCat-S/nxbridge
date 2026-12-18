@@ -8,6 +8,7 @@ import {CLAUDE_RESUME_FLAG_HOLD,claudeResumeFlagCopy} from '../../hosts/claude/c
 import {MOD_RELOAD_SETTLE_MS} from './mod-reload.js';
 import {QUIET_MS} from '../../shared/status-visibility.js';
 import type {LaunchPark} from '../../hosts/launch-park.js';
+import type {ClaudeWorkerSelection} from '../../hosts/claude/launch-affinity.js';
 import {claudeRootDiagnostic} from '../../shared/claude-launch-text.js';
 
 type SourceGeneration=Pick<Endpoint,'epoch'|'bindingEpoch'|'generationFormat'>&{pid:number;procStart:string};
@@ -22,7 +23,7 @@ interface RefreshPermissions {
   inbound:Exclude<NonNullable<Endpoint['nativeInbound']>['policy'],'unknown'>;
   approvalMs?:number|null;
 }
-export interface OwnedModRefresh {
+export interface OwnedModRefresh extends Partial<ClaudeWorkerSelection> {
   targetRevision:string;
   targetVersion?:string;
   sessionId:string;
@@ -197,11 +198,11 @@ function failedStopStep(value:OwnedModRefresh):Copy|undefined{
 function cacheStep(restarted:boolean):Copy{
   const distro=process.env.WSL_DISTRO_NAME;
   const wsl=process.platform==='linux'&&distro&&/^[\p{L}\p{N}][\p{L}\p{N}_. -]{0,63}$/u.test(distro);
-  const zh=process.platform==='win32'?'Windows 的':wsl?`WSL（${distro}）的`:'';
+  const zh=process.platform==='win32'?'在 Windows 上 AI 工具之外的普通 PowerShell 里':wsl?`在 WSL（${distro}）里 AI 工具之外的普通终端`:'在 AI 工具之外的普通终端';
   const en=process.platform==='win32'?' on Windows':wsl?` on WSL (${distro})`:'';
   return{
-    zh:`在${zh}终端运行 nxbridge update 修好安装后，会自动${restarted?'再更新一次':'接着更新'}。`,
-    en:`The user can run nxbridge update in a terminal${en}. nxbridge ${restarted?'retries':'resumes'} after. Do not run it yourself unless the user asks.`,
+    zh:`${zh}运行 nxbridge update 修好安装后，会自动${restarted?'再更新一次':'接着更新'}。`,
+    en:`The user runs nxbridge update${en} in a normal terminal outside AI tools. nxbridge ${restarted?'retries':'resumes'} after.`,
   };
 }
 const waitingText=new Map<string,Copy>([

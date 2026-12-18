@@ -1,10 +1,11 @@
 {
-  "specHash": "27a17af78a92e510297eb430cbfe8064dd57a413d2dce6a8caaea0240295e41a",
+  "specHash": "b390007efddfd0495d6557103fd02bab7d13856fcf520e4b2a9f845fcacb920b",
   "runs": {
     "attention": [
       {
         "event": "roomWindow",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -21,6 +22,7 @@
       {
         "event": "attention",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -43,6 +45,7 @@
       {
         "event": "claimFirst",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -63,6 +66,7 @@
       {
         "event": "secondAttention",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -88,6 +92,7 @@
       {
         "event": "resolved",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -112,6 +117,7 @@
       {
         "event": "toast",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -136,6 +142,7 @@
       {
         "event": "oldClaim",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -160,6 +167,7 @@
       {
         "event": "claimSecond",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -181,6 +189,7 @@
       {
         "event": "toast",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -204,6 +213,7 @@
       {
         "event": "resolvedSecond",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -227,6 +237,7 @@
       {
         "event": "initPair",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -248,6 +259,7 @@
       {
         "event": "midWork",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -269,6 +281,7 @@
       {
         "event": "midProfile",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -290,6 +303,7 @@
       {
         "event": "missingCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -311,6 +325,7 @@
       {
         "event": "approveCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -332,6 +347,7 @@
       {
         "event": "delay",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -353,6 +369,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -374,6 +391,7 @@
       {
         "event": "missingCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -395,6 +413,7 @@
       {
         "event": "auto",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -418,6 +437,7 @@
       {
         "event": "initRoom",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -439,6 +459,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -460,6 +481,7 @@
       {
         "event": "approveCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -481,6 +503,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -502,6 +525,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -523,6 +547,7 @@
       {
         "event": "almostExpired",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -544,6 +569,7 @@
       {
         "event": "expireAtSignal",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -567,6 +593,7 @@
       {
         "event": "initRoom",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -588,6 +615,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -609,6 +637,7 @@
       {
         "event": "approveCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -630,6 +659,7 @@
       {
         "event": "delay",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -651,6 +681,7 @@
       {
         "event": "changedJob",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -672,6 +703,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -693,6 +725,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -716,6 +749,7 @@
       {
         "event": "initPair",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -737,6 +771,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -758,6 +793,7 @@
       {
         "event": "approveCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -779,6 +815,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -800,6 +837,7 @@
       {
         "event": "partialRole",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -821,6 +859,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -842,6 +881,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -865,6 +905,7 @@
       {
         "event": "roomWindow",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -881,6 +922,7 @@
       {
         "event": "user",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -901,6 +943,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -919,6 +962,7 @@
       {
         "event": "delay",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -937,6 +981,7 @@
       {
         "event": "patrol",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -955,6 +1000,7 @@
       {
         "event": "rewind",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -973,6 +1019,7 @@
       {
         "event": "delay",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -991,6 +1038,7 @@
       {
         "event": "toast",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -1011,6 +1059,7 @@
       {
         "event": "initRoom",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1032,6 +1081,7 @@
       {
         "event": "lateTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1053,6 +1103,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1074,6 +1125,7 @@
       {
         "event": "staleConsent",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1095,6 +1147,7 @@
       {
         "event": "consentRotated",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1116,6 +1169,7 @@
       {
         "event": "firstGone",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1137,6 +1191,7 @@
       {
         "event": "before",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1158,6 +1213,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1179,6 +1235,7 @@
       {
         "event": "middleAlive",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1200,6 +1257,7 @@
       {
         "event": "ms",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1221,6 +1279,7 @@
       {
         "event": "patrol",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1242,6 +1301,7 @@
       {
         "event": "cleared",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1263,6 +1323,7 @@
       {
         "event": "matched",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1284,6 +1345,7 @@
       {
         "event": "exactAck",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1305,6 +1367,7 @@
       {
         "event": "finishCrash",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1326,6 +1389,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1347,6 +1411,7 @@
       {
         "event": "finish",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1368,6 +1433,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1389,6 +1455,7 @@
       {
         "event": "finish",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1412,6 +1479,7 @@
       {
         "event": "initPair",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1433,6 +1501,7 @@
       {
         "event": "auto",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1454,6 +1523,7 @@
       {
         "event": "cleared",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1475,6 +1545,7 @@
       {
         "event": "matched",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1496,6 +1567,7 @@
       {
         "event": "exactAck",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1517,6 +1589,7 @@
       {
         "event": "finishCrash",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1538,6 +1611,7 @@
       {
         "event": "promote",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1559,6 +1633,7 @@
       {
         "event": "finish",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1580,6 +1655,7 @@
       {
         "event": "restore",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1601,6 +1677,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1622,6 +1699,7 @@
       {
         "event": "finish",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1645,6 +1723,7 @@
       {
         "event": "pairWindow",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -1661,6 +1740,7 @@
       {
         "event": "legacy",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -1679,6 +1759,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -1695,6 +1776,7 @@
       {
         "event": "second",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -1715,6 +1797,7 @@
       {
         "event": "before",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -1735,6 +1818,7 @@
       {
         "event": "patrol",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -1755,6 +1839,7 @@
       {
         "event": "ms",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -1773,6 +1858,7 @@
       {
         "event": "status",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -1791,6 +1877,7 @@
       {
         "event": "patrol",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -1807,6 +1894,7 @@
       {
         "event": "rewind",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -1823,6 +1911,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -1841,6 +1930,7 @@
       {
         "event": "initRoom",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1862,6 +1952,7 @@
       {
         "event": "auto",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1883,6 +1974,7 @@
       {
         "event": "cleared",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1904,6 +1996,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1925,6 +2018,7 @@
       {
         "event": "unknownLaunch",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1946,6 +2040,7 @@
       {
         "event": "absent",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1967,6 +2062,7 @@
       {
         "event": "patrol",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -1988,6 +2084,7 @@
       {
         "event": "thirdGeneration",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2009,6 +2106,7 @@
       {
         "event": "finish",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2028,10 +2126,101 @@
         }
       }
     ],
+    "holderDrain": [
+      {
+        "event": "inside",
+        "state": {
+          "drain": [
+            "wait"
+          ],
+          "notice": [],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "insideOrphan",
+        "state": {
+          "drain": [
+            "held"
+          ],
+          "notice": [],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "activeGroup",
+        "state": {
+          "drain": [
+            "wait"
+          ],
+          "notice": [],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "orphanGroup",
+        "state": {
+          "drain": [
+            "wait"
+          ],
+          "notice": [],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "outside",
+        "state": {
+          "drain": [
+            "held"
+          ],
+          "notice": [],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "drain": [
+            "held"
+          ],
+          "notice": [],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "expired",
+        "state": {
+          "drain": [
+            "held"
+          ],
+          "notice": [],
+          "recovery": [],
+          "workload": []
+        }
+      },
+      {
+        "event": "cleared",
+        "state": {
+          "drain": [
+            "clear"
+          ],
+          "notice": [],
+          "recovery": [],
+          "workload": []
+        }
+      }
+    ],
     "infrastructure": [
       {
         "event": "helper",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2046,6 +2235,7 @@
       {
         "event": "helperAlias",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2060,6 +2250,7 @@
       {
         "event": "helperArgs",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2074,6 +2265,7 @@
       {
         "event": "configuredChild",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2088,6 +2280,7 @@
       {
         "event": "pluginChild",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2102,6 +2295,7 @@
       {
         "event": "pluginDisabled",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2116,6 +2310,7 @@
       {
         "event": "brokerPath",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2130,6 +2325,7 @@
       {
         "event": "foreignChild",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2144,6 +2340,7 @@
       {
         "event": "reusedPid",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2158,6 +2355,7 @@
       {
         "event": "mixed",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2172,6 +2370,7 @@
       {
         "event": "active",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2186,6 +2385,7 @@
       {
         "event": "childStarts",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2200,6 +2400,7 @@
       {
         "event": "childStops",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2214,6 +2415,7 @@
       {
         "event": "noHistory",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2228,6 +2430,7 @@
       {
         "event": "noCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [],
           "workload": [
@@ -2244,6 +2447,7 @@
       {
         "event": "initPair",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2265,6 +2469,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2286,6 +2491,7 @@
       {
         "event": "lastCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2307,6 +2513,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2328,6 +2535,7 @@
       {
         "event": "endWait",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2349,6 +2557,7 @@
       {
         "event": "missingCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2372,6 +2581,7 @@
       {
         "event": "pairWindow",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2388,6 +2598,7 @@
       {
         "event": "user",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -2408,6 +2619,7 @@
       {
         "event": "oldModRead",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -2428,6 +2640,7 @@
       {
         "event": "mcp",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -2448,6 +2661,7 @@
       {
         "event": "oldClaim",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2466,6 +2680,7 @@
       {
         "event": "claimFirst",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2484,6 +2699,7 @@
       {
         "event": "toast",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2504,6 +2720,7 @@
       {
         "event": "reload",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2524,6 +2741,7 @@
       {
         "event": "oldClaim",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2546,6 +2764,7 @@
       {
         "event": "roomWindow",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2562,6 +2781,7 @@
       {
         "event": "attention",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -2584,6 +2804,7 @@
       {
         "event": "rollback",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -2606,6 +2827,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2626,6 +2848,7 @@
       {
         "event": "lostReply",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2646,6 +2869,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2666,6 +2890,7 @@
       {
         "event": "reload",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2686,6 +2911,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2706,6 +2932,7 @@
       {
         "event": "toast",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2726,6 +2953,7 @@
       {
         "event": "delay",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2746,6 +2974,7 @@
       {
         "event": "resolved",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -2766,6 +2995,7 @@
       {
         "event": "initRoom",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2787,6 +3017,7 @@
       {
         "event": "auto",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2808,6 +3039,7 @@
       {
         "event": "cleared",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2829,6 +3061,7 @@
       {
         "event": "matched",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2850,6 +3083,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2871,6 +3105,7 @@
       {
         "event": "missingAck",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2892,6 +3127,7 @@
       {
         "event": "thirdGeneration",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2913,6 +3149,7 @@
       {
         "event": "absent",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2934,6 +3171,7 @@
       {
         "event": "subscribed",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2955,6 +3193,7 @@
       {
         "event": "thirdGeneration",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2976,6 +3215,7 @@
       {
         "event": "finish",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -2999,6 +3239,7 @@
       {
         "event": "initRoom",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3020,6 +3261,7 @@
       {
         "event": "midRevoke",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3041,6 +3283,7 @@
       {
         "event": "afterClose",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3064,6 +3307,7 @@
       {
         "event": "initPair",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3085,6 +3329,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3106,6 +3351,7 @@
       {
         "event": "ordinaryGap",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3127,6 +3373,7 @@
       {
         "event": "approveOrdinaryGap",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3148,6 +3395,7 @@
       {
         "event": "before",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3169,6 +3417,7 @@
       {
         "event": "missingCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3190,6 +3439,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3211,6 +3461,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3232,6 +3483,7 @@
       {
         "event": "expireAtSignal",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3255,6 +3507,7 @@
       {
         "event": "initPair",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3276,6 +3529,7 @@
       {
         "event": "midRevoke",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3297,6 +3551,7 @@
       {
         "event": "lastRevoke",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3318,6 +3573,7 @@
       {
         "event": "stableLease",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3341,6 +3597,7 @@
       {
         "event": "pairWindow",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3357,6 +3614,7 @@
       {
         "event": "user",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -3377,6 +3635,7 @@
       {
         "event": "status",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -3397,6 +3656,7 @@
       {
         "event": "modRead",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -3417,6 +3677,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -3437,6 +3698,7 @@
       {
         "event": "reload",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -3457,6 +3719,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3475,6 +3738,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3493,6 +3757,7 @@
       {
         "event": "toast",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3513,6 +3778,7 @@
       {
         "event": "reload",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3533,6 +3799,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3553,6 +3820,7 @@
       {
         "event": "user",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3573,6 +3841,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3593,6 +3862,7 @@
       {
         "event": "toast",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3615,6 +3885,7 @@
       {
         "event": "pairWindow",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3631,6 +3902,7 @@
       {
         "event": "user",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -3651,6 +3923,7 @@
       {
         "event": "promote",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3667,6 +3940,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3683,6 +3957,7 @@
       {
         "event": "second",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -3703,6 +3978,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3721,6 +3997,7 @@
       {
         "event": "replace",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3739,6 +4016,7 @@
       {
         "event": "toast",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -3759,6 +4037,7 @@
       {
         "event": "initRoom",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3780,6 +4059,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3801,6 +4081,7 @@
       {
         "event": "midCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3822,6 +4103,7 @@
       {
         "event": "before",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3843,6 +4125,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3864,6 +4147,7 @@
       {
         "event": "missingCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3885,6 +4169,7 @@
       {
         "event": "ms",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3906,6 +4191,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3927,6 +4213,7 @@
       {
         "event": "missingCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3948,6 +4235,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3969,6 +4257,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -3992,6 +4281,7 @@
       {
         "event": "pairWindow",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4008,6 +4298,7 @@
       {
         "event": "auto",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4024,6 +4315,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4040,6 +4332,7 @@
       {
         "event": "toast",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4058,6 +4351,7 @@
       {
         "event": "roomWindow",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4074,6 +4368,7 @@
       {
         "event": "user",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4094,6 +4389,7 @@
       {
         "event": "leave",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4110,6 +4406,7 @@
       {
         "event": "rejoin",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4126,6 +4423,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4142,6 +4440,7 @@
       {
         "event": "second",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4162,6 +4461,7 @@
       {
         "event": "session",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4178,6 +4478,7 @@
       {
         "event": "reload",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4194,6 +4495,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4212,6 +4514,7 @@
       {
         "event": "initRoom",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4233,6 +4536,7 @@
       {
         "event": "observeTool",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4254,6 +4558,7 @@
       {
         "event": "approveCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4275,6 +4580,7 @@
       {
         "event": "delay",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4296,6 +4602,7 @@
       {
         "event": "delay",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4317,6 +4624,7 @@
       {
         "event": "delay",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4338,6 +4646,7 @@
       {
         "event": "rewind",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4359,6 +4668,7 @@
       {
         "event": "missingCensus",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4382,6 +4692,7 @@
       {
         "event": "roomWindow",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4398,6 +4709,7 @@
       {
         "event": "attention",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4420,6 +4732,7 @@
       {
         "event": "second",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4444,6 +4757,7 @@
       {
         "event": "unrelated",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4468,6 +4782,7 @@
       {
         "event": "disabled",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4492,6 +4807,7 @@
       {
         "event": "staleRecipient",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4516,6 +4832,7 @@
       {
         "event": "oldModRead",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4540,6 +4857,7 @@
       {
         "event": "claimFirst",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4564,6 +4882,7 @@
       {
         "event": "claimFirst",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4588,6 +4907,7 @@
       {
         "event": "toast",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4614,6 +4934,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4640,6 +4961,7 @@
       {
         "event": "reload",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [
@@ -4666,6 +4988,7 @@
       {
         "event": "admit",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4689,6 +5012,7 @@
       {
         "event": "toast",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4713,6 +5037,7 @@
       {
         "event": "resolved",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -4737,6 +5062,7 @@
       {
         "event": "initPair",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4758,6 +5084,7 @@
       {
         "event": "promoteDuringRead",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4779,6 +5106,7 @@
       {
         "event": "freshObserver",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4802,6 +5130,7 @@
       {
         "event": "initPair",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4823,6 +5152,7 @@
       {
         "event": "auto",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4844,6 +5174,7 @@
       {
         "event": "unknownOld",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4865,6 +5196,7 @@
       {
         "event": "before",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4886,6 +5218,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4907,6 +5240,7 @@
       {
         "event": "ms",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4928,6 +5262,7 @@
       {
         "event": "unknownOld",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4949,6 +5284,7 @@
       {
         "event": "unknownOwner",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4970,6 +5306,7 @@
       {
         "event": "cleared",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -4991,6 +5328,7 @@
       {
         "event": "delay",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -5012,6 +5350,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -5033,6 +5372,7 @@
       {
         "event": "wrongGeneration",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -5054,6 +5394,7 @@
       {
         "event": "matched",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -5075,6 +5416,7 @@
       {
         "event": "wrongAck",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -5096,6 +5438,7 @@
       {
         "event": "delay",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -5117,6 +5460,7 @@
       {
         "event": "restart",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -5138,6 +5482,7 @@
       {
         "event": "exactAck",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -5159,6 +5504,7 @@
       {
         "event": "missingAck",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -5180,6 +5526,7 @@
       {
         "event": "subscribed",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -5201,6 +5548,7 @@
       {
         "event": "finish",
         "state": {
+          "drain": [],
           "notice": [],
           "recovery": [
             {
@@ -5224,6 +5572,7 @@
       {
         "event": "roomWindow",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -5240,6 +5589,7 @@
       {
         "event": "otherRecipient",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -5256,6 +5606,7 @@
       {
         "event": "claimFirst",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],
@@ -5272,6 +5623,7 @@
       {
         "event": "toast",
         "state": {
+          "drain": [],
           "notice": [
             {
               "feedback": [],

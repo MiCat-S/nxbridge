@@ -5,7 +5,7 @@ import type {Store} from '../../storage/store.js';
 import {BridgeError} from '../../shared/errors.js';
 import {managedMarker} from '../../install/installation.js';
 import {localCodexEndpoint,runtimeFor} from '../../hosts/managed-runtimes.js';
-import type {TerminalOrigin} from '../../hosts/user-origin.js';
+import type {CliProcess} from '../../hosts/user-origin.js';
 import {codexRuntimeEndpoint,codexRuntimeRoute,type CodexRuntimeRoute} from '../../hosts/codex/codex-lineage.js';
 import {codexRestartHold,intactCodexRestartSource} from '../../hosts/codex/codex-restart-profile.js';
 import {ownedProcessState,type OwnedIdentity} from '../../process/process-stop.js';
@@ -13,7 +13,7 @@ import {identityHold,type IdentityOffer} from './codex-identity.js';
 import type {CodexRefreshDelivery,RefreshRisk} from './codex-refresh-delivery.js';
 
 interface Evidence {scope:string;source:CodexRuntimeRoute;configHome:string;trust?:string;risk:RefreshRisk}
-interface Checked {evidence:Evidence;current:()=>boolean;token?:string;origin?:TerminalOrigin}
+interface Checked {evidence:Evidence;current:()=>boolean;token?:string;origin?:CliProcess}
 interface Pending {
   requestId:string;broker:OwnedIdentity;source:CodexRuntimeRoute;risk:RefreshRisk;phase:'committing'|'submitted';
 }
@@ -96,12 +96,12 @@ export class CodexIdentityConsent {
     return {peer_id:id,session_id:risk.sessionId,pair_id:risk.member.id,expected_membership_id:risk.member.membershipId!,
       expected_runtime:source,preserve_pause:true as const};
   }
-  preflight(id:string,origin:TerminalOrigin){
+  preflight(id:string,origin:CliProcess){
     const checked=this.checked.get(id);
     if(!checked?.token)throw changed();
     checked.origin=origin;
   }
-  reserve(id:string,token:string,requestId:string,origin:TerminalOrigin):IdentityGrant{
+  reserve(id:string,token:string,requestId:string,origin:CliProcess):IdentityGrant{
     const checked=this.checked.get(id);
     if(!checked||checked.token!==token||!isDeepStrictEqual(checked.origin,origin)||this.active.has(id)||this.pending(id))throw changed();
     this.revoke(id);

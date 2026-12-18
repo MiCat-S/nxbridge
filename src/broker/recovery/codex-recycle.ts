@@ -21,6 +21,10 @@ export interface CodexRecycleLedger {
 export interface CodexRecycleHolder extends CodexRecycleProcess {
   generationFormat?:CodexRecycleGeneration['generationFormat'];role:string;parentPid?:number;image?:string;
 
+  inContainer?:true;
+
+  mcpGroup?:CodexRecycleProcess&{session:number};
+
   session?:number;
 }
 export interface CodexRecycleWork {
@@ -188,15 +192,29 @@ function compatiblePartial(sample:Available,basis:Basis,gate:boolean){
     previous.progress:work.progress;
   return decisionFacts({...sample,work:{...work,roles:previous.roles,unresolved,progress}},gate)===basis.decision.facts;
 }
+function sameMcpGroup(a:CodexRecycleHolder['mcpGroup'],b:CodexRecycleHolder['mcpGroup']){
+  return a?.pid===b?.pid&&a?.procStart===b?.procStart&&a?.session===b?.session;
+}
 
 function pinRecycleHolders(previous:CodexRecycleWork,current:CodexRecycleWork):CodexRecycleWork {
+  const key=(holder:CodexRecycleHolder)=>holder.pid+':'+holder.procStart;
+  const detached=new Set([...previous.detached??[],...current.detached??[]].map(key));
   let work=current;
   for(const kind of ['unattested','detached'] as const){
-    const prior=previous[kind];
-    if(!prior?.length)continue;
-    const all=[...prior,...current[kind]??[]];
-    const holders=new Map(all.map(holder=>[holder.pid+':'+holder.procStart,holder]));
-    work={...work,[kind]:[...holders.values()]};
+    if(!previous[kind]?.length&&!current[kind]?.length)continue;
+    const before=new Map(previous[kind]?.map(holder=>[key(holder),holder] as const));
+    const after=new Map(current[kind]?.map(holder=>[key(holder),holder] as const));
+    const holders:CodexRecycleHolder[]=[];
+    for(const id of new Set([...before.keys(),...after.keys()])){
+      const prior=before.get(id),latest=after.get(id),pinned={...(latest??prior!)};
+
+      if(prior?.session!==undefined)pinned.session=prior.session;
+      if(detached.has(id)||pinned.session!==undefined||prior&&prior.inContainer!==true)delete pinned.inContainer;
+
+      if(detached.has(id)||!sameMcpGroup(prior?.mcpGroup,latest?.mcpGroup))delete pinned.mcpGroup;
+      holders.push(pinned);
+    }
+    work={...work,[kind]:holders};
   }
   return work;
 }
@@ -528,7 +546,12 @@ export class CodexRecycle {
             throw new BridgeError('codex_recycle_work_changed','发出停止请求前，原会话的工作或归属证据已改变。');
           }
           const previous=attempt.decision.work,work=pinRecycleHolders(previous,fresh.work);
-          if(work.unattested?.length!==previous.unattested?.length||work.detached?.length!==previous.detached?.length){
+
+          if((['unattested','detached'] as const).some(kind=>work[kind]?.length!==previous[kind]?.length||
+            work[kind]?.some((holder,i)=>{
+              const prior=previous[kind]?.[i];
+              return holder.inContainer!==prior?.inContainer||holder.session!==prior?.session||!sameMcpGroup(holder.mcpGroup,prior?.mcpGroup);
+            }))){
             stage={...stage,attempt:{...attempt,decision:{...attempt.decision,work}}};
             commit(stage,undefined,gap);
           }else if(operation?.phase==='held')commit(stage,undefined,gap);

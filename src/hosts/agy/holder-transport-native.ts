@@ -183,7 +183,7 @@ export class AgyNativeHolder {
     const tool=!this.loading?toolActivity(update):undefined;
     const progress=!this.loading?modelProgress(update):undefined;
     const active=this.stream.active;
-    if(active)this.stream.progress(active.id,!!tool||progress==='response',progress?{kind:progress,at:receivedAt}:undefined);
+    if(active&&!tool)this.stream.progress(active.id,progress==='response',progress?{kind:progress,at:receivedAt}:undefined);
     if(tool){
       const {id}=tool;
       if(updateAgyTool(this.tools,this.completed,tool,receivedAt)&&active)
@@ -191,7 +191,8 @@ export class AgyNativeHolder {
 
       const inbound={method,receivedAt,params:{sessionId:params.sessionId,
         update:{sessionUpdate:kind,toolCallId:id,status:update?.status}}};
-      this.stream.inbound({inbound},{producedOutput:true});
+
+      this.stream.inbound({inbound},{producedOutput:kind==='tool_call'});
     }else if(kind==='usage_update'||kind==='config_option_update'||kind==='available_commands_update'){
       this.stream.inbound({inbound:{...message,receivedAt}});
     }

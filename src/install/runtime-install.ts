@@ -245,13 +245,19 @@ export function runtimeProcessRecords(home:string):{records:{file:string;record:
   return{records,notes:recordIssues.map(issue=>issue.reason),...(recordIssues.length?{recordIssues}:{})};
 }
 
+type BrokerGeneration=Pick<ProcessIdentity,'pid'|'startedAt'>;
 
-export async function requireNoOtherBroker(home:string,self?:Pick<ProcessIdentity,'pid'|'startedAt'>,previous?:BrokerOwnerRecord):Promise<void>{
-  const snapshot=ownedProcesses(home),identities=new Map<string,{pid:number;procStart:string;generationFormat?:ProcessIdentity['generationFormat']}>();
+export async function requireNoOtherBroker(home:string,self?:BrokerGeneration,previous?:BrokerOwnerRecord,sealed?:BrokerGeneration):Promise<void>{
+  const snapshot=ownedProcesses(home),candidates:{pid:number;procStart:string;generationFormat?:ProcessIdentity['generationFormat']}[]=[];
   if(snapshot.notes.length)throw new BridgeError('broker_legacy_unverified','协调器归属记录无法核验；未启动第二个协调器。请运行 nxbridge repair 查看状态。');
   const add=(pid:number,startedAt:string,format?:ProcessIdentity['generationFormat'])=>{
-    if(previous?.state==='released'&&previous.pid===pid&&previous.startedAt===startedAt)return;
-    if(self?.pid!==pid||self.startedAt!==startedAt)identities.set(pid+':'+startedAt,{pid,procStart:startedAt,generationFormat:format??identities.get(pid+':'+startedAt)?.generationFormat});
+
+    if(format===undefined||format===generationFormat){
+      if(self?.pid===pid&&self.startedAt===startedAt)return;
+      if(previous?.state==='released'&&previous.pid===pid&&previous.startedAt===startedAt)return;
+      if(sealed?.pid===pid&&sealed.startedAt===startedAt)return;
+    }
+    candidates.push({pid,procStart:startedAt,generationFormat:format});
   };
   for(const record of snapshot.records)if(record.role==='broker'&&!ownedRecordPredatesBoot(record))add(record.identity.pid,record.identity.startedAt,record.identity.generationFormat);
   const runtime=runtimeProcessRecords(home);
@@ -276,9 +282,9 @@ export async function requireNoOtherBroker(home:string,self?:Pick<ProcessIdentit
     add(row.pid,row.generation,row.generationFormat);
   }
   if(previous&&previous.state!=='released'&&!(previous.bootId&&currentLinuxBootId()&&previous.bootId!==currentLinuxBootId()))add(previous.pid,previous.startedAt);
-  const candidates=[...identities.values()],states=await probeProcesses(candidates,1500);
-  const retained=candidates.filter((_value,index)=>states[index]!=='dead');
-  if(retained.length)throw new BridgeError('broker_legacy_unverified','原协调器仍存活或身份尚未确认（PID '+retained.map(value=>value.pid).join(', ')+'）；本次未重复启动。请运行 nxbridge repair 修复。');
+  const states=await probeProcesses(candidates,1500);
+  const retained=new Set(candidates.flatMap(({pid},index)=>states[index]==='dead'?[]:[pid]));
+  if(retained.size)throw new BridgeError('broker_legacy_unverified','原协调器仍存活或身份尚未确认（PID '+[...retained].join(', ')+'）；本次未重复启动。请运行 nxbridge repair 修复。');
 }
 
 export async function pruneRuntimes(home:string,removeAll=false,preparedRevision?:string):Promise<{removed:string[];protected:string[];notes:string[]}>{

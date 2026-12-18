@@ -72,10 +72,11 @@ for(const [name,frames] of modelTraces<Frame>('takeoverExit'))test('接管退出
     assert.equal(hint,state.hintAfterMs,where);
     if(event==='capture'&&watch.pending.verdict!=='none')assert.deepEqual(actual,watch.pending,where);
     if(event==='patrol'&&f.current)assert.deepEqual(actual,watch.applied,where);
-    const declared=f.current&&(!!last?.watch.declared||event==='assertExit'&&hint>=0&&(last?.watch.age??-1)>=hint&&
+    const submitted=event==='assertExit'||event==='agentAssert';
+    const declared=f.current&&(!!last?.watch.declared||submitted&&hint>=0&&(last?.watch.age??-1)>=hint&&
       (hint!==0||last?.watch.applied.verdict==='unknown')&&!f.blockers['#set'].length&&!['waiting','ack','go'].includes(gate.stage));
     assert.equal(watch.declared,declared,where);
-    if(event==='assertExit'&&last){
+    if(submitted&&last){
       if(!declared||last.watch.declared)assert.deepEqual(state,last,where);
       else{
         assert.deepEqual(f,last.facts,where);

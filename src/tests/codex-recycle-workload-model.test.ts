@@ -3,9 +3,9 @@ import {randomUUID} from 'node:crypto';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {test,type TestContext} from 'node:test';
-import {CodexRecycle,codexRecycleWorkKind,recycleCensusWait,type CodexRecyclePorts} from '../broker/recovery/codex-recycle.js';
+import {CodexRecycle,codexRecycleWorkKind,recycleCensusWait,type CodexRecyclePorts,type CodexRecycleWork} from '../broker/recovery/codex-recycle.js';
 import {ManagedRecovery,recycleWaitingStatus} from '../broker/recovery/managed-recovery.js';
-import {collectCodexRecycleWork,readCodexRecycleScope,retireCodexRecycleOld} from '../hosts/codex/codex-recycle.js';
+import {checkCodexRecycleHolders,collectCodexRecycleWork,readCodexRecycleScope,retireCodexRecycleOld} from '../hosts/codex/codex-recycle.js';
 import {readSessionProfile} from '../hosts/codex/codex-session-profile.js';
 import {Broker,type Adapters} from '../broker/coordinator.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
@@ -16,6 +16,7 @@ import {FakeAdapter} from './support/fake-adapter.js';
 import {managedMarker} from '../install/installation.js';
 import {RpcClient} from '../ipc/rpc.js';
 import type {OwnedProcessRecord} from '../process/owned-processes.js';
+import {groupSnapshot} from '../process/posix/mcp-groups.js';
 import type {ProcessIdentity} from '../process/process.js';
 import type {ProcessState} from '../process/process-stop.js';
 import type {WorkloadProcesses} from '../process/runtime-workload.js';
@@ -28,6 +29,7 @@ import {temporaryDirectory} from './support/temporary.js';
 interface Frame {
   workload:{kind:string;unattested:number;unresolved:boolean}[];
   recovery:{phase:string;pinned:number;stops:number;launches:number;resumes:number;admitted:number;results:number;step:string;detached:boolean}[];
+  drain:('wait'|'held'|'clear')[];
 }
 const traces=new Map(modelTraces<Frame>('recycleWorkload'));
 
@@ -59,22 +61,27 @@ function fixture(t:TestContext,close?:()=>void|Promise<void>){
   const rows:Record<string,ProcessIdentity[]>={
     helper:[helper],helperAlias:[{...helper,image:outside}],helperArgs:[helper],configuredChild:[server,child],
     pluginChild:[...clean,child],pluginDisabled:[server],brokerPath:[server],foreignChild:[server,{...child,parentPid:90}],
-    reusedPid:[server],mixed,preflight:[...clean,processOf(12,7)],lastScan:[...clean,processOf(13,7)],
+    reusedPid:[server],mixed,outside:mixed,groupTool:[tool,server,child],preflight:[...clean,processOf(12,7)],lastScan:[...clean,processOf(13,7)],
+    activeMoved:[tool,processOf(13,7)],activeParentMoved:[tool],activeSingle:[tool],
     reused:[...clean,{...tool,startedAt:'101'}],group:[server,child],renewed:mixed,missingStart:[{...tool,startedAt:''}],
     unreadable:[server],bridge:[server],bridgeArgs:[server],bridgeHost:[server],wrongVersion:[server],
   };
   const grouped=(value:ProcessIdentity)=>({...value,group:value.pid===native.pid?1:server.pid,session:1});
   const old={runtimeId:'old',pid:native.pid,procStart:native.startedAt,endpoint:'original'};
-  let lateMember=false;
+  let lateMember=false,changedSession=false;
   async function collect(event:string,probe?:Parameters<typeof collectCodexRecycleWork>[0]['probeWork']){
-    const processes=rows[event]??clean,detached=event==='group',direct=event==='configuredChild';
+    const busyGroup=event.startsWith('activeGroup'),groupRows=event==='activeGroupMissing'?[server]:[server,child];
+    const processes=busyGroup?(event==='activeGroupMixed'?[tool,...groupRows]:groupRows):rows[event]??clean;
+    const detached=busyGroup||event==='group'||event==='groupTool',direct=busyGroup||event==='configuredChild';
+    const posix=detached||event==='outside'||event.startsWith('active')&&event!=='active';
+    const members=detached?processes.filter(row=>row!==server&&row!==child):event==='outside'?clean:processes;
     const runtime:ManagedRuntime={id:'old',createdAt:0,kind:'owned',state:'ready',owner:'test',endpoint:old.endpoint,
       configHome:home,sessionId:'root',launchEnvironment:{path:direct?nodePath:undefined}};
     const record:OwnedProcessRecord={version:1,id:'owner',home,role:'codex-runtime',createdAt:0,identity:owner,native,
-      proof:{kind:'spawn',launchId:'old'},...(detached?{posixGroup:true}:{windowsJob:'test-job'})};
-    let round=0;
+      proof:{kind:'spawn',launchId:'old'},...(posix?{posixGroup:true}:{windowsJob:'test-job'})};
+    let round=0,snapshots=0;
     if(event==='renewed')finish('child','next');
-    const active=(id:string)=>event==='active'&&id==='root'||id==='child'&&(event==='childStarts'&&round===2||event==='childStops'&&round===1);
+    const active=(id:string)=>event.startsWith('active')&&id==='root'||id==='child'&&(event==='childStarts'&&round===2||event==='childStops'&&round===1);
     const family=(sample=round)=>event==='childLeaves'&&sample===2?['root']:['root','child'];
     const rpc=new RpcClient(request=>queueMicrotask(()=>{
       const reply=(result:object)=>rpc.receive({id:request.id,result});
@@ -87,21 +94,24 @@ function fixture(t:TestContext,close?:()=>void|Promise<void>){
         case 'thread/turns/list':return reply({data:[{id:event==='renewed'&&id==='child'?'next':id+'-turn',status:active(id)?'inProgress':'completed'}]});
         case 'config/read':
           if(event==='noConfig')return rpc.receive({id:request.id,error:{code:-32603,message:'取证暂不可用'}});
-          return reply({config:{mcp_servers:direct?{direct:{command:script,args:['--mcp']}}:{},features:{plugins:!direct}}});
+          return reply({config:{mcp_servers:direct?{direct:busyGroup?{command:process.execPath,args:[script,'--mcp']}:{command:script,args:['--mcp']}}:{},features:{plugins:!direct}}});
         default:assert.fail(request.method);
       }
     }),()=>{},'隔离目录');
     const io:WorkloadProcesses={
-      platform:detached?'linux':'win32',ancestors:async()=>[native,owner],identity:async()=>assert.fail('完整快照无需补查'),
+      platform:posix?'linux':'win32',ancestors:async()=>[native,owner],identity:async()=>assert.fail('完整快照无需补查'),
       descendants:async()=>{
         if(event==='noCensus')throw new BridgeError('process_census_incomplete','缺少部分进程');
-        return [native,...(detached?[]:processes)];
+        if(event==='activeMoved')return [native,snapshots++===0?tool:processes[1]!];
+        return [native,...members];
       },
-      children:async parents=>processes.filter(row=>parents.includes(row.parentPid)),
+      children:async parents=>processes.filter(row=>parents.includes(row.parentPid)).map(row=>event==='activeParentMoved'?grouped(row):row),
       state:async row=>event==='reusedPid'&&row.pid===server.pid?'dead':'alive',
-      groups:async()=>[native,server,child,...lateMember?[processOf(15,10)]:[]].map(grouped),
+      groups:async()=>[native,...groupRows,...lateMember?[processOf(15,10)]:[],...event==='activeGroupForeign'?[processOf(16,90)]:[]]
+        .map(grouped).map(row=>event==='activeGroupSession'||changedSession?{...row,session:2}:row),
       arguments:async row=>{
-        if(event==='unreadable')throw Error('无法读取参数');
+        if(event==='unreadable'||event==='activeGroupUnreadable')throw Error('无法读取参数');
+        if(event==='activeGroupWrong')return [process.execPath,script,'--other'];
         if(event.startsWith('bridge'))return [process.execPath,'--no-warnings',entry,'mcp','--host',event==='bridgeHost'?'claude':'codex',...event==='bridgeArgs'?['extra']:[]];
         if(row.pid===helper.pid)return [row.image!,'--listen','grpc+stdio://',...event==='helperArgs'?['--extra']:[]];
         return row.pid===server.pid?[process.execPath,script,'--mcp']:[process.execPath,'--tool'];
@@ -122,7 +132,7 @@ function fixture(t:TestContext,close?:()=>void|Promise<void>){
       return result;
     }finally{rpc.close();}
   }
-  return {home,old,collect,lateChild:()=>{lateMember=true;},member:grouped(processOf(15,10))};
+  return {home,old,owner,native,collect,lateChild:()=>{lateMember=true;},moveGroup:()=>{changedSession=true;},member:grouped(processOf(15,10))};
 }
 
 test('Quint 回收取证逐帧核对内置助手、插件、配置命令、后代与线程活动',async t=>{
@@ -147,6 +157,161 @@ test('进程代次完整时，缺少命令证明或声明不符只保留未分�
     assert.deepEqual(work.unattested?.map(p=>p.pid),event==='noConfig'?[9,10]:[10],event);
   }
   assert.equal((await f.collect('missingStart')).work.census,'incomplete');
+});
+
+test('同轮补查不沿用已离组的容器归属，仍保留两次快照里的所有工作',async t=>{
+  const f=fixture(t);
+  const {work}=await f.collect('activeMoved');
+  assert.deepEqual(work.unattested?.map(p=>[p.pid,p.inContainer]),[[11,undefined],[13,true]]);
+  assert.deepEqual((await f.collect('activeParentMoved')).work.unattested?.map(p=>[p.pid,p.inContainer]),[[11,undefined]]);
+});
+
+test('活动轮次仅给匹配配置且整组可核验的独立 MCP 记录等待证明，停止前拒绝新增成员',async t=>{
+  const f=fixture(t);
+  for(const event of ['activeGroupUnreadable','activeGroupWrong','activeGroupForeign']){
+    const {work}=await f.collect(event);
+    assert.deepEqual(work.unattested?.map(p=>[p.pid,p.mcpGroup]),[[10,undefined],[12,undefined]],event);
+    assert.equal(work.census,event==='activeGroupForeign'?'incomplete':undefined);
+  }
+  const {work,recheckGroups}=await f.collect('activeGroup');
+  const group={pid:10,procStart:'100',session:1};
+  assert.equal(codexRecycleWorkKind(work),'active_turn');
+  assert.deepEqual(work.roles,[path.basename(process.execPath).toLowerCase()]);
+  assert.deepEqual(work.unattested?.map(p=>[p.pid,p.mcpGroup,p.session]),[[10,group,1],[12,group,undefined]]);
+  assert.equal(work.detached,undefined);
+  assert.ok(recheckGroups);await recheckGroups();
+  f.moveGroup();await assert.rejects(recheckGroups(),{code:'codex_recycle_work_changed'});
+});
+
+interface HolderSample {
+  owner?:ProcessState;container?:OwnedProcessRecord;processes?:Record<number,ProcessState>;
+  members?:Awaited<ReturnType<WorkloadProcesses['groups']>>|'unknown';groupMs?:number;
+}
+function drainProbe(t:TestContext,f:ReturnType<typeof fixture>,work:CodexRecycleWork){
+  const runtime:ManagedRuntime={id:f.old.runtimeId,peerId:'member',kind:'owned',state:'ready',dedicated:true,owner:'test',createdAt:0,
+    endpoint:f.old.endpoint,pid:f.old.pid,procStart:f.old.procStart,wrapperPid:f.owner.pid,wrapperProcStart:f.owner.startedAt};
+  const supervisor:OwnedProcessRecord={version:1,id:'owner',home:f.home,createdAt:0,role:'codex-runtime',peerId:runtime.peerId,
+    identity:f.owner,native:f.native,proof:{kind:'spawn',launchId:runtime.id},posixGroup:true,posixControl:'control'};
+  const job={...supervisor,posixGroup:undefined,posixControl:undefined,windowsJob:'test-job',windowsHolder:{pid:2,startedAt:'100'}};
+
+  let now=1000;
+  const timer=setTimeout,groupBudgets:number[]=[];
+  t.mock.method(Date,'now',()=>now);t.mock.method(performance,'now',()=>now);
+  t.mock.method(globalThis,'setTimeout',(callback:()=>void,ms=0)=>{now+=ms;return timer(callback,0);});
+  const inspect=async(samples:HolderSample[],current=work,budget=5000)=>{
+    let round=-1;
+    const deadline=now+budget;
+    try{
+      await checkCodexRecycleHolders(f.home,f.old,()=>{assert.ok(samples[++round],'不应再等待一轮');},current,deadline,{
+        inspectOld:async()=>assert.fail('原生代次已经退出'),
+        groups:(groups,pinned,until)=>groupSnapshot(groups,pinned,until,{
+          platform:'linux',query:async()=>assert.fail('Linux 不启动命令'),
+          select:async(_select,limit)=>{
+            groupBudgets.push(limit-now);
+            const {members,groupMs=0}=samples[round]!;
+            now+=groupMs;
+            if(members==='unknown')throw Error('组快照不可读');
+            return members??[];
+          },
+        }),
+        state:async({pid})=>samples[round]!.processes?.[pid]??'dead',
+        owners:(_home,_old,until)=>{
+          assert.equal(until,budget?deadline:undefined);
+          const {owner,container=supervisor}=samples[round]!;
+          return {record:owner?{file:'runtime',value:runtime}:undefined,scope:owner?[container]:[],probes:Promise.resolve(owner?[owner]:[])};
+        },
+      });
+    }finally{assert.equal(round,samples.length-1);}
+  };
+  return {inspect,supervisor,job,groupBudgets,clock:()=>now};
+}
+
+test('组长退出后的复查共用排空期限，迟到的空清单须留待下一次巡检核销',async t=>{
+  const f=fixture(t),{work}=await f.collect('activeGroup');
+  const {inspect,groupBudgets,clock}=drainProbe(t,f,work),start=clock();
+  try{
+    const orphan:HolderSample={processes:{12:'alive'},members:[{...f.member,pid:12}]};
+    await assert.rejects(inspect([orphan,{groupMs:50}],work,300),{
+      code:'codex_recycle_old_holder',leftover:0,cleanupProcesses:[{pid:10,procStart:'100'}],
+    });
+
+    assert.deepEqual(groupBudgets,[300,50]);assert.equal(clock()-start,300);
+    await inspect([{}],work,0);
+    assert.deepEqual(groupBudgets,[300,50,3000]);
+  }finally{t.mock.restoreAll();}
+});
+
+test('Quint 逐帧核对监督容器和独立 MCP 组的排空结果',async t=>{
+  const f=fixture(t),inside=(await f.collect('activePosix')).work,group=(await f.collect('activeGroup')).work;
+  const outside=(await f.collect('outside')).work,live:HolderSample={owner:'alive',processes:{10:'alive'}};
+  const orphan:HolderSample={...live,owner:'dead'};
+  const inputs:Record<string,[CodexRecycleWork,HolderSample,number?]>={
+    inside:[inside,live],insideOrphan:[inside,orphan],activeGroup:[group,live],orphanGroup:[group,orphan],
+    outside:[outside,{owner:'alive',processes:{11:'alive'}}],unknown:[group,{owner:'alive',processes:{10:'unknown'}}],
+    expired:[group,live,0],cleared:[group,{}],
+  };
+  const frames=traces.get('holderDrain')!;
+  assert.deepEqual(frames.map(frame=>frame.event),Object.keys(inputs));
+  const {inspect,clock}=drainProbe(t,f,group);
+  try{
+    for(const {event,state} of frames){
+      const [work,snapshot,budget]=inputs[event]!,start=clock();
+
+      const result=inspect(state.drain[0]==='wait'?[snapshot,{}]:[snapshot],work,budget);
+      const outcome=await result.then(()=>clock()>start?'wait':'clear',error=>{
+        if(!(error instanceof BridgeError)||error.code!=='codex_recycle_old_holder')throw error;
+        assert.equal(clock(),start,event);return 'held';
+      });
+      assert.deepEqual([outcome],state.drain,event);
+    }
+  }finally{t.mock.restoreAll();}
+});
+
+test('活动轮次的容器后代仅在原监督器存活期间共用剩余排空时间',async t=>{
+  const f=fixture(t),{work}=await f.collect('activePosix'),jobWork=(await f.collect('active')).work;
+  const groupWork=(await f.collect('groupTool')).work;
+  for(const sample of [work,jobWork]){
+    assert.equal(codexRecycleWorkKind(sample),'active_turn');
+    assert.deepEqual(sample.unattested?.map(p=>[p.pid,p.inContainer]),[[9,true],[10,true]]);
+  }
+  const {inspect,supervisor,job,clock}=drainProbe(t,f,work);
+  const live:HolderSample={owner:'alive',processes:{10:'alive'}};
+  const blocked={code:'codex_recycle_old_holder',leftover:1};
+  try{
+    await inspect([live,{}]);
+    await inspect([{...live,container:job},{}],jobWork);
+    await inspect([{owner:'unknown'},{}]);
+    await inspect([{owner:'alive',processes:{10:'alive',11:'alive'}},{processes:{10:'alive'}},{}],groupWork);
+    await assert.rejects(inspect([{owner:'alive',processes:{10:'unknown',11:'alive'}}],groupWork),blocked);
+    const mixed=structuredClone(work);delete mixed.unattested![0]!.inContainer;
+    await inspect([live,{}],mixed);
+    await assert.rejects(inspect([{owner:'alive',processes:{9:'alive',10:'alive'}}],mixed),{...blocked,leftover:2});
+    await assert.rejects(inspect([live,{processes:live.processes}]),blocked);
+    const denied:HolderSample[]=[{...live,owner:'unknown'},{...live,owner:'dead'},{owner:'alive',processes:{9:'unknown',10:'alive'}},
+      {...live,container:{...supervisor,native:{...f.native,startedAt:'other'}}}];
+    for(const sample of denied)await assert.rejects(inspect([sample]),blocked);
+    await assert.rejects(inspect([live],work,0),blocked);
+    const start=clock();
+    await assert.rejects(inspect([live,live],work,300),blocked);
+    assert.equal(clock()-start,300);
+  }finally{t.mock.restoreAll();}
+});
+
+test('活动轮次的独立组可晚于监督器或组长退出，不能替未知成员或其他容器后代提供证明',async t=>{
+  const f=fixture(t),{work}=await f.collect('activeGroup'),mixed=(await f.collect('activeGroupMixed')).work;
+  const {inspect}=drainProbe(t,f,work);
+  const live:HolderSample={processes:{10:'alive'}},member={...f.member,pid:12};
+  const blocked={code:'codex_recycle_old_holder'};
+  try{
+    await inspect([live,{}]);
+    await inspect([{owner:'alive',processes:{10:'alive',11:'alive'}},live,{}],mixed);
+    await inspect([{processes:{12:'alive'},members:[member]},{}]);
+    await assert.rejects(inspect([{processes:{12:'alive'},members:[member,f.member]}]),blocked);
+    await assert.rejects(inspect([{members:'unknown'}]),blocked);
+    await assert.rejects(inspect([{processes:{10:'alive',11:'alive'}}],mixed),{...blocked,leftover:2});
+    await assert.rejects(inspect([{processes:{10:'unknown'}}]),blocked);
+    await assert.rejects(inspect([live],work,0),{...blocked,leftover:1});
+  }finally{t.mock.restoreAll();}
 });
 
 test('独立 MCP 组的成员跨原生退出保留，组长消失、成员重挂或新代次复用组号均不扩大权限',async t=>{
@@ -339,6 +504,7 @@ function recoveryFixture(t:TestContext,room:boolean){
       case 'expireAtSignal':await advance(['mixed','mixed','mixed']);break;
       case 'auto':await advance(['clean','clean','clean']);break;
       case 'lateTool':await advance(['clean','clean','mixed']);break;
+      case 'observeGroup':await advance(['activeGroup']);await advance(['activeGroup']);assert.ok(revision);break;
       case 'observeTool':{
         const prior=current();
         if(prior&&(prior.phase==='awaiting_partner'||prior.phase==='observing')&&prior.basis?.acceptance)
@@ -427,7 +593,37 @@ test('确认不能跨过任意一轮的部分清单、子线程切换或待决�
 test('同一 PID 换代保留两个身份，重复的旧代次只登记一次',async t=>{
   const f=recoveryFixture(t,false);await f.play('observeTool');
   await f.approve(['mixed','reused','mixed']);
-  assert.deepEqual(f.pins().map(p=>[p.pid,p.procStart]),[[11,'100'],[11,'101']]);
+  assert.deepEqual(f.pins().map(p=>[p.pid,p.procStart,p.inContainer]),[[11,'100',true],[11,'101',true]]);
+});
+
+test('任一轮在容器外看到同代次，停止前和重开账本后均不能借容器等候它退出',async t=>{
+  for(let index=0;index<3;index++){
+    const f=recoveryFixture(t,false);await f.play('observeTool');
+    const scans=['mixed','mixed','mixed'];scans[index]='outside';
+    await f.approve(scans);await f.play('restart');
+    assert.equal(f.projection().stops,1);
+    assert.deepEqual(f.pins().map(p=>[p.pid,p.inContainer]),[[11,undefined]]);
+  }
+  const f=recoveryFixture(t,false);await f.play('observeTool');
+  await f.approve(['mixed','groupTool','preflight']);
+  assert.deepEqual(f.pins().map(p=>[p.pid,p.inContainer]),[[11,true],[12,undefined]],'独立组成员转入未分类清单仍保留原限制');
+});
+
+test('独立组等待证明须跨三轮保持同代同组，缺失仍保留退出核验和组长会话',async t=>{
+  for(const [first,middle,last,leader,member] of [
+    ['activeGroup','activeGroup','activeGroup',true,true],
+    ['activeGroupWrong','activeGroup','activeGroup',false,false],
+    ['activeGroup','activeGroupSession','activeGroup',false,false],
+    ['activeGroup','activeGroup','activeGroupUnreadable',false,false],
+    ['activeGroup','activeGroupMissing','activeGroup',true,false],
+    ['activeGroup','activeGroup','activeSingle',false,false],
+  ] as const){
+    const f=recoveryFixture(t,false);await f.play('observeGroup');
+    await f.approve([first,middle,last]);await f.play('restart');
+    assert.equal(f.projection().stops,1);
+    assert.deepEqual(f.pins().filter(p=>p.pid!==11).map(p=>[p.pid,!!p.mcpGroup,p.session]),
+      [[10,leader,1],[12,member,undefined]],[first,middle,last].join(','));
+  }
 });
 
 test('进程角色相同且子线程仍空闲，完成新一轮后旧确认也不能停止',async t=>{

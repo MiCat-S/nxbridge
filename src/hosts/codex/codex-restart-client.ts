@@ -3,7 +3,7 @@ import {brokerCall,serviceOrigin} from '../../ipc/ipc.js';
 import {bridgeHome} from '../../shared/local-paths.js';
 import {delay} from '../../shared/time.js';
 import {BridgeError,DeliveryError,describeError,sessionObservationPending} from '../../shared/errors.js';
-import {externalTerminalOrigin,type TerminalOrigin} from '../user-origin.js';
+import {terminalOrigin,type TerminalOrigin} from '../user-origin.js';
 import type {RestartSelector} from './codex-restart.js';
 import {restartPendingText,restartRequestIdText,restartUnknownText} from './codex-restart-text.js';
 
@@ -58,8 +58,7 @@ async function requireRestartTarget(params:RestartSelector,home:string,origin?:T
 }
 
 async function performRestart(params:RestartSelector,home:string,onRequest?:(requestId:string)=>void,beforeWrite?:(requestId:string)=>void):Promise<RestartResult>{
-  const consent=params.accept_unconfirmed!==undefined,origin=consent?await externalTerminalOrigin():undefined;
-  if(consent&&!origin)throw new BridgeError('user_terminal_required','请在独立交互终端运行确认命令。');
+  const consent=params.accept_unconfirmed!==undefined,origin=consent?await terminalOrigin():undefined;
   const admission=await requireRestartTarget(params,home,origin);if(admission.manual)return admission.manual;
   const target=admission.target,controls={...(target.membership_id?{expected_membership_id:target.membership_id}:{}),...(params.expected_runtime?{expected_runtime:params.expected_runtime}:{}),...(params.preserve_pause?{preserve_pause:true as const}:{}),...(params.hooks_refresh?{hooks_refresh:true as const}:{})};
   const request_id=randomUUID(),deadline=performance.now()+180000;

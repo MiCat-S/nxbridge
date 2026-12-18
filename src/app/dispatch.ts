@@ -186,11 +186,10 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
     case 'on':
     case 'off':{
       const {brokerCall}=await import('../ipc/ipc.js');
-      const {externalTerminalOrigin}=await import('../hosts/user-origin.js');
       const {administrativeTarget}=await import('../broker/pairing/admin-target.js');
       const target=parseCliHost(args[0],{allowAgy:true,usage:`用法：nxbridge ${command} claude|codex|agy [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID>]`});
       const selector=args.length>1?await administrativeTarget(args.slice(1)):{};
-      print(await brokerCall('member.switch.terminal',{...selector,host:target,enabled:command==='on',terminal_origin:await externalTerminalOrigin(undefined,command==='off')},{mutation:true}));
+      print(await brokerCall('member.switch.terminal',{...selector,host:target,enabled:command==='on'},{mutation:true}));
       break;
     }
     case 'doctor':{

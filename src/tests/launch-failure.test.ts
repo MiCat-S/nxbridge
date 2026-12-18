@@ -36,7 +36,7 @@ test('后台启动失败可见且保留未提交消息，普通泵不重复启�
   await returnUnstarted(f.broker,f.store.peer(failed.id),opened.leaseId);
   await f.broker.pump();
   assert.equal(f.store.peer(failed.id).launchFailure,undefined);assert.equal(f.store.pairFor(f.c.id)!.id,pair.id);assert.equal(f.codex.woken.length,1);
-  assert.doesNotMatch(formatStatus(f.broker.status(actor)),/启动失败|处理后请在独立终端/);
+  assert.doesNotMatch(formatStatus(f.broker.status(actor)),/启动失败|处理后请运行/);
   assert.equal(f.codex.delivered[0]?.id,sent.message_id);assert.equal(f.store.message(sent.message_id).state,'contextObserved');
 });
 

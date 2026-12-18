@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Store } from '../../storage/store.js';
 import type { Endpoint,Peer } from '../../types.js';
 import { SILENCE_MS, nativeToolIssue, currentHealthIssue, type TurnHealth } from './turn-health.js';
+import {codexRecoveryInterrupt} from './codex-input.js';
 import type { SessionProfile } from '../../hosts/codex/codex-session-profile.js';
 
 
@@ -29,15 +30,16 @@ type NativeEvent='start'|'progress'|'tool_start'|'tool_end'|'human'|'ready'|'fai
 export class ForegroundHealth {
   constructor(private store:Store){}
   reconcile(peer:Peer,turn:SessionProfile['turn']):'ready'|'paused'|undefined{
-    const endpoint=this.store.endpoint(peer.id),value=this.get(peer);
+    const endpoint=this.store.endpoint(peer.id),value=this.get(peer,endpoint);
     if(peer.host!=='codex'||!value||!endpoint||!turn||turn.state==='running'||turn.id!==value.turnId||
       turn.at<value.lastEventAt||['ready','failed'].includes(value.state))return;
-    const deliveryTurn=turn.state==='ready'&&turn.id===value.turnId&&value.deliveryTurn?.kind==='working'
+    const paused=turn.state==='paused'&&!codexRecoveryInterrupt(this.store,peer,endpoint,turn.id,'rollout');
+    const deliveryTurn=turn.state==='ready'&&value.deliveryTurn?.kind==='working'
       ?{kind:'completed' as const,at:turn.at}:undefined;
     this.store.saveEndpoint({...endpoint,nativeHealth:{...value,state:'ready',completion:turn.state==='paused'?'interrupted':'native-rollout',
       lastEventAt:turn.at,deliveryTurn,tools:[],retry:undefined,humanRequests:undefined}});
-    if(peer.state!=='paused')this.store.updatePeer(peer.id,turn.state==='paused'?{state:'paused',pauseReason:'interrupted'}:{state:'ready'});
-    return turn.state;
+    if(peer.state!=='paused')this.store.updatePeer(peer.id,paused?{state:'paused',pauseReason:'interrupted'}:{state:'ready'});
+    return paused?'paused':'ready';
   }
   get(peer:Peer,endpoint:Endpoint|undefined=this.store.endpoint(peer.id)):TurnHealth|undefined{
     const binding=this.store.bindings.current(peer.id);

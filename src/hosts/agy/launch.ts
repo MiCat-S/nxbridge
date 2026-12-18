@@ -44,7 +44,7 @@ export function selectAgy(config:BridgeConfig,env:NodeJS.ProcessEnv,home?:string
     installedAgy(env,preferred??(home?preferredAgyImage(home,env):undefined)));
   const entry=command??binary;
   const executable=entry?.command??expectedNativeImage;
-  if(!executable)throw new BridgeError('agy_unavailable','找不到 Gemini（agy）程序。装在非默认位置的话，请在独立终端运行 nxbridge config set hosts.agy.binary <agy 的完整路径>。');
+  if(!executable)throw new BridgeError('agy_unavailable','找不到 Gemini（agy）程序。装在非默认位置的话，请运行 nxbridge config set hosts.agy.binary <agy 的完整路径>。');
 
   const customLaunch=!!command||!!binary?.prefix.length;
   const selected={executable,prefix:entry?.prefix??[],args,customLaunch,expectedNativeImage};

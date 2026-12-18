@@ -402,12 +402,12 @@ module takeoverExit {
       val actionable=delay==0 and w.applied.verdict=="unknown" and not(w.declared) and f.blockers==Set()
       {facts:f,decision:d,watch:w,visible:visible(w) or actionable,hintAfterMs:delay}
     }
-  // 用户声明是独立终端中对本次租约的一次性操作。它不生成进程死亡证明，也不给停止或转交权限。
-  // 只能在持有本租约库的域执行。精确令牌包含租约和原会话，不能由 AI、旧窗口或旧探测代为确认。
-  type Assertion = {actor:str,database:int,lease:int,token:int,fresh:bool}
-  pure val user = {actor:"independent",database:1,lease:1,token:1,fresh:true}
-  pure val assertions = Map("assertExit"->user,"agentAssert"->user.with("actor","agent"),
-    "foreignDatabase"->user.with("database",0),
+  // CLI 关窗声明是本次租约的一次性操作。它不生成进程死亡证明，也不给停止或转交权限。
+  // 只核对所属库、租约、原会话令牌及最新证据。代理调用 CLI 时遵守同样的条件。
+  type Assertion = {database:int,lease:int,token:int,fresh:bool}
+  pure val user = {database:1,lease:1,token:1,fresh:true}
+  pure val assertions = Map("assertExit"->user,"agentAssert"->user,
+    "foreignDatabase"->user.with("database",0),"missingToken"->user.with("token",-1),
     "oldLeaseAssert"->user.with("lease",0),"wrongToken"->user.with("token",0),"oldProbe"->user.with("fresh",false))
   pure def canAssert(s:Frame,a:Assertion):bool = {
     val f=s.facts
@@ -669,7 +669,8 @@ module takeoverExit {
       started.hintAfterMs==expectedDelay, canAssert(early,user)==(expectedDelay==0),
       (expectedDelay==0) implies not(canAssert(restart,user)),
       canAssert(five,user)==(expectedDelay<=300000), canAssert(before,user)==(expectedDelay<=300000), canAssert(hour,user),
-      assertions.keys().exclude(Set("assertExit")).forall(e=>advance(hour,e)==hour),
+      assertions.keys().exclude(Set("assertExit","agentAssert")).forall(e=>advance(hour,e)==hour),
+      Set(early,five,restart,before,hour,pending,accepted).forall(s=>advance(s,"agentAssert")==advance(s,"assertExit")),
       blockers.union(Set("otherWindow","otherUnknown","otherRegistered","leaseChanged"))
         .forall(e=>not(canAssert(advance(hour,e),user))),
       away.forall(q=>{
@@ -1152,8 +1153,8 @@ module takeoverExit {
     .then(take("commit")).then(take("patrol")).expect(not(state.facts.current or retired(state.watch)) and state.watch==idle)
   run scopedAssertionReplayTest = openWindow("agy","wsl2","legacy","opaque")
     .then(take("spawn")).then(take("controllerExit")).then(take("patrol")).then(take("almost")).then(take("assertExit"))
-    .then(take("tick")).then(take("wrongToken")).then(take("agentAssert")).then(take("settingsPending")).then(take("assertExit"))
-    .then(take("settingsSettled")).then(take("assertExit")).then(take("assertExit"))
+    .then(take("tick")).then(take("wrongToken")).then(take("missingToken")).then(take("settingsPending")).then(take("assertExit"))
+    .then(take("settingsSettled")).then(take("agentAssert")).then(take("assertExit"))
     .then(take("restart")).then(take("patrol"))
     .expect(state.watch.declared and state.watch.age==300000 and state.watch.applied.verdict=="unknown" and not(retired(state.watch)))
   run unresolvedAssertionReplayTest = init.then(take("spawn")).then(take("claim")).then(take("ack")).then(take("sendGo"))

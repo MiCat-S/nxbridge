@@ -17,8 +17,8 @@ import {QUIET_MS,visibleStatusProblems} from '../../shared/status-visibility.js'
 
 const DIAGNOSTIC_EVIDENCE_TEXT={
   runtimeDriftStep:(buildId?:string)=>({
-    zh:`等各窗口的工作都结束后，在独立终端运行 node "<发布目录>/nxbridge.mjs" uninstall（<发布目录> 例如重新下载并解压的同版本${buildId?'（'+buildId+'）':''}发布包）；看到卸载全部成功后，再运行 node "<发布目录>/nxbridge.mjs" setup 重装。配置和消息记录都会保留。也可以直接换装另一个版本：nxbridge update --from <那个版本的发布目录>。`,
-    en:`After work in all windows finishes, use an intact publish directory in an independent terminal (eg a freshly downloaded and extracted release package of the same version${buildId?'; installed build '+buildId:''}): run \`node "<publish directory>/nxbridge.mjs" uninstall\`; only after uninstall fully succeeds, run \`node "<publish directory>/nxbridge.mjs" setup\`. Configuration and message history are kept. Alternatively, install a different verified build with \`nxbridge update --from <publish directory>\`.`,
+    zh:`等各窗口的工作都结束后，运行 node "<发布目录>/nxbridge.mjs" uninstall（<发布目录> 例如重新下载并解压的同版本${buildId?'（'+buildId+'）':''}发布包）；看到卸载全部成功后，再运行 node "<发布目录>/nxbridge.mjs" setup 重装。配置和消息记录都会保留。也可以直接换装另一个版本：nxbridge update --from <那个版本的发布目录>。`,
+    en:`After work in all windows finishes, use an intact publish directory (eg a freshly downloaded and extracted release package of the same version${buildId?'; installed build '+buildId:''}): run \`node "<publish directory>/nxbridge.mjs" uninstall\`; only after uninstall fully succeeds, run \`node "<publish directory>/nxbridge.mjs" setup\`. Configuration and message history are kept. Alternatively, install a different verified build with \`nxbridge update --from <publish directory>\`.`,
   }),
   repairRecordOnly:{
     zh:'有进程归属记录读不出来，拿不到可以核对的进程信息。',
@@ -38,8 +38,8 @@ const DIAGNOSTIC_EVIDENCE_TEXT={
     en:`The outage ledger is unreadable (${file}). It is kept in place. Automatic recovery notices are withheld; ordinary messages are unaffected.`,
   }),
   outageBootstrap:{
-    zh:'协调器确认没在运行。想现在恢复服务，在独立终端运行 nxbridge bootstrap；它不会修复这份中断记录。',
-    en:'The broker is verified offline. To restore service now, run nxbridge bootstrap in an independent terminal. This does not repair the outage ledger.',
+    zh:'协调器确认没在运行。想现在恢复服务，在 AI 工具之外的普通终端（Windows 上是普通 PowerShell）运行 nxbridge bootstrap；它不会修复这份中断记录。',
+    en:'The broker is verified offline. To restore service now, run nxbridge bootstrap in a normal terminal outside AI tools (Windows: normal PowerShell). This does not repair the outage ledger.',
   },
   outageAccess:{
     zh:'用原来运行 nxbridge 的系统账户检查这个文件能不能读；权限被改过就改回去，之后会自动重读。',
@@ -58,20 +58,20 @@ const DIAGNOSTIC_EVIDENCE_TEXT={
     en:`The entry selected by hosts.agy.command was not found (${entry}). This setting overrides hosts.agy.binary.`,
   }),
   geminiCommandManaged:{
-    zh:'想改用官方 agy：在独立终端运行 nxbridge config unset hosts.agy.command；之后还找不到的话，安装官方 agy，或用 hosts.agy.binary 指定它的位置。',
-    en:'To use the native agy executable, run nxbridge config unset hosts.agy.command in an independent terminal. If the native executable is still missing, install the official agy CLI or set hosts.agy.binary.',
+    zh:'想改用官方 agy：运行 nxbridge config unset hosts.agy.command；之后还找不到的话，安装官方 agy，或用 hosts.agy.binary 指定它的位置。',
+    en:'To use the native agy executable, run nxbridge config unset hosts.agy.command. If the native executable is still missing, install the official agy CLI or set hosts.agy.binary.',
   },
   geminiEntryUser:(file:string,key:string)=>({
     zh:`把 ${file} 里的 ${key} 改成能运行的程序路径，改完运行 nxbridge reload。`,
     en:`Set ${key} in ${file} to a valid entry. Run nxbridge reload after editing.`,
   }),
   geminiCommandSourceUnknown:{
-    zh:'运行 nxbridge config get hosts.agy.command 看这项设置从哪来：自己写在 config.toml 里的，就去改 config.toml；nxbridge 自动保存的，在独立终端运行 nxbridge config unset hosts.agy.command，改用官方 agy。',
-    en:'Run nxbridge config get hosts.agy.command to find its source. Edit config.toml for a handwritten setting. For a managed setting, run nxbridge config unset hosts.agy.command in an independent terminal to use the native agy executable.',
+    zh:'运行 nxbridge config get hosts.agy.command 看这项设置从哪来：自己写在 config.toml 里的，就去改 config.toml；nxbridge 自动保存的，运行 nxbridge config unset hosts.agy.command，改用官方 agy。',
+    en:'Run nxbridge config get hosts.agy.command to find its source. Edit config.toml for a handwritten setting. For a managed setting, run nxbridge config unset hosts.agy.command to use the native agy executable.',
   },
   geminiInstall:{
-    zh:'安装官方 agy，或在独立终端运行 nxbridge config set hosts.agy.binary <程序完整路径> 指定已装好的 agy。',
-    en:'Install the official agy CLI, or point nxbridge to its installed executable with nxbridge config set hosts.agy.binary <absolute path> in an independent terminal.',
+    zh:'安装官方 agy，或运行 nxbridge config set hosts.agy.binary <程序完整路径> 指定已装好的 agy。',
+    en:'Install the official agy CLI, or point nxbridge to its installed executable with nxbridge config set hosts.agy.binary <absolute path>.',
   },
   geminiVersionUnverified:{
     zh:'Gemini（没能核对 agy 的版本）',
@@ -234,7 +234,7 @@ export const VERDICT_TEXT_TABLE={
 
   claudeBypassConsentRequired:(dir:string)=>`background Claude bypass mode requires one-time native consent${dir?` (${dir})`:''}.`,
 
-  stepClaudeBypassConsent:'Tell user: in an independent terminal, with CLAUDE_CONFIG_DIR set to that config dir if non-default, run `claude --dangerously-skip-permissions` once, accept the prompt, then `/exit` (background Claude only).',
+  stepClaudeBypassConsent:'Tell user: in a terminal window they can see and type in, with CLAUDE_CONFIG_DIR set to that config dir if non-default, run `claude --dangerously-skip-permissions` once, accept the prompt, then `/exit` (background Claude only).',
 
   claudeAutonomyUnreadable:(dir:string)=>`unable to read or parse Claude user settings${dir?` (${dir})`:''}.`,
 
@@ -312,9 +312,9 @@ export const VERDICT_TEXT_TABLE={
 
   stepSetupReenable:'Run `nxbridge setup` to re-enable.',
 
-  stepUpdateOrdinaryTerminal:'Run `nxbridge update` in an independent terminal (outside Claude/Codex/Gemini).',
+  stepUpdateOrdinaryTerminal:'Run `nxbridge update` in a normal terminal outside AI tools (Claude/Codex/Gemini) to finish the switch.',
 
-  stepBootstrapOrdinaryTerminal:'Run `nxbridge bootstrap` in an independent terminal (outside Claude/Codex/Gemini).',
+  stepBootstrapOrdinaryTerminal:'Run `nxbridge bootstrap` in a normal terminal outside AI tools (Claude/Codex/Gemini) to retry.',
 
   stepRunRepairPreview:'Run `nxbridge repair` to verify ownership and inspect the repair plan.',
 
@@ -749,7 +749,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       addIssue({severity:'warning',area:'运行时',code:'runtime_not_independent',zh:'当前未启用独立运行目录。',en:VERDICT_TEXT_TABLE.runtimeNotIndependent,step_zh:'运行 nxbridge update 安装独立运行时。',step_en:VERDICT_TEXT_TABLE.stepRunCommand('nxbridge update'),command:'nxbridge update'});
     }
     if(options.current&&report.runtime.matchesDisk===false){
-      addIssue({severity:'warning',area:'运行时',code:'runtime_mismatch',zh:`运行中的协调器版本（${report.runtime.brokerBuildId??'未知'}）与磁盘版本（${report.runtime.buildId??'未知'}）不一致。`,en:VERDICT_TEXT_TABLE.runtimeMismatchCurrent(String(report.runtime.brokerBuildId??'unknown'),String(report.runtime.buildId??'unknown')),step_zh:'在独立终端运行 nxbridge update 完成切换。',step_en:VERDICT_TEXT_TABLE.stepUpdateOrdinaryTerminal,command:'nxbridge update'});
+      addIssue({severity:'warning',area:'运行时',code:'runtime_mismatch',zh:`运行中的协调器版本（${report.runtime.brokerBuildId??'未知'}）与磁盘版本（${report.runtime.buildId??'未知'}）不一致。`,en:VERDICT_TEXT_TABLE.runtimeMismatchCurrent(String(report.runtime.brokerBuildId??'unknown'),String(report.runtime.buildId??'unknown')),step_zh:'在 AI 工具之外的普通终端运行 nxbridge update 完成切换。',step_en:VERDICT_TEXT_TABLE.stepUpdateOrdinaryTerminal,command:'nxbridge update'});
     }
     if(Array.isArray(report.runtime.drift)&&report.runtime.drift.length){
       const files=report.runtime.drift,missing=report.runtime.missingCacheFiles;
@@ -802,7 +802,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
   }
   if(report.background&&!sectionError(report.background)&&report.background.failure){
     const msg=clipText(report.background.failure.message??report.background.failure.code??'后台启动失败');
-    addIssue({severity:'error',area:'后台启动',code:'background_failure',zh:`最近一次独立后台启动失败：${msg}`,en:VERDICT_TEXT_TABLE.backgroundLaunchFailed(msg),step_zh:'在独立终端运行 nxbridge bootstrap 重试。',step_en:VERDICT_TEXT_TABLE.stepBootstrapOrdinaryTerminal,command:'nxbridge bootstrap'});
+    addIssue({severity:'error',area:'后台启动',code:'background_failure',zh:`最近一次独立后台启动失败：${msg}`,en:VERDICT_TEXT_TABLE.backgroundLaunchFailed(msg),step_zh:'在 AI 工具之外的普通终端运行 nxbridge bootstrap 重试。',step_en:VERDICT_TEXT_TABLE.stepBootstrapOrdinaryTerminal,command:'nxbridge bootstrap'});
   }
   if(report.launches&&!sectionError(report.launches)){
     if(report.launches.selections&&typeof report.launches.selections==='object'){
@@ -814,7 +814,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
           }
           const label=hostLabel(host as Host);
           const msg=clipText(sel.error,200);
-          addIssue({severity:'error',area:'启动入口',code:`launch_selection_${host}`,zh:`${label} 启动入口检查失败：${msg}`,en:VERDICT_TEXT_TABLE.launchSelectionError(label,clipText(sel.error,160)),step_zh:`检查 ${label} 是否可正常运行 --version，或在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径> 指定可用入口。`,step_en:VERDICT_TEXT_TABLE.stepFixLaunchEntry(host)});
+          addIssue({severity:'error',area:'启动入口',code:`launch_selection_${host}`,zh:`${label} 启动入口检查失败：${msg}`,en:VERDICT_TEXT_TABLE.launchSelectionError(label,clipText(sel.error,160)),step_zh:`检查 ${label} 是否可正常运行 --version，或运行 nxbridge config set hosts.${host}.binary <程序完整路径> 指定可用入口。`,step_en:VERDICT_TEXT_TABLE.stepFixLaunchEntry(host)});
         }
       }
     }
@@ -825,7 +825,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       const dir=typeof ca.config_home==='string'?ca.config_home:'';
       if(code==='claude_bypass_consent_required'){
 
-        addIssue({severity:'warning',area:'Claude 后台权限',code,zh:`新建后台 Claude 前，需要先在 Claude 里确认一次无人审批模式${dir?`（Claude 配置目录：${dir}）`:''}。不用后台 Claude 可以忽略这条。`,en:VERDICT_TEXT_TABLE.claudeBypassConsentRequired(dir),step_zh:`在独立终端用这套 Claude 配置${dir?`（${dir}；不是 Claude 默认配置目录时，先把环境变量 CLAUDE_CONFIG_DIR 设成它）`:''}运行一次 claude --dangerously-skip-permissions，接受提示后输入 /exit 退出；之后新建后台 Claude 不会再被这条拦下。`,step_en:VERDICT_TEXT_TABLE.stepClaudeBypassConsent,command:'claude --dangerously-skip-permissions'});
+        addIssue({severity:'warning',area:'Claude 后台权限',code,zh:`新建后台 Claude 前，需要先在 Claude 里确认一次无人审批模式${dir?`（Claude 配置目录：${dir}）`:''}。不用后台 Claude 可以忽略这条。`,en:VERDICT_TEXT_TABLE.claudeBypassConsentRequired(dir),step_zh:`在你能看到并输入的终端窗口里，用这套 Claude 配置${dir?`（${dir}；不是 Claude 默认配置目录时，先把环境变量 CLAUDE_CONFIG_DIR 设成它）`:''}运行一次 claude --dangerously-skip-permissions，接受提示后输入 /exit 退出；之后新建后台 Claude 不会再被这条拦下。`,step_en:VERDICT_TEXT_TABLE.stepClaudeBypassConsent,command:'claude --dangerously-skip-permissions'});
       }else if(code==='invalid_config'){
         addIssue({severity:'error',area:'Claude 后台权限',code:'claude_autonomy_config_unreadable',zh:msg,en:VERDICT_TEXT_TABLE.claudeAutonomyUnreadable(dir),step_zh:'检查并修复该配置目录下的 settings.json / .claude.json 后重试。',step_en:VERDICT_TEXT_TABLE.stepFixClaudeSettings});
       }else{
@@ -996,7 +996,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
   }
   if(bridge){
     if(bridge.runtimeMatchesDisk===false){
-      addIssue({severity:'warning',area:'协调器',code:'runtime_mismatch',zh:'运行中的协调器版本与磁盘安装版本不一致。',en:VERDICT_TEXT_TABLE.runtimeMismatchGlobal,step_zh:'在独立终端运行 nxbridge update 完成切换。',step_en:VERDICT_TEXT_TABLE.stepUpdateOrdinaryTerminal,command:'nxbridge update'});
+      addIssue({severity:'warning',area:'协调器',code:'runtime_mismatch',zh:'运行中的协调器版本与磁盘安装版本不一致。',en:VERDICT_TEXT_TABLE.runtimeMismatchGlobal,step_zh:'在 AI 工具之外的普通终端运行 nxbridge update 完成切换。',step_en:VERDICT_TEXT_TABLE.stepUpdateOrdinaryTerminal,command:'nxbridge update'});
     }
     if(Array.isArray(bridge.degraded)&&bridge.degraded.length){
       addIssue({severity:'warning',area:'协调器',code:'broker_degraded',...stageDiagnosis(bridge.degraded)});
@@ -1106,7 +1106,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
           :`认不出 ${label} 的版本号`;
         const tested=Array.isArray(info.testedVersions)?info.testedVersions.join('、'):'';
         const fixEntry={
-          step_zh:`检查 ${label} 是否可正常运行 --version，或在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径> 指定可用入口。`,
+          step_zh:`检查 ${label} 是否可正常运行 --version，或运行 nxbridge config set hosts.${host}.binary <程序完整路径> 指定可用入口。`,
           step_en:VERDICT_TEXT_TABLE.stepFixLaunchEntry(host),
         };
         addIssue({

@@ -297,12 +297,12 @@ test('原生失败区分重新信任与旧会话重启，状态和通知包含�
   assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTrustIssue,'hooks_restart_required');
   assert.equal(f.broker.pairAnomalies.hookTimings(f.x)?.failure?.cause,'hooks_restart_required');
   assert.ok(['blocked','bootstrap_required'].includes(restart.state));assert.match(restart.retry_command,/^nxbridge (bootstrap|open codex --member)/);
-  assert.match(hookTrustMessage({...f.x,owner:'nxbridge'},'hooks_restart_required',true),new RegExp('自动按原会话重启.*空闲.*Codex 之外.*--member '+f.x.id));
+  assert.match(hookTrustMessage({...f.x,owner:'nxbridge'},'hooks_restart_required',true),new RegExp('自动按原会话重启.*空闲.*--member '+f.x.id+'（不要在这个 Codex 里运行）'));
   assert.match(hookTrustMessage(f.x,'hooks_trust_required',true),/\/hooks.*nxbridge/);
   assert.ok(configHookTrustMessage(home,true).includes(`Codex 配置目录 ${home}`));
   assert.equal(configHookTrustMessage(home),hookTrustMessage(f.x,'hooks_trust_required'));
   assert.equal(status.integrationIssues.some((issue:any)=>issue.code==='hooks_trust_required'||issue.code==='hooks_blocked'),false);
-  const notice=f.broker.deliveryHealth.peek(pair.id,f.c.id)[0]!;assert.match(notice.message,/bootstrap|outside codex/);
+  const notice=f.broker.deliveryHealth.peek(pair.id,f.c.id)[0]!;assert.match(notice.message,/bootstrap|not from that codex's own session/);
   emit('completed');await settle();assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTrustIssue,undefined);assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false);
   emit('failed','other hook failure');await settle();assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTrustIssue,undefined);
   f.broker.pairAnomalies.observe(pair,f.x);assert.equal(f.broker.pairAnomalies.issues(f.x.id)[0]!.kind,'hooks_blocked');assert.equal(checks,2);

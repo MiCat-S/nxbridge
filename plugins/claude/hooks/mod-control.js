@@ -6,7 +6,7 @@ import { runHelper, helperValue, resetHelperHome } from './mod-helper.js';
 import {observeInvocation,failInvocation} from './mod-outcome.js';
 import { checkIdleMemberRules, disposeMemberRules, observeMemberRulesModel } from './member-rule-adoption.js';
 import { restoreRateLimits } from './progress.js';
-import { bindRootProgress, disableTurnReceipts, endRootProgress, observedTurnFloor, observeTurnFloor, observeTurnScope, turnScope, turnStarted } from './turn-state.js';
+import { beginScopeRead, bindRootProgress, disableTurnReceipts, endRootProgress, firstTurnBinding, observedTurnFloor, observeTurnFloor, observeTurnScope, turnInput, turnScope, turnStarted } from './turn-state.js';
 
 export const modelTime = value => { const ms = typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN, date = new Date(ms); return Number.isNaN(date.getTime()) ? value : date.toISOString().replace(/\.\d{3}Z$/, 'Z'); };
 let active,activeReady,ending,modVersion,modRevision,retire,carried,sessionFacts,windowInteractive,windowUserSurface,generation=0;
@@ -348,15 +348,20 @@ export function markContextEnd($,context,reason){
   ending={context,at:Date.now(),nativeReason:reason,reason:reason==='clear'?'reset':reason==='resume'?'switch':'unknown'};
   return {...ending,closing:retireContext($,context)};
 }
-export function unpackContext(value,context){
+export function unpackContext(value,context,order,onTurnScope){
   if(value?.context&&Object.hasOwn(value,'value')){
     const binding=value.context.binding;
 
     if(value.context.sessionId!==context.sessionId||context.binding&&
       (binding?.key!==context.binding.key||binding?.epoch!==context.binding.epoch))return value.value;
+    const first=!context.binding&&binding;
     Object.assign(context,value.context,{contextStart:false});
+    const admission=onTurnScope&&value.value?.inputAdmission;
     observeTurnFloor(context,value.turnFloor);
-    observeTurnScope(context,value.turnScope);
+    if(admission)observeTurnFloor(context,admission.floor);
+    if(onTurnScope)onTurnScope(admission,value.turnScope);
+    else observeTurnScope(context,value.turnScope,order);
+    if(first)firstTurnBinding(context);
     return value.value;
   }
   return value;
@@ -434,6 +439,7 @@ async function callChecked($,operation,payload){
     const context=payload.context,previous=lifecycleCalls.get(context)??Promise.resolve();
 
     const health=context.nativeHealth,epoch=context.binding?.epoch,started=turnStarted(health);
+    const unbound=operation==='prompt'&&!epoch&&turnInput(context);
     pending=previous.catch(()=>{}).then(async()=>{
       if(started){
         if(!await started||context.nativeHealth!==health||ending?.context===context)return;
@@ -445,6 +451,7 @@ async function callChecked($,operation,payload){
         if(bound!==started&&!await bound)return;
       }
       if(context.nativeHealth!==health||ending?.context===context||epoch&&epoch!==context.binding?.epoch)return;
+      if(unbound&&(!unbound.current()||unbound.floor!==undefined&&unbound.floor!==health?.turnFloor))return;
       if(payload.waitRevision!==undefined&&(health?.terminal||health?.waitRevision!==payload.waitRevision))return;
 
       const turn=health?.turnSeq===undefined?{}:{turnId:health.turnId,turnSeq:health.turnSeq,nativeHealth:{...health},nativeBackground:context.nativeBackground};
@@ -522,12 +529,12 @@ const needsComposer=(operation,input)=>operation==='prompt'?!!input.human_turn_i
 async function callInner($,operation,payload,deadline){
   try{return await callOnce($,operation,payload,deadline);}
   catch(error){
-    if(error?.code!=='composer_unverified'||deadline)throw error;
+    if(error?.code!=='composer_unverified'||deadline&&!payload.onTurnScope)throw error;
     return callOnce($,operation,payload,deadline,true);
   }
 }
 async function callOnce($,operation,payload,deadline,renewComposer=false,registrationCurrent){
-  const {context,invocation,onFirstBinding,...input}=payload;
+  const {context,invocation,onFirstBinding,onTurnScope,...input}=payload;
   const registration=operation==='register'||operation==='context-start';
   const lease=registration||operation==='status'?publication(context):undefined;
   const pending=registration&&lease.pending;
@@ -546,7 +553,7 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
   const open=()=>processCall($,'control-open',context,{},deadline);
 
   let state=registrationCurrent?{}:await prepareRead($,context,open,{retry:!deadline});
-  const composer=!deadline&&needsComposer(operation,input);
+  const composer=needsComposer(operation,input);
 
   if(composer&&(renewComposer||!state.composer||state.composerEpoch!==undefined&&state.composerEpoch!==context.binding?.epoch))state=await prepareRead($,context,open,{renew:true,force:renewComposer});
   if(composer&&state.composer&&state.composerEpoch===undefined)state.composerEpoch=context.binding?.epoch;
@@ -559,12 +566,14 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
   const {room_credential:roomObserveCredential,...cleanInput}=input;
   const extra={...cleanInput,...(registration?{...ROOM_REGISTRATION,...(imageReceiver?{image_receiver:imageReceiver}:{})}:{}),...(sent?{mod_diagnostics:sent}:{}),...(readSent?{mod_read_diagnostics:readSent}:{}),...(credential&&(operation==='monitor'||operation==='context-recovery-check'||operation==='image-capture'||operation==='observe'&&(cleanInput.room_receipt||cleanInput.item_id||cleanInput.receipt_token||roomObserveCredential)||NATIVE_USER_OPERATIONS.has(operation)||!state.transport&&['register','context-start','status'].includes(operation))?{read_credential:credential}:{}),...(context.contextStart===true&&state.composer&&credential?{context_recovery_credential:credential}:{}),...(composer&&state.composer&&credential?{composer_credential:credential}:{})};
   let sentRulesRevision=ruleReport(context);
-  if(['register','context-start','status','state','prompt'].includes(operation))extra.latchProtocol=1;
+  if(onTurnScope||['register','context-start','status','state','prompt'].includes(operation))extra.latchProtocol=1;
+  const order=beginScopeRead();
   const fast=await smallWrite($,context,{operation,...protocolContext(context),...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),...extra},deadline,current);
   if(registrationCurrent&&(await $.session.id()!==context.sessionId||await modAgentBlocker($)||!registrationCurrent()))return;
   if(stale())return;
   if(!fast.handled)sentRulesRevision=ruleReport(context);
   const value=fast.handled?fast.value:await processCall($,operation,context,extra,deadline,current);
+  if(onTurnScope)deadline.check();
   if(lease){
 
     if(await $.session.id()!==context.sessionId||stale()||ending?.context===context)return;
@@ -574,7 +583,7 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
   }
   if(sent&&diagnostics.get(context)===sent)diagnostics.delete(context);
   if(extra.image_receiver)receiverSent=extra.image_receiver;
-  const result=unpackContext(value,context);
+  const result=unpackContext(value,context,order,onTurnScope);
 
   if(lease&&!lease.epoch&&context.binding?.key&&context.binding.epoch)onFirstBinding?.(context);
   const binding=bindRootProgress($,context);

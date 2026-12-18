@@ -1762,7 +1762,7 @@ test('Mod 共用 daemon 只拉不推：发送结果和状态栏点名窗口、�
   assert.equal(idle.result.display,'消息已保存但未送达：到 Codex 窗口「旧会话」输入 nxbridge pickup 即可取件');
   h.response('send',{status:'waiting_native_interaction',message_id:'m2',delivery_wait:{...wait,state:'waiting_native_interaction'}});
   const busy=await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'正文',tool_use_id:'d2'});
-  assert.match(busy.result.display,/等 Codex 窗口「旧会话」下一次交互时取件/);
+  assert.match(busy.result.display,/Codex 窗口「旧会话」正在工作，下次调用工具或这一轮结束时会取走，不需要你操作/);
 
   h.response('send',{status:'queued',message_id:'m3',message:'saved',delivery_wait:{...wait,state:'context_changing',reason:'native_context_changed',pending:1}});
   const changed=await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'正文',tool_use_id:'d3'});
@@ -2022,7 +2022,7 @@ test('Mod 上报加载时的插件版本，状态栏按集成问题给出用户�
   h.response('status',status([{scope:'config',code:'hooks_refresh_unavailable',reason:'records_invalid',file:'/d'}]));await h.tick();assert.match(h.statuses.at(-1)!,/刷新记录读不了.*投递不受影响/);
   h.response('status',status([{code:'mcp_cleanup_incomplete',peerId:'codex-peer',processes:[{pid:11},{pid:12}]}]));await h.tick();assert.match(h.statuses.at(-1)!,/旧的 MCP 服务进程 11、12 退出尚未确认（可能还在运行；不影响投递/);
   h.response('status',status([{code:'mcp_cleanup_incomplete',peerId:'codex-peer',processes:[{pid:11}]},{code:'hooks_blocked'}]));await h.tick();assert.match(h.statuses.at(-1)!,/hook 执行失败/);
-  h.response('status',status([{code:'hooks_refresh_pending',peerId:'codex-peer',owner:'nxbridge',state:'service_outdated',retry_command:'nxbridge bootstrap'}]));await h.tick();assert.match(h.statuses.at(-1)!,/后台服务还是旧版本.*普通终端运行一次 nxbridge bootstrap 让新版接手/);
+  h.response('status',status([{code:'hooks_refresh_pending',peerId:'codex-peer',owner:'nxbridge',state:'service_outdated',retry_command:'nxbridge bootstrap'}]));await h.tick();assert.match(h.statuses.at(-1)!,/后台服务还是旧版本.*：在 AI 工具之外的普通终端运行一次 nxbridge bootstrap 让新版接手/);
 
   h.response('status',status([{code:'hooks_restart_required',peerId:'codex-peer',owner:'user',session_id:'s-9',resume_command:"CODEX_HOME='/cfg' codex resume s-9"}]));await h.tick();assert.match(h.statuses.at(-1)!,/运行 CODEX_HOME='\/cfg' codex resume s-9 恢复/);
   h.response('status',status([{scope:'config',code:'hooks_trust_required',config_home:'/cfg',user_windows:[{name:'甲',session_id:'s-1'}]}]));await h.tick();assert.match(h.statuses.at(-1)!,/配置目录 \/cfg.*信任后你开的 1 个 Codex 窗口要逐个退出再恢复原会话/);
@@ -2553,7 +2553,7 @@ test('Mod 配置命令只接受根输入框来源，模型接口不提供确认'
   const refused=[{origin:{kind:'model'}},{origin:{kind:'bridge'}},{origin:{kind:'peer'}},{origin:{kind:'plugin'}},{origin:{kind:'composer'},agentId:'child'},{origin:{kind:'sdk'}},{origin:{kind:'sdk'},surfaces:['mobile']},{origin:{kind:'sdk'},surfaces:['desktop'],agentId:'child'},{}];
   for(const {surfaces,...event} of refused as any[]){
     h.response('surfaces',surfaces??[]);
-    const result=await h.run('command.run',{command:'nxbridge',args:'config confirm 0123456789abcdef',...event});assert.match(result.text,/你本人在这个 Claude 窗口的输入框里提交.*系统终端/);
+    const result=await h.run('command.run',{command:'nxbridge',args:'config confirm 0123456789abcdef',...event});assert.match(result.text,/你本人在这个 Claude 窗口的输入框里提交.*也可以运行 nxbridge config/);
   }
   assert.ok(h.calls.every(c=>c.operation==='human-refused'&&c.command==='config'&&!JSON.stringify(c).includes('0123456789abcdef')));
   assert.deepEqual(h.calls.map(c=>[c.origin,c.surfaces]),[['model',[]],['bridge',[]],['peer',[]],['plugin',[]],['composer',[]],['sdk',[]],['sdk',['mobile']],['sdk',['desktop']],['none',[]]]);
@@ -3175,16 +3175,18 @@ test('Mod 根模型状态去重，数字零保留，子代理 step 不污染；�
   const count=h.calls.length;await h.run('turn.complete',{agentId:'child',isAborted:true});assert.equal(h.calls.length,count);
 });
 
-test('Mod 开关：本窗口关闭后不登记、不注入、不发信，只保留开关和状态；开启只接受用户输入框',async()=>{
+test('Mod 开关：本窗口关闭后不登记、不注入、不发信，只保留开关和状态；模型按用户要求可开可关',async()=>{
   const h=await harness();h.response('session-model','claude-sonnet-4-6');await h.run('session.start',{});
 
+  h.response('switch',{member_id:'codex-peer',enabled:true,message:'已开启'});
+  assert.equal((await h.run('tool.call',{tool:'mcp__nxbridge__set_enabled',target_member_id:'codex-peer',enabled:true,user_requested:true})).result,'已开启');
+  assert.deepEqual([h.calls.at(-1).operation,h.calls.at(-1).target_member_id,h.calls.at(-1).enabled,h.calls.at(-1).user_requested,h.calls.at(-1).origin],['switch','codex-peer',true,true,undefined]);
   let count=h.calls.length;
-  assert.match((await h.run('tool.call',{tool:'mcp__nxbridge__set_enabled',target:'partner',enabled:true,user_requested:true})).result,/only the user can turn nxbridge on.*\/nxbridge on <host>.*--member <member ID>/);assert.equal(h.calls.length,count);
   for(const input of [{target:'partner',enabled:false},{target:'partner',enabled:false,user_requested:false},{target:'other',enabled:false,user_requested:true},{target:'partner',enabled:'false',user_requested:true}])assert.match((await h.run('tool.call',{tool:'mcp__nxbridge__set_enabled',...input})).deny,/need target/);
   assert.match((await h.run('tool.call',{tool:'mcp__nxbridge__set_enabled',target:'partner',enabled:false,user_requested:true,agentId:'child'})).deny,/root session/);assert.equal(h.calls.length,count);
   h.response('switch',{member_id:'codex-peer',enabled:false,message:'已关闭'});
   assert.equal((await h.run('tool.call',{tool:'mcp__nxbridge__set_enabled',target:'partner',enabled:false,user_requested:true})).result,'已关闭');
-  assert.deepEqual([h.calls.at(-1).operation,h.calls.at(-1).target,h.calls.at(-1).enabled,h.calls.at(-1).origin],['switch','partner',false,undefined]);
+  assert.deepEqual([h.calls.at(-1).operation,h.calls.at(-1).target,h.calls.at(-1).enabled,h.calls.at(-1).user_requested,h.calls.at(-1).origin],['switch','partner',false,true,undefined]);
 
   h.response('status',{paired:true,paused:false,self:{state:'ready'},partner:{state:'ready',enabled:false}});await h.tick();assert.match(h.statuses.at(-1)!,/Codex 的 nxbridge 已关闭.*\/nxbridge on codex/);
 
@@ -5677,6 +5679,33 @@ test('轮中输入被并入当前轮（宿主追加本人的 queued_command 附�
   assert.equal(captures(h).length,0);
 });
 
+for(const change of ['接收前升房','排队后升房','排队后下界推进'])test('忙时贴图'+change+'，并入只结算图片，不能恢复投递',async()=>{
+  const h=await harness(),context={sessionId:'session',binding:{key:'window',epoch:'epoch'}};
+  const origin={kind:'composer'},turnId='BUSY',text='[Image #1] 这张';
+  h.response('context-start',{context,turnScope:'pair',value:{registered:true,owner:'user',...ROOM_CAPS}});
+  h.response('native-user-status',{context,turnScope:'pair',value:{requests:[]}});
+  h.response('media',{type:'image',mediaType:'image/png',base64:'QUJD',size:3});
+  await h.run('session.start',{});
+  await h.run('turn.start',{turnId,text:'先前的问题'});
+  const expired=change==='排队后下界推进';
+  h.response('status',{context,...(expired?{turnScope:'pair',turnFloor:1}:{turnScope:'room'}),value:pairedStatus()});
+  const submitted=await h.run('prompt.submit',{origin,text,turnId,attachments:[{type:'image',id:'p'}]},async(input:any)=>{
+    if(change==='接收前升房')await h.snapshot();
+    return{text:input.text,context:input.context};
+  });
+  const ref=/img:([0-9a-f]{8})/.exec(submitted.context[0])![1];
+  if(change!=='接收前升房')await h.snapshot();
+  await h.run('session.append',{door:'delivery',origin,message:{type:'attachment',name:'queued_command',content:[{type:'text',text:'追加：'+text}]}});
+  await h.flush();
+  assert.deepEqual(h.calls.filter(c=>c.operation==='image-capture').map(c=>[c.turn_id,c.images[0].sourceImageId]),expired?[]:[[turnId,ref]]);
+  assert.equal(h.calls.some(c=>c.operation==='prompt'),false);
+  if(expired){
+    h.budget(3000);
+    const sent=await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:`[img:${ref}] 看`,tool_use_id:'expired'});
+    assert.equal(sent.result.message,`not sent: image img:${ref} failed to upload; ask the user to paste it again`);
+  }
+});
+
 test('并入证据：attachment 门同样接受；取不出原文时退回包含比对',async()=>{
   const h=await roomHarness();h.response('media',{type:'image',mediaType:'image/png',base64:'QUJD',size:3});
   await h.run('turn.start',{turnId:'BUSY',text:'先前的问题'});
@@ -5978,8 +6007,8 @@ test('组房间：只在明确选择跳过时取消，未作答保留草稿和�
     }else{
       assert.equal(h.calls.find((c:any)=>c.operation===op).unanswered,true);
       if(mode==='再次关掉'){
-        assert.match(result.message,/independent terminal.*--plan plan/);
-        assert.match(result.display,/独立终端.*--plan plan/);
+        assert.match(result.message,/terminal window they can see and type in.*--plan plan/);
+        assert.match(result.display,/能看到并输入的终端窗口.*--plan plan/);
       }else{
         assert.match(result.display,/组房间计划先留着/);
         assert.match(result.message,/Ask in chat.*Do not resend/);
@@ -6307,7 +6336,7 @@ test('组房间：choose_partner 的 profiles 按宿主转成 requested_profiles
   const {formationOpenCall,requestedProfiles}=await formationModule();
   const slot={...codexSlot,requested_profile:{model:'gpt-x',effort:'xhigh',serviceTier:'fast'}},plan=formationPlan([slot]),h=await formationHarness(plan);
   const spec=h.tools.find((tool:any)=>tool.name==='choose_partner');
-  assert.equal(spec.description,"open the native room-forming form for the user: per enabled member host, an existing/restorable session or a new background member; in a room already: shows members + adds missing enabled hosts (no replace/leave here; to remove a member, user runs `nxbridge room leave --room <id> --member <id>` in their own terminal — ids in status); older backends: legacy partner picker. use when user asks to form a room or add members; you never pick, user does. profiles: only from user's words, per host {model?, effort?, service_tier?} for a new background member");
+  assert.equal(spec.description,"open the native room-forming form for the user: per enabled member host, an existing/restorable session or a new background member; in a room already: shows members + adds missing enabled hosts (no replace/leave here; to remove a member on user request, run `nxbridge room leave --room <id> --member <id>` — ids in status); older backends: legacy partner picker. use when user asks to form a room or add members; you never pick, user does. profiles: only from user's words, per host {model?, effort?, service_tier?} for a new background member");
   assert.deepEqual(Object.keys(spec.inputSchema.properties.profiles.properties),['claude','codex','agy']);
   assert.equal(spec.inputSchema.properties.profiles.additionalProperties,false);assert.equal(spec.inputSchema.properties.profiles.properties.codex.additionalProperties,false);
   assert.match(h.tools.find((tool:any)=>tool.name==='select_partner').description,/^legacy pair picker only \(room forms commit themselves; never use for them\): commit user's explicit partner choice only/);

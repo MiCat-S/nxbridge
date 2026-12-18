@@ -515,7 +515,7 @@ test('Phase 1: CLI-5 全局状态不用本窗口/搭档标签，CLI-17 同名成
     assert.equal(err?.code,'room_member_not_pair');
     assert.ok(err.message.includes(`nxbridge room resume --room ${room.id}`));
     assert.ok(err.message.includes(`nxbridge room leave --room ${room.id} --member ${cRoom.id}`));
-    assert.match(err.message,/独立终端/);
+    assert.doesNotMatch(err.message,/独立终端/);
     assert.ok(err.model_message.includes(room.id));assert.ok(err.model_message.includes(cRoom.id));
     return true;
   });

@@ -9,6 +9,7 @@ import {delay} from '../shared/time.js';
 import {BridgeError} from '../shared/errors.js';
 import {remainingTime} from '../shared/time-budget.js';
 import {stateDirectory} from '../storage/state-directory.js';
+import type {SealedCustody} from './custody-protocol.js';
 
 export type StartupOwner={pid:number;startedAt:string};
 type Owner=StartupOwner;
@@ -184,10 +185,17 @@ export async function startupReservationDeadline(home:string,token:string,owner:
   });
 }
 
-export async function currentStartupToken(home:string):Promise<string>{
+export async function currentStartupToken(home:string,custody?:SealedCustody):Promise<string>{
   const row=snapshot(home);
   if(!row||!active.has(row.token)||active.get(row.token)!.home!==path.resolve(home))throw new BridgeError('broker_reservation_lost','本调用方没有有效的协调器启动预约。');
-  await assertStartupReservation(home,row.token);return row.token;
+  await assertStartupReservation(home,row.token);
+  if(custody){
+    const {updater,expiresAt}=custody.descriptor;
+    if(row.token!==custody.startupToken||row.pid!==updater.pid||row.generation!==updater.startedAt||
+      !row.expires_at||row.expires_at<expiresAt||expiresAt<=Date.now())
+      throw new BridgeError('broker_reservation_lost','协调器交接凭据与当前启动预约不符。');
+  }
+  return row.token;
 }
 
 

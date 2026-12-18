@@ -2,10 +2,15 @@ import path from 'node:path';
 import type {Executable} from '../../process/host-command.js';
 import {BridgeError} from '../../shared/errors.js';
 import {sameDirectory} from '../../shared/files.js';
-import {launchEnvironmentProfile,type HostLaunch} from '../host-launch.js';
-import {launchProfileSource,sameLiteralPath,type LaunchProfileAffinity} from '../launch-profiles.js';
+import {launchEnvironmentProfile,sameHostImage,type HostLaunch} from '../host-launch.js';
+import {launchProfileSource,sameLaunchProfileSource,sameLiteralPath,type LaunchProfileAffinity,type LaunchProfileSource} from '../launch-profiles.js';
 
 export interface ClaudeLaunchAffinity extends LaunchProfileAffinity {configHome?:string}
+export interface ClaudeWorkerSelection {
+  workerExecutable:string;
+
+  workerProfile:{id:string;source?:LaunchProfileSource}|null;
+}
 
 
 export function claudeLaunchExecutable({command,prefix}:Executable):string{
@@ -19,6 +24,19 @@ export function claudeLaunchAffinity(launch:HostLaunch){
   const profile=launchEnvironmentProfile(launch);
   return{configHome:launch.configHome,configHomeExplicit:launch.configHomeExplicit,executable:claudeLaunchExecutable(launch.executable),
     profileId:profile?.id,profileSource:launchProfileSource(profile)};
+}
+
+
+export function matchesClaudeLaunchAffinity(original:ClaudeLaunchAffinity|undefined,proof:ClaudeLaunchAffinity,worker?:Partial<ClaudeWorkerSelection>):boolean{
+  if(!original?.configHome||!proof.configHome||!sameDirectory(original.configHome,proof.configHome)||
+    original.configHomeExplicit!==undefined&&(original.configHomeExplicit!==proof.configHomeExplicit||!sameLiteralPath(original.configHome,proof.configHome)))return false;
+  const profile=worker?.workerProfile;
+  if(profile!==undefined){
+    if(!worker?.workerExecutable||profile?.id!==proof.profileId||
+      (profile?.source||proof.profileSource)&&!sameLaunchProfileSource(profile?.source,proof.profileSource))return false;
+  }else if(original.profileId&&original.profileId!==proof.profileId)return false;
+  if(worker?.workerExecutable!==undefined)return !!worker.workerExecutable&&proof.executable===worker.workerExecutable;
+  return !original.executable||!!proof.executable&&sameHostImage(original.executable,proof.executable,'claude');
 }
 
 

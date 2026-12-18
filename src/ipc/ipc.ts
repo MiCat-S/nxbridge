@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import {timingSafeEqual} from 'node:crypto';
 import path from 'node:path';
 import {BridgeError,DeliveryError,describeError} from '../shared/errors.js';
-import {atomicJson,readJson} from '../shared/files.js';
+import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {bridgeHome,checkPrivateSocketDirectory,ipcAddress,ownedSocketSelection} from '../shared/local-paths.js';
 import {delay} from '../shared/time.js';
 import {lineSplitter} from '../shared/line-splitter.js';
@@ -26,7 +26,7 @@ import { reserveBrokerStartup, startupHeldElsewhere, currentStartupToken, withWo
 import { remainingTime } from '../shared/time-budget.js';
 import {formCallError} from '../shared/native-submission.js';
 import {QUESTION_POLL_RPC_MS} from '../shared/question-poll-budget.js';
-import { CUSTODY_ENV, type CustodyDescriptor } from '../broker/custody-protocol.js';
+import { CUSTODY_ENV, CUSTODY_MANIFEST_ENTRY, sameGeneration, type SealedCustody } from '../broker/custody-protocol.js';
 import {readBrokerUpgradePending} from './broker-upgrade.js';
 import {scheduleBrokerUpgradeResume} from './broker-upgrade-trigger.js';
 import {withUpgradeStatus} from './broker-upgrade-status.js';
@@ -92,7 +92,7 @@ async function pingBroker(home:string,timeout=500,deadline?:number):Promise<RpcC
   try{await rpc.request('ping',{}, {timeout:remainingTime(deadline,timeout)});return rpc;}catch(error){rpc.close();throw error;}
 }
 const brokerStarts=new Map<string,Promise<void>>();
-type BrokerStartOptions={bootstrap?:boolean;reserved?:boolean;deadline?:number;custody?:CustodyDescriptor};
+type BrokerStartOptions={bootstrap?:boolean;reserved?:boolean;deadline?:number;custody?:SealedCustody};
 export async function ensureBroker(home=bridgeHome(),options:BrokerStartOptions={}):Promise<RpcClient>{
   if(options.bootstrap||options.reserved)return ensureBrokerNow(home,options);
   if(!installationEnabled(home))throw new BridgeError('uninstalled','nxbridge 已卸载；运行 setup 后重新启用。');
@@ -175,14 +175,22 @@ async function ensureBrokerNow(home:string,options:BrokerStartOptions):Promise<R
 
   const owner=probeBrokerOwner(home);
   if(owner.state==='held')throw new DeliveryError('broker_busy','另一协调器已取得写入权；本次未重复启动，请稍后重试。');
-  await requireNoOtherBroker(home,undefined,owner.owner);
+  const sealed=options.custody?.descriptor;
+  await requireNoOtherBroker(home,undefined,owner.owner,sealed?.expected);
   requireBrokerUpgradeComplete(home,options.deadline);
   budget(2000);
 
   loadConfig(home);
   const runtime=installedBrokerEntry(home);
-  const startupToken=await currentStartupToken(home);
-  const environment=neutralEnvironment({NXBRIDGE_HOME:home,NXBRIDGE_SERVICE_ORIGIN:JSON.stringify(origin),NXBRIDGE_BROKER_STARTUP_TOKEN:startupToken,[CUSTODY_ENV]:options.custody?JSON.stringify(options.custody):undefined},true);
+  const startupToken=await currentStartupToken(home,options.custody);
+  if(sealed){
+
+    const target=pendingBrokerRuntime(home,sealed.buildId);
+    if(!options.reserved||sealed.updater.pid!==process.pid||!origin.some(identity=>sameGeneration(identity,sealed.updater))||
+      !target?.manifest.files[CUSTODY_MANIFEST_ENTRY]||!sameDirectory(target.entry,runtime.entry))
+      throw new BridgeError('handoff_descriptor_invalid','协调器交接凭据或候选运行时已改变。');
+  }
+  const environment=neutralEnvironment({NXBRIDGE_HOME:home,NXBRIDGE_SERVICE_ORIGIN:JSON.stringify(origin),NXBRIDGE_BROKER_STARTUP_TOKEN:startupToken,[CUSTODY_ENV]:sealed?JSON.stringify(sealed):undefined},true);
   let launchError:unknown;
   if(process.platform==='win32'){
     requireBackgroundRetry(home,options.bootstrap);
@@ -228,7 +236,7 @@ export async function detachService():Promise<void> {
 
 
 function brokerRequestTimeout(method:string,timeout?:number):number|undefined{return timeout??(method==='question.wait'?QUESTION_POLL_RPC_MS:['send','pair.selection.resolve','pair.selection.commit'].includes(method)?120000:undefined);}
-export async function brokerCall<T=any>(method:string,params:unknown={},options:{home?:string;start?:boolean;timeout?:number;mutation?:boolean;reserved?:boolean;deadline?:number;connectionDeadline?:number;custody?:CustodyDescriptor;writeAhead?:()=>void}={}):Promise<T>{
+export async function brokerCall<T=any>(method:string,params:unknown={},options:{home?:string;start?:boolean;timeout?:number;mutation?:boolean;reserved?:boolean;deadline?:number;connectionDeadline?:number;custody?:SealedCustody;writeAhead?:()=>void}={}):Promise<T>{
   const connectionDeadline=options.connectionDeadline===undefined?options.deadline:Math.min(options.connectionDeadline,options.deadline??Infinity);
   const home=options.home??bridgeHome(),connectionOptions={reserved:options.reserved,deadline:connectionDeadline,custody:options.custody};
   const connect=()=>connectBroker(home,remainingTime(connectionDeadline,Math.min(options.timeout??2000,2000)));

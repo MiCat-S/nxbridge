@@ -76,7 +76,7 @@ test('直接核验接着巡检进度读取工具，零额度不发布旧清单�
   assert.deepEqual(denied,{complete:false,calls:[]});
   assert.match(claims[1]!,/^tools:/);assert.equal(claims[1],claims[2]);
   assert.equal(requests[1]!-requests[2]!,chunk);
-  assert.deepEqual(first,{complete:true,calls:[{id:'late',at:base}]});
+  assert.deepEqual(first,{complete:true,calls:[{id:'late',at:base}],completed:new Set(['old'])});
   assert.equal(second,first);
   f.append(start('next'),call('new','function_call','next'));
   const [old,current]=await Promise.all([f.read(),readCodexPendingTools(f.file,session,'next')]);

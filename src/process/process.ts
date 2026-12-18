@@ -38,9 +38,16 @@ export interface ProcessAncestry<T extends ProcessGeneration=ProcessIdentity> {
   source?:'native'|'proc'|'ps';
 }
 
+function pidPresence(pid:number):ProbeState{
+  try{process.kill(pid,0);return'alive';}
+  catch(error){
+    const code=(error as NodeJS.ErrnoException).code;
+
+    return code==='ESRCH'?'dead':code==='EPERM'?'alive':'unknown';
+  }
+}
 export function liveProcess(pid: number): boolean {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
+  return pidPresence(pid)==='alive';
 }
 
 
@@ -183,7 +190,7 @@ export async function nativeDescendant(rootPid:number,host:'codex'|'claude',star
   for(const value of descendants){
     try{
       if(await matches(value))candidates.push(value);
-    }catch(error){if((error as BridgeError).code!=='process_missing'&&!['ENOENT','ESRCH'].includes((error as NodeJS.ErrnoException).code??''))throw error;}
+    }catch(error){if((error as BridgeError).code!=='process_missing')throw error;}
   }
 
   const native=selectNativeHost(candidates,rows);
@@ -298,7 +305,9 @@ async function probeProcessesNow(records:ProbeIdentity[],timeout:number,deadline
   }
   return records.map(record=>{
     if(!valid(record.pid))return'unknown';
-    if(!liveProcess(record.pid)||missing.has(record.pid))return'dead';
+    if(missing.has(record.pid))return'dead';
+    const presence=pidPresence(record.pid);
+    if(presence!=='alive')return presence;
     const identity=identities.get(record.pid);if(!identity||!record.procStart)return'unknown';
     return compareGeneration(record.procStart,record.generationFormat,identity);
   });
@@ -371,15 +380,22 @@ export async function windowsAncestry(pid:number,depth:number,timeout:number,rea
 }
 export async function processArguments(found:ProcessIdentity,timeout=10000):Promise<string[]>{
   const deadline=performance.now()+timeout;
-  let args:string[];
   if(process.platform==='win32'){
-    args=windowsArguments(await readWindowsProcessArguments(found,remainingTime(deadline,timeout)));
-  }else if(process.platform==='linux'){
-    args=readFileSync('/proc/'+found.pid+'/cmdline','utf8').split('\0');
-    if(args.at(-1)==='')args.pop();
+    const args=windowsArguments(await readWindowsProcessArguments(found,remainingTime(deadline,timeout)));
+    if(!args.length)throw new BridgeError('process_identity_unknown','原生进程身份在读取期间改变。');
+    return args;
   }
-  else return readDarwinProcessArguments(found,deadline);
-  if(!args.length||process.platform!=='win32'&&(await ancestorGenerations(found.pid,1,remainingTime(deadline,2000)))[0]?.startedAt!==found.startedAt)throw new BridgeError('process_identity_unknown','原生进程身份在读取期间改变。');
+  if(process.platform!=='linux')return readDarwinProcessArguments(found,deadline);
+
+  let cmdline='';
+  try{cmdline=readFileSync('/proc/'+found.pid+'/cmdline','utf8');}
+  catch(error){if(!['ENOENT','ESRCH'].includes((error as NodeJS.ErrnoException).code??''))throw error;}
+  const current=requireProcess((await ancestorGenerations(found.pid,1,remainingTime(deadline,2000)))[0]);
+  if(current.startedAt!==found.startedAt)throw new BridgeError('process_identity_unknown','原生进程身份在读取期间改变。');
+  if(['Z','X'].includes(current.state??''))throw new BridgeError('process_missing','会话进程已经结束。');
+  const args=cmdline.split('\0');
+  if(args.at(-1)==='')args.pop();
+  if(!args.some(Boolean))throw new BridgeError('process_identity_unknown','Linux 原生进程仍在运行，无法核验命令行。');
   return args;
 }
 export const codexArguments=processArguments;

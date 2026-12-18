@@ -123,7 +123,7 @@ function desktopProbeFailure(exe:string,cause:unknown):BridgeError{
 
 
 export async function verifyHostImage(candidates:DesktopHostImages,probe:ImageProbe):Promise<VerifiedHostImage>{
-  const ambiguous=()=>new BridgeError('launch_image_ambiguous',`Claude 桌面端 ${candidates.version} 目录下有 ${candidates.images.length} 份程序，但报出的版本或架构不一致，没法判断该用哪一份，所以没有启动。通常是桌面端更新还没收尾：等它完成（必要时完全退出再打开一次 Claude 桌面端），目录变化后会自动重试；也可以在系统终端运行 nxbridge config set hosts.claude.binary <程序完整路径>，指定要用的那一份。`);
+  const ambiguous=()=>new BridgeError('launch_image_ambiguous',`Claude 桌面端 ${candidates.version} 目录下有 ${candidates.images.length} 份程序，但报出的版本或架构不一致，没法判断该用哪一份，所以没有启动。通常是桌面端更新还没收尾：等它完成（必要时完全退出再打开一次 Claude 桌面端），目录变化后会自动重试；也可以运行 nxbridge config set hosts.claude.binary <程序完整路径>，指定要用的那一份。`);
   const images=candidates.original?[candidates.original]:candidates.images;
   if(images.length>1&&!candidates.architecture)throw ambiguous();
   let version:string|undefined;

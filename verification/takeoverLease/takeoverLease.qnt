@@ -192,6 +192,8 @@ module takeoverLease {
       (Set("reserved","armed").contains(s.phase) and e=="backendDead") implies t.phase=="abandoned",
       (s.phase!="stopping" and t.phase=="stopping" and s.mode=="child") implies
         (s.phase=="armed" and e=="submit" and s.authorized),
+      // 原调用仍持有交接权。巡检可以报告停止进度，不能改变租约或提前归还。
+      (stopping.contains(s.phase) and e=="patrol") implies t==s,
       (stopping.contains(s.phase) and e=="backendDead") implies (t.phase==s.phase and t.backendDead),
       (s.phase=="stopping" and interrupted.contains(e) and not(s.backendDead)) implies t.phase=="uncertain",
       (s.phase=="accepted" and interrupted.contains(e) and not(s.backendDead)) implies t.phase=="handoff",
@@ -252,6 +254,10 @@ module takeoverLease {
   pure def progress(s:Lease):bool = {
     val lost=advance(s,"restart")
     all {
+      (stopping.contains(s.phase) and s.authorized) implies {
+        val confirmed=advance(advance(s,"patrol"),"stopConfirmed")
+        advance(confirmed,"publish").phase=="ready"
+      },
       (s.phase=="reserved") implies clean(lost).settled,
       (s.phase=="cancelled") implies clean(advance(lost,"patrol")).settled,
       (lost.phase=="uncertain" and s.mode=="child" and s.origin=="current") implies
@@ -353,8 +359,9 @@ module takeoverLease {
     .then(take("backendDead")).then(take("stopConfirmed")).then(take("publish")).then(take("patrol")).expect(state.backendClosed)
   run reserveReplayTest = init.then(take("agy")).then(take("reserve")).then(take("revoke")).then(take("submit"))
     .then(take("patrol")).then(take("patrol")).expect(state.settled and not(state.backendClosed))
-  run revokedReplayTest = init.then(take("child")).then(take("reserve")).then(take("arm")).then(take("submit")).then(take("stopConfirmed"))
-    .then(take("publish")).then(take("claim")).then(take("revoke")).then(take("register")).then(take("exited"))
+  run revokedReplayTest = init.then(take("child")).then(take("reserve")).then(take("arm")).then(take("submit"))
+    .then(take("patrol")).expect(state.phase=="stopping").then(take("stopConfirmed")).then(take("publish")).expect(state.phase=="ready")
+    .then(take("claim")).then(take("revoke")).then(take("register")).then(take("exited"))
     .expect(state.foregroundClosed and not(state.authorized))
   run unstartedReplayTest = init.then(take("remote")).then(take("reserve")).then(take("publish")).then(take("ended"))
     .then(take("patrol")).then(take("not_started")).then(take("claim")).expect(state.settled and not(state.foregroundClosed))

@@ -30,9 +30,8 @@ test('备用配置写入失败时，终端与窗口都明确告知主配置已�
   });
   syncBuiltinESMExports();
   try{
-    const terminal={origin:{pid:7,procStart:'10',tty:true as const},ancestry:async()=>({ancestors:[{pid:7,parentPid:0,name:'xonsh',startedAt:'10'}],complete:true,reason:'root'})};
     const key='questions.timeout_ms';
-    const result=await configurationCommand(home,['set',key,'125'],terminal) as {applied:boolean;backupFailed?:boolean;notice:string};
+    const result=await configurationCommand(home,['set',key,'125']) as {applied:boolean;backupFailed?:boolean;notice:string};
     assert.equal(active.questionTimeoutMs,125);assert.equal(result.applied,true);assert.equal(result.backupFailed,true);
     const service=new InHostConfiguration(home,Date.now,apply);
     const human=service.human({host:'claude',sessionId:'root',memberId:'one',window:'window'},['set',key,'225']) as {text:string};

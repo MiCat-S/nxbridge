@@ -170,18 +170,17 @@ for(const [name,frames] of modelTraces<Frame>('modDetached'))test('Quint 原后�
   }
 });
 
-test('原后台确认先核验独立终端，过期与已结算的旧命令各自返回一次说明',async t=>{
+test('命令行可直接确认原后台，过期与已结算的旧命令各自返回说明',async t=>{
   const f=replay(t,false);
   f.tick(300000);await f.patrol();
   const value=f.offered()!;
-  await assert.rejects(f.broker.dispatch('open.confirm-closed',{peer_id:f.id,lease_token:value}),{code:'user_terminal_required'});
-  assert.equal(f.offered(),value);
-  const args=['--member',f.id,'--lease',value],origin=async()=>({pid:1,procStart:'1',tty:true});
-  const call=async<T>()=>await f.confirm(value) as T;
-  assert.ok((await confirmClosedCommand(args,{origin,call})).window);
-  assert.match(confirmClosedText(await confirmClosedCommand(args,{origin,call})),/失效.*nxbridge status/);
+  t.mock.method(lifecycle(f.broker).detachedMod,'confirm',f.control.confirm.bind(f.control));
+  const args=['--member',f.id,'--lease',value];
+  const call=<T>(method:string,params?:unknown)=>f.broker.dispatch(method,params) as Promise<T>;
+  assert.ok((await confirmClosedCommand(args,{call})).window);
+  assert.match(confirmClosedText(await confirmClosedCommand(args,{call})),/失效.*nxbridge status/);
   await f.step('dead');
-  assert.match(confirmClosedText(await confirmClosedCommand(args,{origin,call})),/已.*处理.*不需要/);
+  assert.match(confirmClosedText(await confirmClosedCommand(args,{call})),/已.*处理.*不需要/);
 });
 
 test('读取中断、时钟倒退、巡检间隔过长和重启都不能把停测时间计入静默',async t=>{

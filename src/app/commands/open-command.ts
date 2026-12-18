@@ -4,8 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { administrativeTarget, type TargetSelector } from '../../broker/pairing/admin-target.js';
 import { brokerCall } from '../../ipc/ipc.js';
 import { terminalText } from '../../integration/mcp/presentation.js';
-import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
-import {externalTerminalOrigin,type TerminalOrigin} from '../../hosts/user-origin.js';
+import {BridgeError,DeliveryError} from '../../shared/errors.js';
 import {CONFIRM_CLOSED_HELP} from '../help.js';
 import {hostLabel,type Host} from '../../types.js';
 
@@ -57,7 +56,6 @@ export async function openTarget(host:Host,args:string[],interrupt=false):Promis
   return selectOpenCandidate(host,result,{interrupt});
 }
 
-const confirmTerminal='请本人在提示所列系统的独立交互终端运行完整命令，不能在 AI 窗口里执行。';
 type CheckStatus='observing'|'ready'|'active'|'unavailable';
 type WaitResult=Exclude<CheckStatus,'observing'>|'interrupted'|'timeout';
 interface ConfirmationReply {confirmed:true;window?:string;expired?:true;already_handled?:true;detached?:{receipt:string;name:string;notify:boolean}}
@@ -81,7 +79,6 @@ export function confirmClosedText(result:Confirmation):string{
 }
 
 interface ConfirmOptions {
-  origin?:()=>Promise<TerminalOrigin|undefined>;
   call?:typeof brokerCall;
   write?:(text:string)=>void;
   wait?:(ms:number,signal:AbortSignal)=>Promise<void>;
@@ -121,27 +118,24 @@ async function waitForConfirmation(peer_id:string,receipt:string,{call=brokerCal
 
 
 export async function confirmClosedCommand(args:readonly string[],options:ConfirmOptions={}):Promise<Confirmation>{
-  const {origin=externalTerminalOrigin,call=brokerCall}=options;
+  const {call=brokerCall}=options;
   const member=args.indexOf('--member'),lease=args.indexOf('--lease');
   if(args.length!==4||!(member===0&&lease===2||member===2&&lease===0)||
       [args[1],args[3]].some(value=>!value||value.startsWith('-')||/\s/.test(value)))
     throw new BridgeError('invalid_arguments','用法：'+CONFIRM_CLOSED_HELP);
-  const terminal_origin=await origin().catch(error=>{throw new BridgeError('user_terminal_required',describeError(error)+' '+confirmTerminal);});
-  if(!terminal_origin?.tty)throw new BridgeError('user_terminal_required',confirmTerminal);
   const peer_id=args[member+1]!;
   let result:ConfirmationReply;
   try{
     result=await call<ConfirmationReply>('open.confirm-closed',
-      {peer_id,lease_token:args[lease+1],terminal_origin},{mutation:true});
+      {peer_id,lease_token:args[lease+1]},{mutation:true});
     if(result?.confirmed!==true)throw new DeliveryError('takeover_confirmation_unavailable','没有收到关窗确认的回执。',true);
   }catch(error){
     if(error instanceof DeliveryError&&error.uncertain)
       throw new DeliveryError(error.code,error.message+' 这次确认可能已记录，请勿重复运行原命令。',true);
     if(error instanceof BridgeError){
-      if(error.code==='user_terminal_required')throw new BridgeError(error.code,error.message+' '+confirmTerminal);
       if(error.code==='takeover_confirmation_unavailable'||error.code==='unknown_method'){
         const reason=error.code==='unknown_method'?'当前后台服务尚不支持确认关窗。':error.message;
-        throw new BridgeError('takeover_confirmation_unavailable',reason+' 请查看最新状态，已离房的成员请重试刚才被拒绝的操作。只有确认窗口已经关掉时，才在新提示指定的系统（如 Windows 或对应的 WSL 发行版）的独立终端运行其中的命令。已无提示就不用再确认。');
+        throw new BridgeError('takeover_confirmation_unavailable',reason+' 请查看最新状态，已离房的成员请重试刚才被拒绝的操作。只有确认窗口已经关掉时，才在新提示指定的系统（如 Windows 或对应的 WSL 发行版）运行其中的命令。已无提示就不用再确认。');
       }
     }
     throw error;

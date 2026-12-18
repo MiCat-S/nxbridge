@@ -6,13 +6,13 @@
 module memberLatches {
   type Scope = {
     host: str, mode: str, owner: str, home: int, kind: str, group: int, member: int, peer: int,
-    session: int, key: int, binding: int, endpoint: int, bound: int, line: int, address: int,
+    session: int, key: int, binding: int, endpoint: int, bound: int, line: int, cycle: int, address: int,
     runtime: int, pid: int, procStart: int, format: int, boot: int,
     os: str, launch: int, foreground: bool
   }
   pure val origin = {
     host: "claude", mode: "window", owner: "user", home: 1, kind: "pair", group: 1, member: 1, peer: 1,
-    session: 1, key: 1, binding: 1, endpoint: 1, bound: 1, line: 1, address: 1,
+    session: 1, key: 1, binding: 1, endpoint: 1, bound: 1, line: 1, cycle: 1, address: 1,
     runtime: 1, pid: 1, procStart: 1, format: 1, boot: 1,
     os: "linux", launch: 1, foreground: false
   }
@@ -37,18 +37,22 @@ module memberLatches {
   pure val idleProbe = { serial: 0, target: none }
   type Book = {
     at: Scope, online: bool, enabled: bool, ended: bool, groupPaused: bool, peer: str, reason: str,
-    turn: int, seq: int, floor: int, rev: int,
+    // arrived 是根 turn.start 进入钩子时的编号，turn 是已核验会话的轮次。查询期间两者可以不同。
+    arrived: int, turn: int, seq: int, floor: int, rev: int,
     // 原生事实独立于协调器状态。收不到回执时，巡检必须取得正面证据才能引用这些事实。
     phase: str, known: str, waits: Set[int], background: bool,
-    capability: str, inputAt: Ticket, queued: int, prompt: Ticket, image: Ticket, priorImage: Ticket, reset: Ticket,
+    // 协调器的 at 和窗口最近收到的 cached 可能不同。读状态、提交、排队分别持有自己的快照。
+    capability: str, cached: Scope, pendingRead: Ticket, inputAt: Ticket, queued: Ticket,
+    prompt: Ticket, priorPrompt: Ticket, image: Ticket, priorImage: Ticket, reset: Ticket,
     stop: Stop, stopHook: Ticket, serial: int, probe: Probe,
     // now 表示自基准起已确认经过的毫秒，跨进程保留已观察的时长。墙钟回拨不扣减时长。
     now: int, watch: str, since: int, hold: str, holdSince: int, requested: int, claim: Ticket
   }
   pure def initial(a: Scope): Book = {
     at: a, online: true, enabled: true, ended: false, groupPaused: false, peer: "ready", reason: "",
-    turn: 0, seq: 0, floor: 0, rev: 0, phase: "idle", known: "", waits: Set(), background: false,
-    capability: "retry", inputAt: none, queued: -1, prompt: none, image: none, priorImage: none, reset: none,
+    arrived: 0, turn: 0, seq: 0, floor: 0, rev: 0, phase: "idle", known: "", waits: Set(), background: false,
+    capability: "retry", cached: a, pendingRead: none, inputAt: none, queued: none,
+    prompt: none, priorPrompt: none, image: none, priorImage: none, reset: none,
     stop: noStop, stopHook: none, serial: 0, probe: idleProbe,
     now: 0, watch: "", since: -1, hold: "", holdSince: -1, requested: 0, claim: none
   }
@@ -103,10 +107,13 @@ module memberLatches {
     val a = s.at
     { ...a, session: session, binding: a.binding+1, bound: a.binding+1, line: a.line+1 }
   }
+  // 撤销窗口的重试槽后，已经发出的原包仍可能到达协调器。保留原样本供迟到回放。
+  pure def retirePrompt(s: Book): Book =
+    if (s.prompt == none) s else { ...s, priorPrompt: s.prompt, prompt: none }
   // 同一会话的所有权真正交回用户时也可能没有新登记。保留当前实际工作和用户中断。
   pure def relinquish(s: Book): Book = {
     val a = { ...s.at, owner: "user" }
-    val t = { ...s, at: a, probe: idleProbe, prompt: none, image: none, reset: none, queued: -1,
+    val t = { ...retirePrompt(s), at: a, probe: idleProbe, image: none, reset: none, queued: none,
       hold: "", holdSince: -1, requested: 0, claim: none, stop: noStop }
     if (s.reason == "restart_incomplete") settled(t,if (s.online) "ready" else "offline")
     else if (s.at == a) s
@@ -114,7 +121,10 @@ module memberLatches {
   }
   // 升房、同房重入或线路更换不证明空闲。同一会话的锁继续生效，旧资格、旧提示及其时钟撤销。
   pure def rotate(s: Book, a: Scope): Book = {
-    val t = { ...s, at: a, queued: -1, prompt: none, image: none, reset: none, probe: idleProbe, stop: noStop, known: "",
+    // 宿主队列和在途状态读取不受协调器调度。旧输入即便仍在队列中，也只能交出原来的资格。
+    val t = { ...retirePrompt(s), at: a, cached: if (a.binding == s.at.binding) s.cached else a,
+      arrived: if (a.binding == s.at.binding) s.arrived else s.turn,
+      image: none, reset: none, probe: idleProbe, stop: noStop, known: "",
       since: if (s.watch == "") -1 else s.now, hold: "", holdSince: -1, requested: 0, claim: none }
     if (s.hold == "requested" and a.owner == "nxbridge") { ...t, hold: s.hold, holdSince: s.now, requested: s.requested, claim: s.claim }
     else t
@@ -128,20 +138,21 @@ module memberLatches {
   // 也必须推进下界，防止旧轮次以较大序号先登记，再发送已过期的 peer.prompt。
   pure def nextFloor(s: Book): int = if (s.seq > s.floor) s.seq else s.floor+1
   pure def endContext(s: Book): Book =
-    { ...s, ended: true, floor: nextFloor(s), probe: idleProbe, rev: s.rev+1,
-      known: "", queued: -1, prompt: none, reset: none }
+    { ...retirePrompt(s), ended: true, floor: nextFloor(s), probe: idleProbe, rev: s.rev+1,
+      known: "", pendingRead: none, arrived: s.turn, inputAt: none, queued: none, reset: none }
   pure def openTurn(s: Book, t: Ticket): Book = {
     val ordered = t.seq > s.seq and t.seq > s.floor and t.floor == s.floor
     val legacy = t.seq == 0 and t.floor == nextFloor(s)
-    val opened = { ...s, phase: "running", known: "busy", turn: t.turn, seq: t.seq, floor: t.floor, rev: s.rev+1,
-      waits: Set(), reset: none, prompt: none, image: none, probe: idleProbe }
-    if (not(active(s)) or s.at != t.scope or t.turn <= s.turn or not(ordered or legacy) or
+    val opened = { ...retirePrompt(s), phase: "running", known: "busy", turn: t.turn, seq: t.seq, floor: t.floor, rev: s.rev+1,
+      waits: Set(), reset: none, image: none, probe: idleProbe, arrived: t.turn }
+    if (not(active(s)) or s.at != t.scope or t.turn <= s.turn or t.turn < s.arrived or not(ordered or legacy) or
         s.reason == "restart_incomplete") s
     else if (paused(s)) unknown(watch(opened,"")) else settled(opened,"busy")
   }
-  pure def start(s: Book, legacy: bool): Book =
-    openTurn(s,{ ...ticket(s), turn: s.turn+1, seq: if (legacy) 0 else if (s.seq > s.floor) s.seq+1 else s.floor+1,
+  pure def startAt(s: Book, turn: int, legacy: bool): Book =
+    openTurn(s,{ ...ticket(s), turn: turn, seq: if (legacy) 0 else if (s.seq > s.floor) s.seq+1 else s.floor+1,
       floor: if (legacy) nextFloor(s) else s.floor })
+  pure def start(s: Book, legacy: bool): Book = startAt(s,s.arrived+1,legacy)
   // 只有带当前证据的状态请求可读取原生事实。丢失终态时，迟到的 prompt 和图片凭据
   // 只解除旧暂停，不能猜测已空闲。若已知终态，在同一事务中直接结算，不经过忙碌态。
   pure def observed(s: Book): str =
@@ -158,31 +169,65 @@ module memberLatches {
   pure def resumeInput(s: Book): Book =
     settled(s,if (s.known == "") "busy" else s.known)
   pure def promptReceipt(s: Book, t: Ticket, ack: bool): Book = {
-    val pending = s.prompt == t and sameTurn(s,t)
-    if (not(pending) or s.reason == "restart_incomplete" or s.hold != "") s
-    else { ...resumeInput(s), prompt: if (ack or s.capability != "retry") none else t }
+    // 协调器只核验收到的包。本地槽的相等性仅用于结清对应的重报记录。
+    val clear = s.prompt == t and (ack or s.capability != "retry")
+    if (t == none or not(sameTurn(s,t)) or s.reason == "restart_incomplete" or s.hold != "") s
+    else { ...resumeInput(s), prompt: if (clear) none else s.prompt }
   }
   // queued 只表示宿主接收了本人输入。consume 匹配最终正文，fold 匹配同根、同轮的
-  // queued_command。合并输入不产生第二轮，不把本人来源或审批凭据转给别的输入。
-  pure def queueInput(s: Book, t: Ticket, source: str): Book =
-    if (s.at.host == "claude" and fresh(s,t) and Set("queue","desktop","bridge").contains(source))
-      { ...s, queued: s.turn }
-    else s
-  pure def bindInput(s: Book, mode: str): Book = {
-    val ok = s.queued >= 0 and ((mode == "fold" and running(s) and s.queued == s.turn)
-      or (mode == "consume" and s.queued < s.turn))
+  // queued_command。轮序分配可以晚于提交返回，更新轮序时仍须沿用输入的资格和下界。
+  type InputMatch = { scope: Scope, turn: int, floor: int, mode: str }
+  pure val noMatch = { scope: origin, turn: -1, floor: 0, mode: "" }
+  pure def matchInput(s: Book, mode: str): InputMatch = {
+    val q = s.queued
+    val matched = q != none and ((mode == "fold" and running(s) and q.turn == s.turn)
+      or (mode == "consume" and q.turn < s.turn))
+    if (matched) { scope: q.scope, turn: s.turn, floor: q.floor, mode: mode } else noMatch
+  }
+  // 分配返回时只补本轮的轮序和进展。等待期间可能已有新输入，旧结果不可清空队列。
+  pure def allocateInput(s: Book, m: InputMatch): Book = {
+    val bound = { scope: m.scope, turn: m.turn, floor: m.floor, seq: s.seq, rev: s.rev }
     // dafae31b 有轮序和下界，但 fold 不发请求，普通输入也只发一次。
-    val sends = mode != "fold" or s.capability == "retry"
-    if (not(ok)) s else { ...s, queued: -1, prompt: if (sends) ticket(s) else none }
+    val sends = m.mode != "fold" or s.capability == "retry"
+    if (not(sameTurn(s,bound))) s
+    else { ...s, prompt: if (sends) bound else none }
+  }
+  pure def bindInput(s: Book, mode: str): Book = {
+    val m = matchInput(s,mode)
+    if (m == noMatch) s else allocateInput(s.with("queued",none),m)
   }
   // prompt.submit 返回可能晚于实际开轮及终态。匹配提交前捕获的边界，不给后续轮次借用。
   pure def accepted(s: Book, t: Ticket): Book =
     if (not(active(s)) or t.scope != s.at or s.floor != t.floor or t.turn < 0 or
-        s.turn < t.turn or s.turn > t.turn+1) s
+        s.arrived < t.turn or s.arrived > t.turn+1) s
     else {
-      val queued = { ...s, queued: t.turn, inputAt: none }
-      if (t.turn == s.turn) queued else bindInput(queued,"consume")
+      val queued = { ...s, queued: t, inputAt: none }
+      if (s.turn <= t.turn) queued else bindInput(queued,"consume")
     }
+  // 同一原生绑定中的配对、升房和重入都可能早于下一次状态读取。仅核验窗口时不比较成员资格。
+  pure def sameWindow(s: Book, t: Ticket): bool = {
+    val a = t.scope
+    active(s) and t != none and s.floor == t.floor and
+      s.at.host == a.host and s.at.home == a.home and s.at.peer == a.peer and s.at.session == a.session and
+      s.at.key == a.key and s.at.binding == a.binding and a.bound == a.binding and s.at.cycle == a.cycle
+  }
+  // 开关周期独立于成员资格。重开后缓存若仍在旧周期，只有本次表单核验才能取得新资格。
+  type InputSnapshot = { window: Ticket, cached: Scope }
+  pure def inputSnapshot(s: Book): InputSnapshot =
+    { window: if (active(s) and s.at.host == "claude") ticket(s) else none, cached: s.cached }
+  // entry 在 prompt.submit 入口捕获。reply 是这次提交随原生表单查询取得的已认证回执，
+  // 失败、旧协议和未核验凭据都没有样本。远程输入可以恢复状态，但不能领取新的本人资格。
+  // 交给宿主前才确定本次开轮的下界，核验期间已经开始的同文轮次不能认作这次输入。
+  pure def admitInput(s: Book, entry: InputSnapshot, reply: Ticket, source: str, immediate: bool): Book = {
+    val local = Set("queue","desktop").contains(source)
+    val verified = local and s.at.owner == "user" and s.capability == "retry" and sameWindow(s,reply)
+    val frozen = { ...ticket(s), turn: s.arrived, scope: if (verified) reply.scope else entry.cached }
+    val ready = { ...s, cached: if (verified) reply.scope else s.cached, inputAt: if (immediate) none else frozen }
+    if (not(sameWindow(s,entry.window)) or frozen.scope.cycle != s.at.cycle or not(local or source == "bridge")) s
+    else if (immediate) accepted(ready,frozen) else ready
+  }
+  pure def queueInput(s: Book, t: Ticket, source: str): Book =
+    if (fresh(s,t)) admitInput(s,inputSnapshot(s),t,source,true) else s
   pure def finish(s: Book, outcome: str, received: bool): Book = {
     val t = { ...s, phase: outcome, waits: Set(), rev: s.rev+1, reset: none }
     if (not(running(s))) s
@@ -338,6 +383,7 @@ module memberLatches {
   pure val events = times.keys().union(spins).union(changes).union(observations).union(sources)
     .union(inputs).union(evidence).union(signals).union(Set(
       "sessionEnd","sameEpoch","freshMod","expectedResume","oldMod","send","submitBegin","submitAccepted",
+      "statusPending","statusReply","startPending","startResolved",
       "permissionB","allowB","legacyWait","handback","claimVerified","retryImage","imageAbsent","lateImage",
       "captureStop","deliverStop","clear","resume","same","readySnapshot","takeover","release","offline","reopen","replaceWindow","restartIncomplete","sessionVerified",
       "roomPause","roomResume","disabled","enabled","begin","legacyBegin","legacyPrompt","legacyPaused",
@@ -368,8 +414,8 @@ module memberLatches {
     else if (e == "offline") {
       val keep = paused(s) and a.owner == "nxbridge"
       val t = if (paused(s) and s.reason == "") watch(s,"prompt") else s
-      { ...t, online: false, known: "", peer: if (keep) "paused" else "offline", probe: idleProbe,
-        queued: -1, prompt: none, image: none, reset: none }
+      { ...retirePrompt(t), online: false, known: "", peer: if (keep) "paused" else "offline", probe: idleProbe,
+        pendingRead: none, arrived: s.turn, queued: none, inputAt: none, image: none, reset: none }
     }
     else if (e == "reopen" and not(s.online)) rebind(s,newRoute(s,a.session))
     else if (e == "replaceWindow" and a.owner == "user")
@@ -385,11 +431,12 @@ module memberLatches {
     else if (e == "handback" and a.foreground) rotate(s,{ ...a, foreground: false, line: a.line+1 })
     else if (e == "roomPause" or e == "roomResume") { ...s, groupPaused: e == "roomPause", probe: idleProbe }
     else if (e == "disabled" and s.enabled)
-      { ...s, enabled: false, at: a.with("line",a.line+1), known: "", probe: idleProbe,
-        queued: -1, inputAt: none, prompt: none, image: none, reset: none }
+      { ...retirePrompt(s), enabled: false, at: a.with("cycle",a.cycle+1), known: "", probe: idleProbe,
+        pendingRead: none, arrived: s.turn, queued: none, inputAt: none, image: none, reset: none }
     else if (e == "enabled" and not(s.enabled)) unknown(s.with("enabled",true))
     else if (spins.contains(e)) {
-      val t = { ...s, probe: idleProbe, queued: if (e == "modReload") -1 else s.queued,
+      val t = { ...s, probe: idleProbe, queued: if (e == "modReload") none else s.queued,
+        pendingRead: if (e == "modReload") none else s.pendingRead, arrived: if (e == "modReload") s.turn else s.arrived,
         inputAt: if (e == "modReload") none else s.inputAt }
       if (t.reason == "restart_incomplete" and a.owner == "user") relinquish(t)
       else if (t.peer == "needsHuman") unknown(t) else t
@@ -414,6 +461,8 @@ module memberLatches {
     else if (e == "mismatch") hold(s)
     else if (e == "work" or e == "drain") { ...s, background: e == "work", rev: s.rev+1 }
     else if (e == "blocked" and s.hold == "checking") { ...s, hold: "blocked" }
+    else if (c and e == "startPending") { ...s, arrived: s.arrived+1 }
+    else if (c and e == "startResolved") startAt(s,s.arrived,false)
     else if (e == "begin" or (c and e == "legacyBegin") or (g and e == "preInvocation")) start(s,e == "legacyBegin")
     else if (g and e == "captureStop") { ...s, stopHook: ticket(s) }
     else if (g and e == "deliverStop") stopReceipt(s,s.stopHook)
@@ -441,8 +490,12 @@ module memberLatches {
     else if (e == "legacyPaused" and s.peer == "ready" and not(running(s))) watch({ ...s, peer: "paused", reason: "" },"prompt")
     else if (e == "legacyPrompt" and s.hold == "") settled(start(s,true),"busy")
     else if (e == "oldMod") { ...s, capability: "sequenced" }
-    else if (e == "submitBegin") { ...s, inputAt: ticket(s) }
-    else if (e == "submitAccepted") accepted(s,s.inputAt)
+    // 即便同一绑定的旧读取迟到并覆盖缓存，也不能改变已交给宿主的输入或待重报记录。
+    else if (e == "statusPending") { ...s, pendingRead: ticket(s) }
+    else if (e == "statusReply")
+      { ...s, pendingRead: none, cached: if (sameWindow(s,s.pendingRead)) s.pendingRead.scope else s.cached }
+    else if (e == "submitBegin") admitInput(s,inputSnapshot(s),ticket(s),"queue",false)
+    else if (e == "submitAccepted") accepted(s.with("inputAt",none),s.inputAt)
     else if (inputs.contains(e)) queueInput(s,ticket(s),e)
     else if (Set("consume","fold","mismatchedFold").contains(e)) bindInput(s,e)
     else if (e == "drop" and s.capability != "retry") { ...s, prompt: none }
@@ -458,7 +511,7 @@ module memberLatches {
     else if (e == "abortForm") closeWait(s,2,false)
     else if (e == "retryReset") stateReceipt(s,s.reset)
     else if (e == "lateReady") stateReceipt(s,{ ...ticket(s), seq: s.floor })
-    else if (e == "latePrompt") promptReceipt(s,{ ...ticket(s), turn: s.turn-1 },true)
+    else if (e == "latePrompt") promptReceipt(s,s.priorPrompt,true)
     else s
   }
   pure def path(s: Book, log: List[str]): Book = log.foldl(s,(b,e) => advance(b,e))
@@ -468,7 +521,7 @@ module memberLatches {
     a.with("host","other"), a.with("mode","other"), a.with("owner","other"), a.with("home",2),
     a.with("kind","other"), a.with("group",2), a.with("member",2), a.with("peer",2),
     a.with("session",2), a.with("key",2), a.with("binding",2), a.with("endpoint",2),
-    a.with("bound",2), a.with("line",2), a.with("address",2), a.with("runtime",2),
+    a.with("bound",2), a.with("line",2), a.with("cycle",2), a.with("address",2), a.with("runtime",2),
     a.with("pid",2), a.with("procStart",2), a.with("format",2), a.with("boot",2),
     a.with("os","other"), a.with("launch",2), a.with("foreground",true))
   pure def stale(t: Ticket): Set[Ticket] =
@@ -547,14 +600,25 @@ module memberLatches {
       else if (result == "permission") "needsHuman"
       else if (result == "status") "busy" else "ready"
     and {
-      s.prompt != none and s.queued == -1 and t.peer == "paused",
+      s.prompt != none and s.queued == none and t.peer == "paused",
       once.peer == target and once.prompt == none and once == twice and
         (once.reason == "interrupted") == (target == "paused"),
       advance(once,"retry") == once,
       path(s,["ackLost","interrupted","retry"]).reason == "interrupted",
+    }
+  }
+  pure def rotationLaw(s: Book): bool = {
+    val removed = retirePrompt(s)
+    and {
+      // 同一包在原资格下即使没有本地重试槽也可生效。只改资格，轮次、轮序和下界仍完全一致。
+      removed.prompt == none and advance(removed,"latePrompt").peer == "busy",
       changes.forall(e => {
         val u = advance(s,e)
-        u.prompt == none and promptReceipt(u,s.prompt,true) == u and u.reason == "interrupted"
+        val newer = path(u,["queue","fold"])
+        u.prompt == none and u.priorPrompt == s.prompt and u.at != s.prompt.scope and
+          u.turn == s.prompt.turn and u.seq == s.prompt.seq and u.floor == s.prompt.floor and
+          advance(u,"latePrompt") == u and u.reason == "interrupted" and
+          newer.prompt == ticket(newer) and advance(newer,"latePrompt") == newer
       }),
     }
   }
@@ -572,6 +636,94 @@ module memberLatches {
       path(submittedInput,["begin","fold","retry"]).reason == "interrupted",
       path(submittedInput,["consume","retry"]).reason == "interrupted",
       queueInput(s,ticket(pausedClaude),source) == s,
+    }
+  }
+  // C8。配对、升房或重入已生效，窗口仍只知道旧资格。状态时钟不能替代输入自己的查询，
+  // 错误样本也不能借用并发刷新后的缓存。暂停期间只有实际开轮或同轮合并才能恢复。
+  pure def admissionLaw(before: Book, s: Book, source: str): bool = {
+    val entry = inputSnapshot(s)
+    val reply = ticket(s)
+    val sent = admitInput(s,entry,reply,source,false)
+    val queued = advance(sent,"submitAccepted")
+    val delayed = advance(queued,"statusReply")
+    val bound = path(delayed,["begin","consume"])
+    val earlier = advance(s,"begin")
+    val after = admitInput(earlier,entry,reply,source,true)
+    val opening = admitInput(advance(s,"startPending"),entry,reply,source,false)
+    val off = advance(s,"disabled")
+    val on = advance(off,"enabled")
+    val missedRead = admitInput(on,inputSnapshot(on),none,source,true)
+    val refreshed = path(s,["statusPending","statusReply"])
+    and {
+      entry.cached != s.at and sent.inputAt == reply and queued.queued == reply,
+      admitInput(s,inputSnapshot(before),reply,source,true) == queued,
+      sent.peer == "paused" and queued.prompt == none and delayed.queued == queued.queued,
+      bound.prompt == ticket(bound) and advance(bound,"send").peer == "busy",
+      path(queued,["begin","consume","drop","statusReply","retry"]).peer == "busy",
+      path(delayed,["fold","send"]).peer == "busy",
+      path(sent,["statusReply","begin","completed","submitAccepted","send"]).peer == "ready",
+      after.prompt == none and after.queued.turn == earlier.turn and advance(after,"consume") == after,
+      // 同文开轮先进入钩子、后完成会话核验。无论提交回调何时返回，只有交给宿主后才进入的轮次能消费。
+      Set(["submitAccepted","startResolved","consume"],["startResolved","submitAccepted","consume"]).forall(log => {
+        val old = path(opening,log)
+        val own = path(advance(sent,"startPending"),log)
+        old.turn == s.turn+1 and old.queued.turn == old.turn and old.prompt == none and
+          path(old,["begin","consume","send"]).peer == "busy" and
+          own.prompt == ticket(own) and advance(own,"send").peer == "busy"
+      }),
+      // 在途核验不得越过关闭或同一绑定的下界。重开后本次查询失败也不能借用并发状态读取。
+      Set(on,path(s,["sessionEnd","sameEpoch"]),advance(s,"legacyBegin")).forall(t =>
+        admitInput(t,entry,ticket(t),source,true) == t),
+      admitInput(on,inputSnapshot(off),ticket(on),source,true) == on,
+      Set(on,path(on,["statusPending","statusReply"])).forall(t => Set(none,reply).forall(bad =>
+        admitInput(t,inputSnapshot(on),bad,source,false) == t)),
+      path(missedRead,["leave","rejoin","statusPending","statusReply","begin","consume","send"]).reason == "interrupted",
+      path(admitInput(on,inputSnapshot(on),ticket(on),source,true),["begin","consume","send"]).peer == "busy",
+      path(admitInput(refreshed,inputSnapshot(refreshed),none,source,true),["begin","consume","send"]).peer == "busy",
+      refreshed.cached == s.at and Set(none,s.pendingRead,reply.with("floor",s.floor+1),
+        reply.with("scope",s.at.with("key",s.at.key+1)),reply.with("scope",s.at.with("session",s.at.session+1)))
+        .forall(bad => {
+          val failed = admitInput(refreshed,entry,bad,source,false)
+          failed.inputAt.scope == entry.cached and
+            path(failed,["submitAccepted","begin","consume","retry"]).reason == "interrupted"
+        }),
+      changes.forall(e => {
+        val moved = advance(queued,e)
+        moved.at == s.at or and {
+          path(sent,[e,"submitAccepted","begin","consume","retry"]).reason == "interrupted",
+          path(sent,["begin",e,"submitAccepted","retry"]).reason == "interrupted",
+          path(moved,["statusPending","statusReply","begin","consume","retry"]).reason == "interrupted",
+          path(moved,["fold","retry"]).reason == "interrupted",
+          path(bound,["drop",e,"retry"]).reason == "interrupted",
+        }
+      }),
+    }
+  }
+  // 宿主已匹配输入，轮序尚未分配。旧状态回包可以改缓存，不能覆盖已匹配输入的资格。
+  pure def allocationLaw(s: Book, mode: str, source: str): bool = {
+    val queued = advance(s,source)
+    val target = if (mode == "consume") advance(queued,"begin") else queued
+    val m = matchInput(target,mode)
+    val pending = target.with("queued",none)
+    val later = advance(pending.with("seq",pending.seq+1),"statusReply")
+    val bound = allocateInput(later,m)
+    val offline = advance(pending,"offline")
+    val moved = changes.map(e => advance(pending,e)).exclude(Set(pending)).union(Set(
+      path(pending,["leave","rejoin"]),path(pending,["disabled","enabled"]),
+      path(pending,["sessionEnd","sameEpoch"]),advance(pending,"begin")))
+    and {
+      m.scope == s.at and m.turn == target.turn and m.floor == s.floor and m.mode == mode,
+      later.cached == s.pendingRead.scope and bound.prompt == ticket(later) and
+        advance(bound,"send").peer == "busy",
+      advance(allocateInput(advance(later,"completed"),m),"send").peer == "ready",
+      allocateInput(offline,m) == offline,
+      // 即使新轮序高于重登下界、状态缓存也已刷新，旧分配仍不得覆盖新输入和待重试记录。
+      moved.forall(u => {
+        val refreshed = path(u.with("seq",u.seq+1),["statusPending","statusReply",source])
+        val newer = advance(refreshed,"fold")
+        refreshed.cached == u.at and refreshed.queued != none and newer.prompt == ticket(newer) and
+          allocateInput(refreshed,m) == refreshed and allocateInput(newer,m) == newer
+      }),
     }
   }
   pure def imageLaw(a: Scope): bool = {
@@ -705,6 +857,7 @@ module memberLatches {
     val resumed = advance(reopened,"begin")
     and {
       reopened.at == s.at and closed.floor > s.floor and closed.floor >= s.seq,
+      (s.prompt != none) implies reopened.priorPrompt == s.prompt,
       openTurn(closed,late) == closed and openTurn(reopened,late) == reopened,
       resumed.floor == closed.floor and resumed.seq > closed.floor,
       Set(closed,reopened,resumed).forall(b =>
@@ -862,6 +1015,7 @@ module memberLatches {
     val t = advance(s,e)
     val p = project(t)
     and {
+      t.arrived >= t.turn,
       (t.at.session != s.at.session) implies
         (t.reason == "" and t.peer == "ready" and not(p.retry or p.fenced)),
       (s.reason == "interrupted" and t.reason != "interrupted" and t.at.session == s.at.session) implies
@@ -900,9 +1054,24 @@ module memberLatches {
   run floorTest = init(claude).expect(Set(pausedClaude,pendingPrompt,waiting,lostReset,
     path(initial(claude),["begin","begin","completed"])).forall(s => floorLaw(s)))
   run promptTest = init(claude).expect(Set(pendingPrompt,folded).forall(s =>
-    Set("permission","status","completed","failed","interrupted").forall(result =>
+    rotationLaw(s) and Set("permission","status","completed","failed","interrupted").forall(result =>
       spins.forall(cut => retryLaw(s,result,cut)))))
   run provenanceTest = init(claude).expect(inputs.forall(source => inputLaw(source)))
+  run admissionTest = init(claude).expect({
+    val single = initial({ ...claude, kind: "", group: 0, member: 0 })
+    val pairing = path(single,["begin","interrupted","begin","statusPending"])
+    val paired = path(pausedClaude,["begin","statusPending"])
+    val moved = Set({ before: pairing, after: rotate(pairing,claude) },
+      { before: paired, after: advance(paired,"promote") }, { before: paired, after: path(paired,["leave","rejoin"]) })
+    moved.forall(m => Set("queue","desktop").forall(source => admissionLaw(m.before,m.after,source)) and
+      inputs.exclude(Set("queue","desktop")).forall(source =>
+        path(m.after,[source,"begin","consume","retry"]).reason == "interrupted"))
+  })
+  run allocationTest = init(claude).expect({
+    val paired = path(pausedClaude,["begin","statusPending"])
+    Set(paired,advance(paired,"promote")).forall(s => Set("consume","fold").forall(mode =>
+      Set("queue","desktop").forall(source => allocationLaw(s,mode,source))))
+  })
   run transitionTest = init(claude).expect(samples.forall(s => events.forall(e => transition(s,e))))
   run imageTest = init(codex).expect(Set(codex,server,route("codex","daemon","room")).forall(a => imageLaw(a)))
   run recycleTest = init(server).expect(Set(submitted,advance(submitted,"holdStop"),advance(submitted,"stopped"))
@@ -989,7 +1158,16 @@ module memberLatches {
     .expect(state.reason == "interrupted" and not(state.retry))
   run promptRotationReplayTest = init(claude).then(take("begin")).then(take("interrupted")).then(take("begin"))
     .then(take("queue")).then(take("fold")).then(take("drop")).then(take("promote"))
-    .then(take("retry")).then(take("latePrompt")).expect(state.reason == "interrupted" and not(state.retry))
+    .then(take("retry")).expect(book.prompt == none and book.priorPrompt == folded.prompt and
+      book.priorPrompt.scope != book.at and book.priorPrompt.with("scope",book.at) == ticket(book))
+    .then(take("latePrompt")).expect(state.reason == "interrupted" and not(state.retry))
+  run promptAdmissionReplayTest = init(claude).then(take("begin")).then(take("interrupted"))
+    .then(take("statusPending")).then(take("promote")).then(take("queue")).then(take("statusReply"))
+    .then(take("begin")).then(take("consume")).expect(state.reason == "interrupted" and state.retry)
+    .then(take("ackLost")).then(take("retry")).expect(state.peer == "busy" and not(state.retry))
+  run promptAdmissionStaleReplayTest = init(claude).then(take("begin")).then(take("interrupted"))
+    .then(take("queue")).then(take("promote")).then(take("begin")).then(take("consume")).then(take("retry"))
+    .expect(state.reason == "interrupted" and not(state.retry))
   run legacyModReplayTest = init(claude).then(take("begin")).then(take("interrupted")).then(take("legacyBegin"))
     .then(take("check")).then(take("heartbeat")).then(take("unknown")).then(take("before"))
     .then(take("brokerRestart")).then(take("ms")).expect(state.peer == "paused" and state.step == "resumeHere")

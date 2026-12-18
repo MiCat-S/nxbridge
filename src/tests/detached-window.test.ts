@@ -199,12 +199,12 @@ for(const [name,frames] of modelTraces<Frame>('detachedWindow')){
         }
         case'oldToken':case'wrongToken':case'wrongLease':case'wrongSession':
           await assert.rejects(takeovers.confirmClosed(event==='wrongLease'?c.id:id,event==='oldToken'?oldToken:randomUUID(),()=>{}),unavailable);break;
-        case'aiConfirm':
-          await assert.rejects(takeovers.confirmClosed(id,token,()=>{throw new BridgeError('user_terminal_required','拒绝代确认');}),{code:'user_terminal_required'});break;
-        case'confirm':
+        case'missingToken':
+          await assert.rejects(broker.dispatch('open.confirm-closed',{peer_id:id}));break;
+        case'aiConfirm':case'confirm':
           if(!current()?.detached?.offer)await assert.rejects(takeovers.confirmClosed(id,token,()=>{}),unavailable);
           else{
-            const result=await takeovers.confirmClosed(id,token,()=>{});
+            const result=await broker.dispatch('open.confirm-closed',{peer_id:id,lease_token:token}) as Awaited<ReturnType<Takeovers['confirmClosed']>>;
             assert.ok(result.detached);receipt=result.detached.receipt;
             assert.equal(result.detached.notify,state.request==='watch',where);
             assert.equal(service.status(id,randomUUID()).status,'unavailable');

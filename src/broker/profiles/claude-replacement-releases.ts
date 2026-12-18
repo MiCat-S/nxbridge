@@ -14,9 +14,9 @@ type Lifecycle=Pick<BrokerLifecycleCoordinator,'reconcileUnregisteredCreation'|'
 export function releaseText(target:string,old:boolean){
   const command='nxbridge retire --member '+target;
   return {zh:(old?'原来的后台 Claude 已离开房间':'更换用的新后台 Claude 没有入房')+
-    '，退出情况仍在核实。需要立即复核时，在独立终端运行 '+command+'。',
+    '，退出情况仍在核实。需要立即复核时，运行 '+command+'。',
     en:(old?'The previous Claude left the room.':'The staged Claude did not join the room.')+
-      ' Exit is unconfirmed. For an immediate recheck the user can run '+command+' in a separate terminal.'};
+      ' Exit is unconfirmed. For an immediate recheck, run '+command+'.'};
 }
 
 export function offline(store:Store,id:string){

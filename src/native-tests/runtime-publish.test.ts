@@ -42,8 +42,12 @@ test('发布安装器：来源移走后修复、显式来源更新及从已安�
   const baseline=await run(launcher,['config','get','questions.timeout_ms']);assert.equal(baseline.source,'managed-toml');
   const userFile=path.join(home,'config.toml'),userText='\ufeff# 用户配置原字节保留\r\nnote="""\r\n多行说明\r\n"""\r\n[questions]\r\ntimeout_ms=321\r\n';writeFileSync(userFile,userText,'utf8');
   const override=await run(launcher,['config','get','questions.timeout_ms']);assert.equal(override.value,321);assert.equal(override.shadowed,DEFAULT_CONFIG.questionTimeoutMs);assert.equal(override.source,'user-toml');assert.equal(override.editable,false);
-  const managedFile=path.join(home,'config.managed.toml'),managedBefore=readFileSync(managedFile,'utf8');
-  await assert.rejects(run(launcher,['config','set','retention.max_events','44']),error=>(error as {stderr?:string}).stderr?.includes('config_terminal_required')===true);assert.equal(readFileSync(managedFile,'utf8'),managedBefore);
+
+  assert.equal((await run(launcher,['config','set','retention.max_events','44'])).entry.value,44);
+  assert.equal((await run(launcher,['config','get','retention.max_events'])).value,44);
+  await assert.rejects(run(launcher,['config','set','questions.timeout_ms','22']),error=>(error as {stderr?:string}).stderr?.includes('config_user_override')===true);
+  assert.equal((await run(launcher,['config','unset','retention.max_events'])).entry.source,'default');
+  assert.equal(readFileSync(userFile,'utf8'),userText);
   renameSync(source,path.join(directory,'moved-source'));
   const repaired=await run(launcher,['update','--bin-dir',bin]);
   assert.equal(repaired.runtime.buildId,first.buildId);assert.ok(repaired.notes.some((note:string)=>note.includes('原来的安装来源已经不在了')));

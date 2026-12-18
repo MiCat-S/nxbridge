@@ -37,7 +37,11 @@ for(const foreground of [false,true])test((foreground?'前台 hook':'App Server'
   assert.equal(f.health().state,'waitingTool');assert.equal(f.health().lastProgressAt,progress);
   assert.equal(f.store.events().filter(event=>event.type==='health.alert').length,0);
   if(foreground)await assert.rejects(f.broker.dispatch('codex.recover',{preview:true}),{code:'unowned_runtime'});
-  else{const preview:any=await f.broker.dispatch('codex.recover',{preview:true});assert.equal(preview.recoveryCommand,null);}
+  else{
+    const preview:any=await f.broker.dispatch('codex.recover',{preview:true});
+    assert.equal(preview.action,'recover_turn');assert.match(preview.message,/work may still be running/i);
+    assert.equal(preview.recoveryCommand,`nxbridge recover codex --member ${f.x.id} --turn ${f.turnId}`);
+  }
   f.append({type:'function_call_output',call_id:'hidden',output:'等待正常结束'});
 
   f.thread.turns[0]!.items=[{id:'different-native-id',type:'sleep',completedAtMs:Date.now()}];

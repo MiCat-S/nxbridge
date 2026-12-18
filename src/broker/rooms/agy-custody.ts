@@ -43,6 +43,7 @@ export interface AgyPromptCommand {
   rules?:MemberRuleDelivery;
   active?:ActiveSnapshot;
   grant?:WakeReservation;
+  reviewRevoked?:true;
   expired?:true;
   committed?:true;
 }
@@ -169,7 +170,7 @@ export class AgyRoomCustody {
 
     if(prior&&(!prior.committed||prior.commandId>command.commandId))throw changed();
     const row=this.read(command.route.generation)!;
-    row.host.prompt={id:command.commandId,origin:command.origin,noticeOnly:active?undefined:true,startedAt:active?.submittedAt??Date.now()};
+    row.host.prompt={id:command.commandId,origin:command.origin,noticeOnly:command.origin?undefined:true,startedAt:active?.submittedAt??Date.now()};
     this.store.setSetting(hostKey(command.route.generation),row);
     this.store.setSetting(commandKey(command.route.generation),{...command,active:active&&snapshot(active)});
   }
@@ -183,6 +184,15 @@ export class AgyRoomCustody {
 
   expire(command:AgyPromptCommand):void{
     this.store.setSetting(commandKey(command.route.generation),{...command,grant:undefined,expired:true});
+  }
+
+
+  revokeReview(scope:AgyMemberScope):void{
+    for(const [generation,target] of this.generations){
+      if(target.membershipId!==scope.membershipId||scopeKey(target)!==scopeKey(scope))continue;
+      const command=this.command(generation);
+      if(command?.active&&!command.reviewRevoked)this.store.setSetting(commandKey(generation),{...command,reviewRevoked:true});
+    }
   }
 
 

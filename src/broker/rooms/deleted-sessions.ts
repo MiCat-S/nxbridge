@@ -401,8 +401,8 @@ export class RoomDeletedSessions {
       const exit=op.phase==='transferred'||known&&(op.phase==='failed'||!this.owner(peer)||this.work(peer,op.membership)||late);
       const command='nxbridge room leave --room '+op.room+' --member '+op.old;
       const text=exit?{
-        zh:'原生会话历史已删除，原消息和回复记录已保留。确认移除该成员时，在独立终端运行 '+command+'。',
-        en:'Native history was deleted. Existing deliveries and replies remain recorded. To remove this member the user can run '+command+'.',
+        zh:'原生会话历史已删除，原消息和回复记录已保留。确认移除该成员时，运行 '+command+'。',
+        en:'Native history was deleted. Existing deliveries and replies remain recorded. To remove this member on user request, run '+command+'.',
       }:late?{
         zh:'还没确认「'+peer.name+'」原会话的记录是否已删除，消息先留着，nxbridge 会继续核对。',
         en:'History loss unconfirmed for '+peer.name+'. Messages held while nxbridge checks again.',
@@ -417,8 +417,8 @@ export class RoomDeletedSessions {
       if(!stage||stageTransferred(this.store,stage)||now-stage.since<QUIET_MS)return[];
       const command='nxbridge retire --member '+stage.target;
       return [{code:'room_deletion_retirement',owner:'auto' as const,member_id:stage.target,since:stage.since,
-        zh:'替代会话未入房，仍在核实原生启动和退出情况。需要立即复核时，在独立终端运行 '+command+'。',
-        en:'Staged session did not join. For an immediate recheck the user can run '+command+'.'}];
+        zh:'替代会话未入房，仍在核实原生启动和退出情况。需要立即复核时，运行 '+command+'。',
+        en:'Staged session did not join. For an immediate recheck, run '+command+'.'}];
     }).flat();
   }
 }

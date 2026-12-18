@@ -25,8 +25,8 @@ export function detachedModStatus(peer:Peer,refresh:OwnedModRefresh,since:number
   const background='Earlier background process for '+name+startLabel(refresh,true);
   const cmd=info.token&&'nxbridge confirm-closed --member '+peer.id+' --lease '+info.token;
   const where=takeoverCommandDomain();
-  const step=cmd?'在 '+where+' 的独立终端运行 `'+cmd+'`':'';
-  const action=cmd?'run `'+cmd+'` in a separate '+where+' terminal':'';
+  const step=cmd?'在 '+where+' 上运行 `'+cmd+'`':'';
+  const action=cmd?'run `'+cmd+'` on '+where:'';
   const stop=terminalStopCommand(info.manual?.handle);
   const windowsTime=process.platform==='win32'&&info.manual&&!stop&&startTime(refresh);
   const status_text=info.manual?.unverified?{
@@ -37,10 +37,10 @@ export function detachedModStatus(peer:Peer,refresh:OwnedModRefresh,since:number
     en:background+' could not be stopped automatically. Checking its status before suggesting what to do. Messages held.',
   }:info.manual?{
     zh:'后台 Claude「'+name+'」'+startLabel(refresh)+'没能自动停下，消息都留着。'+
-      (stop?'请在 '+where+' 的独立终端运行 `'+stop+'` 停掉它。':'它没有窗口，方便时重启电脑'+
+      (stop?'请在 '+where+' 上运行 `'+stop+'` 停掉它。':'它没有窗口，方便时重启电脑'+
         (windowsTime?'，或在任务管理器里结束 '+windowsTime+' 启动的 Claude 进程':'')+'。')+'停下后会自动继续。',
     en:background+' could not be stopped automatically. Messages held. '+
-      (stop?'Run `'+stop+'` in a separate '+where+' terminal.':'It has no window. Restart the computer when convenient'+
+      (stop?'Run `'+stop+'` on '+where+'.':'It has no window. Restart the computer when convenient'+
         (windowsTime?' or use Task Manager to end the Claude process started at '+windowsTime:'')+'.')+' Resumes when it exits.',
   }:info.observing?info.busy?{
     zh:name+' 的前台窗口正在使用这个会话。空闲后会重新观察 2 分钟，消息先留着。',

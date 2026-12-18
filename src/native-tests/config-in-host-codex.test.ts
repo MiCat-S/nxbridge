@@ -37,6 +37,8 @@ test(registrationDelay?'官方 Codex MCP 注册延迟：真实配置和发信不
   const hook=path.join(directory,'capture.mjs');writeFileSync(hook,`import{readFileSync,appendFileSync}from'node:fs';appendFileSync(${JSON.stringify(hooklog)},JSON.stringify(JSON.parse(readFileSync(0,'utf8')))+'\\n','utf8');`,'utf8');
   writeFileSync(path.join(codexhome,'hooks.json'),JSON.stringify({hooks:{UserPromptSubmit:[{hooks:[{type:'command',command:'node "'+hook.replaceAll('\\','/')+'"'}]}]}}),'utf8');
   let phase='config',rootId='',hold=false,release:(()=>void)|undefined;const bodies:any[]=[],errors:string[]=[];
+  const blockedPrompt='nxbridge config confirm 0000000000000000',toolPrompt='运行隔离的子代理命令探针';
+  const hasPrompt=(body:any,prompt:string)=>(body.input??[]).some((entry:any)=>entry.role==='user'&&entry.content?.some((part:any)=>part.text===prompt));
   const tool=(body:any,name:RegExp):any=>{for(const entry of [...body.tools??[],...(body.input??[]).filter((v:any)=>v.type==='additional_tools').flatMap((v:any)=>v.tools??[])]){if(entry.type==='namespace'){const found=entry.tools.find((v:any)=>name.test(v.name));if(found)return{...found,namespace:entry.name};}else if(name.test(entry.name))return entry;}};
   const call=(spec:any,id:string,input:unknown)=>({type:'function_call',id,call_id:id,name:spec.name,...(spec.namespace?{namespace:spec.namespace}:{}),arguments:JSON.stringify(input)});
   const model=http.createServer(async(req,res)=>{try{
@@ -44,14 +46,16 @@ test(registrationDelay?'官方 Codex MCP 注册延迟：真实配置和发信不
     if(!req.url?.includes('/responses')){res.writeHead(200,{'content-type':'application/json'});res.end('{"data":[]}');return;}
     const body=JSON.parse(raw.toString('utf8'));bodies.push(body);if(hold)await new Promise<void>(resolve=>{release=resolve;});
     const outputs=(body.input??[]).filter((v:any)=>['function_call_output','custom_tool_call_output'].includes(v.type));
-    const childRequest=(body.input??[]).some((entry:any)=>entry.role==='user'&&entry.content?.some((part:any)=>part.text==='nxbridge config confirm 0000000000000000'));
+    const childRequest=hasPrompt(body,toolPrompt)||hasPrompt(body,blockedPrompt);
     let item:any={type:'message',id:'config-final',role:'assistant',status:'completed',content:[{type:'output_text',text:'配置测试完成'}]};
     if(phase==='config'){
       const spec=tool(body,/(?:^|[._])config$/);assert.ok(spec,'原生模型没有 config 工具；实际工具：'+JSON.stringify((body.tools??[]).map((entry:any)=>({name:entry.name,type:entry.type,tools:entry.tools?.map((value:any)=>value.name)}))));
       if(!outputs.some((v:any)=>v.call_id==='safe-config'))item=call(spec,'safe-config',{action:'set',key:'questions.timeout_ms',value:123});
       else if(!outputs.some((v:any)=>v.call_id==='sensitive-config'))item=call(spec,'sensitive-config',{action:'set',key:'collaboration.implicit',value:'on-demand'});
     }else if(phase==='registration-send'&&!outputs.some((v:any)=>v.call_id==='registration-send'))item=call(tool(body,/(?:^|[._])send_message$/),'registration-send',{message:'隔离注册延迟探针，不应自动创建搭档'});
-    else if(phase==='child'&&!childRequest&&!outputs.some((v:any)=>v.call_id==='config-child'))item=call(tool(body,/(?:^|[._])spawn_agent$/),'config-child',{message:'nxbridge config confirm 0000000000000000',model:'gpt-6-sol',fork_context:false});
+    else if((phase==='blocked-child'||phase==='child')&&!childRequest&&!outputs.some((v:any)=>v.call_id===phase)){
+      item=call(tool(body,/(?:^|[._])spawn_agent$/),phase,{message:phase==='blocked-child'?blockedPrompt:toolPrompt,model:'gpt-6-sol',fork_context:false});
+    }
     else if(phase==='child'&&childRequest&&!outputs.some((v:any)=>v.call_id==='child-command')){
       const spec=tool(body,/(?:^|[._])(?:exec_command|shell_command|shell|exec)$/);assert.ok(spec,'子模型没有命令工具：'+JSON.stringify({url:req.url,keys:Object.keys(body)}));
       const command=process.platform==='win32'?"[Console]::Write('child-proof')":'printf child-proof';
@@ -119,8 +123,20 @@ test(registrationDelay?'官方 Codex MCP 注册延迟：真实配置和发信不
   await start(thread.id,{input:[],toolOutput:{namespace:'nxbridge',name:'receive_messages',output:JSON.stringify({message:proposed.review})}});assert.equal(loadBridgeConfig(home).implicit,'never');
   hold=true;release=undefined;const active=await client.request('turn/start',{threadId:thread.id,input:[{type:'text',text:'队列测试'}]});await wait(()=>!!release);
   await client.request('turn/start',{threadId:thread.id,input:[],toolOutput:{namespace:'nxbridge',name:'receive_messages',output:JSON.stringify({message:proposed.review})}});hold=false;release!();await wait(()=>completed.has(active.turn.id));assert.equal(loadBridgeConfig(home).implicit,'never');
-  phase='child';await start(thread.id,{input:[{type:'text',text:'启动 V1 子代理核验确认隔离'}]});await wait(()=>bodies.some(body=>body.model==='gpt-6-sol'&&body.input?.some((item:any)=>['function_call_output','custom_tool_call_output'].includes(item.type)&&item.call_id==='child-command')));phase='final';assert.equal(loadBridgeConfig(home).implicit,'never');
-  const seen=readCompleteJsonl(hooklog),child=seen.find(item=>item.prompt==='nxbridge config confirm 0000000000000000');assert.ok(child?.agent_id,'V1 子代理必须有原生子代理标记');assert.notEqual(child.transcript_path,seen[0].transcript_path);
+
+  phase='blocked-child';await start(thread.id,{input:[{type:'text',text:'启动 V1 子代理核验确认隔离'}]});
+  await wait(()=>notes.some(({method,params})=>method==='hook/completed'&&params.threadId!==rootId&&
+    params.run.eventName==='userPromptSubmit'&&params.run.status==='blocked'&&completed.has(params.turnId)));
+  const rejected=readCompleteJsonl(hooklog).find(item=>item.prompt===blockedPrompt);
+  assert.ok(rejected?.agent_id);assert.ok(!bodies.some(body=>hasPrompt(body,blockedPrompt)),'子代理的确认命令不得进入模型');
+  assert.equal(loadBridgeConfig(home).implicit,'never');
+  phase='child';await start(thread.id,{input:[{type:'text',text:'启动 V1 子代理核验命令工具'}]});
+  await wait(()=>bodies.some(body=>body.model==='gpt-6-sol'&&hasPrompt(body,toolPrompt)&&body.input?.some((item:any)=>['function_call_output','custom_tool_call_output'].includes(item.type)&&item.call_id==='child-command')));
+  phase='final';assert.equal(loadBridgeConfig(home).implicit,'never');
+  const seen=readCompleteJsonl(hooklog),child=seen.find(item=>item.prompt===toolPrompt);
+  assert.ok(child?.agent_id,'V1 子代理必须有原生子代理标记');assert.notEqual(child.agent_id,rejected.agent_id);assert.notEqual(child.transcript_path,seen[0].transcript_path);
+  assert.ok(notes.some(({method,params})=>method==='hook/completed'&&params.turnId===child.turn_id&&
+    params.run.eventName==='postToolUse'&&params.run.status==='completed'),'普通子代理必须完成工具钩子');
   phase='forge';await start(thread.id,{input:[{type:'text',text:'核验模型自发 pending 不能获得确认码'}]});await wait(()=>feedback.some(text=>/nxbridge config confirm [a-f0-9]{16}/.test(text)));assert.equal(loadBridgeConfig(home).implicit,'never');
   const confirmation=/nxbridge config confirm [a-f0-9]{16}/.exec(feedback.at(-1)!)![0],token=confirmation.split(' ').at(-1)!;
   phase='inspect';await start(thread.id,{input:[{type:'text',text:'继续并检查原生等待结果'}]});phase='final';assert.ok(!JSON.stringify(bodies).includes(token),'自发命令、原生等待或后续上下文泄露了人类确认码');

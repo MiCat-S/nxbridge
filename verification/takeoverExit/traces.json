@@ -1,5 +1,5 @@
 {
-  "specHash": "13737c385457e45ec03e98e3c255624fa40fb262124f2e22df6e6650aa2826f7",
+  "specHash": "15377f2c899aeaf8b0ad58669c7818244c7fa26381fad47a2a90b2380c9a6a01",
   "runs": {
     "adoptedMissing": [
       {
@@ -49293,7 +49293,7 @@
         }
       },
       {
-        "event": "agentAssert",
+        "event": "missingToken",
         "state": {
           "decision": {
             "backendDead": false,
@@ -49561,7 +49561,7 @@
         }
       },
       {
-        "event": "assertExit",
+        "event": "agentAssert",
         "state": {
           "decision": {
             "backendDead": false,

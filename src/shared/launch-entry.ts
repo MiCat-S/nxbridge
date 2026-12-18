@@ -29,8 +29,8 @@ export function launchEntryText(entry:LaunchEntryIssue,context?:'room'|'selectio
       en:'Correct the invalid '+(key??'setting')+' in '+file+' at line '+line+' and save the file.'+enAfter};
   }
   const where=file?file.replace(/^.*[\\/]/,'').replace(/:(\d+):\d+$/,' 第 $1 行'):'nxbridge 配置中';
-  const set='请在独立终端运行 nxbridge config set '+key;
-  const enFix=managed?'Use nxbridge config set '+key+' in an independent terminal':'Edit '+key+(file?' in '+file:' in the nxbridge settings');
+  const set='请运行 nxbridge config set '+key;
+  const enFix=managed?'Use nxbridge config set '+key:'Edit '+key+(file?' in '+file:' in the nxbridge settings');
   if(home){
     const action=managed?set+' <正确的配置目录>；不需要固定目录的话，运行 nxbridge config unset '+key:'请在 '+where+'改成正确的配置目录，或删掉这一项';
     return{zh:key+' 指向的目录不存在或无法访问（'+value+'）。'+action+'，沿用你平时的方式。'+(after?after+'。':''),

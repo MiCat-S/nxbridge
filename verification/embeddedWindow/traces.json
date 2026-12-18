@@ -1,0 +1,959 @@
+{
+  "specHash": "c22e138f5f12b50ecd97eacf83e900a9bc6cffe1cba3ed1623ba2c7896d26948",
+  "runs": {
+    "adoption": [
+      {
+        "event": "init",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 0
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "adopt",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "bothDead",
+        "state": {
+          "newer": {
+            "active": false,
+            "bound": false,
+            "interrupted": false,
+            "state": "offline"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      }
+    ],
+    "generation": [
+      {
+        "event": "init",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 0
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "mismatch",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 3
+        }
+      },
+      {
+        "event": "bothDead",
+        "state": {
+          "newer": {
+            "active": false,
+            "bound": false,
+            "interrupted": false,
+            "state": "offline"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 3
+        }
+      }
+    ],
+    "interrupted": [
+      {
+        "event": "init",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 0
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": true,
+            "state": "paused"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": false,
+            "bound": false,
+            "interrupted": true,
+            "state": "offline"
+          },
+          "probed": 2
+        }
+      }
+    ],
+    "joined": [
+      {
+        "event": "init",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 0
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "join",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 3
+        }
+      },
+      {
+        "event": "bothDead",
+        "state": {
+          "newer": {
+            "active": false,
+            "bound": false,
+            "interrupted": false,
+            "state": "offline"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 3
+        }
+      }
+    ],
+    "paused": [
+      {
+        "event": "init",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 0
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": true,
+            "state": "paused"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "pausedExit",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": false,
+            "bound": false,
+            "interrupted": true,
+            "state": "offline"
+          },
+          "probed": 3
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": false,
+            "bound": false,
+            "interrupted": true,
+            "state": "offline"
+          },
+          "probed": 3
+        }
+      }
+    ],
+    "renewal": [
+      {
+        "event": "init",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 0
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 4
+        }
+      },
+      {
+        "event": "rebind",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 4
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 4
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 6
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": false,
+            "bound": false,
+            "interrupted": false,
+            "state": "offline"
+          },
+          "probed": 6
+        }
+      }
+    ],
+    "siblings": [
+      {
+        "event": "init",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 0
+        }
+      },
+      {
+        "event": "days",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 0
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 4
+        }
+      },
+      {
+        "event": "alive",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 4
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 6
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": false,
+            "bound": false,
+            "interrupted": false,
+            "state": "offline"
+          },
+          "probed": 6
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": false,
+            "bound": false,
+            "interrupted": false,
+            "state": "offline"
+          },
+          "probed": 7
+        }
+      },
+      {
+        "event": "alive",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": false,
+            "bound": false,
+            "interrupted": false,
+            "state": "offline"
+          },
+          "probed": 7
+        }
+      }
+    ],
+    "stopped": [
+      {
+        "event": "init",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 0
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "bothDead",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      }
+    ],
+    "transition": [
+      {
+        "event": "init",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 0
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "transition",
+        "state": {
+          "newer": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      },
+      {
+        "event": "bothDead",
+        "state": {
+          "newer": {
+            "active": false,
+            "bound": false,
+            "interrupted": false,
+            "state": "offline"
+          },
+          "older": {
+            "active": true,
+            "bound": true,
+            "interrupted": false,
+            "state": "busy"
+          },
+          "probed": 2
+        }
+      }
+    ]
+  }
+}

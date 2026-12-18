@@ -21,8 +21,8 @@ export function roomClientNotice(host:RoomFormationSlot['host'],windows:{name:st
 export function blockedLaunchText(host:RoomFormationSlot['host'],issue:NonNullable<RoomFormationSlot['status_text']>){
   const label=HOST_METADATA[host].label,command='nxbridge config set hosts.'+host+'.enabled false';
   return{
-    zh:issue.zh+'不需要 '+label+' 的话，也可以在独立终端运行 '+command+'（以后组房间都不再带它），再重新选一次。',
-    en:issue.en+' If you do not need '+label+', run '+command+' in an independent terminal to exclude it from future rooms, then reopen the room form.',
+    zh:issue.zh+'不需要 '+label+' 的话，也可以运行 '+command+' 或者让 AI 替你运行，以后组房间就不再带它；然后重新选一次。',
+    en:issue.en+' If you do not need '+label+', run '+command+' (or ask the AI to) to exclude it from future rooms, then reopen the room form.',
   };
 }
 

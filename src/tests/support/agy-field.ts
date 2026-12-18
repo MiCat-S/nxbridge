@@ -84,8 +84,11 @@ createInterface({input:process.stdin}).on('close',()=>{for(const child of childr
     if(mode==='refusal'){reply({stopReason:'refusal'});return;}
     if(mode==='invalid-stop'){reply({stopReason:'future'});return;}
     if(['partial-rpc','partial-auth','partial-spend'].includes(mode))update('agent_message_chunk',{content:{type:'text',text:'partial'}});
-    if(['model404','generic404','provider503','permission','auth-turn','spend-turn','partial-rpc','partial-auth','partial-spend'].includes(mode)){
-      const status=mode==='provider503'?503:mode==='permission'?403:['auth-turn','partial-auth'].includes(mode)?401:['spend-turn','partial-spend'].includes(mode)?429:404;
+    if(mode==='late-tool-503'||mode==='late-tool-no-output')update('tool_call_update',{toolCallId:'tool',status:'completed'});
+    if(mode==='fresh-tool-503')update('tool_call',{toolCallId:'next',status:'completed'});
+    const unavailable=['provider503','late-tool-503','fresh-tool-503'].includes(mode);
+    if(unavailable||['model404','generic404','permission','auth-turn','spend-turn','partial-rpc','partial-auth','partial-spend'].includes(mode)){
+      const status=unavailable?503:mode==='permission'?403:['auth-turn','partial-auth'].includes(mode)?401:['spend-turn','partial-spend'].includes(mode)?429:404;
       send({id:req.id,error:{code:-32000,data:{error:{code:status,status:status===401?'UNAUTHENTICATED':['spend-turn','partial-spend'].includes(mode)?'INSUFFICIENT_QUOTA':
         status===503?'UNAVAILABLE':status===403?'PERMISSION_DENIED':'NOT_FOUND',message:mode==='model404'?'models/'+model+' is not found':'endpoint failed'}}}});return;
     }

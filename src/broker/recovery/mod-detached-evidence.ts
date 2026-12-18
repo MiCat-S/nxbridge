@@ -1,7 +1,6 @@
 import type {ClaudeChildRecord} from '../../hosts/claude/claude-child.js';
 import {matchesStopReceipt} from '../../hosts/claude/native-recovery.js';
-import {sameHostImage} from '../../hosts/host-launch.js';
-import {sameLiteralPath} from '../../hosts/launch-profiles.js';
+import {matchesClaudeLaunchAffinity} from '../../hosts/claude/launch-affinity.js';
 import {recordedWindow,sampleWindowProcesses,windowDomain,type WindowProcess} from '../../hosts/takeover-window.js';
 import {sameWindowProcess as same,type ProcessState} from '../../hosts/window-evidence.js';
 import {verifiedWindowProcess} from '../../hosts/window-identity.js';
@@ -72,10 +71,7 @@ function originalAction(home:string,id:string,subject:DetachedModSubject,invento
   const nativeAction=launch?!!refresh.nativeLaunchId&&!refresh.workerLaunchId:stopActuator?.kind==='native';
   const childAction=launch?!!refresh.workerLaunchId&&!refresh.nativeLaunchId:stopActuator?.kind==='child';
   const match=(proof:NativeOwnership|ClaudeChildRecord)=>proof.peerId===id&&proof.sessionId===sessionId&&
-    !!affinity?.configHome&&!!proof.configHome&&sameDirectory(affinity.configHome,proof.configHome)&&
-    (affinity.configHomeExplicit===undefined||affinity.configHomeExplicit===proof.configHomeExplicit&&sameLiteralPath(affinity.configHome,proof.configHome))&&
-    (!affinity.profileId||affinity.profileId===proof.profileId)&&
-    (!affinity.executable||!!proof.executable&&sameHostImage(affinity.executable,proof.executable,'claude'));
+    matchesClaudeLaunchAffinity(affinity,proof,launch&&childAction?refresh:undefined);
   const worker=stopActuator?.kind==='child'?processRow(stopActuator.worker):undefined;
   let actor:DetachedModOwned|undefined;
   if(validId(expected)&&nativeAction&&native&&native.id===expected&&sameDirectory(native.home,home)&&match(native)&&

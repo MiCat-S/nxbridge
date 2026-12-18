@@ -108,10 +108,10 @@ export const AGY_PROFILE_UNKNOWN={
 
 const imageFix='send file path instead';
 const ERRORS:Record<string,Entry>={
-  room_member_not_pair:p=>({model:`pair-only command; member ${p.member_id??'<member>'} is in room ${p.room_id??'<room>'}; nothing changed; tell the user to run nxbridge room pause|resume --room ${p.room_id??'<room>'}, or nxbridge room leave --room ${p.room_id??'<room>'} --member ${p.member_id??'<member>'} in an independent terminal`,
-    user:`这个成员在房间（${p.room_id??'<房间 ID>'}）里，不是两人配对。暂停或恢复房间，请在独立终端运行 nxbridge room pause --room ${p.room_id??'<房间 ID>'} 或 nxbridge room resume --room ${p.room_id??'<房间 ID>'}；退出请运行 nxbridge room leave --room ${p.room_id??'<房间 ID>'} --member ${p.member_id??'<成员 ID>'}。`}),
-  room_select_partner:({room_id,member_id,chooseTool='choose_partner'})=>({model:`select_partner is pair-only; member ${member_id??'<member>'} is in room ${room_id??'<room>'}; nothing changed; use ${chooseTool} to add missing hosts, or tell the user to run nxbridge room --help in an independent terminal for room changes`,
-    user:`这个窗口已在房间（${room_id??'<房间 ID>'}）里，select_partner 只用于旧版两人配对。增加成员请用 ${chooseTool}；其他房间调整请在独立终端运行 nxbridge room --help 查看命令。`}),
+  room_member_not_pair:p=>({model:`pair-only command; member ${p.member_id??'<member>'} is in room ${p.room_id??'<room>'}; nothing changed; on user request, run nxbridge room pause|resume --room ${p.room_id??'<room>'}, or nxbridge room leave --room ${p.room_id??'<room>'} --member ${p.member_id??'<member>'}`,
+    user:`这个成员在房间（${p.room_id??'<房间 ID>'}）里，不是两人配对。暂停或恢复房间，请运行 nxbridge room pause --room ${p.room_id??'<房间 ID>'} 或 nxbridge room resume --room ${p.room_id??'<房间 ID>'}；退出请运行 nxbridge room leave --room ${p.room_id??'<房间 ID>'} --member ${p.member_id??'<成员 ID>'}。`}),
+  room_select_partner:({room_id,member_id,chooseTool='choose_partner'})=>({model:`select_partner is pair-only; member ${member_id??'<member>'} is in room ${room_id??'<room>'}; nothing changed; use ${chooseTool} to add missing hosts, or run nxbridge room --help for room changes`,
+    user:`这个窗口已在房间（${room_id??'<房间 ID>'}）里，select_partner 只用于旧版两人配对。增加成员请用 ${chooseTool}；其他房间调整请运行 nxbridge room --help 查看命令。`}),
 
   unknown_room_member:p=>({model:`not sent: no member '${p.name??'?'}'${members(p)}; fix to + resend`,user:`没有名叫“${p.name??''}”的成员。${membersZh(p)}`}),
   ambiguous_room_member:p=>({model:`not sent: name '${p.name??'?'}' matches several members; use member id${members(p)}`,user:`有多个成员叫“${p.name??''}”，需要用成员 ID 区分。`}),
@@ -149,8 +149,8 @@ const ERRORS:Record<string,Entry>={
   invalid_hook_host:()=>({model:`${GEMINI} has no hook identity; use room tools`}),
 
   runtime_in_use:p=>p.room_id&&p.member_id?{model:AI_GUIDANCE_TEXT_TABLE.runtimeInUseRoom(p.room_id,p.member_id),
-    user:`这个成员还在房间里，nxbridge 不会回收它。要回收的话，先在独立终端运行 nxbridge room leave --room ${p.room_id} --member ${p.member_id} 让它离开，再运行 nxbridge retire --member ${p.member_id}。`}:
-    {model:AI_GUIDANCE_TEXT_TABLE.runtimeInUse,user:'只能回收已离开房间、由 nxbridge 启动的成员；协作中的成员和你的窗口保持运行。若成员仍在房间里，请先在独立终端运行 nxbridge room leave --room <房间 ID> --member <成员 ID> 让它离开，再运行 nxbridge retire --member <成员 ID>。'},
+    user:`这个成员还在房间里，nxbridge 不会回收它。要回收的话，先运行 nxbridge room leave --room ${p.room_id} --member ${p.member_id} 让它离开，再运行 nxbridge retire --member ${p.member_id}。`}:
+    {model:AI_GUIDANCE_TEXT_TABLE.runtimeInUse,user:'只能回收已离开房间、由 nxbridge 启动的成员；协作中的成员和你的窗口保持运行。若成员仍在房间里，请先运行 nxbridge room leave --room <房间 ID> --member <成员 ID> 让它离开，再运行 nxbridge retire --member <成员 ID>。'},
   no_member_match:()=>({model:AI_GUIDANCE_TEXT_TABLE.no_member_match,user:'当前房间里没有符合条件的可操作成员。'}),
   runtime_room_managed:()=>({model:'refused: room lifecycle manages this host; nothing stopped',user:'这个成员由房间统一管理，不能单独回收。'}),
   room_session_required:()=>({model:'recovery held: member has no verifiable original session; no replacement started; originals kept',user:'这个成员找不到能核实的原会话，没有另起新会话；消息已保留。'}),
@@ -191,7 +191,7 @@ const ERRORS:Record<string,Entry>={
   agy_profile_unapplied:()=>({model:`${GEMINI} applied a different value than requested; check status`,user:`${GEMINI} 实际生效的设置和请求的不一样，请查看状态。`}),
 
 
-  paused:p=>p.room_id?{model:AI_GUIDANCE_TEXT_TABLE.roomPaused(p.room_id),user:`房间已暂停，消息已保留。在独立终端运行 nxbridge room resume --room ${p.room_id} 恢复。`}:
+  paused:p=>p.room_id?{model:AI_GUIDANCE_TEXT_TABLE.roomPaused(p.room_id),user:`房间已暂停，消息已保留。运行 nxbridge room resume --room ${p.room_id} 恢复。`}:
     {model:'pair/room paused; msgs kept; user resumes',user:'房间已暂停，消息已保留。'},
   unpaired:()=>({model:'pair-only command; this window is in a room (use room tools)',user:'这是两人配对才有的操作，这个窗口在房间里。'}),
   ref_missing:()=>({model:'nxref not found: msg must be in current pair/room; agent must be own finished subagent (id, not name)'}),
@@ -211,8 +211,8 @@ const agyRecoveryCauses:Record<AgyRecoveryBlock,AgyReason>={
   agy_recovery_config_unverified:{zh:'改模型设置没有得到回应',en:'a model-setting change got no answer'},
 };
 const agyRecoveryReasons=Object.fromEntries(Object.entries(agyRecoveryCauses).map(([code,cause])=>[code,{
-  zh:'暂停了：'+cause.zh+'。发给它的消息先留着，等它重新连上就继续。要它马上继续，在 Claude 里输入 /nxbridge on agy（独立终端里是 nxbridge on agy）',
-  en:'paused: '+cause.en+". Messages kept until it reconnects. To resume now, the user types /nxbridge on agy in Claude (or nxbridge on agy in a terminal). AI cannot re-enable it.",
+  zh:'暂停了：'+cause.zh+'。发给它的消息先留着，等它重新连上就继续。要它马上继续，在 Claude 里输入 /nxbridge on agy（命令行用 nxbridge on agy）',
+  en:'paused: '+cause.en+". Messages kept until it reconnects. To resume now, the user types /nxbridge on agy in Claude, or on the user's word AI re-enables it (set_enabled on, or nxbridge on agy).",
 }]));
 export const AGY_REASONS:Record<string,AgyReason>={
 
@@ -325,9 +325,11 @@ export interface AgyFailureFacts {code:string;entry?:LaunchEntryIssue;httpStatus
 
 export interface AgyStatusInput {state:string;code?:string;nextAt?:number;now:number;member?:string;host?:Host;recoveryPossible?:true;retryIncidentId?:string;progress?:AgyTurnProgress;
   heldTools?:{count:number;lastAt:number;stale:boolean};canRearm?:boolean;since?:number;preparation?:true;exit?:RecoveryExit;
-  turnFailure?:AgyFailureFacts;providerPause?:ProviderPause;recommendedModel?:string;memberId?:string;rearmPending?:boolean;modelSelectionProtected?:boolean}
+  turnFailure?:AgyFailureFacts;providerPause?:ProviderPause;recommendedModel?:string;memberId?:string;rearmPending?:boolean;modelSelectionProtected?:boolean;
 
-export const AGY_REARM={zh:'在 Claude 输入框输入 /nxbridge on agy 让它继续（独立终端里是 nxbridge on agy）',en:"user types /nxbridge on agy in Claude (or nxbridge on agy in a terminal); AI can't re-enable"} as const;
+  providerReviewPending?:true}
+
+export const AGY_REARM={zh:'让它继续：告诉 AI 一声就行，或者在 Claude 输入框输入 /nxbridge on agy（命令行用 nxbridge on agy）',en:"user types /nxbridge on agy in Claude, or on user's word AI re-enables (set_enabled on, or nxbridge on agy)"} as const;
 
 const AGY_REARM_PENDING={zh:'已收到你的 on 指令，等它手上的事做完就重置并继续',en:'re-arm requested by the user; applies once it is idle (running tool/turn finishes)'} as const;
 function agyHoldReason(code:string,reason:AgyReason,rearmPending?:boolean,retryIncidentId?:string,memberId?:string):AgyReason{
@@ -354,6 +356,8 @@ function agyHoldReason(code:string,reason:AgyReason,rearmPending?:boolean,retryI
 }
 
 const AGY_FATE={partial:{zh:'它处理到一半停下了，已做的部分保留，剩下的不会自动接着做',en:'stopped partway; work so far kept; rest not auto-resumed'},
+  partialReview:{zh:'它处理到一半停下了，已做的部分保留；恢复后会先让它核对做到哪一步，再接着做',en:'stopped partway; work so far kept; on resume it checks progress, then continues'},
+  deliveredReview:{zh:'上一轮收到的消息已经送到；恢复后会先让它核对处理到哪一步，再接着做',en:'last msg reached it; on resume it checks progress, then continues'},
   unseen:{zh:'上一轮收到的消息没有看到它处理，不会自动重发',en:'no work seen on the last msg; not auto-resent'}} as const;
 
 function agyFailureCause({code,httpStatus,upstreamStatus,model}:AgyFailureFacts):AgyReason{
@@ -417,7 +421,7 @@ export const agyLoginNeeded=(pause:ProviderPause|undefined,failure:AgyFailureFac
 
 
 
-function agyPauseText(member:string,pause:ProviderPause,failure:AgyFailureFacts,now:number,id:string,profileTool:string,recommended:string|undefined,rearmPending:boolean|undefined,selectionProtected?:boolean):{zh:string;en:string}{
+function agyPauseText(member:string,pause:ProviderPause,failure:AgyFailureFacts,now:number,id:string,profileTool:string,recommended:string|undefined,rearmPending:boolean|undefined,selectionProtected?:boolean,reviewPending?:true):{zh:string;en:string}{
   const {code,partial}=failure,open=failure.phase==='open',timed=pause.resumeAt!==undefined,wait=relativeWait(pause.resumeAt,now);
   if(pause.kind==='quota'&&!partial){
 
@@ -442,8 +446,12 @@ function agyPauseText(member:string,pause:ProviderPause,failure:AgyFailureFacts,
   const fate=partial?AGY_FATE.partial:AGY_FATE.unseen,model=failure.model?clip(failure.model,80):undefined;
 
   const note=code==='agy_permission_denied'||code==='agy_provider_error'&&!partial?{zh:model?`（当前模型：${model}）`:'（模型未知）',en:` (model: ${model??'unknown'})`}:{zh:'',en:''};
-  if(timed&&pause.kind==='provider_error')return{zh:`${member} 上一轮失败：${cause.zh}${note.zh}；${fate.zh}。之后的新消息先存着，nxbridge ${wait.zh}自动恢复给它送消息。`,
-    en:`${member}: last turn failed: ${cause.en}${note.en}; ${fate.en}; new msgs kept, delivery resumes ${wait.en}`};
+  if(timed&&pause.kind==='provider_error'){
+
+    const review=reviewPending?(partial?AGY_FATE.partialReview:AGY_FATE.deliveredReview):fate;
+    return{zh:`${member} 上一轮失败：${cause.zh}${note.zh}；${review.zh}。之后的新消息先存着，nxbridge ${wait.zh}自动恢复给它送消息。`,
+      en:`${member}: last turn failed: ${cause.en}${note.en}; ${review.en}; new msgs kept, delivery resumes ${wait.en}`};
+  }
   const paused={zh:`已暂停给它送消息，新消息先存着；${exit.zh}`,en:`paused, new msgs kept; ${exit.en}`};
   if(code==='agy_turn_no_output')return{zh:`${member} ${cause.zh}；上一轮收到的消息不会自动重发。${paused.zh}`,en:`${member}: ${cause.en}; last msg not auto-resent; ${paused.en}`};
   if(pause.kind==='provider_error'&&code!=='agy_permission_denied'&&!partial)return failure.httpStatus===404
@@ -503,8 +511,8 @@ export function agyStatusText(input:AgyStatusInput,profileTool='partner_profile'
   const {state,code,nextAt,now,member='Gemini',host='agy',recoveryPossible,retryIncidentId,progress,turnFailure,providerPause,recommendedModel,memberId,rearmPending,modelSelectionProtected}=input;
 
   if(state==='disabled'){
-    if(code==='member_disabled')return{en:`${member}: nxbridge off for this member; not woken (user re-enables via /nxbridge on agy in Claude or nxbridge on agy in a terminal)`,zh:`${member} 的 nxbridge 已关闭，不会被唤醒（在 Claude 窗口输入 /nxbridge on agy，或在独立终端运行 nxbridge on agy 重新打开）`};
-    return{en:AI_GUIDANCE_TEXT_TABLE.agyHostDisabled(member,host),zh:`${member} 已在设置里关闭（hosts.${host}.enabled=false），不会被唤醒（Claude/Codex 可提案开启，再由你在提出提案的窗口确认；或在独立终端运行 nxbridge config set hosts.${host}.enabled true）`};
+    if(code==='member_disabled')return{en:`${member}: nxbridge off for this member; not woken (re-enable on user's word: set_enabled on, or nxbridge on agy)`,zh:`${member} 的 nxbridge 已关闭，不会被唤醒（在 Claude 窗口输入 /nxbridge on agy、运行 nxbridge on agy，或者告诉 AI 一声，都能重新打开）`};
+    return{en:AI_GUIDANCE_TEXT_TABLE.agyHostDisabled(member,host),zh:`${member} 已在设置里关闭（hosts.${host}.enabled=false），不会被唤醒（Claude/Codex 可提案开启，再由你在提出提案的窗口确认；或运行 nxbridge config set hosts.${host}.enabled true）`};
   }
   if(state==='waiting_user'){
     if(code)return{en:`${member}: ${agyReason(code).en}`,zh:`${member} ${agyReason(code).zh}`};
@@ -545,7 +553,7 @@ export function agyStatusText(input:AgyStatusInput,profileTool='partner_profile'
     const pause=providerPause&&(failure.at===undefined||providerPause.observedAt===failure.at)?providerPause:undefined;
 
     const released=(p:ProviderPause|undefined)=>p?.released||p?.resumeAt!==undefined&&p.resumeAt<=now;
-    if(pause&&(!released(pause)||pause.kind==='auth_required'&&!pause.released))return agyPauseText(member,pause,failure,now,memberId??'<id>',profileTool,recommendedModel,rearmPending,modelSelectionProtected);
+    if(pause&&(!released(pause)||pause.kind==='auth_required'&&!pause.released))return agyPauseText(member,pause,failure,now,memberId??'<id>',profileTool,recommendedModel,rearmPending,modelSelectionProtected,input.providerReviewPending);
 
     if(failure.code==='agy_refusal'&&(state==='ready'||state==='held'&&released(providerPause))){
       if(!agyRefusalVisible(failure.at,now))return;
@@ -599,8 +607,8 @@ export function providerPauseStatusText(pause:ProviderPauseView|undefined,option
   const member=options.member;
   if(!member||!spend&&at-now<=LONG_PAUSE_MS)return{zh,en};
   const command=`nxbridge on ${member.host} --member ${member.id}`;
-  return{zh:`${zh}已经提前解决（比如${spend?'调高了上限':'升级了套餐'}）的话，在独立终端运行 ${command} 可以马上恢复投递。`,
-    en:`${en}; fixed early -> user can resume now via ${command} in an independent terminal (AI can't)`};
+  return{zh:`${zh}已经提前解决（比如${spend?'调高了上限':'升级了套餐'}）的话，运行 ${command} 可以马上恢复投递。`,
+    en:`${en}; fixed early -> on user's word resume now: ${command}`};
 }
 
 
@@ -712,8 +720,8 @@ export interface StatusProblem extends StatusVisibility {member_id?:string;messa
 export interface AgyEnrollmentView {state:'waiting_rules';owner:'user'|'auto';status_text:Pick<StatusProblem,'zh'|'en'>;since?:number;plan_id?:string}
 export const agyEnrollmentUnverified=(memberId:string)=>({
   owner:'user',
-  status_text:{zh:`加 Gemini 的计划还在，但暂时没能核对当前的房间成员，所以还没接着加入。要重新选择，在独立终端运行 nxbridge room grow --member ${memberId}。`,
-    en:`The plan to add Gemini is kept, but current room members could not be verified, so enrollment has not continued. To choose again, run nxbridge room grow --member ${memberId} in an independent terminal.`},
+  status_text:{zh:`加 Gemini 的计划还在，但暂时没能核对当前的房间成员，所以还没接着加入。要重新选择，运行 nxbridge room grow --member ${memberId}。`,
+    en:`The plan to add Gemini is kept, but current room members could not be verified, so enrollment has not continued. To choose again, run nxbridge room grow --member ${memberId}.`},
 } as const);
 export interface StatusBarLines {user?:string;info?:string}
 export const STATUS_EN={
@@ -834,8 +842,8 @@ export function memberRecoveryHostingLines(member:{host?:string;owner?:string;re
 }
 export function managedClaudeContextHold(name:string,open:string){
   return{
-    zh:`后台 Claude「${name}」切换会话后，nxbridge 没能确认它现在用的是哪个会话，为免消息送错地方先停着，消息都留着。在独立终端运行 ${open} 重新打开原会话。确认连接后会接着送。`,
-    en:`Background Claude "${name}" switched sessions. Run ${open} in a separate terminal to reopen the original conversation. Delivery resumes after verification.`,
+    zh:`后台 Claude「${name}」切换会话后，nxbridge 没能确认它现在用的是哪个会话，为免消息送错地方先停着，消息都留着。在交互终端运行 ${open} 重新打开原会话。确认连接后会接着送。`,
+    en:`Background Claude "${name}" switched sessions. Run ${open} in an interactive terminal to reopen the original conversation. Delivery resumes after verification.`,
   };
 }
 export function managedClaudeWriteHold(name:string,exit:{command:string;kind:'pair'|'room'}){
@@ -888,7 +896,7 @@ export function pairLaunchFailureText(code:string,command:string,detail?:string,
   const reason=detail?.trim().replace(/^启动失败[：:]\s*/,'').replace(/[。.]+$/,'');
   const zh=known?.zh??(reason?'启动失败：'+reason+'。':'启动失败，未能取得具体原因。');
   const en=known?.en??`Launch failed (${code}).`;
-  return{zh:zh+'消息已保留。处理后请在独立终端运行 '+command+' 重试。',
+  return{zh:zh+'消息已保留。处理后请运行 '+command+' 重试。',
     en:en+(!known&&reason?' Diagnostic: '+reason+'.':'')+' Messages are saved. After correcting the cause, the user can retry with '+command+'.'};
 }
 
@@ -931,7 +939,7 @@ const agyText=(agy:any,member:MemberView,now:number)=>agy&&member.host==='agy'&&
   state:agy.state,code:agy.code,nextAt:agy.nextAt,now,member:member.label??member.name??'Gemini',host:member.host,
   recoveryPossible:agy.recoveryPossible,progress:agy.progress,
   since:agy.since,heldTools:agy.heldTools,canRearm:agy.canRearm,exit:agy.exit,preparation:agy.preparation,
-  turnFailure:agy.turnFailure,providerPause:agy.providerPause,recommendedModel:agy.recommendedModel,memberId:agy.memberId??member.member_id,rearmPending:agy.rearmPending,retryIncidentId:agy.retryIncidentId,modelSelectionProtected:agy.modelSelectionProtected,
+  turnFailure:agy.turnFailure,providerPause:agy.providerPause,recommendedModel:agy.recommendedModel,memberId:agy.memberId??member.member_id,rearmPending:agy.rearmPending,retryIncidentId:agy.retryIncidentId,modelSelectionProtected:agy.modelSelectionProtected,providerReviewPending:agy.providerReviewPending,
 })?.zh:undefined;
 
 export function nativeRequestLines(requests:readonly NativeRequestView[]|undefined,now:number):string[]{
@@ -1016,7 +1024,7 @@ export function formatRoomStatus(status:any,now=Date.now()):string{
     return memberLine(member,agy,self,roomId,Boolean(problems))+id+(open?` · 转前台：${open}`:'');
   };
   return[
-    `房间（${members.length} 人${roomId?` · ${roomId}`:''}）${paused&&!problems?` · 已暂停（在独立终端运行 nxbridge room resume --room ${roomId??'<房间 ID>'} 恢复）`:''}`,
+    `房间（${members.length} 人${roomId?` · ${roomId}`:''}）${paused&&!problems?` · 已暂停（运行 nxbridge room resume --room ${roomId??'<房间 ID>'} 恢复）`:''}`,
     ...ordered.map(renderMember),
     ...(problems?statusProblemLines(problems,ordered):ordered.flatMap(member=>[
       ...(member.claude_context_hold?[member.claude_context_hold.zh]:[]),...memberRecoveryHostingLines(member),
@@ -1115,8 +1123,14 @@ export function nativeRequestWithdrawal(kind:'permission'|'form',late=false,sess
 
 
 
-export function deliveryHeldNotice({id,code,label='Gemini',outcome='unknown',recoveryPossible,failure}:{id:string;code?:string;label?:string;outcome?:'unknown'|'refused'|'contextObserved';recoveryPossible?:true;failure?:AgyFailureFacts}):string{
+export function deliveryHeldNotice({id,code,label='Gemini',outcome='unknown',recoveryPossible,failure,resume}:{id:string;code?:string;label?:string;outcome?:'unknown'|'refused'|'contextObserved';recoveryPossible?:true;failure?:AgyFailureFacts;
+
+  resume?:{at:number;now?:number;review?:true}}):string{
   if((failure?.code??code)==='agy_refusal')return`nxbridge: ${label}'s model refused msg ${id}; not auto-resent; rephrase/split it or reassign`;
+  if(failure&&resume){
+    const when=relativeWait(resume.at,resume.now??Date.now()).en;
+    return`nxbridge: ${label}'s turn failed on msg ${id} (${agyFailureCause(failure).en})${failure.partial?'; stopped partway; work so far kept':''}; auto-resumes ${when}${resume.review?'; it checks progress, then continues; no resend needed':failure.partial?'; rest not auto-resumed; after it resumes, resend only the unfinished part if still needed':'; outcome unknown, not auto-resent; resend only if still needed after it resumes'}`;
+  }
   if(failure){
     const fate=failure.partial?AGY_FATE.partial.en:outcome==='contextObserved'?'it reached its context, but no completed work was verified; not auto-resent; it may still see it later; resend only if needed'
       :'outcome unknown; not auto-resent';
@@ -1128,7 +1142,7 @@ export function deliveryHeldNotice({id,code,label='Gemini',outcome='unknown',rec
 export function agyRecoveryBlockedNotice(code:AgyRecoveryBlock,retryId?:string,memberId?:string):string{
   const cause=agyRecoveryCauses[code].en;
   if(code==='agy_recovery_already_used'&&retryId&&memberId)return 'nxbridge: Gemini paused ('+cause+'). Messages kept. If Gemini is still needed, you may retry once with recover_partner action=retry target_member_id='+memberId+' incident_id='+retryId+' and a reason. A second pause goes to the user.';
-  return `nxbridge: Gemini ${cause}; msgs to it kept${code==='agy_recovery_config_unverified'?'':', not auto-replayed'}; reassign urgent work; tell the user only if Gemini is needed (fix = user types /nxbridge on agy in Claude or nxbridge on agy in a terminal; AI can't re-enable)`;
+  return `nxbridge: Gemini ${cause}; msgs to it kept${code==='agy_recovery_config_unverified'?'':', not auto-replayed'}; reassign urgent work; tell the user only if Gemini is needed (fix = on user's word: set_enabled on, or nxbridge on agy; user may type /nxbridge on agy in Claude)`;
 }
 
 export function roomReplyHint(recipientHost:string,from:string,reference:string):string{

@@ -1,6 +1,6 @@
 import {call,captureContext,currentContext,isCurrentContext,isOff,noteReceiptFailure} from './mod-control.js';
 import {progress} from './progress.js';
-import {hasPendingTurnReceipts,observedTurnFloor,persistReceipts,restoreTerminal,terminalReceipt,turnReceipts,turnScope} from './turn-state.js';
+import {hasPendingTurnReceipts,observedTurnFloor,persistReceipts,restoreTerminal,terminalReceipt,turnReceipts,turnScope,turnStarted} from './turn-state.js';
 
 export const receiptCause=state=>state.cause;
 export async function receipt($,operation,payload,state){
@@ -51,11 +51,14 @@ async function send($,context,health,kind,state,fields,initial=false){
   }
   return ok;
 }
-export async function resumePrompt($,context,state,{turnId,scope,...human}){
+export async function resumePrompt($,context,state,{turnId,entry,...human}){
   const health=context.nativeHealth;
-  if(!turnId||health?.turnId!==turnId||await captureContext($)!==context||context.nativeHealth!==health||isOff())return;
-  const pending=turnReceipts(health);
-  pending.prompt={scope:health.turnSeq===undefined?undefined:scope??turnScope(context)};
+  if(!turnId||health?.turnId!==turnId)return;
+
+  if(health.turnSeq===undefined)await turnStarted(health);
+  if(await captureContext($)!==context||context.nativeHealth!==health||isOff()||!entry.current()||
+    entry.floor!==undefined&&entry.floor!==health.turnFloor)return;
+  turnReceipts(health).prompt={scope:entry.scope??turnScope(context)};
   if(!await send($,context,health,'prompt',state,human,true))return;
 
   if(!turnScope(context)&&context.nativeHealth===health&&(health.terminal||health.state==='needsHuman'))

@@ -26,7 +26,6 @@ function makeProposal(service:InHostConfiguration,who:ConfigurationSession,input
 test('手写配置有误时，终端、窗口和模型拒绝修改，指明原文件、行与键，改好后可重试',async t=>{
   const home=temporary(t),user=path.join(home,'config.toml'),managed=path.join(home,'config.managed.toml');
   const service=new InHostConfiguration(home),who=session('claude'),key='questions.timeout_ms';
-  const terminal={origin:{pid:7,procStart:'10',tty:true as const},ancestry:async()=>({ancestors:[{pid:7,parentPid:0,name:'xonsh',startedAt:'10'}],complete:true,reason:'root'})};
   writeConfiguration(home,[{key,value:150}],'terminal');
   const saved=readFileSync(managed,'utf8');
   for(const line of ['args=["--resume=秘密"]','args=["未闭合秘密']){
@@ -43,7 +42,7 @@ test('手写配置有误时，终端、窗口和模型拒绝修改，指明原�
       assert.ok(!text.includes(home));return true;
     };
     for(const args of [['set',key,'250'],['unset',key]]){
-      await assert.rejects(configurationCommand(home,args,terminal),check);
+      await assert.rejects(configurationCommand(home,args),check);
       assert.throws(()=>service.human(who,args),check);
     }
     for(const request of [{action:'set',key,value:250},{action:'unset',key},{action:'propose',edits:[{key:'hosts.agy.args',value:['--verbose']}]}])

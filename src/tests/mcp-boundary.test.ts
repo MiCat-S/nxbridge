@@ -574,11 +574,13 @@ test('Gemini 先列出房间工具，每次调用按实际进程和原生房间�
   for(const {tool,method,args} of [
     {tool:'partner_profile',method:'partner.profile',args:{action:'get'}},
     {tool:'recover_partner',method:'partner.recover',args:{action:'preview'}},
+    {tool:'recover_partner',method:'partner.recover',args:{action:'recover_turn',thread_id:'child',turn_id:'retrying',reason:'持续重试'}},
     {tool:'set_enabled',method:'member.switch',args:{enabled:false,user_requested:true}},
+    {tool:'set_enabled',method:'member.switch',args:{enabled:true,user_requested:true}},
   ]){
     const input={...args,target_member_id:'另一个房间成员'};
     assert.notEqual((await invoke(tool,input)).isError,true);
-    assert.deepEqual(calls.find(call=>call.method===method)?.params,{actor:identity.actor,...input});
+    assert.deepEqual(calls.filter(call=>call.method===method).at(-1)?.params,{actor:identity.actor,...input});
   }
   const ask={to:'王工',questions:[{id:'q',header:'标题',question:'是否完成？'}]};
   assert.notEqual((await invoke('ask',{questions:ask.questions})).isError,true);

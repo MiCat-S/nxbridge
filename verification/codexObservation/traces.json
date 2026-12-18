@@ -1,0 +1,2215 @@
+{
+  "specHash": "63d88d21c36b32a827861519a313a092028105ff6da0efb0790d80d001743da7",
+  "runs": {
+    "activeAfterReconnect": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "learnPid",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "lag",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "early": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "lateInterrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "healthAnchor": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "healthOnly",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "lag",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "lateCandidate": [
+      {
+        "event": "init",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "neverAttached",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "lostInterrupt",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "lateInterrupt",
+        "state": {
+          "paused": true,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": true,
+          "claims": 0
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": false,
+          "claims": 1
+        }
+      }
+    ],
+    "liveEnd": [
+      {
+        "event": "init",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "noBoundary",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "unsubscribed",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "paused": true,
+          "claims": 0
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "paused": true,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": true,
+          "claims": 0
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": false,
+          "claims": 1
+        }
+      }
+    ],
+    "lostCandidate": [
+      {
+        "event": "init",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "neverAttached",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "lostInterrupt",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "next",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": false,
+          "claims": 1
+        }
+      }
+    ],
+    "neverAttached": [
+      {
+        "event": "init",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "neverAttached",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": false,
+          "claims": 1
+        }
+      }
+    ],
+    "noAnchor": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "noBoundary",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "lag",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "next",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "pendingPrompt": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "learnPid",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "pidRead": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "learnPid",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "promotionGap": [
+      {
+        "event": "init",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": false,
+          "claims": 1
+        }
+      }
+    ],
+    "promotionStarted": [
+      {
+        "event": "init",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "started",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "lostInterrupt",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "paused": false,
+          "claims": 0
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "paused": true,
+          "claims": 0
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "paused": true,
+          "claims": 0
+        }
+      }
+    ],
+    "readPrompt": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "learnPid",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "lostInterrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "reattach": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "reconnected": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "learnPid",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "secondGap": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "stalePrompt": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "learnPid",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "oldPrompt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "lag",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "startedWithoutEnd": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "started",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "learnPid",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "lostInterrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "lag",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "lateInterrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "subscribed": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "started",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "learnPid",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "next",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": true
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ],
+    "successor": [
+      {
+        "event": "init",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "interrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "next",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "result",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "lateInterrupt",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "complete",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "claims": 0,
+          "paused": false
+        }
+      },
+      {
+        "event": "deliver",
+        "state": {
+          "claims": 1,
+          "paused": false
+        }
+      }
+    ]
+  }
+}

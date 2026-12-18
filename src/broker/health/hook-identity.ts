@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {WindowsIdentityTimeout} from '../../process/windows/windows-identity-session.js';
-import {BridgeError} from '../../shared/errors.js';
+import {BridgeError,DeliveryError,RuntimeRecoveryHold} from '../../shared/errors.js';
 import {QUIET_MS} from '../../shared/status-visibility.js';
 import {delay} from '../../shared/time.js';
 import {isEmbeddedWake,type Host} from '../../types.js';
@@ -62,6 +62,14 @@ export class HookIdentityChecks {
       human_message:'暂时确认不了这个窗口的进程身份，发给它的消息可能会晚到。nxbridge 会自动重试，不用操作。',
       model_message:'window process identity still unverified; delivery may be delayed; nxbridge retries automatically'};
   }
+}
+
+
+export function hookRecoveryHeld(error:unknown):boolean{
+  if(!(error instanceof DeliveryError)||error.uncertain)return false;
+  const {phase,operation}=error as {phase?:string;operation?:string};
+  return phase==='prepare'&&(error instanceof RuntimeRecoveryHold||operation==='hook_recovery_hold'||
+    error.code==='native_thread_unconfirmed'||error.code==='native_thread_wedged');
 }
 
 

@@ -12,8 +12,8 @@ export const RELOAD_COMMAND_PENDING=(name:string)=>({
 });
 
 export const CLAUDE_OLD_MOD_STEP={
-  zh:'想用上新版：在独立终端运行 nxbridge update 重新同步 Claude 插件。',
-  en:'To load the new version, run nxbridge update in an independent terminal to sync the Claude plugin again.',
+  zh:'想用上新版：在 AI 工具之外的普通终端运行 nxbridge update 重新同步 Claude 插件。',
+  en:'To load the new version, run nxbridge update in a normal terminal outside AI tools to sync the Claude plugin again.',
 };
 
 const RELOAD_STILL_OLD={

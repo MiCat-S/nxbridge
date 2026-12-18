@@ -90,8 +90,8 @@ export function claudeLaunchGuidance(code:string|undefined,facts?:NonNullable<Pe
         en:`The Claude launcher cannot control background sessions. The user can open Claude normally in ${cwd??'the original working directory'}.`};
     case 'claude_bypass_consent_required':{
       const home=facts?.configHome;
-      return{zh:`后台 Claude 需要你先确认无人审批模式。如同意，请在独立终端使用这套 Claude 配置${home?'（'+home+'）':''}运行 claude --dangerously-skip-permissions，按提示确认后退出。`,
-        en:'Background Claude needs one-time consent. Only the user may run claude --dangerously-skip-permissions with the selected configuration'+(home?' ('+home+')':'')+' and accept the prompt.'};
+      return{zh:`后台 Claude 需要你先确认无人审批模式。如同意，请在你能看到并输入的终端窗口里，用这套 Claude 配置${home?'（'+home+'）':''}运行 claude --dangerously-skip-permissions，按提示确认后退出。`,
+        en:'Background Claude needs one-time user consent: in a terminal window they can see and type in, the user runs claude --dangerously-skip-permissions with the selected configuration'+(home?' ('+home+')':'')+' and accepts the prompt.'};
     }
     case 'claude_bypass_disabled':{
       if(facts?.denied)return{

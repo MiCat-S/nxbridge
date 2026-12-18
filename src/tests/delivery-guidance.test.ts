@@ -95,7 +95,7 @@ test('daemon 取件提示区分忙碌、暂停、人工等待、上下文切换�
   const endpoint={...store.endpoint(x.id)!,mode:'embedded' as const,daemon:{address:'unix://test-daemon'}};store.saveEndpoint(endpoint);
   const actor={host:'claude',sessionId:'c',callId:'busy'};store.updatePeer(x.id,{state:'busy'});
   const sent=await broker.dispatch('send',{actor,message:'忙碌线程的任务'}) as any;
-  assert.equal(sent.status,'waiting_native_interaction');assert.match(sent.message,/工具调用后取件/);
+  assert.equal(sent.status,'waiting_native_interaction');assert.match(sent.message,/下次调用工具或这一轮结束时会取走，不需要你操作/);
   for(const [state,expected] of [['ready','waiting_native_input'],['busy','waiting_native_interaction'],['paused','paused'],['needsHuman','needs_human'],['offline','offline']] as const){
     const guidance=daemonDelivery({...x,state},endpoint,1);assert.equal(guidance.delivery_wait?.state,expected);
     assert.match(guidance.delivery_wait!.message,/如原窗口已关闭.*codex resume x.*同一会话.*nxbridge pickup/);
@@ -179,7 +179,7 @@ test('status 文本：后台 Codex 重启没完成时写明原因，服务档位
   assert.match(text({pause_detail:{code:'service_tier_unverified'}}),/没能确认服务档位和原来一致/);
   assert.match(text({}),/后台 Codex 的重启没有完整完成，已暂停投递，消息已保留/);
   const command='nxbridge open codex --member x',blocked=restartPauseStatus({code:'service_tier_mismatch',saved:'standard',live:'fast'},command);
-  assert.match(blocked.zh,/原来 standard，现在 fast.*在独立终端运行 nxbridge open codex --member x/);
+  assert.match(blocked.zh,/原来 standard，现在 fast.*在你能看到并输入的终端窗口里运行 nxbridge open codex --member x/);
   assert.match(blocked.en,/was standard, now fast.*nxbridge open codex --member x/);
   assert.doesNotMatch(restartPauseStatus().en,/automatically|nxbridge (?:restart|open)/);
   assert.doesNotMatch(formatStatus({paired:true,self:{id:'c',host:'claude',name:'Claude',state:'ready'},partner:{id:'x',host:'codex',name:'Codex',state:'ready'},pending:0,questions:0}),/重启/);

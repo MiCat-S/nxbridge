@@ -36,7 +36,7 @@ export interface TurnHealth {
   turnSeq?:number;turnFloor?:number;terminal?:true;
 
   waitRevision?:number;
-  retry?:{message:string;attempt?:number;max?:number;since:number;loginRejection?:LoginRejection};tools:string[];observedProgressAt?:number;
+  retry?:{message:string;attempt?:number;max?:number;since:number;loginRejection?:LoginRejection;statusCode?:number;at?:number};tools:string[];observedProgressAt?:number;
   completion?:string;error?:string;
   loginRejection?:LoginRejection;
   source?:'native-hook'|'native-mod';
@@ -59,7 +59,7 @@ export function currentHealthIssue(value:TurnHealth,now=Date.now()):TurnHealth{
   return value;
 }
 const incoming=(item:any)=>item?.type==='functionCallOutput'&&codexBridgeTool(item.name,item.namespace)==='receive_messages';
-const tool=(item:any)=>/^(?:commandExecution|mcpToolCall|dynamicToolCall|functionCall|customToolCall|webSearch|fileChange|sleep)$/i.test(item?.type??'');
+const tool=(item:any)=>/^(?:commandExecution|mcpToolCall|dynamicToolCall|functionCall|customToolCall|collabAgentToolCall|webSearch|fileChange|sleep)$/i.test(item?.type??'');
 function turnFingerprint(turn:any,items:any[]):string{
   const hash=createHash('sha256').update(JSON.stringify([turn.id,turn.status,items.length]));
   for(const item of items){
@@ -84,7 +84,7 @@ function observeTurnError(value:TurnHealth,error:any,scoped=true):void{
   else if(error!=null||!scoped)value.error=codexTurnError(error?.message,codexHttpStatus(error));
 }
 export class TurnHealthTracker {
-  private turns=new Map<string,{health:TurnHealth;fingerprint?:string;latestFingerprint?:string;revision:number;nativeStarted?:boolean;
+  private turns=new Map<string,{health:TurnHealth;fingerprint?:string;latestFingerprint?:string;revision:number;nativeStarted?:boolean;nativeEnded?:boolean;
     loginRuntime?:RuntimeIdentity;delivery?:{lease:object;evidence:DeliveryTurnEvidence}}>();
   private sequence=0;
   constructor(private now=Date.now){}
@@ -111,6 +111,7 @@ export class TurnHealthTracker {
     return currentHealthIssue({...value,state,tools:[...value.tools]},this.now());
   }
   forget(address:string):void{for(const key of this.turns.keys())if(key.startsWith(address+'|'))this.turns.delete(key);}
+  forgetThread(address:string,id:string):void{this.turns.delete(this.key(address,id));}
   prune(retained:ReadonlySet<string>,before:number):void{for(const[key,value]of this.turns)if(!retained.has(key)&&value.health.lastEventAt<before)this.turns.delete(key);}
   observe(address:string,message:RpcMessage,lease?:object,runtime?:RuntimeIdentity):void{
     const p=message.params??{},id=p.threadId;if(typeof id!=='string')return;
@@ -140,7 +141,9 @@ export class TurnHealthTracker {
       const text=String(p.error?.message??p.message??'native retry'),match=/(?:reconnect|retry)\D*(\d+)\s*\/\s*(\d+)/i.exec(text);
       const login=turnId===value.turnId?codexLoginRejection(p.error):undefined;
       this.turns.get(key)!.loginRuntime=login?runtime:undefined;
+      const statusCode=turnId===value.turnId?codexHttpStatus(p.error):undefined;
       value.retry={message:login?loginError(login):redactDiagnosticText(text).slice(0,1200),since:value.retry?.since??now,
+        ...(statusCode?{statusCode,at:now}:{}),
         ...(login?{loginRejection:login}:{}),...(match?{attempt:Number(match[1]),max:Number(match[2])}:{})};return;
     }
     if(method==='thread/status/changed'){
@@ -151,6 +154,7 @@ export class TurnHealthTracker {
     }
     if(method==='turn/completed'){
       const tracked=this.turns.get(key)!;
+      tracked.nativeEnded=true;
       if(nativeLease&&p.turn?.status==='completed'&&tracked.delivery?.lease===nativeLease&&tracked.delivery.evidence.kind!=='completed')
         tracked.delivery={lease:nativeLease,evidence:{kind:'completed',at:now}};
       else if(p.turn?.status!=='completed')delete tracked.delivery;
@@ -188,12 +192,22 @@ export class TurnHealthTracker {
     const items=(turn.items??[]).filter((item:any)=>!incoming(item));
     let tracked=this.turns.get(key);
     const latestOnly=thread.progressEvidence===true,priorSnapshot=tracked?.health.turnId===turn.id?tracked:undefined;
+
+    if(priorSnapshot?.nativeEnded&&priorSnapshot.health.completion!==turn.status)return this.get(address,thread.id);
+    if(thread.status?.type==='active'&&turn.status==='interrupted'){
+      if(priorSnapshot&&!priorSnapshot.nativeEnded)priorSnapshot.health.progressEvidence=false;
+      return this.get(address,thread.id);
+    }
     const prior=latestOnly?priorSnapshot?.latestFingerprint:priorSnapshot?.fingerprint;
     const onlyIncoming=(turn.items??[]).length>0&&!items.length;
     const latestFingerprint=onlyIncoming&&priorSnapshot?.latestFingerprint!==undefined?priorSnapshot.latestFingerprint:turnFingerprint(turn,items.slice(-1));
     const fingerprint=onlyIncoming&&prior!==undefined?prior:latestOnly?latestFingerprint:turnFingerprint(turn,items);
     if(!inactive&&tracked?.nativeStarted&&tracked.health.turnId!==turn.id&&!thread.turns.some((row:any)=>row.id===tracked!.health.turnId))return this.get(address,thread.id);
-    if(tracked&&tracked.health.turnId===turn.id&&['ready','failed'].includes(tracked.health.state)&&turn.status==='inProgress')return this.get(address,thread.id);
+
+
+    if(priorSnapshot&&['ready','failed'].includes(priorSnapshot.health.state)&&turn.status==='inProgress'&&
+      (priorSnapshot.health.completion!=='interrupted'||thread.status?.type!=='active'||!latestOnly))
+      return this.get(address,thread.id);
     if(!tracked||tracked.health.turnId!==turn.id){tracked={health:{turnId:turn.id,lastProgressAt:now,lastEventAt:now,state:'running',tools:[]},revision:++this.sequence};this.turns.set(key,tracked);}
     else if(thread.progressEvidence!==false&&(prior!==undefined&&prior!==fingerprint||
       prior===undefined&&priorSnapshot?.latestFingerprint!==undefined&&priorSnapshot.latestFingerprint!==latestFingerprint)){
@@ -208,7 +222,13 @@ export class TurnHealthTracker {
     const value=tracked.health;
     value.progressEvidence=thread.progressEvidence!==false;
     value.lastEventAt=now;
-    value.tools=items.filter((item:any)=>tool(item)&&item.status==='inProgress').map((item:any)=>item.id);
+
+    const tools=new Set<string>(latestOnly?value.tools:[]);
+    for(const item of items)if(tool(item)&&item.id){
+      if(item.status==='inProgress')tools.add(item.id);
+      else tools.delete(item.id);
+    }
+    value.tools=[...tools];
     const waiting=(thread.status?.activeFlags??[]).some((flag:string)=>/approval|input/i.test(flag));
     if(!waiting&&thread.status)delete value.humanRequests;
     if(waiting&&!value.humanRequests?.length)value.humanRequests=[{id:'native-status',method:'thread/read',...(value.tools.length===1?{itemId:value.tools[0]}:{})}];

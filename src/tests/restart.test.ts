@@ -391,7 +391,7 @@ test('已卸载线程的终端表明确不存在时只读复核，重载、排�
   }finally{rpc.close();}
 });
 
-test('接受未确认消息只允许完整成员和本次令牌，两个入口均验证独立终端',async t=>{
+test('接受未确认消息只允许完整成员和本次令牌，两个入口均验证发起进程代次',async t=>{
   const {broker,c,x}=fixture(t),token='0123456789abcdef01234567',tail=['--accept-unconfirmed',token];
   assert.deepEqual(restartArguments(['codex','--member',x.id,...tail]),{peer_id:x.id,accept_unconfirmed:token});
   for(const selector of [['--partner'],['--current'],['--session',x.id],['--member',x.id.slice(0,8)],['--member',x.id,'--current'],[]])
@@ -399,8 +399,8 @@ test('接受未确认消息只允许完整成员和本次令牌，两个入口�
   for(const accept of ['','*'.repeat(24),token+'0'])assert.throws(()=>restartArguments(['codex','--member',x.id,tail[0]!,accept]),{code:'invalid_arguments'});
   for(const peer_id of [c.id,x.id]){
     const selector={peer_id,accept_unconfirmed:token,terminal_origin:{pid:1,procStart:'other',tty:false}};
-    await assert.rejects(broker.dispatch('codex.restart.accept.target',selector),{code:'user_terminal_required'});
-    await assert.rejects(broker.dispatch('codex.restart.accept',{...selector,request_id:randomUUID(),pair_id:'pair',session_id:'x'}),{code:'user_terminal_required'});
+    await assert.rejects(broker.dispatch('codex.restart.accept.target',selector),{code:'process_identity_unknown'});
+    await assert.rejects(broker.dispatch('codex.restart.accept',{...selector,request_id:randomUUID(),pair_id:'pair',session_id:'x'}),{code:'process_identity_unknown'});
     for(const op of ['codex.restart','codex.restart.target'])await assert.rejects(broker.dispatch(op,selector));
   }
 });

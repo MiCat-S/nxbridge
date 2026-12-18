@@ -125,6 +125,7 @@ export class Store {
   windowIdentityChanged?:(peerId:string)=>void;
   archivedWindowConflict?:(peerId:string,sessionId:string,configHome?:string)=>boolean;
   onPeerReady?: (peer:Peer) => void;
+  prepareDaemonChildRebind?:(previous:Peer,input:RegisterInput,root:SessionBinding)=>void;
   onDeliveryObserved?: (message:Message,effect:DeliveryScope) => void;
 
   static openBroker(filename:string):Store{
@@ -169,6 +170,8 @@ export class Store {
         this.roomLedger.onQueueChange=id=>this.deliveryChanged(id);
         this.roomLedger.onPause=id=>revokeWindowTransfer(this,id);
         this.roomLedger.onMembershipChange=id=>{
+
+          if(!this.cooperationFor(id)&&this.getPeer(id)?.host==='codex')this.rotateHookBoundary(id);
           this.reconcileMembershipEffects(id);
           this.conditionChanged(id);
         };
@@ -605,7 +608,7 @@ export class Store {
         if(previous.host==='claude')revokeResumes(this,previous,true);
         forgetRecycleFeedback(this,previous);
       }
-      this.setSetting('memberHookBoundary:'+peer.id,{id:randomUUID(),at:Date.now()});
+      this.rotateHookBoundary(peer.id);
       if(peer.host==='codex')this.deleteSetting('codexInput:'+peer.id);
     }
     if(previous?.sessionId&&previous.sessionId!==peer.sessionId){
@@ -671,10 +674,17 @@ export class Store {
   }
   private registerContext(input:RegisterInput,reopen?:{peerId:string;previousKey:string},adoption?:{id:string;merged?:Peer}):Peer {
     const window=registrationWindow(input),binding=window?this.bindings.get(windowKey(window)):undefined;
+    const expected=input.expectedBinding&&this.bindings.get(input.expectedBinding.key);
     if(input.expectedBinding){
-      const expected=this.bindings.get(input.expectedBinding.key),native=window??registrationWindow({...input,kind:'root'});
-      const parent=input.kind==='subagent'&&input.parentId!==undefined?this.peersForSession(input.host,input.parentId).find(p=>p.id===expected?.peerId||p.rootBinding?.key===expected?.key&&p.rootBinding?.epoch===expected?.epoch):undefined;
-      if(!expected?.active||expected.host!==input.host||expected.epoch!==input.expectedBinding.epoch||!native||expected.key!==windowKey(native)||(input.kind==='subagent'?!parent:expected.sessionId!==input.sessionId))throw new BridgeError('stale_context','原操作所属上下文已经改变。');
+      const native=window??registrationWindow({...input,kind:'root'});
+      if(!expected?.active||expected.host!==input.host||expected.epoch!==input.expectedBinding.epoch||!native||expected.key!==windowKey(native))
+        throw new BridgeError('stale_context','原操作所属上下文已经改变。');
+      if(input.kind==='subagent'){
+        const parents=input.parentId?this.peersForSession(input.host,input.parentId).filter(p=>p.id===expected.peerId||
+          p.rootBinding?.key===expected.key&&p.rootBinding.epoch===expected.epoch):[];
+        if(!parents.length||input.endpoint.daemon&&(expected.transitioning||parents.length!==1||parents[0]!.enabled===false||
+          !this.endpoint(parents[0]!.id)?.active))throw new BridgeError('stale_context','子线程所属的父线程已改变。');
+      }else if(expected.sessionId!==input.sessionId)throw new BridgeError('stale_context','原操作所属上下文已经改变。');
     }
     const recovery=input.expectedContextRecovery;
     if(recovery){
@@ -713,7 +723,26 @@ export class Store {
       if(!window||old?.key!==reopen.previousKey||this.bindings.reopen(window,input.sessionId)?.peerId!==reopen.peerId)throw new BridgeError('context_changed','恢复期间窗口身份改变，请重试。');
       previous=this.peer(reopen.peerId);
     }
-    if(!previous){
+    let rebound=false;
+    if(!previous&&input.host==='codex'&&input.kind==='subagent'&&input.endpoint.daemon){
+
+      const peers=this.peersForSession(input.host,input.sessionId);
+      if(peers.length>1)throw new BridgeError('ambiguous_context','同一子线程有多个登记，无法确定原成员，暂不恢复。');
+      previous=peers[0];
+      if(previous){
+        const native=expected?undefined:registrationWindow({...input,kind:'root'}),root=expected??(native&&this.bindings.get(windowKey(native)));
+        if(!root?.active||root.transitioning||previous.kind!=='subagent'||previous.owner!=='user'||previous.enabled===false||
+          previous.parentId!==input.parentId||previous.rootPeerId!==root.peerId||!previous.rootBinding)
+          throw new BridgeError('stale_context','共享子线程的归属已变化，未替换原登记。');
+        if(previous.rootBinding.key!==root.key||previous.rootBinding.epoch!==root.epoch){
+          if(!expected||!this.prepareDaemonChildRebind)throw new BridgeError('stale_context','需要重新核对共享子线程及所属窗口。');
+          this.prepareDaemonChildRebind(previous,input,expected);
+          this.rotateHookBoundary(previous.id);
+          this.deleteSetting('codexInput:'+previous.id);
+          rebound=true;
+        }
+      }
+    }else if(!previous){
       const matches=this.peersForSession(input.host,input.sessionId).filter(p=>{
         const appServer=input.endpoint.processKind==='app-server',matchAddress=input.endpoint.mode==='app-server';
         if(!appServer&&!matchAddress)return true;
@@ -745,8 +774,10 @@ export class Store {
     const peer:Peer={...previous,id:previous?.id ?? randomUUID(),host:input.host,sessionId:input.sessionId,cwd:input.cwd,
       name:input.name ?? previous?.name ?? input.host,kind:input.kind ?? previous?.kind ?? 'root',parentId:input.parentId ?? previous?.parentId ?? null,
       owner:previous?.owner ?? 'user',...registeredActivity(previous,input,opening,adoption?.merged),
-      permission:input.permission&&input.permission!=='unknown'?input.permission:previous?.permission??'unknown',...runtimeProfile(previous??{},input),updatedAt:Date.now()};
-    if(peer.kind==='subagent'&&peer.parentId){
+      permission:input.permission&&input.permission!=='unknown'?input.permission:rebound?'unknown':previous?.permission??'unknown',...runtimeProfile(previous??{},input),updatedAt:Date.now()};
+    if(peer.kind==='subagent'&&expected&&input.endpoint.daemon){
+      peer.rootPeerId=expected.peerId;peer.rootBinding={key:expected.key,epoch:expected.epoch};
+    }else if(peer.kind==='subagent'&&peer.parentId){
       const native=registrationWindow({...input,kind:'root'}),root=native?this.bindings.get(windowKey(native)):undefined;
       const parents=this.peersForSession(input.host,peer.parentId).filter(p=>root?p.id===root.peerId||p.rootBinding?.key===root.key:this.endpoints(p.id).some(e=>e.address===input.endpoint.address));
       if(parents.length===1){const parent=parents[0]!,origin=parent.rootBinding??this.bindings.current(parent.id);peer.rootPeerId=parent.rootPeerId??parent.id;if(origin)peer.rootBinding={key:origin.key,epoch:origin.epoch};}
@@ -791,7 +822,8 @@ export class Store {
       input.boundaryStartedAt>=Math.max(binding?.contextStartFloorAt??0,binding?.contextEndAt??0))&&
       this.setting('claudeContextHold:'+peer.id))clearContextHold(this,peer.id);
     for(const old of this.endpoints(peer.id))if(old.active&&old.pid&&(!liveProcess(old.pid)||(old.pid===input.endpoint.pid&&old.mode===input.endpoint.mode&&old.epoch!==input.endpoint.epoch)))this.deactivate(peer.id,old.epoch);
-    const oldEndpoint=this.endpoints(peer.id).find(e=>e.epoch===input.endpoint.epoch);
+
+    const oldEndpoint=rebound?undefined:this.endpoints(peer.id).find(e=>e.epoch===input.endpoint.epoch);
 
     const sameNative=!!input.endpoint.pid&&!!input.endpoint.procStart&&oldEndpoint?.pid===input.endpoint.pid&&oldEndpoint.procStart===input.endpoint.procStart;
 
@@ -1147,11 +1179,15 @@ export class Store {
     else statement(this.db,'UPDATE pairs SET paused=? WHERE id=?').run(Number(paused),pair.id);
     this.event(paused?'pair.paused':'pair.resumed',{pairId:pair.id},pairMemberIds(pair));
   }
+  private rotateHookBoundary(id:string){
+    this.setSetting('memberHookBoundary:'+id,{id:randomUUID(),at:Date.now()});
+  }
   private archivePair(pair:Pair):void{
     const {id}=pair,now=Date.now(),enabled=this.participantsEnabled(pair.claude,pair.codex);
     if(this.roomLedger)this.roomLedger.archive(id,now,!enabled);
     else{
       statement(this.db,'UPDATE pairs SET archived=1,archived_at=? WHERE id=?').run(now,id);
+      this.rotateHookBoundary(pair.codex);
       reconcileRecycleFeedback(this,pair.claude);
       if(enabled)statement(this.db,"UPDATE messages SET state='unknown',updated_at=? WHERE pair_id=? AND state='sending'").run(now,id);
     }

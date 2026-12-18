@@ -3,6 +3,7 @@ import {startProgress} from './progress.js';
 
 
 const roots=new WeakMap(),starts=new WeakMap(),floors=new WeakMap(),scopes=new WeakMap(),receipts=new WeakMap();
+const firstBindings=new WeakMap();
 const key=epoch=>'native-turn:'+epoch;
 const timestamp=value=>Number.isFinite(value)&&value>=0;
 
@@ -13,12 +14,65 @@ export function observeTurnFloor(context,floor){
 }
 export const observedTurnFloor=context=>floors.get(context)??null;
 
-export function observeTurnScope(context,scope){
-  if(context.binding&&typeof scope==='string'&&scope)scopes.set(context,{epoch:context.binding.epoch,scope});
+let scopeOrder=0;
+export const beginScopeRead=()=>++scopeOrder;
+export function observeTurnScope(context,scope,order){
+  if(!context.binding||typeof scope!=='string'||!scope)return;
+  const prior=scopes.get(context);
+  if(order>(prior?.order??0)){
+
+    if(prior&&prior.epoch===context.binding.epoch&&prior.scope===scope)prior.order=order;
+    else scopes.set(context,{epoch:context.binding.epoch,scope,order,cycle:prior?.cycle});
+  }
 }
-export function turnScope(context){
+function turnStamp(context){
   const stamp=scopes.get(context);
-  return stamp?.epoch===context?.binding?.epoch?stamp?.scope:undefined;
+  return stamp?.epoch===context?.binding?.epoch?stamp:undefined;
+}
+export const turnScope=context=>turnStamp(context)?.scope;
+const inputWindow=context=>({binding:context.binding,floor:observedTurnFloor(context),stamp:turnStamp(context)});
+
+export function firstTurnBinding(context){
+  const window=inputWindow(context);
+  firstBindings.set(context,window);
+  const pending=receipts.get(context.nativeHealth);
+  if(pending?.prompt)pending.prompt.scope??=window.stamp?.scope;
+  if(pending?.wait)pending.wait.scope??=window.stamp?.scope;
+}
+
+export function turnInput(context){
+  const initial=context.binding&&inputWindow(context),cycle=scopes.get(context)?.cycle;
+  const origin=()=>initial??firstBindings.get(context);
+  let sampled,revoked=false;
+  const stamp=()=>sampled??origin()?.stamp;
+  const sameWindow=()=>{
+    const window=origin();
+    return !revoked&&cycle===scopes.get(context)?.cycle&&(!window||
+      window.binding.key===context.binding?.key&&window.binding.epoch===context.binding?.epoch&&window.floor===observedTurnFloor(context));
+  };
+  return {sameWindow,
+    get scope(){return stamp()?.scope;},
+    get floor(){const window=origin();return window?window.floor?.floor??0:undefined;},
+    observe(admission,registered){
+      if(!sameWindow())return;
+      if(admission?.stale)revoked=true;
+      const scope=admission?admission.scope:registered;
+      if(typeof scope!=='string'||!scope)return;
+      const current=turnScope(context);
+
+
+      if(current!==this.scope&&current!==scope){revoked=true;return;}
+      observeTurnScope(context,scope,beginScopeRead());
+
+      if(!revoked&&(admission||!this.scope))sampled=turnStamp(context);
+    },
+    current(){
+      if(!sameWindow())return false;
+      const binding=origin()?.binding;
+
+      if(!binding)return true;
+      return this.scope?stamp()===turnStamp(context):scopes.get(context)?.epoch!==binding.epoch;
+    }};
 }
 export function turnReceipts(health){
   if(!receipts.has(health))receipts.set(health,{waits:new Set()});
@@ -26,7 +80,8 @@ export function turnReceipts(health){
 }
 export function disableTurnReceipts($,context){
   const health=context.nativeHealth,local=receipts.get(health);
-  scopes.delete(context);
+  const order=beginScopeRead();
+  scopes.set(context,{order,cycle:order,epoch:scopes.get(context)?.epoch});
   if(!local)return;
   local.prompt=local.wait=undefined;
 
@@ -116,7 +171,6 @@ async function allocateTurn($,context,health,provisional){
   health.turnSeq=root.seq=Math.max(provisional??Date.now(),root.seq+1,health.turnFloor+1);
 
   const pending=receipts.get(health);
-  if(pending?.prompt)pending.prompt.scope??=turnScope(context);
   if(pending?.wait)pending.wait.scope??=turnScope(context);
   await saveTurn($,context,root,health);
   if(!root.closed&&context.nativeHealth===health)return health;

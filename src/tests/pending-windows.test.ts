@@ -73,6 +73,39 @@ test('Esc 暂停窗口明确选择后配对，消息等原窗口下一次用户�
   const inventory:any=await f.broker.dispatch('pair.inventory',{});assert.ok(!inventory.members.some((p:any)=>p.member_id===f.x.id));assert.equal(f.store.peer(f.x.id).state,'offline');
 });
 
+test('维护合批核验未配对窗口，短间隔不重查，定向暂停检查可先结算同一窗口',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const {broker,store}=fixture(t,{retention:{maintenanceIntervalMs:1}});
+  const register=(pid:number)=>store.register(registration('codex','window-'+pid,{state:'busy',endpoint:{
+    mode:'embedded',address:'',epoch:'embedded:'+pid,pid,procStart:'123',configHome:broker.home}}));
+  const busy=register(2147483646),paused=register(2147483647);
+  const queried=new Set<number>(),kill=process.kill;
+  let missing=false;
+  t.mock.method(process,'kill',(pid:number,signal?:string|number)=>{
+    if(pid!==2147483646&&pid!==2147483647)return kill(pid,signal);
+    assert.equal(signal,0);queried.add(pid);
+    throw Object.assign(new Error('前台进程查询'),{code:missing?'ESRCH':'EACCES'});
+  });
+  const maintain=async()=>{
+    broker['maintain']();
+    await Promise.all([broker['recordMaintenance'],broker['runtimeHealth'].waitForIdle()]);
+  };
+  await maintain();
+  assert.deepEqual(queried,new Set([2147483646,2147483647]));
+  assert.equal(store.peer(busy.id).state,'busy');assert.ok(store.bindings.current(busy.id));
+  missing=true;queried.clear();t.mock.timers.tick(5000);await maintain();
+  assert.equal(queried.size,0);
+  store.updatePeer(paused.id,{state:'paused',pauseReason:'interrupted'});
+  await broker['syncPendingWindows'](new Set([paused.id]));
+  assert.deepEqual(queried,new Set([2147483647]));
+  assert.equal(store.peer(paused.id).state,'offline');assert.equal(store.peer(paused.id).pauseReason,'interrupted');
+  assert.equal(store.bindings.current(paused.id),undefined);assert.equal(store.endpoint(paused.id),undefined);
+  queried.clear();t.mock.timers.tick(55000);await maintain();
+  assert.deepEqual(queried,new Set([2147483646]));
+  assert.equal(store.peer(busy.id).state,'offline');assert.equal(store.bindings.current(busy.id),undefined);
+  queried.clear();t.mock.timers.tick(60000);await maintain();assert.equal(queried.size,0);
+});
+
 test('选择多个候选时能提交第一轮前的窗口，待对话确认期间不投递',async t=>{
   const f=fixture(t),native=await processIdentity(process.pid),pending=registerPendingCodex(f.store,{window:{host:'codex',pid:process.pid,procStart:native.startedAt,configHome:path.join(tmpdir(),'pending-choice')},cwd:f.c.cwd,bridge:{pid:process.pid,procStart:native.startedAt}});
   const actor={host:'claude' as const,sessionId:'c',callId:'choice'},choice:any=await f.broker.dispatch('send',{actor,message:'选择待开始窗口'}),candidate=choice.candidates.find((p:any)=>p.member_id===pending.id);

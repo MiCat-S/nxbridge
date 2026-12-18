@@ -444,7 +444,7 @@ test('恢复步骤直接对用户说当前这一步，只写用到的目录、�
     [['launch_proxy_unavailable'],/本机代理/],
     [['launch_profile_missing'],/重新安装或更新.*会自动重试.*config set hosts\./],
     [['launch_command_missing','launch_command_invalid'],/改正.*\.command.*config get/],
-    [['launch_probe_unavailable'],/暂时没能核验.*会自动重试.*在独立终端.*命令加 --version.*显示版本号/],
+    [['launch_probe_unavailable'],/暂时没能核验.*会自动重试.*命令加 --version.*显示版本号/],
     [['launch_provenance_missing'],/指定原安装渠道.*会话 ID/],
     [['launch_image_ambiguous'],/等 Claude 桌面端更新完成.*config set/],
     [['profile_version_unsupported','dedicated_mode_unsupported'],/更新到支持这个会话的版本.*重新打开会话/],
@@ -503,7 +503,7 @@ test('恢复步骤直接对用户说当前这一步，只写用到的目录、�
   winCheck.preconditionCode='codex_recycle_launch_unknown';
 
   const resumeStep=recoveryUserStep(f.store,f.x,winCheck)!;
-  assert.match(resumeStep,/^在独立终端运行 .*codex --cd '[^']+' resume \S+ 打开原会话接手/);assert.ok(resumeStep.includes(f.x.cwd),resumeStep);assert.doesNotMatch(resumeStep,/doctor/);
+  assert.match(resumeStep,/^在你能看到并输入的终端窗口里运行 .*codex --cd '[^']+' resume \S+ 打开原会话接手/);assert.ok(resumeStep.includes(f.x.cwd),resumeStep);assert.doesNotMatch(resumeStep,/doctor/);
 });
 
 test('后一次失败清除已经过时的前置原因及文件等待，不沿用旧退出分类',t=>{
@@ -518,8 +518,8 @@ test('后一次失败清除已经过时的前置原因及文件等待，不沿�
 test('未知启动结果覆盖陈旧前置失败，非阻塞状态清除用户步骤且不虚构路径',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),incident=new ManagedRecovery(f.store).observe(f.x,pair);
   incident.state='blocked';incident.preconditionCode='bootstrap_required';
-  assert.equal(recoveryUserStep(f.store,f.x,incident),'Claude 会先试着运行一次；不行的话，在独立终端（PowerShell）里运行 nxbridge bootstrap');
-  assert.equal(recoveryUserStep(f.store,f.c,incident),'在独立终端（PowerShell）里运行 nxbridge bootstrap');
+  assert.equal(recoveryUserStep(f.store,f.x,incident),'Claude 会先试着运行一次；不行的话，在普通 PowerShell 里运行 nxbridge bootstrap');
+  assert.equal(recoveryUserStep(f.store,f.c,incident),'在普通 PowerShell 里运行 nxbridge bootstrap');
   incident.state='unknown';
   const unknown=recoveryUserStep(f.store,f.x,incident)!;assert.match(unknown,/正在核对上次启动结果.*不要再次启动或恢复会话/);
   const model=recoveryUserStep(f.store,f.x,incident,false)!;
@@ -528,7 +528,7 @@ test('未知启动结果覆盖陈旧前置失败，非阻塞状态清除用户�
   incident.state='blocked';incident.preconditionCode='codex_recycle_partner_unreachable';
   assert.equal(recoveryUserStep(f.store,f.x,incident),undefined,'缺少回收证据不能让用户用普通轮次恢复预览代替');
   for(const state of ['pending','recovering','ready','closed'] as const){incident.state=state;assert.equal(recoveryUserStep(f.store,f.x,incident),undefined);}
-  incident.state='exhausted';assert.match(recoveryUserStep(f.store,f.x,incident)!,/独立终端运行 nxbridge open codex --member .*（切到前台）/);
+  incident.state='exhausted';assert.match(recoveryUserStep(f.store,f.x,incident)!,/能看到并输入的终端窗口里运行 nxbridge open codex --member .*（切到前台）/);
   incident.state='blocked';incident.preconditionCode='launch_profile_missing';incident.configHome='';delete incident.proof.executable;
   const missing=recoveryUserStep(f.store,f.x,incident)!;assert.match(missing,/原来的 codex 启动方式/);assert.doesNotMatch(missing,/undefined|~\//);
 });
@@ -727,7 +727,7 @@ test('三次冷恢复后再次掉线，延后第四次并持久显示后台重�
   const text=formatGlobalStatus(f.broker.status());
   assert.match(text,/后台 Claude 暂时没能恢复/);assert.match(text,/稍后也会自动重试/);assert.doesNotMatch(text,/启动失败|nxbridge open/);
   f.store.updatePeer(f.x.id,{state:'offline'});
-  assert.match(recoveryUserStep(f.store,f.c,exhausted)!,/独立终端运行 nxbridge open claude --member .*（切到前台）/);
+  assert.match(recoveryUserStep(f.store,f.c,exhausted)!,/能看到并输入的终端窗口里运行 nxbridge open claude --member .*（切到前台）/);
 });
 
 for(const host of ['claude','codex'] as const)test(host+' 旧故障转低频恢复，保留额外请求、未知结果和每小时限额',t=>{

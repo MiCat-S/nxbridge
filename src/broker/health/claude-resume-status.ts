@@ -39,8 +39,8 @@ export function claudeResumeGuidance(store:Store,home:string,peer:Peer,now=Date.
     const open=(current||manual?.requested_mode&&manual.phase==='blocked')&&memberOpenCommand({...peer,...actions,
       state:worker?peer.state:undefined,worker,recovery:store.setting('managedRecovery:'+id)});
     if(open)status_text=manual?{
-      zh:`后台 Claude「${peer.name}」的自动模式暂时用不了（Claude 的自动审批服务不可用），消息都留着。在独立终端运行 ${open} 打开它，把权限切换到默认模式（逐次确认）就能接着处理。`,
-      en:`Claude "${peer.name}" cannot use auto mode. In a separate terminal run ${open} and switch permissions to default mode.`,
+      zh:`后台 Claude「${peer.name}」的自动模式暂时用不了（Claude 的自动审批服务不可用），消息都留着。在你能看到并输入的终端窗口里运行 ${open} 打开它，把权限切换到默认模式（逐次确认）就能接着处理。`,
+      en:`Claude "${peer.name}" cannot use auto mode. Run ${open} in a terminal window you can see and type in, then switch permissions to default mode.`,
     }:managedClaudeContextHold(peer.name,open);
     if(manual?.pre_stop&&!open)return{};
   }

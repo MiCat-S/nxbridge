@@ -15,7 +15,7 @@ import { compactedMessageIds } from '../../broker/delivery/compacted-messages.js
 import {commandHookStart,hookBudget,hookDeadline,hookStartedAt,remainingTime} from '../../shared/time-budget.js';
 import {claudeSessionEndHook} from './hook-client.js';
 import { disabledMember } from '../../broker/member-control.js';
-import { unverifiedHookOutput } from '../../broker/health/hook-identity.js';
+import { hookRecoveryHeld, unverifiedHookOutput } from '../../broker/health/hook-identity.js';
 import { formatStatus } from '../mcp/presentation.js';
 import { codexHookApproval } from '../../hosts/codex/codex-permission.js';
 import {claudeFallbackRpcName,claudeFallbackTool} from '../../hosts/claude/mcp-authority.js';
@@ -38,18 +38,24 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   const deadline=execution.deadline??(commandStart===undefined?undefined:hookDeadline(startedAt,hookBudget(host,input.hook_event_name).request,commandStart));
   const brokerCall=<T=any>(method:string,params:unknown={},options:Parameters<typeof callBroker>[2]={})=>(execution.call??callBroker)<T>(method,params,{...options,deadline});
   const control=hookMemberCommand(input);
+  const unverified=(changed=false)=>{
+
+    delete input.context_key;
+    return unverifiedHookOutput(host,input.hook_event_name,input,changed);
+  };
   const staleRegistration=(error:unknown)=>{
+    if(hookRecoveryHeld(error))return unverified();
     const failure=error as {operation?:string;uncertain?:boolean};
     if(failure?.uncertain||failure?.operation!=='registration_race')return;
 
-    delete input.context_key;
-    return unverifiedHookOutput(host,input.hook_event_name,input,true);
+    return unverified(true);
   };
   const disabledResult=()=>{input.nxbridge_disabled=true;return disabledHookPrompt(host,input)??{};};
+  const fallback=host==='claude'&&input.hook_event_name==='PreToolUse'&&claudeFallbackTool(input.tool_name);
+
+  if(fallback&&(input.agent_id||input.agent_transcript_path))return{hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:HOOK_DENY_REASONS.subagent}};
   if(!control&&disabledMember(home,{host,sessionId:input.session_id}))return disabledResult();
   if(host==='claude'){
-    const fallback=input.hook_event_name==='PreToolUse'&&claudeFallbackTool(input.tool_name);
-    if(fallback&&(input.agent_id||input.agent_transcript_path))return{hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:HOOK_DENY_REASONS.subagent}};
     const identity=execution.claude?.identity??await claudeIdentity(input.session_id),address=execution.claude?execution.claude.address:process.env.CLAUDE_CODE_MESSAGING_SOCKET;
     if(address){
       const registration=claudeRegistration(identity,address,undefined,execution.claude);
@@ -101,6 +107,7 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   }
   }catch(error){
     const skipped=staleRegistration(error);if(skipped)return skipped;
+    if((error as {uncertain?:boolean}).uncertain)throw error;
     if(!['ENOENT','ECONNREFUSED','EPIPE','disconnected','broker_timeout','timeout','starting','handoff_retry','stopping','storage_busy','rpc_backpressure','broker_busy','daemon_thread_ended','daemon_unavailable','daemon_identity_changed','unverified_parent'].includes((error as {code?:string}).code??''))throw error;
     if(!brokerStartBlocked(error))process.stderr.write('nxbridge hook 登记：'+describeError(error)+'\n');
   }
@@ -121,6 +128,8 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   try{result=await brokerCall('hook',{...input,nxbridge_rule_output_started_at:startedAt,nxbridge_monotonic_start_ms:commandStart},
     {timeout:2000,start:input.hook_event_name==='SessionStart'});}
   catch(error){
+    if(hookRecoveryHeld(error))return unverified();
+    if((error as {uncertain?:boolean}).uncertain)throw error;
     if(!monitor||input.hook_event_name==='UserPromptSubmit'&&hookControlPrompt(input.prompt))throw error;
 
     if(input.hook_event_name==='UserPromptSubmit'&&isEmbeddedWake(input.prompt))return{continue:false};

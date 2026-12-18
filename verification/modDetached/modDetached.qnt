@@ -18,10 +18,11 @@ module modDetached {
   pure val exits = Set("dead","reboot","sourceDead")
   pure val arrivals = Set("A","B")
   pure val departures = Map("exitA" -> "A","exitB" -> "B","foreignExit" -> "writer")
-  pure val inert = Set("read","wrongToken","oldToken","aiConfirm","wrongMember","wrongSession",
+  pure val confirmations = Set("confirm","aiConfirm")
+  pure val inert = Set("read","wrongToken","oldToken","missingToken","wrongMember","wrongSession",
     "wrongBoot","unrelatedExit","clockJump","stopUser","transfer","reload","launchAgain","unverifiedReturn")
   pure val events = scopeChanges.union(resets).union(delays.keys()).union(samples.keys()).union(exits).union(inert)
-    .union(arrivals).union(departures.keys()).union(Set("offer","confirm","turn","idle","idleWrite","writer",
+    .union(arrivals).union(departures.keys()).union(confirmations).union(Set("offer","turn","idle","idleWrite","writer",
       "lateLaunch","ownedAlive","ownedStop","otherAlive","noLive","progress","actuatorChanged","receipt","denied",
       "unverifiedReceipt","noHandle"))
 
@@ -30,7 +31,7 @@ module modDetached {
   pure def held(s: Book): bool = pending(s) or windowHeld(s)
   pure def current(s: Book): bool = s.member != "" and s.enabled and not(s.paused)
   // 仅在巡检重新确认没有原后台活证据时提议。归还托管后可面向当前资格重新签发，
-  // 仅接受用户本人在独立终端提交，不能继承旧令牌、手动重载或旧会话控制权。
+  // CLI 只按成员和本次令牌接受确认，调用方不继承旧令牌、手动重载或旧会话控制权。
   pure def canOffer(s: Book): bool =
     current(s) and not(windowHeld(s) or s.busy) and s.phase == "waiting" and s.age >= 300000
   pure def reset(s: Book): Book = { ...s, quiet: -1, last: -1 }
@@ -98,7 +99,7 @@ module modDetached {
       reset(s).with("phase","done")
     else if (delays.keys().contains(e)) advanceTime(s,delays.get(e))
     else if (e == "offer" and canOffer(s)) s.with("phase","offered")
-    else if (e == "confirm" and s.phase == "offered") s.with("phase","observing")
+    else if (confirmations.contains(e) and s.phase == "offered") s.with("phase","observing")
     // 只有已识别的当前前台回合可暂停后重计。空闲时记录变动或来源不明的写入会撤销声明。
     else if (Set("writer","progress","actuatorChanged").contains(e) or (e == "idleWrite" and not(s.busy))) revoke(s)
     // 旧停止丢回执或上次活体观察失效时，保留已提交次数和投递限制。后续巡检可重新查证或签发。
@@ -191,6 +192,7 @@ module modDetached {
     val t = advance(s,"ownedStop")
     and {
       inert.forall(e => advance(s,e) == s),
+      advance(s,"aiConfirm") == advance(s,"confirm"),
       pending(s) implies (held(advance(s,"dead")) == windowHeld(s) and held(advance(s,"reboot")) == windowHeld(s) and
         pending(advance(s,"sourceDead")) == launch),
       (t.stops != s.stops) == (s.phase == "owned"),
@@ -210,7 +212,7 @@ module modDetached {
               s.quiet >= 0 and s.quiet + s.age - s.last + samples.get(e) >= 120000)),
           not(pending(s)) implies not(pending(after)),
           (view(after).token and not(view(s).token)) == (e == "offer" and canOffer(s)),
-          (view(after).observing and not(view(s).observing)) == (e == "confirm" and view(s).token),
+          (view(after).observing and not(view(s).observing)) == (confirmations.contains(e) and view(s).token),
           windowHeld(after) implies (held(after) and not(view(after).token or view(after).observing)),
           arrivals.forall(id => (s.foreign.contains(id) and e != (if (id == "A") "exitA" else "exitB"))
             implies after.foreign.contains(id)),

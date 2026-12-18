@@ -97,18 +97,17 @@ test('目标宿主相同仍按成员 ID 区分，旧事件及托管记录受成�
   assert.match(switched.message,/^Codex「.*」的 nxbridge 已关闭/);
   assert.equal(store.peer(other.id).enabled,false);
   assert.equal(store.peer(x.id).enabled,true);
-  await assert.rejects(broker.dispatch('member.switch',{...selector,enabled:true,user_requested:true}),err=>{
-    assert.equal((err as {code?:string}).code,'member_enable_human_required');
-    assert.match(String(err),/agy/);
-    return true;
-  });
-  store.updatePeer(other.id,{enabled:true});
+  await assert.rejects(broker.dispatch('member.switch',{...selector,enabled:true,user_requested:false}));
+  assert.equal(store.peer(other.id).enabled,false);
+  await broker.dispatch('member.switch',{...selector,enabled:true,user_requested:true});
+  assert.equal(store.peer(other.id).enabled,true);
+  assert.equal(store.peer(x.id).enabled,true);
   store.rooms.setPaused(room.id,true);
   await assert.rejects(broker.dispatch('partner.recover',selector),err=>{
     assert.equal((err as {code?:string}).code,'paused');
     assert.match(String(err),new RegExp(`nxbridge room resume --room ${room.id}`));
 
-    assert.equal((err as {user_text?:string}).user_text,`房间已暂停，消息已保留。在独立终端运行 nxbridge room resume --room ${room.id} 恢复。`);
+    assert.equal((err as {user_text?:string}).user_text,`房间已暂停，消息已保留。运行 nxbridge room resume --room ${room.id} 恢复。`);
     return true;
   });
   store.rooms.setPaused(room.id,false);

@@ -63,7 +63,7 @@ export const COMMAND_HELP_SPECS:Record<string,CommandHelpSpec>={
   },
   restart:{
     valueFlags:['--result','--accept-unconfirmed',...TARGET_FLAGS],
-    usage:'用法：nxbridge restart codex [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID> | --current]\n  nxbridge restart codex --result <请求 ID>\n  nxbridge restart codex --member <完整成员 ID> --accept-unconfirmed <状态提示中的令牌>\n  仅在能接受相关消息可能没被处理完时，在独立终端运行提示中的完整命令。原会话保留，不会重发。\n  按原会话重启后台 Codex，或查看重启请求结果\n  --current 仅用于重启当前 Claude 窗口关联的托管 Codex；独立终端可用 --member 指定成员\n  --help / -h：只显示帮助\n',
+    usage:'用法：nxbridge restart codex [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID> | --current]\n  nxbridge restart codex --result <请求 ID>\n  nxbridge restart codex --member <完整成员 ID> --accept-unconfirmed <状态提示中的令牌>\n  仅在能接受相关消息可能没被处理完时，运行提示中的完整命令。原会话保留，不会重发。\n  按原会话重启后台 Codex，或查看重启请求结果\n  --current 只在 Claude 窗口自己的 shell 里有效，重启这个窗口关联的托管 Codex；在别处运行时用 --member 指定成员\n  --help / -h：只显示帮助\n',
   },
   recover:{
     valueFlags:['--turn','--incident','--revision','--reason',...TARGET_FLAGS],
@@ -113,7 +113,7 @@ export const COMMAND_HELP_SPECS:Record<string,CommandHelpSpec>={
   },
   room:{
     valueFlags:['--member','--plan','--model','--effort','--service-tier','--room','--revision'],
-    usage:'用法：nxbridge room form|grow --member <成员 ID> [--plan <计划 ID>] [--model <宿主>=<模型>] [--effort <宿主>=<推理强度>] [--service-tier <Codex 档位>]\n  nxbridge room create --member <成员 ID> --member <成员 ID> [--member <成员 ID> …]\n  nxbridge room join|leave --room <房间 ID> --member <成员 ID> [--revision <版本>]\n  nxbridge room pause|resume|archive --room <房间 ID> [--revision <版本>]\n  请在独立的交互终端中运行；成员和房间 ID 见 nxbridge status\n  --help / -h：只显示帮助\n',
+    usage:'用法：nxbridge room form|grow --member <成员 ID> [--plan <计划 ID>] [--model <宿主>=<模型>] [--effort <宿主>=<推理强度>] [--service-tier <Codex 档位>]\n  nxbridge room create --member <成员 ID> --member <成员 ID> [--member <成员 ID> …]\n  nxbridge room join|leave --room <房间 ID> --member <成员 ID> [--revision <版本>]\n  nxbridge room pause|resume|archive --room <房间 ID> [--revision <版本>]\n  form|grow 会列出选项让你输入编号，要在你能看到并输入的终端窗口里运行；成员和房间 ID 见 nxbridge status\n  --help / -h：只显示帮助\n',
   },
 };
 

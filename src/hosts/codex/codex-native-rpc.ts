@@ -23,7 +23,14 @@ export async function injectCodexPickup(rpc:RpcClient,peer:Peer,endpoint:Endpoin
   await rpc.request('thread/inject_items',packet,{...options,beforeSend});
 }
 
-interface Waiting {nextAt:number;checking:boolean;wedged:boolean;pending:Set<{onWaitSuperseded?:()=>void}>}
+interface Waiting {
+  since:number;nextAt:number;checking:boolean;wedged:boolean;revision:number;
+  pending:Set<{onWaitSuperseded?:()=>void}>;
+
+  reads?:{count:number};
+  daemon?:'waiting'|'active'|'checking'|'cooling';
+}
+export const codexRequestWaiting='Codex 还没回应 nxbridge 对这个会话的请求。消息已保留，nxbridge 会自动重新确认。';
 
 
 export async function submitCodexMutation<T>(operation:string,submit:(options:RpcRequestOptions)=>Promise<T>,permit?:CodexSubmission):Promise<T>{
@@ -55,7 +62,9 @@ function controlThread(method:string,params:unknown):string|undefined{
 
 export class CodexNativeRpc extends RpcClient {
   private waiting=new Map<string,Waiting>();
+  private daemonCurrent?:()=>boolean;
   private sealed=false;
+  dedicatedOwner?:(id:string)=>boolean;
   threadGuard?: (method:string,id:string,options:RpcRequestOptions)=>object|true|void;
   beginSessionChange?:(method:string,id:string,options:RpcRequestOptions)=>(()=>void)|undefined;
 
@@ -65,7 +74,31 @@ export class CodexNativeRpc extends RpcClient {
       const id=message.params?.threadId;
       if(typeof id==='string'&&(['thread/unloaded','thread/closed','thread/archived','thread/deleted'].includes(message.method??'')
         ||message.method==='thread/status/changed'&&message.params?.status?.type==='notLoaded'))this.clearAbsentWait(id);
+      else if(typeof id==='string'&&(message.method==='turn/started'||message.method==='item/started'||message.method==='item/completed'||
+        message.method==='thread/status/changed'&&message.params?.status?.type==='active'))this.daemonActivity(id);
     });
+  }
+
+
+  bindSharedDaemon(current:()=>boolean):void{this.daemonCurrent=current;}
+  get hasDaemonWaits(){return this.waiting.size>0&&!!this.daemonCurrent?.();}
+  daemonWaitSince(id:string):number|undefined{return this.daemonCurrent?.()?this.waiting.get(id)?.since:undefined;}
+  daemonActivity(id:string):void{
+    const state=this.waiting.get(id);
+    if(state?.daemon==='waiting'&&this.daemonCurrent?.()&&!state.pending.size)state.daemon='active';
+  }
+
+  daemonAbsenceCheck(){
+    if(!this.daemonCurrent||!this.waiting.size)return;
+    const before=Array.from(this.waiting,([id,state])=>({id,state,revision:state.revision}));
+    return (listed:ReadonlySet<string>)=>{
+      if(!this.daemonCurrent?.())return;
+      for(const {id,state,revision} of before)if(!listed.has(id)&&this.waiting.get(id)===state&&state.revision===revision)
+        this.confirmThreadAbsent(id);
+    };
+  }
+  private releaseIfSettled(id:string,state:Waiting){
+    if(!state.pending.size&&!state.reads?.count&&state.daemon!=='checking')this.waiting.delete(id);
   }
 
 
@@ -103,21 +136,22 @@ export class CodexNativeRpc extends RpcClient {
     if(!this.sealed)for(const evidence of state.pending)evidence.onWaitSuperseded?.();
   }
 
-  private hold(state:Pick<Waiting,'wedged'>):RuntimeRecoveryHold{
-    return state.wedged
-      ?new RuntimeRecoveryHold('native_thread_wedged','后台 Codex 的这个会话卡住了：进程还在，但不再响应这个会话的请求。消息已保留；nxbridge 正在核对它是不是还在干活：没在干活就自动结束并按原会话恢复，可能还在干活就交给搭档决定。')
-      :new RuntimeRecoveryHold('native_thread_unconfirmed','发给后台 Codex 的请求还没得到确认；消息已保留，正在重新确认。');
+  private hold(id:string,state:Waiting):RuntimeRecoveryHold{
+    const message=state.wedged&&this.dedicatedOwner?.(id)
+      ?'后台 Codex 的这个会话卡住了：进程还在，但不再响应这个会话的请求。消息已保留；nxbridge 正在核对它是不是还在干活：没在干活就自动结束并按原会话恢复，可能还在干活就交给搭档决定。'
+      :codexRequestWaiting;
+    return new RuntimeRecoveryHold(state.wedged?'native_thread_wedged':'native_thread_unconfirmed',message);
   }
 
   private async independentEvidence(id:string,state:Waiting,timeout=5000):Promise<void>{
     try{
-      const budget=Math.max(1,timeout),deadline=performance.now()+budget;
+      const budget=Math.max(1,timeout),deadline=performance.now()+budget,revision=state.revision;
       const [loaded,turns]=await Promise.allSettled([
         loadedCodexThreads(this,deadline),
         super.request('thread/turns/list',{threadId:id,limit:1,itemsView:'summary'},{timeout:Math.min(1500,budget)}),
       ]);
       if(this.waiting.get(id)!==state||loaded.status!=='fulfilled')return;
-      if(!loaded.value.has(id)){this.confirmThreadAbsent(id);return;}
+      if(!loaded.value.has(id)){if(state.revision===revision)this.confirmThreadAbsent(id);return;}
       if(turns.status==='fulfilled'&&Array.isArray(turns.value.data))state.wedged=true;
     }catch{                                }
   }
@@ -127,51 +161,95 @@ export class CodexNativeRpc extends RpcClient {
     const id=controlThread(method,params);
     if(!id||this.closed)return super.request<T>(method,params,options);
     const permit=this.threadGuard?.(method,id,options);
+    const read=method==='thread/read'&&!options.mutation;
     let state=this.waiting.get(id);
-    if(state){
+    const probe=state?.daemon?state:undefined;
+    if(probe){
+
+      if(!read||probe.daemon==='checking'||probe.daemon!=='active'&&this.now()<probe.nextAt||
+        probe.pending.size||!this.daemonCurrent?.())throw this.hold(id,probe);
+      probe.daemon='checking';
+    }else if(state){
       if(!state.checking&&this.now()>=state.nextAt){
         state.checking=true;
 
         try{await this.independentEvidence(id,state,options.timeout);}
         finally{state.checking=false;state.nextAt=this.now()+30000;}
       }
-      throw this.hold(state);
+      throw this.hold(id,state);
     }
     const repair=method==='thread/resume'?options.onLateSuccess:undefined;
     const evidence={onWaitSuperseded:options.onWaitSuperseded};
+    let reads:Waiting['reads'];
     const settleWaiting=()=>{
-      try{if(this.closed||this.sealed||!repair&&this.threadGuard?.(method,id,options)!==permit)return;}catch{return;}
+      try{if(this.closed||this.sealed||this.daemonCurrent&&!this.daemonCurrent()||!repair&&this.threadGuard?.(method,id,options)!==permit)return;}catch{return;}
       const current=this.waiting.get(id);
-      if(!current?.pending.delete(evidence))return;
-      if(!current.pending.size)this.waiting.delete(id);
+      if(!current)return;
+      if(reads){
+        if(current.reads!==reads)return;
+        reads.count--;
+      }else if(!current.pending.delete(evidence))return;
+      this.releaseIfSettled(id,current);
       return true;
     };
 
 
-    const late=method==='thread/settings/update'?options.onLateSuccess:repair;
-    const onLateSuccess=permit||repair?(result:unknown)=>{if(settleWaiting())late?.(result);}:undefined;
-    const onLateError:RpcRequestOptions['onLateError']=permit||repair?error=>{if(settleWaiting())options.onLateError?.(error);}:undefined;
+
+    const late=method==='thread/settings/update'||method==='thread/unsubscribe'?options.onLateSuccess:repair;
+    const tracked=permit||repair||this.daemonCurrent;
+    const matches=(result:unknown)=>(result as {thread?:{id?:string}})?.thread?.id===id;
+    const onLateSuccess=tracked?(result:unknown)=>{
+      if(reads&&!matches(result))return;
+      if(settleWaiting())late?.(result);
+    }:undefined;
+    const onLateError:RpcRequestOptions['onLateError']=tracked?error=>{if(settleWaiting())options.onLateError?.(error);}:undefined;
 
     const change=['thread/resume','thread/settings/update','thread/unsubscribe'].includes(method)?this.beginSessionChange:undefined;
     let finish:(()=>void)|undefined;
     const writeAhead=change?()=>{finish=change(method,id,options);options.writeAhead?.();}:options.writeAhead;
-    try{const result=await super.request<T>(method,params,{...options,writeAhead,onLateSuccess,onLateError});if(method==='thread/delete')this.confirmThreadAbsent(id);return result;}
+    try{
+      const result=await super.request<T>(method,params,{...options,writeAhead,onLateSuccess,onLateError});
+      if(method==='thread/delete')this.confirmThreadAbsent(id);
+      if(read&&this.daemonCurrent){
+        const current=this.waiting.get(id);
+        if(!this.daemonCurrent()||!matches(result)||current!==probe)
+          throw new RuntimeRecoveryHold('native_thread_unconfirmed',codexRequestWaiting);
+
+        if(probe){
+          probe.reads=undefined;
+          if(probe.pending.size)throw this.hold(id,probe);
+        }
+      }
+      return result;
+    }
     catch(error){
-      if(this.sealed||(error as BridgeError).code!=='timeout')throw error;
+      if(this.sealed||this.closed||(error as BridgeError).code!=='timeout'||(error as {phase?:string}).phase==='prepare')throw error;
 
       state=this.waiting.get(id);
       if(!state){
-        state={nextAt:this.now()+30000,checking:true,wedged:false,pending:new Set()};
+        state={since:Date.now(),nextAt:this.now()+30000,checking:!this.daemonCurrent,wedged:false,revision:0,pending:new Set(),
+          daemon:this.daemonCurrent?'waiting':undefined};
         this.waiting.set(id,state);
+      }
+      if(read&&state.daemon){
+        reads=state.reads??={count:0};
+        reads.count++;
+      }else state.pending.add(evidence);
+      if(++state.revision===1){
         const current=state;
-        void this.independentEvidence(id,current).finally(()=>{current.checking=false;});
+        if(!this.daemonCurrent)void this.independentEvidence(id,current).finally(()=>{current.checking=false;});
         this.emit('threadUnconfirmed',id);
       }
-      state.pending.add(evidence);
 
       if(options.mutation)throw error;
-      throw this.hold(state);
-    }finally{finish?.();}
+      throw this.hold(id,state);
+    }finally{
+      if(probe&&this.waiting.get(id)===probe){
+        probe.daemon='cooling';probe.nextAt=this.now()+30000;
+        this.releaseIfSettled(id,probe);
+      }
+      finish?.();
+    }
   }
 
   override disconnected(reason?:string,code?:string):void{this.waiting.clear();super.disconnected(reason,code);}

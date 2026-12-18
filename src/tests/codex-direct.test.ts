@@ -222,7 +222,7 @@ test('活动轮次、等待标记或未知状态保留原消息，并去重记�
     if(scenario.state==='needsHuman'){
       assert.equal(view.state,'needs_human');assert.match(view.message,/有审批或问题等你处理.*不会自动批准/);
     }else{
-      assert.equal(view.state,'waiting_native_interaction');assert.match(view.message,/下一次交互时取件，消息已保留/);
+      assert.equal(view.state,'waiting_native_interaction');assert.match(view.message,/消息已保留，它下次调用工具或这一轮结束时会取走，不需要你操作/);
     }
   }
   assert.equal(f.store.events(0,1000).filter(event=>event.type==='codex.delivery.wait').length,7);assert.equal(f.codex.injected.length,0);assert.equal(f.codex.woken.length,0);

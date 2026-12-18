@@ -64,7 +64,7 @@ export function observeCodexThreadIdentity(rpc:RpcClient,thread:CodexThread):voi
   if(observed.size>256)observed.delete(observed.keys().next().value!);
 }
 
-interface ThreadReadOptions {turnId?:string;turnIds?:readonly string[];timeout?:number;progress?:boolean;deadline?:number;requireSummary?:boolean;newDelivery?:boolean}
+interface ThreadReadOptions {turnId?:string;turnIds?:readonly string[];timeout?:number;progress?:boolean;deadline?:number;requireSummary?:boolean;newDelivery?:boolean;observeTurn?:boolean;beforeSend?:()=>void}
 
 
 export function readCodexThread(rpc:RpcClient,threadId:string,options:ThreadReadOptions={}):Promise<CodexThread>{
@@ -72,7 +72,7 @@ export function readCodexThread(rpc:RpcClient,threadId:string,options:ThreadRead
   const noSummary=()=>new BridgeError('native_work_unverified','读不到 Codex 会话最近一轮的状态。');
   const targets=[...new Set(options.turnIds??(options.turnId?[options.turnId]:[]))].sort();
   const read=async()=>{
-    const {thread}=await timeCodexRestart('native_thread_read',()=>rpc.request('thread/read',{threadId,includeTurns:false},{timeout:timeout()}));
+    const {thread}=await timeCodexRestart('native_thread_read',()=>rpc.request('thread/read',{threadId,includeTurns:false},{timeout:timeout(),beforeSend:options.beforeSend}));
     if(thread?.id!==threadId)throw new BridgeError('session_changed','原生证据返回了不同的线程。');
     if(options.newDelivery&&!codexThreadIdle(thread))return thread;
     if(unavailable(rpc,'thread/turns/list',threadId)){
@@ -84,7 +84,7 @@ export function readCodexThread(rpc:RpcClient,threadId:string,options:ThreadRead
       let cursor:string|undefined;
       for(let index=0;index<(targets.length?4:1);index++){
         if(index&&performance.now()>=deadline)break;
-        const page=await timeCodexRestart('native_turn_summary',()=>rpc.request('thread/turns/list',{threadId,limit:targets.length?16:1,sortDirection:'desc',itemsView:'summary',...(cursor?{cursor}:{})},{timeout:codexEvidenceTimeout(deadline,5000)}));
+        const page=await timeCodexRestart('native_turn_summary',()=>rpc.request('thread/turns/list',{threadId,limit:targets.length||options.observeTurn?16:1,sortDirection:'desc',itemsView:'summary',...(cursor?{cursor}:{})},{timeout:codexEvidenceTimeout(deadline,5000)}));
         if(options.requireSummary&&!codexTurnSummaryPage(page))throw noSummary();
         if(!Array.isArray(page?.data)){if(page?.data!=null)throw noSummary();break;}
         for(const turn of page.data){
@@ -112,7 +112,7 @@ export function readCodexThread(rpc:RpcClient,threadId:string,options:ThreadRead
     }
   };
 
-  if(options.deadline!==undefined||options.requireSummary)return read();
+  if(options.deadline!==undefined||options.requireSummary||options.observeTurn||options.beforeSend)return read();
   let reads=pending.get(rpc);if(!reads){reads=new Map();pending.set(rpc,reads);}
   const key=JSON.stringify([threadId,targets,!!options.progress,!!options.newDelivery]),active=reads.get(key);if(active)return active;
   const work=read().finally(()=>reads!.delete(key));reads.set(key,work);return work;

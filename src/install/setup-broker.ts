@@ -8,7 +8,7 @@ import {recoverLegacyBrokers} from '../broker/broker-legacy-control.js';
 import {brokerEndpointIdentity,probeBrokerOwner,remountedBrokerEndpoint,sameBrokerEndpoint} from '../broker/broker-owner.js';
 import {shutdownResponsiveBroker} from '../broker/broker-shutdown.js';
 import {custodyUpdaterUnconfirmed} from '../shared/custody-rejection.js';
-import {CUSTODY_MANIFEST_ENTRY,CUSTODY_PROTOCOL,custodyDeadlines,emptyCustodyResult,parseCustodyDescriptor,sameGeneration,type CustodyDescriptor,type CustodyGeneration,type CustodyResult} from '../broker/custody-protocol.js';
+import {CUSTODY_MANIFEST_ENTRY,CUSTODY_PROTOCOL,custodyDeadlines,emptyCustodyResult,parseCustodyDescriptor,sameGeneration,type CustodyDescriptor,type CustodyGeneration,type CustodyResult,type SealedCustody} from '../broker/custody-protocol.js';
 import type {brokerCall} from '../ipc/ipc.js';
 import {sameBrokerUpgrade,type BrokerUpgradePending} from '../ipc/broker-upgrade.js';
 import {processIdentity,probeProcesses} from '../process/process.js';
@@ -103,7 +103,7 @@ export async function updateBroker(home:string,{buildId,files}:RuntimeManifest,b
         refused&&remountedBrokerEndpoint(owner.owner,endpoint)==='previous');
       if(!absent&&!inherited)throw oldError;
     }
-    let launch:CustodyDescriptor|undefined,deadline:number|undefined;
+    let launch:SealedCustody|undefined,deadline:number|undefined;
     if(before&&old){
       if(before.handoff?.protocol===CUSTODY_PROTOCOL){
         checkpoint('prepare',{old:result.servingGeneration});
@@ -162,9 +162,9 @@ export async function updateBroker(home:string,{buildId,files}:RuntimeManifest,b
           }
         }
         if(readiness){
-          if(readiness.phase!=='sealed')throw brokerUpdateError('handoff_not_ready');
+          if(readiness.phase!=='sealed'||!descriptor)throw brokerUpdateError('handoff_not_ready');
           result.handoff.held=readiness.offered;
-          launch=descriptor;
+          launch={descriptor,startupToken:reservation.token};
         }
       }else{
         result.handoff.supported=false;

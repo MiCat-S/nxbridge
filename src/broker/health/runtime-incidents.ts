@@ -87,7 +87,7 @@ export function faultCause(error:unknown,host?:Host,endpoint?:Endpoint):Cause{
   if(host&&['launch_command_missing','launch_command_invalid','command_missing'].includes(code))return blocked('configuration',label+' 启动命令不可用',
     `请将 hosts.${host}.command 的第一项改为程序完整路径。这项设置优先于 hosts.${host}.binary。`,`The user sets the executable path in hosts.${host}.command, which overrides hosts.${host}.binary.`);
   if(host&&code.endsWith('profile_missing'))return blocked('configuration',label+' 原启动环境不可用',
-    `请恢复原配置和工程目录。若程序已移走，可在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`,
+    `请恢复原配置和工程目录。若程序已移走，可运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`,
     `The user restores the original configuration and working directories or fixes hosts.${host}.binary if the executable moved.`);
   if(/config|bootstrap|profile_missing|command_missing/.test(code)){
 

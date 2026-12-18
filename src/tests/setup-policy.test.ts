@@ -80,7 +80,7 @@ test('卸载命令保留无法读取的记录库和独立入口，恢复记录�
   assert.equal(result.cleanupPending,true);
   assert.equal(result.purged,false);
   assert.ok(result.notice.includes(ledger));
-  assert.match(result.notice,/备份.*再在/);
+  assert.match(result.notice,/备份.*再运行/);
   assert.match(result.notice,/没有备份.*维护者协助恢复/);
   assert.ok(result.retryCommand.includes(f.entry));
   assert.ok(result.notice.includes(result.retryCommand));
@@ -91,7 +91,7 @@ test('卸载命令保留无法读取的记录库和独立入口，恢复记录�
   const tty='data:text/javascript,Object.defineProperty(process.stdout,"isTTY",{value:true})';
   const {stdout}=await run(['--purge'],['--import',tty]);
   assert.match(stdout,/卸载未完全完成/);
-  assert.match(stdout,/备份.*再在/);
+  assert.match(stdout,/备份.*再运行/);
   assert.match(stdout,/没有备份.*维护者协助恢复/);
   assert.ok(stdout.includes(f.entry));
   assert.deepEqual(readFileSync(ledger),damaged);

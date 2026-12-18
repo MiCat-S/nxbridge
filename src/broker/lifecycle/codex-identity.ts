@@ -28,8 +28,8 @@ function deliveryText(id:string,kind:DeliveryKind,offer?:IdentityOffer){
   if(offer){
     const kinds=(['wake','continuation','notice'] as const).filter(key=>offer[key]);
     const command='nxbridge restart codex --member '+id+' --accept-unconfirmed '+offer.token;
-    return{status:'后台 Codex 的连接中断后重新连上了，没法确认上次的'+kinds.map(key=>deliveryNames[key][0]).join('、')+'有没有送到。原进程和消息都还在，不会自动重发。如果能接受它可能没送到，在独立终端运行 '+command+'，会在原会话上重启后台 Codex。',
-      model:'Background Codex client identity changed. Delivery of the last '+kinds.map(key=>deliveryNames[key][1]).join(', ')+' is unconfirmed. The process and request were kept without automatic replay. Only with explicit user approval of possible non-delivery, run '+command+' from a terminal outside Codex to keep the same session. Run '+open+' to inspect the last turn first.'};
+    return{status:'后台 Codex 的连接中断后重新连上了，没法确认上次的'+kinds.map(key=>deliveryNames[key][0]).join('、')+'有没有送到。原进程和消息都还在，不会自动重发。如果能接受它可能没送到，运行 '+command+'，会在原会话上重启后台 Codex。',
+      model:'Background Codex client identity changed. Delivery of the last '+kinds.map(key=>deliveryNames[key][1]).join(', ')+' is unconfirmed. The process and request were kept without automatic replay. Only with explicit user approval of possible non-delivery, run '+command+' (not from inside that codex) to keep the same session. Run '+open+' to inspect the last turn first.'};
   }
   return{status:'后台 Codex 的连接中断后重新连上了，没法确认上次的'+zh+'有没有送到。原进程和消息都还在，不会自动重发。可以运行 '+open+' 打开它，看最后一轮有没有做完。',
     model:'Background Codex client identity changed. The last '+en+' is unconfirmed. The process and request were kept without automatic replay. Run '+open+' to inspect the last turn.'};

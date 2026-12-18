@@ -18,7 +18,6 @@ import {type Actor,type Host} from '../types.js';
 import {ensureHome} from '../ipc/home.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import { processIdentity } from '../process/process.js';
-import {withExternalTerminal} from './support/external-terminal.js';
 import { CodexDirectDelivery } from '../hosts/codex/codex-direct.js';
 import { listenBroker } from '../ipc/ipc.js';
 import {composerAuthority} from './support/composer.js';
@@ -69,23 +68,29 @@ for(const host of ['codex','claude'] as const)test(host+' 关闭后保留配对�
   assert.equal(f.store.message(message.id).attempts,1);assert.ok(f[host].delivered.some(item=>item.id===message.id));
 });
 
-test('开关只接受明确要求的根窗口，搭档不能开启另一侧；独立终端可开启未配对成员',async t=>{
+test('原生开关仍要求明确的根窗口操作，CLI 可直接开关指定的未配对成员',async t=>{
   const f=fixture(t);f.store.pair(f.c.id,f.x.id);const who=actor('claude','c');
   await assert.rejects(f.broker.dispatch('member.switch',{actor:who,target:'partner',enabled:false,user_requested:false}));
   await assert.rejects(change(f.broker,{...who,via:'child'},'partner',false),{code:'subagent_denied'});
   await change(f.broker,who,'partner',false);
-  await assert.rejects(change(f.broker,who,'partner',true),{code:'member_enable_human_required'});
-  await assert.rejects(change(f.broker,actor('codex','x'),'self',true),{code:'member_enable_human_required'});
+  await assert.rejects(f.broker.dispatch('member.switch',{actor:who,target:'partner',enabled:true}));
+  await assert.rejects(change(f.broker,{...who,via:'child'},'partner',true),{code:'subagent_denied'});
+  assert.equal(f.store.peer(f.x.id).enabled,false);
+  await change(f.broker,who,'partner',true);
+  assert.equal(f.store.peer(f.x.id).enabled,true);
+  await change(f.broker,who,'partner',false);
+  await change(f.broker,actor('codex','x'),'self',true);
+  assert.equal(f.store.peer(f.x.id).enabled,true);
+  await change(f.broker,who,'partner',false);
   assert.equal(f.store.peer(f.x.id).enabled,false);
   f.store.unpair(f.store.pairFor(f.x.id)!.id);
-  const terminal={host:'codex',peer_id:f.x.id,enabled:true},identity=await processIdentity(process.pid),terminal_origin={pid:identity.pid,procStart:identity.startedAt,tty:true as const};
-  await assert.rejects(f.broker.dispatch('member.switch.terminal',{...terminal,peer_id:'不可访问的目标'}),{code:'user_terminal_required'});
-  await assert.rejects(f.broker.dispatch('member.switch.terminal',{...terminal,terminal_origin:{...terminal_origin,procStart:'错误代次'}}),{code:'user_terminal_required'});
+  const terminal={host:'codex',peer_id:f.x.id,enabled:true};
+  await assert.rejects(f.broker.dispatch('member.switch.terminal',{...terminal,peer_id:'不存在的目标'}));
   assert.equal(f.store.peer(f.x.id).enabled,false);
-  await withExternalTerminal(t,async terminal_origin=>{
-    await f.broker.dispatch('member.switch.terminal',{...terminal,terminal_origin});
-    assert.equal(f.store.peer(f.x.id).enabled,true);assert.equal(f.codex.created.length,0);
-  });
+  await f.broker.dispatch('member.switch.terminal',terminal);
+  assert.equal(f.store.peer(f.x.id).enabled,true);assert.equal(f.codex.created.length,0);
+  await f.broker.dispatch('member.switch.terminal',{...terminal,enabled:false});
+  assert.equal(f.store.peer(f.x.id).enabled,false);
 });
 
 test('关闭状态持久化，broker 重启不改待发和提交中消息、不访问或替换关闭侧',async t=>{

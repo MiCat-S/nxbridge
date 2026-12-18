@@ -46,10 +46,10 @@ export function takeoverAcquisitionError(peer:Pick<Peer,'id'|'host'|'name'>,leas
     model_message+=' The user already confirmed closure. Checking for 2 minutes without new writes. Do not ask again.';
   }else if(offer?.token){
     const domain=takeoverCommandDomain(),cmd='nxbridge confirm-closed --member '+peer.id+' --lease '+offer.token;
-    user_text+='如果'+(foreign&&(!lease.conflictOnly||foreign>1)?'这些窗口都':'那个窗口')+'已经关了，可以由你本人在 '+domain+
-      ' 的独立终端运行 '+cmd+' 确认。nxbridge 核实原会话连续 2 分钟没有新写入后，可以重试刚才的操作。';
-    model_message+=' Only if '+(foreign?'all those windows are':'that window is')+' closed, the user may run '+cmd+' in an independent terminal on '+domain+
-      '. Relay the command to the user. Never run it yourself. nxbridge checks for 2 minutes without new writes.';
+    user_text+='如果'+(foreign&&(!lease.conflictOnly||foreign>1)?'这些窗口都':'那个窗口')+'已经关了，可以在 '+domain+
+      ' 上运行 '+cmd+' 确认。nxbridge 核实原会话连续 2 分钟没有新写入后，可以重试刚才的操作。';
+    model_message+=' Only once the user confirms '+(foreign?'all those windows are':'that window is')+' closed, run '+cmd+' on '+domain+
+      '; AI may run it for the user. nxbridge checks for 2 minutes without new writes.';
   }else{
     user_text+='nxbridge 能确认'+(foreign?'这些窗口都':'那个窗口')+'退出后会自动放开'+(boot?'，最晚在电脑重启后':'')+'。需要的话可以先加入一个新的 '+label+' 成员。';
     model_message+=' Auto-clears on proven exit'+(boot?' (at latest after reboot)':'')+'. A new '+label+' member can be added meanwhile.';
@@ -136,9 +136,9 @@ export function takeoverWaitProblem(member:Member,wait:TakeoverWait,now:number,l
       if(wait.token&&!leftRoom){
         const cmd='nxbridge confirm-closed --member '+member.member_id+' --lease '+wait.token;
         const which=wait.includeOriginal?(original?.zh??'原来的窗口')+'和后来又打开的窗口都':multiple?'后来打开的窗口都':'后来打开的那个窗口';
-        zh+='如果'+which+'已经关了，可以由你本人在 '+wait.domain+' 的独立终端运行 '+cmd+' 确认，nxbridge 再核对 2 分钟没有新写入后会自动接着处理。';
+        zh+='如果'+which+'已经关了，可以在 '+wait.domain+' 上运行 '+cmd+' 确认，nxbridge 再核对 2 分钟没有新写入后会自动接着处理。';
         en+=' If '+(wait.includeOriginal?(original?.en??'the original window')+' and all later windows are':multiple?'all later windows are':'that later window is')+
-          ' closed, only the user may run '+cmd+' in an independent terminal on '+wait.domain+'. nxbridge re-observes 2 min, then resumes. Never run it yourself.';
+          ' closed (user confirms), run '+cmd+' on '+wait.domain+'; AI may run it for the user. nxbridge re-observes 2 min, then resumes.';
       }
     }else{
       const check=readiness?readinessReason[readiness]:{zh:'还在核实原会话能否接续',en:'Checking whether the original session can resume.'};
@@ -175,8 +175,8 @@ export function takeoverWaitProblem(member:Member,wait:TakeoverWait,now:number,l
       (hint?.en??(machine?'Rechecks when the original system is reachable.':'Rechecks on exit or new exit evidence.'));
     if(!quiet&&wait.token&&!leftRoom){
       const command='nxbridge confirm-closed --member '+member.member_id+' --lease '+wait.token;
-      zh+='只有确认窗口已经关掉时再运行这条命令。请本人在 '+wait.domain+' 的独立终端运行 '+command+'。nxbridge 仍会核对会话能否接续。';
-      en+=' After verifying the window is closed, only the user may run '+command+' in an independent terminal on '+wait.domain+'. Never run it yourself. Readiness checks still apply.';
+      zh+='只有确认窗口已经关掉时再运行这条命令。请在 '+wait.domain+' 上运行 '+command+'。nxbridge 仍会核对会话能否接续。';
+      en+=' Only once the user confirms the window is closed, run '+command+' on '+wait.domain+'; AI may run it for the user. Readiness checks still apply.';
     }
   }
   return{member_id:member.member_id,code:leftRoom?'detached_takeover_wait':'takeover_wait',owner:'user',since,quiet,zh,en};

@@ -14,7 +14,7 @@ import { MOD_REVISION } from './integration-revision.js';
 import { deliverNotice, noticePrompt, noticeFailure, isMonitorRecipient, preSubmitBusy, retryable, hasHeld, takeHeld, settleHeld, noticePickup, upgradeHeld, resetNotices, retryNoticeReceipt, hasNoticeReceipts, noticeRetryAt } from './notices.js';
 import { reloadStart, reloadCall, serviceReload, deferReload } from './reload.js';
 import { startProgress, progress, streamProgress, observeRateLimits } from './progress.js';
-import {startRootProgress,pendingTerminal,hasPendingTurnReceipts,restoreTerminal,turnScope} from './turn-state.js';
+import {startRootProgress,pendingTerminal,hasPendingTurnReceipts,restoreTerminal,turnInput,turnScope} from './turn-state.js';
 import {ReceiptHealth,NoticeFault,StatusPoll,localStatus} from './local-status.js';
 import {receipt,receiptCause,resumePrompt,requestPermission,finishPermission,retryTurnReceipts} from './turn-receipts.js';
 import {currentContext,isCurrentContext,currentLoad,retireLoad,contextPublication} from './mod-control.js';
@@ -26,6 +26,8 @@ import { permissionText, pairPermission, admissionText } from './admission.js';
 import { TurnCompletion, isFallbackTool, checkTurnStop, closeTurnStop, turnCompletionFacts, modReloadBoundary, publishStopConfirmation } from './turn-completion.js';
 import { createNativeUser, observeNativeRequests, nativeRequestsText, nextNativeRequest, popNativeRequest, showNativeFeedback } from './native-user.js';
 import { createRoom, observeCapabilities, roomEnabled, roomPending, imagesEnabled, parseAddress, parseMarkers, bridgeAddress, roomSendFields, roomSendText, rosterSize, rosterLines, canonicalRoom, currentRoster, tickRoster, captureImages, uploadImages, holdUploads, dropUploads, awaitUploads, failedUploads, failedUploadText, pendingUploads, pendingUploadText } from './room.js';
+
+const codexRunStep = command => /^nxbridge open\b/.test(command) ? `在你能看到并输入的终端窗口里运行 ${command}` : `在这个 Codex 之外运行 ${command}`;
 import { prepareFirstMemberRules, prepareInputMemberRules, prepareToolMemberRules, rejectMemberRuleCarrier, settleMemberRuleInput, recordMemberRulesRow, confirmMemberRulesStep, finishMemberRulesTurn, pruneMemberRules, observeComposedMemberModel } from './member-rule-adoption.js';
 
 const ADDRESS = 'nxbridge:codex';
@@ -62,12 +64,12 @@ const INTEGRATION_TEXT = {
     if ((issue?.state === 'blocked' || issue?.state === 'waiting_idle') && /^(root|child)_terminal$/.test(issue?.work_blocker?.kind ?? '')) return `后台 Codex 要等${issue.work_blocker.kind === 'child_terminal' ? '子代理的' : '它的'}后台终端任务结束才能自动重启（Codex 记录它还没结束），nxbridge 不会去结束它（详情见 /nxbridge）`;
     if (issue?.state === 'held' && typeof issue?.exit_command === 'string' && issue.exit_command.startsWith('nxbridge unpair')) return `后台 Codex 暂时还不能按原来的设置恢复，已暂停投递；原因修好后会自动恢复，不想等可运行 ${issue.exit_command} 解除配对（会作废还没发出的消息，详情见 /nxbridge）`;
     if (issue?.state === 'held') return command
-      ? `后台 Codex 的自动重启没能确认完成，已暂停给它投递：等它空闲后在 Codex 之外的终端运行 ${command}`
+      ? `后台 Codex 的自动重启没能确认完成，已暂停给它投递：等它空闲后${codexRunStep(command)}`
       : '后台 Codex 的自动重启没能确认完成，已暂停给它投递（运行 /nxbridge 查看）';
     if (issue?.state === 'blocked') return Number.isSafeInteger(issue?.blocker?.pid)
-      ? `后台 Codex 要等进程 ${issue.blocker.pid} 退出才能自动重启，退出后会自己重试` + (command ? `；一直不退出、可以停掉的话，等它空闲后在 Codex 之外的终端运行 ${command}（这个进程可能会被一并结束）` : '（详情见 /nxbridge）')
-      : '没法确认后台 Codex 能安全重启，暂时没有自动重启，状态变化后会再试' + (command ? `；也可以等它空闲后在 Codex 之外的终端运行 ${command}` : '（详情见 /nxbridge）');
-    if (issue?.state === 'service_outdated') return 'nxbridge 后台服务还是旧版本，暂时没法自动重启后台 Codex' + (command ? `：在 Codex 之外的普通终端运行一次 ${command} 让新版接手` : '（运行 /nxbridge 查看要执行的命令）');
+      ? `后台 Codex 要等进程 ${issue.blocker.pid} 退出才能自动重启，退出后会自己重试` + (command ? `；一直不退出、可以停掉的话，等它空闲后${codexRunStep(command)}（这个进程可能会被一并结束）` : '（详情见 /nxbridge）')
+      : '没法确认后台 Codex 能安全重启，暂时没有自动重启，状态变化后会再试' + (command ? `；也可以等它空闲后${codexRunStep(command)}` : '（详情见 /nxbridge）');
+    if (issue?.state === 'service_outdated') return 'nxbridge 后台服务还是旧版本，暂时没法自动重启后台 Codex' + (command ? `：在 AI 工具之外的普通终端运行一次 ${command} 让新版接手` : '（运行 /nxbridge 查看要执行的命令）');
     if (issue?.state === 'bootstrap_required') return `后台 Codex 要重启才能用上新插件，但 nxbridge 的独立后台还没启动：在普通 PowerShell 运行一次 ${command ?? 'nxbridge bootstrap'}`;
     return 'Codex 插件已更新：后台 Codex 空闲后，nxbridge 会自动按原会话重启它，不用操作';
   },
@@ -181,7 +183,7 @@ const waitName = wait => wait?.name ? `「${wait.name}」` : "";
 const resumeHint = wait => typeof wait?.resume_command === "string" && wait.resume_command ? `（窗口已关的话，先在项目目录的终端运行 ${wait.resume_command} 重新打开）` : "";
 const waitText = wait => !wait?.pending ? undefined
   : wait.state === "waiting_native_input" ? `有 ${wait.pending} 条消息还没送到 Codex 窗口${waitName(wait)}：这个会话现在不能自动唤醒，到那个窗口输入 nxbridge pickup 即可取件${resumeHint(wait)}`
-  : wait.state === "waiting_native_interaction" ? `有 ${wait.pending} 条消息在等 Codex 窗口${waitName(wait)}下一次原生交互时取件（这个会话现在不能自动唤醒；空闲时到那个窗口输入 nxbridge pickup 即可取件）${resumeHint(wait)}`
+  : wait.state === "waiting_native_interaction" ? `有 ${wait.pending} 条消息在等 Codex 窗口${waitName(wait)}取件：它正在工作，下次调用工具或这一轮结束时会取走，不需要你操作（这一轮结束后还没取走的话，到那个窗口输入 nxbridge pickup）${resumeHint(wait)}`
 
   : wait.state === "context_changing" && wait.reason === "native_context_changed" ? `有 ${wait.pending} 条消息还没送到 Codex 会话${waitName(wait)}：这个项目里开了新的 Codex 对话，原会话暂不唤醒；在要用的对话里输入 nxbridge pair 重新配对，或回原会话输入一次`
 
@@ -345,6 +347,7 @@ function bindImages($,room,snapshots,bound){
   for(const {entry,turnId} of bound){
     const snapshot=snapshots.get(entry);if(!snapshot)continue;
     snapshots.delete(entry);
+    if(isOff()||!entry.sameWindow()){dropUploads(room,snapshot.images,true);continue;}
     uploadImages($,room,snapshot.context,snapshot.images.map(image=>({...image,turnId})));
   }
 }
@@ -690,21 +693,30 @@ export function register(on) {
     try{
 
 
+
+    const previous=currentContext(),off=isOff();
+    const initial=!e.agentId&&!off&&isCurrentContext(previous)?turnInput(previous):undefined;
     const context=e.agentId?undefined:await captureContext($,'start');
     if(!e.agentId&&!context)return next(e);
     nativeBoundaries.add(ticket);
     const input=context?completion.prompt(context):undefined;
-    const humanInput=context?humanTurns.begin(context,turnScope(context)):undefined;
+    const humanInput=context&&!off&&!isOff()?(context===previous?initial:turnInput(context)):undefined;
+    const sameWindow=()=>isCurrentContext(context)&&!isOff()&&humanInput?.sameWindow();
     const source=await inputSource($,e),human=await humanPrompt($,e,source);
 
     const surface=humanOrigin(e,source);
     if(surface){
       observeUserSurface(surface);try{await publishFacts($,context);}catch{}
-      if(context&&userOwnedContext(context)&&!isOff())try{
-        const {forwarded_forms:forms}=await call($,'native-user-status',{context});
-        if(await captureContext($)===context&&Array.isArray(forms)&&forms.length){
-          const notes=forms.map(id=>`[nxbridge] A saved question needs the user in this window. Open the full form now with answer_question(request_id: ${id}, action: needs_user, rationale: "需要你决定已保存的问题"). Use the existing request.`);
-          e={...e,context:[...(e.context??[]),...notes]};
+      if(sameWindow()&&userOwnedContext(context))try{
+
+        const budget=Math.min(5000,(next.budget?.remainingMs??Infinity)-500);
+        const {forwarded_forms:forms}=await call($,'native-user-status',{context,deadline_at:Date.now()+budget,turnScope:humanInput.scope,
+          onTurnScope:(admission,registered)=>{if(sameWindow()&&userOwnedContext(context))humanInput.observe(admission,registered);}});
+        if(await captureContext($)===context&&sameWindow()&&userOwnedContext(context)){
+          if(Array.isArray(forms)&&forms.length){
+            const notes=forms.map(id=>`[nxbridge] A saved question needs the user in this window. Open the full form now with answer_question(request_id: ${id}, action: needs_user, rationale: "需要你决定已保存的问题"). Use the existing request.`);
+            e={...e,context:[...(e.context??[]),...notes]};
+          }
         }
       }catch{}
     }
@@ -714,11 +726,13 @@ export function register(on) {
 
 
     let images;
-    if(human&&context&&humanInput&&!isOff()){
+    if(human&&sameWindow()){
       const captured=await captureImages($,room,e);
       if(!isCurrentContext(context))return next(e);
-      ({e,images}=captured);
-      if(images){holdUploads(room,images);keepSnapshot(room,snapshots,humanInput,{context,images});}
+      if(sameWindow()){
+        ({e,images}=captured);
+        if(images){holdUploads(room,images);keepSnapshot(room,snapshots,humanInput,{context,images});}
+      }
     }
 
 
@@ -731,7 +745,6 @@ export function register(on) {
     };
     const wake=!!noticePickup(e);
     if(!wake)e=await attachHeld(e);
-    const before=human?humanInput?.before:undefined;
     let result,ruleDelivery,restoredNote;
     try{result=await noticePrompt($,e,async changed=>{
       if(wake)changed=await attachHeld(changed);
@@ -750,7 +763,10 @@ export function register(on) {
           changed={...changed,context:[...(changed.context??[]),RESTORED_NOTE]};
         }
       }
-      return context&&!isCurrentContext(context)?next(changed):questionSubmit($,changed,next);
+      return context&&!isCurrentContext(context)?next(changed):questionSubmit($,changed,admitted=>{
+        if(sameWindow())humanTurns.begin(context,humanInput,human);
+        return next(admitted);
+      });
     },completion,input);}
     catch(error){if(restoredNote)restoredNote.carrying=false;if(images){snapshots.delete(humanInput);dropUploads(room,images,false);}if(ruleDelivery)await settleMemberRuleInput($,context,ruleDelivery);if(context)completion.dropped(context,input);if(humanInput&&!human)humanTurns.yieldTo(context,humanInput,e.text);if(entries.length)await settleHeld($,entries,heldContext,'unknown',userMessage(error));throw error;}
     if(restoredNote){
@@ -769,9 +785,10 @@ export function register(on) {
       await settleHeld($,entries,heldContext,result?.drop?'requeue':entered?'submitted':'unknown',result?.drop||entered?undefined:'通知正文未出现在宿主上下文回执中');
     }
     if(context&&!isCurrentContext(context))return result;
-    const accepted=human&&await captureContext($)===context&&humanTurns.submit(context,e,result,before,humanInput,humanOrigin(e,source));
 
-    if(images&&(result?.drop!==undefined||typeof result?.text!=='string'||await captureContext($)!==context)){snapshots.delete(humanInput);dropUploads(room,images,false);}
+    const received=human&&humanInput?.arrived!==undefined&&await captureContext($)===context&&sameWindow();
+    const accepted=received&&(images||humanInput.current())&&humanTurns.submit(context,e,result,humanInput,surface);
+    if(images&&!humanInput.accepted){snapshots.delete(humanInput);dropUploads(room,images,result?.drop===undefined);}
     try{bindImages($,room,snapshots,humanTurns.takeBound());}catch{}
     if(accepted)await resumePrompt($,context,receiptState,accepted);
     return result;
@@ -1319,7 +1336,7 @@ export function register(on) {
       }
       if(['waiting_native_input','waiting_native_interaction'].includes(response.status)){
         const wait=response.delivery_wait??{},idle=response.status==='waiting_native_input';
-        return{result:{success:true,message:withTip(`${response.message??'saved'}; NOT delivered/observed: shared-daemon Codex ${wait.name?'"'+wait.name+'" ':''}(session ${wait.session_id??'unknown'}) cannot be woken; ${idle?'picks up only after user types in that Codex window':'picks up at its next native interaction'}; tell user: type "nxbridge pickup" in that Codex window to collect (marked as pickup only, not an answer or approval)${wait.resume_command?'; if that window is closed, user first runs "'+wait.resume_command+'" in a terminal in the project dir to reopen the same session':''}; do not resend; message_id=${response.message_id}`,response),display:idle?`消息已保存但未送达：到 Codex 窗口${waitName(wait)}输入 nxbridge pickup 即可取件${resumeHint(wait)}`:`消息已保存，等 Codex 窗口${waitName(wait)}下一次交互时取件`}};
+        return{result:{success:true,message:withTip(`${response.message??'saved'}; NOT delivered/observed: shared-daemon Codex ${wait.name?'"'+wait.name+'" ':''}(session ${wait.session_id??'unknown'}) ${idle?'cannot be woken; picks up only after user types in that Codex window; tell user: type "nxbridge pickup" in that Codex window to collect (marked as pickup only, not an answer or approval)'+(wait.resume_command?'; if that window is closed, user first runs "'+wait.resume_command+'" in a terminal in the project dir to reopen the same session':''):'mid-turn; picks up at its next tool call or turn end; no user action needed'}; do not resend; message_id=${response.message_id}`,response),display:idle?`消息已保存但未送达：到 Codex 窗口${waitName(wait)}输入 nxbridge pickup 即可取件${resumeHint(wait)}`:`消息已保存：Codex 窗口${waitName(wait)}正在工作，下次调用工具或这一轮结束时会取走，不需要你操作`}};
       }
       if(response.status&&response.status!=='queued'&&response.status!=='observed'&&response.status!=='starting'){
 
@@ -1386,10 +1403,8 @@ export function register(on) {
       if(folded&&attestedHuman(e,await inputSource($,e),{bridge:true})&&rootTurn?.turnId&&rootTurn.context===context&&
         turns.get('root')===rootTurn&&!context.nativeHealth?.terminal){
         const bound=humanTurns.fold(context,folded,rootTurn.turnId);
-        if(bound){
-          try{bindImages($,room,snapshots,humanTurns.takeBound());}catch{}
-          await resumePrompt($,context,receiptState,bound);
-        }
+        try{bindImages($,room,snapshots,humanTurns.takeBound());}catch{}
+        if(bound)await resumePrompt($,context,receiptState,bound);
       }
     }catch{}
     observeEffortAppend($,e,result,context);
@@ -1472,10 +1487,12 @@ export function register(on) {
   on('turn.start', async ($, e, next) => {
     const startedAt=Date.now(),floor=rootTurnFloor();
 
+    const index=e.agentId?undefined:++humanTurns.arrived;
+
     const ticket=beginNative();
     let context;
     try{context=await captureContext($,e.agentId?true:'start');}finally{nativeBoundaries.delete(ticket);}
-    if(!context)return next(e);
+    if(!context||index!==undefined&&index<humanTurns.arrived)return next(e);
     const previous=!e.agentId?completion.current(context):undefined;
     if(previous?.completed!==undefined&&!previous.cleanupComplete&&previous.id!==e.turnId)cleanupTurn(context,previous.id,undefined,turns,turnContexts,agentProgress);
     if(e.turnId){turns.set(e.agentId??'root',{turnId:e.turnId,context});turnContexts.set(e.turnId,context);}
@@ -1485,7 +1502,7 @@ export function register(on) {
       completion.start(context,e,startedAt);
       const turn=completion.current(context,e.turnId),partner=turnSource(undefined,context);
       if(turn&&partner)turn.partnerMessageId=partner.id;
-      const human=humanTurns.start(context,e,startedAt);
+      const human=humanTurns.start(context,e,startedAt,index);
       try{bindImages($,room,snapshots,humanTurns.takeBound());}catch{}
       const health=await startRootProgress($,context,e.turnId,floor);
       if(health&&human)await resumePrompt($,context,receiptState,{turnId:health.turnId,...human});

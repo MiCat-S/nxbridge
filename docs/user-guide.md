@@ -35,14 +35,14 @@ nxbridge 不调用其他模型，不会替你回答审批，也不会把一个�
 - 不是简单小活的任务，成员开工前会先商量分工、切好任务，再各自并行。Codex 会按默认规则把比较独立的工作交给它的子代理，默认同时最多 2 个；子代理只做分到的活，不直接和其他成员沟通，nxbridge 也会拦下 Codex 子代理对外发的消息。你直接提的要求优先于这些默认做法，包括消息里说的、AGENTS.md 或 CLAUDE.md 里写的、任务说明里要求的，比如“这次不要用子代理”或“这次可以开 4 个”。
 - 以 `nxbridge runtime monitor` 或 `nxbridge system_notice` 开头的内容是 nxbridge 发出的事实提醒，不是用户的话，也不是其他成员的回复。
 - 诊断时先用 `nxbridge doctor --current`（只看本窗口）或 `nxbridge status`。
-- 信任 hooks、改配置里的敏感项、给别的窗口重新加载插件、在用户自己的窗口里批准操作等，只有用户能做：AI 只告诉用户具体步骤。
+- 信任 hooks、给别的窗口重新加载插件、在用户自己的窗口里批准操作等，只有用户能做：AI 只告诉用户具体步骤。配置里的敏感项只在用户要求时改。
 
 ## 需要什么
 
 - Node.js 24 或更新的版本（需要内置的 `node:sqlite`）。
 - 已登录的 Claude Code、Codex CLI 和 Antigravity CLI（`agy`，见下面一条）。已测试的版本是 Claude Code 2.1.308、2.1.316、2.1.317、2.1.332 和 2.1.337，Codex 0.164.0 和 0.166.0。版本号带 `-dev` 的 Claude Code 构建按未测试处理，即使数字已达到确认成员规则送达需要的 2.1.332。这个版本要求见下。
 - Codex 至少需要 0.164.0：安装和更新认出的版本号低于它时会拒绝，写明原因并提示升级；`--version` 的输出认不出（比如自定义的包装命令）时，以安装时的必需能力检查结果为准。Claude 比已测版本旧时，也以必需能力检查为准。
-- Antigravity CLI（`agy`，可选）：本机装好 `agy`、配置里未关闭时，`setup` 会校验并安装 Gemini 的 nxbridge 插件（保留你已有的启用或停用状态），组房间自动包含 Gemini 成员；在终端运行一次 `agy acp --login` 登录（也可以按 `agy` 的说明改用 API key，即环境变量 `GEMINI_API_KEY`，或 Google Cloud 凭据），未登录时后台 Gemini 停在需要登录的状态，登录后自动继续。如果你在 `agy` 里手动停用了 nxbridge 插件（`agy plugin disable nxbridge`），nxbridge 会尊重这一设置，不再私下在后台启动 Gemini；运行 `agy plugin enable nxbridge` 重新启用即可恢复。nxbridge 沿用 `agy` 自己的登录和计费设置，不改动它们；在 Windows 上新设的环境变量，下一次启动 Gemini 时就会用上。Gemini 登录或打开会话失败时（包括 `agy` 自己报告需要登录），nxbridge 会在后台自动重试；同一个登录问题持续 5 分钟，状态里才提示怎么登录，之后仍在后台继续重试，你登录好后自动继续，不用关掉再打开。以下情况不自动重试，先暂停送信并在状态里写明原因：这一轮做了一部分才失败、账号权限被拒、额度或花费上限在这一轮中途用完。修好后需要你亲手输入 `/nxbridge on agy`（独立终端里是 `nxbridge on agy`），AI 不能代你放行；模型不可用时换成能用的模型就会继续。额度用完、这一轮还没开始做时，按服务给的恢复时间自动再试，可能要等几小时；打开会话时花费上限已满，每 15 分钟重查一次。恢复后只接着送新排队的消息，之前送没送到不清楚的消息不会重发。nxbridge 先在 PATH 里找 `agy`，再找默认安装位置（Windows 是 `%LOCALAPPDATA%\agy\bin\agy.exe`，其他系统是 `~/.local/bin/agy`）；装在别处时，用配置项 `hosts.agy.binary` 写明完整路径。找不到某个宿主的程序时，组房间不算它，比如找不到 `agy` 就不算 Gemini。
+- Antigravity CLI（`agy`，可选）：本机装好 `agy`、配置里未关闭时，`setup` 会校验并安装 Gemini 的 nxbridge 插件（保留你已有的启用或停用状态），组房间自动包含 Gemini 成员；在终端运行一次 `agy acp --login` 登录（也可以按 `agy` 的说明改用 API key，即环境变量 `GEMINI_API_KEY`，或 Google Cloud 凭据），未登录时后台 Gemini 停在需要登录的状态，登录后自动继续。如果你在 `agy` 里手动停用了 nxbridge 插件（`agy plugin disable nxbridge`），nxbridge 会尊重这一设置，不再私下在后台启动 Gemini；运行 `agy plugin enable nxbridge` 重新启用即可恢复。nxbridge 沿用 `agy` 自己的登录和计费设置，不改动它们；在 Windows 上新设的环境变量，下一次启动 Gemini 时就会用上。Gemini 登录或打开会话失败时（包括 `agy` 自己报告需要登录），nxbridge 会在后台自动重试；同一个登录问题持续 5 分钟，状态里才提示怎么登录，之后仍在后台继续重试，你登录好后自动继续，不用关掉再打开。模型服务临时出错（服务繁忙、内部错误、超时这类）时，不管这一轮做到哪一步，都在 1、5、15 分钟后自动再试，之后每 15 分钟一次，不用你操作；这一轮已经开始做的，到时 Gemini 会在原会话里先核对已经做完的部分（对话、文件、已发出的回复），只接着做确实没做完的，不会重复已做完或结果不明的操作。以下情况先暂停送信，并在状态里写明原因：服务明确拒绝了请求、账号权限被拒、额度或花费上限在这一轮中途用完。修好后输入 `/nxbridge on agy`（终端里是 `nxbridge on agy`），或者告诉 AI 一声让它替你打开，AI 不会自己放行；模型不可用时换成能用的模型就会继续。额度用完、这一轮还没开始做时，按服务给的恢复时间自动再试，可能要等几小时；打开会话时花费上限已满，每 15 分钟重查一次。之前送没送到不清楚的消息不会重发。nxbridge 先在 PATH 里找 `agy`，再找默认安装位置（Windows 是 `%LOCALAPPDATA%\agy\bin\agy.exe`，其他系统是 `~/.local/bin/agy`）；装在别处时，用配置项 `hosts.agy.binary` 写明完整路径。找不到某个宿主的程序时，组房间不算它，比如找不到 `agy` 就不算 Gemini。
 - Claude Code 2.1.332 或更新的版本，nxbridge 才能确认 Claude 收到了成员规则。版本更早或读不出版本号时，配对、组房间、加成员和收发消息都照常进行，只是确认不了这个 Claude 收没收到规则：安装、更新、`nxbridge doctor` 和 `nxbridge status --json`（以及组房间或相关状态提示）会写明规则还没确认送到和原因。升级 Claude Code 后就能确认。
 - Codex 不管通过 WebSocket 还是 HTTP 连接模型服务（包括自定义中转），都能正常收到消息。
 - 已在 Windows 和 WSL（Ubuntu-22.04）上验证过。其他 Linux 发行版应该可以用，但没有单独测过。
@@ -180,8 +180,8 @@ nxbridge doctor
 - **Claude 里：** 弹出 Claude 的原生选择框。某个宿主的现有会话较多时，只列出最近活动的几个，题目里写明一共有几个；要用没列出的，直接输入它的名字。每个宿主的最后一项都是“这次先不组房间”。在任何一个宿主的题目里选它，就是这次整个不组（不会少一个宿主照样组成）：什么都不改，消息不发出，下次发信时再问你。直接关掉选择框、超时或打不开，都不算你的回答，见下面的“没收到你的选择时”。这一轮里没有人能操作选择框时，Claude 会请你在输入框里输入 `/nxbridge room`（兼容 `/nxbridge pair`）来组房间。
 - **Codex 里：** 弹出 Codex 的原生表单，每个宿主一个下拉选项。每个下拉选项的最后一项是“这次先不组房间”，选了它就是这次整个不组，消息不发出。在表单里点拒绝或直接关掉，都不算你的回答，见下面的“没收到你的选择时”。
 - 在 `agy` 窗口里组队或回答 Gemini 向你提出的问题时，直接回复选项编号，例如 `2`。有多道题就按顺序回复，用逗号隔开，例如 `2，1`。如果只有一组待答，紧接着提示也可以直接回复 `取消`。如果有多组待答、已经聊过别的内容，或者直接回复没有生效，请带上题目下方的四字母代码，例如 `nxbridge abcd 2` 或 `nxbridge abcd 取消`。自填答案也要带代码。其他成员转来的问题由 Gemini 用文字转述，你可以直接告诉它你的决定。
-- **Codex 无法显示表单，或 `agy` 无法打开窗口内的组队选项时：** AI 会给出一条命令，在独立终端（Claude、Codex、Gemini 之外的终端）里运行（形如 `nxbridge room form --member <成员 ID> --plan <计划 ID>`），按编号给每个宿主选一项，回车确认；输入 `q` 是取消，按 Ctrl+C 只是关掉，计划留着。
-- **没收到你的选择时：** 选择框被关掉、超时、打不开，或者宿主自己把它关了（有时你根本没看到它），nxbridge 都不当成你拒绝。组房间计划和那条消息先留着（10 分钟内有效），AI 会在对话里问你一次要不要重新打开选择框；第二次还没收到你的选择，就直接给出上面那条在独立终端里运行的命令。nxbridge 和 AI 都不会替你选，也不会在有可选会话时自动组成房间。
+- **Codex 无法显示表单，或 `agy` 无法打开窗口内的组队选项时：** AI 会给出一条命令，在终端里运行（形如 `nxbridge room form --member <成员 ID> --plan <计划 ID>`），按编号给每个宿主选一项，回车确认；输入 `q` 是取消，按 Ctrl+C 只是关掉，计划留着。
+- **没收到你的选择时：** 选择框被关掉、超时、打不开，或者宿主自己把它关了（有时你根本没看到它），nxbridge 都不当成你拒绝。组房间计划和那条消息先留着（10 分钟内有效），AI 会在对话里问你一次要不要重新打开选择框；第二次还没收到你的选择，就直接给出上面那条终端命令。nxbridge 和 AI 都不会替你选，也不会在有可选会话时自动组成房间。
 
 还要知道：
 
@@ -206,12 +206,12 @@ nxbridge doctor
 
 ### 已在房间里时：查看成员、加入新成员
 
-在 Claude 里输入 `/nxbridge room`（兼容 `/nxbridge pair`），在 Codex 的输入框里输入 `nxbridge room`（兼容 `nxbridge pair`，Codex 会为你打开选择框），或者跟 AI 说“看看房间里有谁”“把 Gemini 拉进来”，会先查看这个窗口所在房间的成员。带四位配对码的 `nxbridge pair <配对码>`，以及在独立终端里直接运行的 `nxbridge pair`，仍是旧的两方配对；终端里组房间、加成员用 `nxbridge room form` / `nxbridge room grow --member <成员 ID>`。
+在 Claude 里输入 `/nxbridge room`（兼容 `/nxbridge pair`），在 Codex 的输入框里输入 `nxbridge room`（兼容 `nxbridge pair`，Codex 会为你打开选择框），或者跟 AI 说“看看房间里有谁”“把 Gemini 拉进来”，会先查看这个窗口所在房间的成员。带四位配对码的 `nxbridge pair <配对码>`，以及在终端里直接运行的 `nxbridge pair`，仍是旧的两方配对；终端里组房间、加成员用 `nxbridge room form` / `nxbridge room grow --member <成员 ID>`。
 
 - 启用的宿主都已在房间里时，只显示房间里现在有哪些成员。
 - 有启用了、却不在房间里的宿主时，按组房间的同样规则把它们加进这个房间：有现有会话可选的，弹出选择框只问这些宿主；没有可选会话的，直接新建加入（`collaboration.implicit` 为 `never` 时也要你在选择框里选）。加好后的一行结果列出房间里的全部成员，原来就在的注明“已在房间里”，例如“已组成房间：Claude（本窗口）、Codex（已在房间里）、Gemini（新建，启动中）。”房间里其他成员会收到有新成员加入的提醒。
 - 离开过这个房间的宿主不会被自动加回来：再加它时一定先问你，哪怕只有“新建”这一个选项。
-- 这里没有“换掉某个成员”的选项。要让某个成员离开房间，在独立终端里运行 `nxbridge room leave --room <房间 ID> --member <成员 ID>`；要暂停整个房间，运行 `nxbridge room pause --room <房间 ID>`（`resume` 恢复）。见“常用命令”。
+- 这里没有“换掉某个成员”的选项。要让某个成员离开房间，运行 `nxbridge room leave --room <房间 ID> --member <成员 ID>`（也可以让 AI 替你运行）；要暂停整个房间，运行 `nxbridge room pause --room <房间 ID>`（`resume` 恢复）。见“常用命令”。
 - 房间里有成员还没确认收到当前规则时，照样可以加成员，见“成员规则”。两人配对要加入第三个成员时，两边的窗口都要在用支持房间的 nxbridge 插件。
 
 ### 接回之前的后台成员
@@ -233,7 +233,7 @@ nxbridge doctor
 - 关掉窗口后重新打开同一个会话（比如 `--resume`，或 `agy --conversation <会话 ID>`）时，只有和它相关的活动房间正好一个、旧进程也确认已经退出，才当作原来的成员接回原来的房间。同一段历史开在好几个窗口里，或者身份核验不了时，不会自动当成同一个成员。
 - Claude Code 在后台续开会话时会换一个新的会话号，相当于从原来的会话分叉出来。nxbridge 从 Claude 的启动参数或原会话的记录认出这种续开：原来的窗口是你自己开的、已经确认退出，而且只有这一个续开时，新会话直接接替原来的成员，房间和搭档都不变，不用你操作。还在核实的时候发的消息会先存着，接上后自动发出，不用重发。核实不了时不会自动转过去，也不会自动新建搭档。原来的窗口确认还开着时，马上再发消息就会弹出选择框；其他核实不了的情况，过了 5 分钟还没核实，状态栏会提示你，之后再发消息才弹出选择框。选择框里可以选现有的窗口、新建后台搭档或先取消。把原来的窗口关掉，也会自动接上；想直接换回原来的搭档，可以让 AI 用 `nxbridge pair` 按成员 ID 指定。Codex 分叉出来的会话也按同样的规则处理。
 - 如果续开的窗口在接回之前已经配上了后来新建的 Codex，nxbridge 不会自动换掉它，状态栏会说明情况：要换回原来的搭档，可以直接让 AI 帮你换，或者自己运行状态栏里给出的命令（成员 ID 已经填好）。换回后，后来新建的那个 Codex 会解除配对，随后停止后台运行，会话和消息记录都保留；和它之间确认还没送到的消息、还没答复的提问会取消。
-- Codex 使用共用后台服务时不一样：同一项目里还有别的可见 Codex 窗口时，它不会被主动叫醒，要等它自己有原生动作，或者你明确授权；在这种窗口里 `/new` 开了新对话后，可能需要在新对话里输入 `nxbridge room`（兼容 `nxbridge pair`，会打开组房间的选择框）；旧消息不会自动转到新对话。详见“Codex 的共用后台服务”。
+- Codex 使用共用后台服务时不一样：同一项目里还有别的可见 Codex 窗口时，它不会被主动叫醒，卡在模型服务重试里时也不会被自动打断接着做，要等它自己有原生动作，或者你明确授权；在这种窗口里 `/new` 开了新对话后，可能需要在新对话里输入 `nxbridge room`（兼容 `nxbridge pair`，会打开组房间的选择框）；旧消息不会自动转到新对话。详见“Codex 的共用后台服务”。
 
 ### 成员规则
 
@@ -254,9 +254,9 @@ nxbridge 要确认规则确实送到了，才把这个成员算作在用当前�
 ```sh
 nxbridge status      # 查看所有房间、配对和各成员的状态
 nxbridge pair        # 列出还没加入房间或配对的 Claude、Codex 窗口（交互终端里可按编号把两个配成一对）和之前的后台成员
-nxbridge room form --member <成员 ID>  # 在独立终端里替这个窗口组房间（窗口里显示不了选择框时用）
-nxbridge room grow --member <成员 ID>  # 在独立终端里给这个窗口所在的房间加入缺少的成员
-nxbridge room create --member <成员 ID> --member <成员 ID>  # 在独立终端里把这几个成员直接组成一个房间（可写更多 --member）
+nxbridge room form --member <成员 ID>  # 替这个窗口组房间（窗口里显示不了选择框时用）
+nxbridge room grow --member <成员 ID>  # 给这个窗口所在的房间加入缺少的成员
+nxbridge room create --member <成员 ID> --member <成员 ID>  # 把这几个成员直接组成一个房间（可写更多 --member）
 nxbridge room join --room <房间 ID> --member <成员 ID>   # 把一个成员加进房间
 nxbridge room leave --room <房间 ID> --member <成员 ID>  # 让一个成员离开房间
 nxbridge room pause|resume|archive --room <房间 ID>     # 暂停、恢复或归档一个房间
@@ -271,18 +271,20 @@ nxbridge partner-profile <codex|claude|agy> --model <模型>  # 查看或修改�
 nxbridge off|on <claude|codex|agy>  # 暂时关闭或重新打开某个成员的 nxbridge（agy 也可写 gemini）
 ```
 
-`room form` 和 `room grow` 只能在 Claude、Codex、Gemini 之外的独立交互终端里运行。`--member` 写发起的那个窗口的成员 ID（在 `nxbridge status` 里能查到），它必须是你自己开着的 Claude、Codex 或交互式 `agy` 窗口。还可以加：
+这些命令在任何终端里都能运行，也可以写进脚本，或者让 AI 替你运行。`nxbridge open`（见“查看和接手”）和 `nxbridge release agy` 会在运行它的终端里打开会话窗口，要在你看得到、能输入的终端窗口里运行。
+
+`room form` 和 `room grow` 的 `--member` 写发起的那个窗口的成员 ID（在 `nxbridge status` 里能查到），它必须是你自己开着的 Claude、Codex 或交互式 `agy` 窗口。还可以加：
 
 - `--plan <计划 ID>`：接着处理一次还在等的组房间计划（AI 给出的命令里会带上）。
 - `--model <宿主>=<模型>`、`--effort <宿主>=<推理强度>`：指定新建后台成员用的模型和推理强度，宿主写 `claude`、`codex` 或 `agy`（Gemini），例如 `--model codex=gpt-6.2-sol`。
 - `--service-tier <档位>`：新建后台 Codex 用的服务档位。
 
-`room create`、`join`、`leave`、`archive` 也只能在独立交互终端里运行；`room pause` 和 `room resume` 还可以写进脚本或用重定向输入运行，只要这条命令不是在 Claude、Codex 或 Gemini 里启动的。房间 ID 和成员 ID 在 `nxbridge status` 里能查到。`join`、`leave`、`pause`、`resume`、`archive` 可以加 `--revision <版本号>`；不加时 nxbridge 读一次房间当前的版本号再提交，房间在这期间变了就报错，不会自动重试，看一眼 `nxbridge status` 再运行一次即可。
+房间 ID 和成员 ID 在 `nxbridge status` 里能查到。`join`、`leave`、`pause`、`resume`、`archive` 可以加 `--revision <版本号>`；不加时 nxbridge 读一次房间当前的版本号再提交，房间在这期间变了就报错，不会自动重试，看一眼 `nxbridge status` 再运行一次即可。
 
 有多个房间或配对时：
 
 - 在 Claude 或 Codex 窗口里执行的命令，默认只作用于本窗口。
-- 在独立终端里执行 `pause`、`resume`、`unpair`、`restart`、`open`、`adopt`、`release`、`partner-profile` 等命令，需要用 `--pair <配对 ID>`、`--member <成员 ID>` 或 `--session <会话 ID>` 指定目标，ID 可以从 `nxbridge status` 里查到。
+- 在其他终端里执行 `pause`、`resume`、`unpair`、`restart`、`open`、`adopt`、`release`、`partner-profile` 等命令，需要用 `--pair <配对 ID>`、`--member <成员 ID>` 或 `--session <会话 ID>` 指定目标，ID 可以从 `nxbridge status` 里查到。
 
 ## 后台成员
 
@@ -314,7 +316,7 @@ nxbridge open agy --interrupt     # Gemini 正在工作时，先中断再接手
 nxbridge confirm-closed --member <成员 ID> --lease <令牌>
 ```
 
-**只有确认窗口已经关掉时再运行。** 请本人在状态提示所列系统的独立终端运行提示里的完整命令。误确认可能让同一会话在两处运行。令牌只对这一次接手有效，AI 不会替你运行。命令只记录你的确认，不会结束进程、重发消息或转交会话归属。nxbridge 会连续观察 2 分钟，重新核实会话身份，确认没有活跃窗口或未决操作后自动恢复后台。
+**只有确认窗口已经关掉时再运行。** 在状态提示所列的系统里运行提示里的完整命令；也可以让 AI 替你运行，它只在你说窗口已经关掉时才会运行。误确认可能让同一会话在两处运行。令牌只对这一次接手有效。命令只记录你的确认，不会结束进程、重发消息或转交会话归属。nxbridge 会连续观察 2 分钟，重新核实会话身份，确认没有活跃窗口或未决操作后自动恢复后台。
 
 设置改动还没确认生效时，nxbridge 会暂缓继续改设置和交接。等核对清楚设置的生效顺序，或原来的进程退出后，会自动继续。等待达到 5 分钟时，状态里会列出涉及的设置和原来的值。
 
@@ -349,7 +351,7 @@ nxbridge 不会替你批准。
 
 推荐的模型在你的模型服务里用不了时，新建后台 Claude 或 Codex 会报错并说明原因，不会换成别的模型，按上面任一方式换一个就行（后台 Gemini 按上面的说明沿用 `agy` 当前设置）。
 
-这几项都属于敏感设置：可以让 Claude 或 Codex 帮你提出改动，再由你亲手确认（见下面的“配置”）。已经在运行的后台成员不受这些设置影响。
+这几项都属于敏感设置：AI 不会自己去改。你要改的时候，可以直接让 Claude 或 Codex 运行 `nxbridge config set`，也可以让它们先提出改动，再由你确认（见下面的“配置”）。已经在运行的后台成员不受这些设置影响。
 
 要改正在用的后台成员，直接告诉房间里的成员想换成什么，或者在终端运行：
 
@@ -377,22 +379,22 @@ Windows 上的原生后台 Claude 退出后，通常是 Claude 自己的后台�
 - **配置出问题导致恢复不了：** 比如会话用的模型供应商被从 Codex 配置里删掉了，nxbridge 不会停掉还在跑的会话；已经停掉的，等你把配置改回来会自动按原会话接上，不用运行命令。真恢复不了时，状态栏会给出解除配对的命令，并写清楚会作废哪些还没发出的消息。
 - **快速重试都失败：** nxbridge 接着按每 10 分钟最多一次自动再试；房间里的其他成员（AI）也可以写明理由，为这次掉线再申请试一次（只能申请一次）。想马上处理的话，状态栏会给出命令。
 - **恢复之后：** 恢复只让会话重新就绪，不会自动开始干活，也不会重发旧消息。如果它掉线时手上有没做完的工作，房间里的其他成员会收到一条说明（在哪一轮被中断、最后在做什么），由它们决定要不要让它检查进度后继续。确定没送出过的消息照常送到，结果不明的仍然不会自动重发。
-- **进程还在、会话却卡住了：** 少数情况下，nxbridge 在后台启动的 Codex 进程还在，会话却用不了：消息进不去，或者断开后接不回原来的会话。nxbridge 能确认它当时没在干活时，会自动结束它、按原会话恢复，Claude 窗口里会显示一行说明，例如“后台 Codex 15:28 卡住了（会话卡死，消息进不去），当时没在干活，nxbridge 已自动结束它并按原会话恢复”。它可能还在干活时（有进行中的一轮，或者看不出在做什么、又确认不了已经停下），nxbridge 不自己动手，而是把情况告诉房间里的其他成员（卡了多久、还有没有进展、继续等会怎样、结束它会中断什么），由其中任一成员决定继续等，还是现在结束并恢复（可能中断它正在做的事，没保存的进度会丢）。一时没有其他成员能决定时（比如窗口已经关了），会话先原样留着，消息也保留着，能确认它停下后仍会自动恢复；Claude 状态栏和 `nxbridge status` 也会给出一条命令，你确认可以中断时，在独立终端运行它即可。
+- **进程还在、会话却卡住了：** 少数情况下，nxbridge 在后台启动的 Codex 进程还在，会话却用不了：消息进不去，或者断开后接不回原来的会话。nxbridge 能确认它当时没在干活时，会自动结束它、按原会话恢复，Claude 窗口里会显示一行说明，例如“后台 Codex 15:28 卡住了（会话卡死，消息进不去），当时没在干活，nxbridge 已自动结束它并按原会话恢复”。它可能还在干活时（有进行中的一轮，或者看不出在做什么、又确认不了已经停下），nxbridge 不自己动手，而是把情况告诉房间里的其他成员（卡了多久、还有没有进展、继续等会怎样、结束它会中断什么），由其中任一成员决定继续等，还是现在结束并恢复（可能中断它正在做的事，没保存的进度会丢）。一时没有其他成员能决定时（比如窗口已经关了），会话先原样留着，消息也保留着，能确认它停下后仍会自动恢复；Claude 状态栏和 `nxbridge status` 也会给出一条命令，你确认可以中断时运行它即可，也可以让 AI 替你运行。
   - 恢复后还是原来的会话和原来的设置（模型、推理强度、服务档位、权限等），不会换成新会话，也不会自动开始干活。原来没送出的消息恢复后照常送到；不确定送没送到的消息不会重发，其他成员会收到这些消息的编号，先确认 Codex 是不是已经照做了（问它，或看它的历史），只补发确实缺的；被中断的工作不会自己接着做，要由其他成员重新交代。
   - 动手之前会核对它确实是 nxbridge 自己启动、单独运行的后台，原来的设置也能原样恢复；有一条对不上就不动它，消息先留着，状态栏写明原因。只是一时没读到（比如会话列表查得慢、会话记录还在写入）不算对不上：nxbridge 会隔一阵再悄悄核对，不会马上通知其他成员；连续 6 次或 5 分钟都读不到，才停下来写明原因并通知，这时也还没动它，之后继续核对。其他成员同意结束它时，同意的只是它当时看到的那一版情况：核对还没稳定时先记下、等稳定了再动手；情况变了，或者一直核实不了，这次同意就作废，nxbridge 会通知它，之后按新的情况重新决定。
   - 结束旧进程之后，正好碰上 nxbridge 更新、房间暂停或有问题在等回答时，只是先停一停，之后自动接着按原会话恢复；旧进程结束了、新进程没起来，就按掉线后的自动恢复重新启动。到了时限旧进程还没结束时，不会自动再试，消息保留着：状态栏先写“情况还在变化，稳定后会给出再试一次的命令”，情况稳定后再给出这条命令（再试可能中断它正在做的事），其他成员也会收到同样的说明，由它或你决定要不要再试。少数情况下确认不了新进程在不在，会停下来请你处理：运行 `nxbridge doctor` 查看，或者在自己的 Codex 窗口里打开这个会话接手。
   - 你自己开的窗口、Codex 的共用后台服务不会被这样处理；只是模型服务出故障，或者在等你批准、回答时也不会。nxbridge 重启后没能重新接上它时，它空闲就等 Codex 放开会话后按原会话自动接回；它还在做一轮、又有消息在等它时，才告诉其他成员，由其中任一成员决定等这一轮做完还是现在结束并恢复。
   - 同一个后台这样恢复过一次后，要等它真正做完一轮其他成员交代的工作，才可能再自动处理；在那之前先交给其他成员决定，避免反复结束、反复恢复。
-- **模型服务出故障：** 比如一直返回 503、限流、登录失效或连不上时，Claude 状态栏和 `nxbridge status` 会在持续 5 分钟以上时写出原因和最近一次请求的时间，例如“Codex 在等模型服务：模型服务暂时不可用（返回 503），正在自动重试，最近一次 15:28；等服务恢复，或到供应商那边查看”。这类问题只有你能处理，或者只能等服务恢复，所以 nxbridge 只说明原因：不重启进程，不建议中断，不叫 AI 去做别的，也不再因为这件事另报“hooks 没有事件”“消息还没送达”之类的连带提醒。Codex 会按它自己的设置继续重试，服务恢复后自动接着做。如果这一轮在重试用完后失败、停下了，30 秒后会叫醒房间里其他所有成员一次（旧式两方配对则叫醒另一方，同一轮只叫一次），状态栏也会写明原因，例如“Codex 这一轮失败：模型服务限流或额度不足（返回 429），已重试到上限”。服务直接拒绝请求本身时（例如“当前模型要求更新版本的 Codex”），通常会重复出现：状态栏会写明持续出现就需要你升级 Codex 或换用其他模型，AI 会把确切错误转告你，最多再试一次，不会反复重发。其余情况由 AI 决定是发一条简短的继续消息、自己接手，还是告诉你；限流、额度或登录这类问题通常会持续，它会先看状态，不会反复重发。Claude 或 Gemini 这一轮失败时，也会同样叫醒房间里其他所有成员（旧式两方配对则叫醒另一方）。
+- **模型服务出故障：** 比如一直返回 503、限流、登录失效或连不上时，Claude 状态栏和 `nxbridge status` 会在持续 5 分钟以上时写出原因和最近一次请求的时间，例如“Codex 在等模型服务：模型服务暂时不可用（返回 503），正在自动重试，最近一次 15:28；等服务恢复，或到供应商那边查看”。nxbridge 不重启进程，也不再因为这件事另报“hooks 没有事件”“消息还没送达”之类的连带提醒。服务暂时出错（比如 503、超时、断网）、这一轮 5 分钟以上一直在重试却没有进展时，nxbridge 会自动打断这一轮，让 Codex 在原会话里先核对已经做了什么，再接着做，不用你操作；接着做时服务还没恢复，就交给 Codex 自己继续重试，恢复后自动接上。限流、额度或登录这类问题只有你能处理，nxbridge 只说明原因，不打断，也不叫 AI 去做别的。正在执行工具、在等你批准或回答时，也不会自动打断。如果这一轮在重试用完后失败、停下了，30 秒后会叫醒房间里其他所有成员一次（旧式两方配对则叫醒另一方，同一轮只叫一次），状态栏也会写明原因，例如“Codex 这一轮失败：模型服务限流或额度不足（返回 429），已重试到上限”。服务直接拒绝请求本身时（例如“当前模型要求更新版本的 Codex”），通常会重复出现：状态栏会写明持续出现就需要你升级 Codex 或换用其他模型，AI 会把确切错误转告你，最多再试一次，不会反复重发。其余情况由 AI 决定是发一条简短的继续消息、自己接手，还是告诉你；限流、额度或登录这类问题通常会持续，它会先看状态，不会反复重发。Claude 或 Gemini 这一轮失败时，也会同样叫醒房间里其他所有成员（旧式两方配对则叫醒另一方）。
 - **提醒：** 同一次掉线只提醒一次；恢复过程中的进展不另外提醒，超过 5 分钟还没恢复时才显示在状态栏上。
 - **关闭自动恢复：** 不想让它自动恢复，就关闭那一边（见“暂时关闭某一边”）或解除配对。
-- **适用范围：** 这只针对 nxbridge 自己在后台启动的会话。你自己开的窗口不会被自动拉起、关闭或接管，nxbridge 只告诉你下一步怎么做；Codex 的共用后台服务也不会被 nxbridge 停止或重启。
+- **适用范围：** 这只针对 nxbridge 自己在后台启动的会话（上面卡在模型服务重试里自动打断、接着做的那一条例外，你开的 Codex 窗口也适用；用共用后台服务的窗口要你在选择框里亲手选过、窗口还开着）。你自己开的窗口不会被自动拉起、关闭或接管，nxbridge 只告诉你下一步怎么做；Codex 的共用后台服务也不会被 nxbridge 停止或重启。
 
 ### Codex 会话在自己的窗口和后台之间转
 
 一个积累了很多上下文的 Codex 会话，可以在你自己的窗口（包括 ChatGPT 应用）和 nxbridge 后台之间来回转。转来转去都是同一个会话、同一个成员，之前的上下文和消息都在。
 
-**交给后台：** 在独立终端（如“终端”、Windows Terminal）里运行 `nxbridge adopt codex`（或指定 `--session <会话 ID>`），或者在下面说的选择框里选“在后台继续原会话”。远程连接、手边没有交互终端时，用选择框更方便。
+**交给后台：** 运行 `nxbridge adopt codex`（或指定 `--session <会话 ID>`；任何终端都行，也可以让 AI 替你运行），或者在下面说的选择框里选“在后台继续原会话”。
 
 持有者核验只覆盖本安装已登记的窗口和后台；没有加载 nxbridge 插件或使用其他配置目录的进程不在观察范围内。
 
@@ -400,7 +402,7 @@ Windows 上的原生后台 Claude 退出后，通常是 Claude 自己的后台�
 - 之后你关掉窗口，会话都会自动在后台接着跑，有消息时由 nxbridge 叫醒，不再问你。
 - 后台用的权限和会话原来的一样（包括你在会话里中途改过的）。读不到原来的权限时，后台先不给文件和网络权限，Claude 状态栏会写明，要放宽请按 Codex 平时的方式设置。
 - 后台用这个会话原来的 Codex 程序接着跑；原来的程序更新过，就用同一安装渠道（如 Homebrew、Codex 的共用后台服务、VS Code 扩展）更新后的正式入口，不会换成别处装的 Codex。程序版本不能低于写入这个会话的版本。
-- 找不到合适的程序时，会话不会被换成新的，消息也都留着。Claude 状态栏和 `nxbridge status` 会列出检查过的程序和各自的版本，并给出修法：如果是你固定的旧程序挡住了，提示取消固定（`nxbridge config unset hosts.codex.binary`）；否则提示在系统终端里运行 `nxbridge config set hosts.codex.binary <程序完整路径>`。改好配置、重新打开一次原会话，或者那个程序被更新后，nxbridge 会自动重新尝试，不用再做别的；在这之前它不会反复重试同一个注定失败的组合。
+- 找不到合适的程序时，会话不会被换成新的，消息也都留着。Claude 状态栏和 `nxbridge status` 会列出检查过的程序和各自的版本，并给出修法：如果是你固定的旧程序挡住了，提示取消固定（`nxbridge config unset hosts.codex.binary`）；否则提示运行 `nxbridge config set hosts.codex.binary <程序完整路径>`。改好配置、重新打开一次原会话，或者那个程序被更新后，nxbridge 会自动重新尝试，不用再做别的；在这之前它不会反复重试同一个注定失败的组合。
 
 **交给自己的窗口：** 运行 `nxbridge release codex`。
 
@@ -408,7 +410,7 @@ Windows 上的原生后台 Claude 退出后，通常是 Claude 自己的后台�
 - 之后后台不再自动拉起它；你用任意方式打开这个会话，都会接回原来的成员。
 - 已经用 `nxbridge open codex` 临时打开着的，`release` 会直接把它变成长期的，不用关掉重开。
 
-**你自己的窗口关掉了：** 房间和配对不会断，发给它的消息先存着。在房间里，状态会显示“正在等待原窗口重新打开”；重新打开原会话后送达，也可以在独立终端运行 `nxbridge adopt codex` 让它在后台继续。在旧式两方配对里，下次发信时会弹出选择框：在后台继续原会话 / 等我重新打开窗口 / 新建后台 Codex / 解除配对（选“等我重新打开窗口”后不再弹出；关掉选择框只是这次不选，消息留着，下次发信再问）。
+**你自己的窗口关掉了：** 房间和配对不会断，发给它的消息先存着。在房间里，状态会显示“正在等待原窗口重新打开”；重新打开原会话后送达，也可以运行 `nxbridge adopt codex` 让它在后台继续。在旧式两方配对里，下次发信时会弹出选择框：在后台继续原会话 / 等我重新打开窗口 / 新建后台 Codex / 解除配对（选“等我重新打开窗口”后不再弹出；关掉选择框只是这次不选，消息留着，下次发信再问）。
 
 nxbridge 后台的会话只是暂时和 nxbridge 断了连接时，不算窗口关掉：消息先存着，接上后自动送到，不会弹这个选择框；超过 5 分钟还没接上时，状态栏会说明后台还没重新接上。
 
@@ -421,8 +423,8 @@ nxbridge 后台的会话只是暂时和 nxbridge 断了连接时，不算窗口�
 房间里的 Gemini 会话也可以在你自己打开的交互式 `agy` 窗口和 nxbridge 后台之间转移（`agy` 也可写 `gemini`）：
 
 - **临时接手查看：** 运行 `nxbridge open agy`（正在工作时加 `--interrupt` 先中断当前一轮）。需要这个成员已有原会话；关闭后台 ACP 后以 `agy --conversation <会话 ID>` 打开原会话，退出窗口后自动交还后台。
-- **长期交给后台：** 在独立终端运行 `nxbridge adopt agy`（多个成员时加 `--member <成员 ID>`）。如果这个 `agy` 窗口还开着，nxbridge 会先记下交接意愿，等窗口确认退出后再由后台接手，不会替你关窗口。
-- **长期交给自己的窗口：** 在独立终端运行 `nxbridge release agy`（多个成员时加 `--member <成员 ID>`）。nxbridge 等后台这一轮做完并确认后台退出后，打开或保留你的 `agy` 前台窗口，之后后台不再自动接管；退出后再次用 `agy --conversation <会话 ID>` 打开仍接回原成员。
+- **长期交给后台：** 运行 `nxbridge adopt agy`（多个成员时加 `--member <成员 ID>`）。如果这个 `agy` 窗口还开着，nxbridge 会先记下交接意愿，等窗口确认退出后再由后台接手，不会替你关窗口。
+- **长期交给自己的窗口：** 在你要打开 `agy` 的终端窗口里运行 `nxbridge release agy`（多个成员时加 `--member <成员 ID>`）。nxbridge 等后台这一轮做完并确认后台退出后，打开或保留你的 `agy` 前台窗口，之后后台不再自动接管；退出后再次用 `agy --conversation <会话 ID>` 打开仍接回原成员。
 - **前台 `agy` 窗口当前的边界：** 已登录 `agy` 前台窗口的空闲主动唤醒和原生 MCP 表单尚未在真实账号上验收。前台 `agy` 在工作轮次中通过 hook（`PreInvocation`）和单次结束续跑（`Stop`）接收新消息，空闲时需等你在窗口输入下一句或按取件提示读取；需要空闲时自动被叫醒，请用 `nxbridge adopt agy` 交给后台运行。
 
 ### 在自己的窗口里打开同一个会话
@@ -480,7 +482,7 @@ nxbridge 两种情况都支持，但共用后台服务下有几点不同：
 
 - Codex 默认在没有窗口使用这个会话后再等 60 秒才释放，实际常要一两分钟；如果还有别的窗口或代理在用它，会等得更久。
 - 还没送达的消息会保留，不会自动转给新会话。
-- 其他成员发给原会话的消息先保留：重新打开原会话后送达，或在独立终端运行 `nxbridge adopt codex` 让它在后台继续；想让新会话加入，在新会话里输入 `nxbridge room`（兼容 `nxbridge pair`；旧式两方配对则由对方下次发信时弹出选择框）。
+- 其他成员发给原会话的消息先保留：重新打开原会话后送达，或运行 `nxbridge adopt codex` 让它在后台继续；想让新会话加入，在新会话里输入 `nxbridge room`（兼容 `nxbridge pair`；旧式两方配对则由对方下次发信时弹出选择框）。
 
 **分叉（fork）的会话：** 原会话还开着时，分叉出来的会话不会抢走原配对。原会话结束后，如果只有一个分叉会话，就由它接着原来的配对和房间。
 
@@ -631,7 +633,7 @@ nxbridge unpair --session <会话 ID>    # 不再需要原搭档时，清除这�
 组房间或加成员时新建、接回的后台成员没能启动，`nxbridge status`、Claude 的 `ListAgents`、Codex 的 `nxbridge.status` 和 Gemini 的 `status` 里的成员行会写明这个成员没启动的原因，或者它在等什么。
 
 - 多数情况 nxbridge 会自己继续：权限设置变严时，按更严的设置自动重试；组房间的那个窗口关了 nxbridge，或者这个成员、这个房间暂停了，重新打开或恢复后继续启动。
-- Codex 不接受 nxbridge 的后台运行设置时：先检查或升级 Codex（`nxbridge doctor` 会给出详情），再在独立终端运行 `nxbridge room resume --room <房间 ID>`（房间 ID 见 `nxbridge status`）。nxbridge 会用同一个待启动的成员和原来那条消息重试，不会另建一个。
+- Codex 不接受 nxbridge 的后台运行设置时：先检查或升级 Codex（`nxbridge doctor` 会给出详情），再运行 `nxbridge room resume --room <房间 ID>`（房间 ID 见 `nxbridge status`）。nxbridge 会用同一个待启动的成员和原来那条消息重试，不会另建一个。
 - 启动结果不明时（还没核验到它的会话）：nxbridge 不会再建第二个，它原来的工作保留着，等核验完成。
 - 组房间的那个窗口已离开房间或换了归属时：这个成员不会启动。查看房间成员，需要的话重新加成员（那会是新的成员）。
 
@@ -647,7 +649,7 @@ nxbridge unpair --session <会话 ID>    # 不再需要原搭档时，清除这�
 
 ## 暂时关闭某个成员
 
-想让 nxbridge 暂时完全不碰某个成员（Claude、Codex 或 Gemini），可以在任一窗口里直接对 AI 说，比如“关掉 Codex”“关掉 Gemini”“关掉 Claude”。`/nxbridge off`、`nxbridge off codex`、`nxbridge off agy` 等同样可以由你直接关闭。在终端运行的 `nxbridge off` 也可以写进脚本或用重定向输入运行，只要不是在 Claude、Codex 或 Gemini 里启动的。
+想让 nxbridge 暂时完全不碰某个成员（Claude、Codex 或 Gemini），可以在任一窗口里直接对 AI 说，比如“关掉 Codex”“关掉 Gemini”“关掉 Claude”。`/nxbridge off`、`nxbridge off codex`、`nxbridge off agy` 等同样可以由你直接关闭。`nxbridge off` 在任何终端里都能运行，也可以写进脚本。
 
 关闭后：
 
@@ -657,11 +659,11 @@ nxbridge unpair --session <会话 ID>    # 不再需要原搭档时，清除这�
 - 这个状态在窗口关闭、电脑重启后仍然保持，直到你重新打开。
 - 关闭状态会显示在 Claude 状态栏和 `nxbridge status` 里。
 
-AI 只能帮你关闭，不能替你打开。重新打开需要你亲手操作（在终端里须是交互式终端），任选其一：
+AI 不会自己重新打开；你要它打开时，它会替你运行下面的 `nxbridge on` 命令。重新打开任选其一：
 
 - 在 Claude 输入框输入 `/nxbridge on`（打开本窗口）、`/nxbridge on codex`（打开 Codex）或 `/nxbridge on agy`（打开 Gemini，`agy` 也可写 `gemini`）；
 - 在 Codex 输入框直接输入 `nxbridge on`（打开本窗口）、`nxbridge on claude`（打开 Claude）或 `nxbridge on agy`（打开 Gemini，`agy` 也可写 `gemini`）；
-- 在独立交互终端运行 `nxbridge on codex`、`nxbridge on claude` 或 `nxbridge on agy`（`agy` 也可写 `gemini`），有多组协作时加 `--member <成员 ID>` 指定。
+- 在终端运行 `nxbridge on codex`、`nxbridge on claude` 或 `nxbridge on agy`（`agy` 也可写 `gemini`），有多组协作时加 `--member <成员 ID>` 指定。
 
 ### 不让某个宿主参加房间
 
@@ -676,7 +678,7 @@ Claude 是 `hosts.claude.enabled`，Codex 是 `hosts.codex.enabled`。
 - 关掉后，组房间和加成员都不再算这个宿主，也不会为它新建后台成员。
 - 已经在房间里的这个宿主的成员也一并停用：nxbridge 不再给它投递消息、不叫醒它，状态里写明已在设置里关闭。关掉的是你正在用的宿主时，那类窗口里的 nxbridge 也不再工作，会提示把这一项改回 `true`。
 - 改回 `true` 后恢复。
-- 这是敏感设置：可以让 Claude 或 Codex 提案修改，再由你在提出提案的那个窗口里确认（Claude 输入框输入 `/nxbridge config pending`、Codex 输入框输入 `nxbridge config pending` 查看确认码，10 分钟内在同一个输入框输入确认命令：Claude 里是 `/nxbridge config confirm <确认码>`，Codex 里是 `nxbridge config confirm <确认码>`），或直接在独立终端运行 `nxbridge config set hosts.<宿主>.enabled true`（见“配置”）。
+- 这是敏感设置：AI 只在你要求时改。可以直接运行 `nxbridge config set hosts.<宿主>.enabled true`，你说一声，AI 也可以替你运行；也可以让 Claude 或 Codex 提案修改，再由你在提出提案的那个窗口里确认（Claude 输入框输入 `/nxbridge config pending`、Codex 输入框输入 `nxbridge config pending` 查看确认码，10 分钟内在同一个输入框输入确认命令：Claude 里是 `/nxbridge config confirm <确认码>`，Codex 里是 `nxbridge config confirm <确认码>`）（见“配置”）。
 - `hosts.agy.rooms` 与 `hosts.agy.enabled` 作用相同；两个都写时以 `hosts.agy.enabled` 为准。
 
 ## 遇到问题时
@@ -694,7 +696,7 @@ Claude 是 `hosts.claude.enabled`，Codex 是 `hosts.codex.enabled`。
 **离开房间或解除配对后，后台进程一直没退出：** nxbridge 只停止它能确认是自己启动、并且没有别人在用的后台进程。确认不了时进程会留着。
 
 - **查看：** 交互终端运行 `nxbridge doctor` 会在诊断结论中列出待回收项；查看原始字段（`retirements`）运行 `nxbridge doctor --json`，按当前情况标明进程还在、已退出、无法确认，或“没有已登记的可核验进程，仅剩未结算记录”，以前失败的原因单独列出。自动回收连续三次都没成功时，之后只核对、不发停止信号：每 10 分钟核对一次它退出没有，确认退出后自动收尾；这期间 `nxbridge status` 也会单独写一行，说明它还在不在运行和回收命令。
-- **回收：** 一般不用手动处理。想马上回收时，处理好原因后（比如关掉还连着它的窗口），运行 `nxbridge retire --member <成员 ID>` 让 nxbridge 重新核验后回收。这条命令只回收已经离开房间或解除配对、由 nxbridge 启动的成员（仍在房间里的须先在独立终端运行 `nxbridge room leave --room <房间 ID> --member <成员 ID>`；不适用于 Gemini，且成员与宿主需处于开启状态），确认不了时照样保留进程，并在输出里列出核验了什么、哪一步没通过。
+- **回收：** 一般不用手动处理。想马上回收时，处理好原因后（比如关掉还连着它的窗口），运行 `nxbridge retire --member <成员 ID>` 让 nxbridge 重新核验后回收。这条命令只回收已经离开房间或解除配对、由 nxbridge 启动的成员（仍在房间里的须先运行 `nxbridge room leave --room <房间 ID> --member <成员 ID>`；不适用于 Gemini，且成员与宿主需处于开启状态），确认不了时照样保留进程，并在输出里列出核验了什么、哪一步没通过。
 - **只剩记录：** 从来没真正启动起来的后台成员只剩一条记录，nxbridge 不会自动反复重试。
 
 ### 提示接收消息的连接文件不见了（macOS / Linux）
@@ -751,19 +753,20 @@ nxbridge 调用 Codex 或 Claude 的命令时，会先把命令放进一个只�
 
 ### 在 Claude、Codex 或前台 `agy` 里修改
 
-也可以直接在 Claude 或 Codex 里让模型帮你改（后台 Gemini 不含 `config` 工具；交互式前台 `agy` 可通过 `config` 工具查看配置和修改普通设置，敏感设置请在 Claude、Codex 窗口、独立终端或直接编辑 `config.toml` 修改）：
+也可以直接在 Claude 或 Codex 里让模型帮你改（后台 Gemini 不含 `config` 工具；交互式前台 `agy` 可通过 `config` 工具查看配置和修改普通设置，敏感设置请在 Claude、Codex 窗口里修改，或者用 `nxbridge config set`、直接编辑 `config.toml`）：
 
 - 普通设置（如提问超时）模型可以直接改。
-- 敏感设置（如启动命令、协作开关）模型只能提出改动。你需要在同一个窗口输入 `nxbridge config pending`（Claude 里是 `/nxbridge config pending`），核对差异后，输入屏幕上给出的确认行。确认码只显示给你，十分钟内有效。
-  - 在 Claude 窗口里，nxbridge 能确认这些命令是你在输入框里亲手输入的；模型顺手运行的命令冒充不了。
-  - 在 Codex 窗口里做不到这一点：Codex 运行 nxbridge 钩子和模型运行命令的方式完全一样，模型如果用命令刻意伪造你的输入，也能打开 nxbridge、查看并确认待确认的敏感配置。担心这一点时，请在 Claude 窗口或系统终端（不是 Claude、Codex 里）修改敏感设置，并且不要给 Codex 不受限制的命令权限。
+- 敏感设置（如启动命令、协作开关）模型不会自己去改，只在你要求时改。有两种改法：
+  - 让它直接运行 `nxbridge config set <键名> <值>`，马上生效，不用再确认。
+  - 让它用 `config` 工具提出改动：你在同一个窗口输入 `nxbridge config pending`（Claude 里是 `/nxbridge config pending`），核对差异后，输入屏幕上给出的确认行。确认码只显示给你，十分钟内有效。
+  - `nxbridge config set` 在任何终端里运行效果都一样，包括 Claude、Codex 自己的 shell，所以能运行命令的模型也能改敏感设置。想拦住这类命令，请用 Claude、Codex 自己的命令审批设置。
 - 确认后立即生效，不用再运行 `nxbridge reload`；因为配置问题停下的后台成员会马上重新尝试。
 - 在 Claude 桌面端或 VS Code 里用 Claude 时，同样在 Claude 的输入框里输入这两行。
 - 如果在别的窗口里输入了查看命令，会告诉你改动是在哪个窗口提出的、还剩多长时间。
 
 ### 在终端里修改
 
-在独立终端（Claude、Codex、Gemini 之外的终端，比如 macOS 的“终端”、Windows Terminal）里也可以修改。在 Claude 里运行会被拒绝，包括 Claude 桌面端自带的终端面板，因为 nxbridge 没法确认那是你本人在操作。nxbridge 正在运行时，改动保存后立即生效：
+也可以用 `nxbridge config` 命令修改，任何终端都行，也可以让 Claude 或 Codex 替你运行。用命令改敏感设置会直接保存，不用确认码；能不能运行由 Claude、Codex 自己的命令审批决定。nxbridge 正在运行时，改动保存后立即生效：
 
 ```sh
 nxbridge config list
@@ -774,20 +777,20 @@ nxbridge config set questions.timeout_ms 600000
 
 Paseo 这类工具自己做了界面，再通过 Claude SDK 把你输入的内容交给 Claude。nxbridge 默认只把 Claude 输入框，以及 Claude 桌面端和 VS Code 里的输入当作你本人的输入，所以你在这类工具里输入的内容，Claude 照常会处理和回复，但 nxbridge 不把它当成你本人发的：不会因此认为你开始了一项新工作，不会因此解除暂停或中断状态，也不计入你的活动时间（空闲提醒要用到它）。
 
-需要的话，在独立终端里打开：
+需要的话，运行下面的命令打开：
 
 ```sh
 nxbridge config set hosts.claude.sdk_user_prompt true
 ```
 
 - 打开后，通过 SDK 提交的输入都算你本人的普通输入。
-- 这只影响普通输入。配置确认、nxbridge 开关和配对，仍然要在 Claude 输入框（或桌面端、VS Code）里做，或者在独立终端里用 `nxbridge` 命令完成。
+- 这只影响普通输入。配置确认、nxbridge 开关和配对，仍然要在 Claude 输入框（或桌面端、VS Code）里做，或者用终端里的 `nxbridge` 命令完成。
 - 打开后，脚本或其他工具通过 SDK 运行的 Claude（比如 `claude -p`）发出的输入，也会被当成你本人的输入。确实需要时再打开。
-- 这是敏感设置：模型只能提出改动，要你本人确认。
+- 这是敏感设置：只在你要求时改。可以让 AI 运行 `nxbridge config set`，也可以让它提出改动，再由你确认。
 
 ### 指定后台启动用的程序和参数
 
-nxbridge 默认照你平时打开窗口的方式启动后台成员（见下一节）。想自己指定时，写在 `~/.nxbridge/config.toml` 里，或者在 AI 工具之外的终端用 `nxbridge config set` 设置。下表里的 `<宿主>` 是 `claude`、`codex` 或 `agy`：
+nxbridge 默认照你平时打开窗口的方式启动后台成员（见下一节）。想自己指定时，写在 `~/.nxbridge/config.toml` 里，或者用 `nxbridge config set` 设置。下表里的 `<宿主>` 是 `claude`、`codex` 或 `agy`：
 
 | 配置项 | 作用 |
 | --- | --- |
@@ -839,7 +842,7 @@ nxbridge setup --claude-command mywrapper --claude-command-arg launch --claude-c
 - `args` 里不能放 nxbridge 自己管理的参数，比如 Claude 的 `--resume`、`--permission-mode`，Codex 的 `--sandbox`、`-p` / `--profile`、改审批、权限或 profile 的 `-c`，`agy` 的 `--add-dir`。模型和推理强度请用 `partners.<宿主>.model` / `effort`。写了会报配置错误，并指出是哪一个参数。
 - `env` 按整张表算：`config.toml` 里写了 `[hosts.<宿主>.env]`，就整张替换 `nxbridge config set` 保存的那张，不会合并。主目录和配置目录相关的变量（`HOME`、`USERPROFILE`、`HOMEDRIVE`、`HOMEPATH`、`PWD`、`CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`AGY_HOME`）、nxbridge 按所选程序自动设置的 `CODEX_MANAGED_PACKAGE_ROOT` 和 `CODEX_MANAGED_BY_` 开头的变量，以及 `NXBRIDGE_` 开头的变量不能写在这里，配置目录请用 `home`。Windows 上变量名不区分大小写，同一个名字只能写一次。
 - `agy` 没有 `home`：Gemini 的数据目录固定在你的主目录下，nxbridge 不改它。
-- 这些都是敏感设置：AI 只能提出改动，要你本人确认，确认时会显示完整的命令、参数和环境变量。AI 读取配置时只看得到环境变量的名字，看不到值；`nxbridge config list` / `get` 也只显示名字，要看值请打开 `config.toml`（用命令设置的保存在同一目录的 `config.managed.toml`）。会影响程序加载的变量（比如 `PATH`、`NODE_OPTIONS`、`LD_PRELOAD`、`DYLD_` 开头的变量），不论写在 `env` 里还是 Claude 参数 `--settings` 的 `env` 里，AI 都不能提议新增、修改或删除，只能你自己在终端设置或编辑 `config.toml`；表里已有的这类变量保持不变时，不影响 AI 提议改别的变量。
+- 这些都是敏感设置：只在你要求时改。通过 `config` 工具改时，AI 只能提出改动，要你本人确认，确认时会显示完整的命令、参数和环境变量。AI 读取配置时只看得到环境变量的名字，看不到值；`nxbridge config list` / `get` 也只显示名字，要看值请打开 `config.toml`（用命令设置的保存在同一目录的 `config.managed.toml`）。会影响程序加载的变量（比如 `PATH`、`NODE_OPTIONS`、`LD_PRELOAD`、`DYLD_` 开头的变量），不论写在 `env` 里还是 Claude 参数 `--settings` 的 `env` 里，AI 都不能通过 `config` 工具提议新增、修改或删除，只能用 `nxbridge config set` 设置（你要求时 AI 也可以替你运行），或者编辑 `config.toml`；表里已有的这类变量保持不变时，不影响 AI 提议改别的变量。
 - 指定的程序找不到或不能用时，nxbridge 不会悄悄换用别的程序或别的登录，`nxbridge status` 和 `nxbridge doctor` 会写明是哪一项、怎么改。已有的后台成员在改好后会自动重新核验；新建成员时失败的，改好后再选一次。`config.toml` 写错时，nxbridge 继续用上一份有效配置（之后重启也一样；还从没成功读取过的话，只跳过写错的部分，其余设置照常生效），`nxbridge status` 会写明哪个文件、第几行、哪一项有误；改正之前，`nxbridge config set` / `unset` 和 AI 提议的改动都会先被拒绝；改正后自动生效。
 
 有的 wrapper 不允许 Claude 在后台单独运行：
@@ -888,7 +891,7 @@ node nxbridge.mjs update --from .
 - **Claude 插件有变化：** 已打开的 Claude 窗口执行 `/reload-plugins`。远程连接时这条命令可能用不了，nxbridge 自动重新加载也不会生效；状态栏会写明，回到电脑上执行，或者关掉窗口重新打开（`/resume` 可以回到原会话）。
 - **Codex 插件有变化：**
   1. 如果 `/hooks` 里显示 nxbridge 的 hook 内容已变更，需要重新信任才会生效。在同一配置目录下的任意一个 Codex 窗口里确认就行；用了别的配置目录的 Codex 要分别确认。确认之后，关掉这个窗口，新开一个 Codex 窗口，再打开 `/hooks` 检查。如果还有一项显示已变更，就在这个新窗口里再确认一次，直到全部显示为已信任。插件更新后，第一次列出来的那一项，指纹可能还是按旧内容算的；在同一个窗口里重复确认不会刷新。还没信任时，状态栏会提示你去 `/hooks` 里信任。
-  2. 信任之后，nxbridge 在后台开的 Codex 会在空闲时自动按原会话重启，不用操作（忙着的会等它手头的活和它开的子代理都做完，连续接活时可能要等一阵，等了 5 分钟以上时状态栏会提示“空闲后自动重启”，这是正常的，不用再信任一次；也可以等它空闲后在 Codex 之外的终端执行 `nxbridge restart codex --member <成员 ID>`）。你自己开的 Codex 窗口要逐个退出，再按原会话恢复（`codex resume <会话 ID>`），在那之前这些窗口里的 hook 会一直报“plugin contents changed; hook approval required”。哪些窗口受影响、各自怎么恢复，以 `nxbridge status` 里的清单为准（用了别的 Codex 配置目录的窗口，命令里会带上这个目录），安装结束时也会提示你去看；在你把它们退出之前，`nxbridge status` 和 Claude 状态栏会一直列着，没有确切证据的会写“可能”。在 Codex 共用后台里运行的窗口，有时要等后台本身重启才行，提示里会写明；这类窗口的提示会一直保留到那个后台进程结束。Windows 上如果还没运行过 `nxbridge bootstrap`，要先在普通 PowerShell 运行一次，后台的 Codex 才会自动重启。自动重启被某个进程挡住、或者没能完成时，Claude 状态栏和 `nxbridge status` 会写明原因和要执行的命令。如果卡在几条没法确认是否已处理完的消息上，状态栏会说明是哪几条，并给出一条带确认码的命令 `nxbridge restart codex --member <成员 ID> --accept-unconfirmed <确认码>`：能接受这些消息可能没处理完，就在 Codex 之外的终端运行它；原会话保留，消息不会重发。确认码只对当时那几条有效，情况变了，命令会直接告诉你现在的状况。
+  2. 信任之后，nxbridge 在后台开的 Codex 会在空闲时自动按原会话重启，不用操作（忙着的会等它手头的活和它开的子代理都做完，连续接活时可能要等一阵，等了 5 分钟以上时状态栏会提示“空闲后自动重启”，这是正常的，不用再信任一次；也可以等它空闲后执行 `nxbridge restart codex --member <成员 ID>`，不要在这个 Codex 里执行）。你自己开的 Codex 窗口要逐个退出，再按原会话恢复（`codex resume <会话 ID>`），在那之前这些窗口里的 hook 会一直报“plugin contents changed; hook approval required”。哪些窗口受影响、各自怎么恢复，以 `nxbridge status` 里的清单为准（用了别的 Codex 配置目录的窗口，命令里会带上这个目录），安装结束时也会提示你去看；在你把它们退出之前，`nxbridge status` 和 Claude 状态栏会一直列着，没有确切证据的会写“可能”。在 Codex 共用后台里运行的窗口，有时要等后台本身重启才行，提示里会写明；这类窗口的提示会一直保留到那个后台进程结束。Windows 上如果还没运行过 `nxbridge bootstrap`，要先在普通 PowerShell 运行一次，后台的 Codex 才会自动重启。自动重启被某个进程挡住、或者没能完成时，Claude 状态栏和 `nxbridge status` 会写明原因和要执行的命令。如果卡在几条没法确认是否已处理完的消息上，状态栏会说明是哪几条，并给出一条带确认码的命令 `nxbridge restart codex --member <成员 ID> --accept-unconfirmed <确认码>`：能接受这些消息可能没处理完，就运行它；原会话保留，消息不会重发。确认码只对当时那几条有效，情况变了，命令会直接告诉你现在的状况。
   3. 信任前就已经在运行的 Codex 会话，信任后仍可能继续用旧版 hooks。这时 Claude 状态栏会按这个会话是谁开的，只给出对应的一种提示：nxbridge 在后台开的 Codex，会写明 nxbridge 会在它空闲时自动按原会话重启，你不用操作（也可以自己执行 `nxbridge restart codex --member <成员 ID>`）；你自己开的 Codex 窗口，会请你等它空闲后退出，再按原会话 ID 恢复。只有判断不出是谁开的时，才把两种做法都写上。
 - **Gemini（`agy`）：** 后台 Gemini 由协调器管理；更新交接时会先等当前轮次做完再关闭旧进程，下次收到消息由新协调器按原会话接回并自动使用新版本，不用手动操作。你自己打开的前台 `agy` 窗口，空闲时退出再用 `agy --conversation <会话 ID>` 重开，即可加载更新后的插件。
 
@@ -923,7 +926,7 @@ nxbridge 只停止能核验由自己启动的后台进程，不会关掉你自�
 - Windows：`%LOCALAPPDATA%\nxbridge\processes`
 - Linux / macOS：`$XDG_STATE_HOME/nxbridge/processes`，未设置时为 `~/.local/state/nxbridge/processes`
 
-卸载时如果还有进程没能确认退出，输出会列出进程号和记录位置，在独立终端重新执行 `nxbridge uninstall` 即可。
+卸载时如果还有进程没能确认退出，输出会列出进程号和记录位置，重新执行 `nxbridge uninstall` 即可。
 
 你改过的 nxbridge 文件（比如 shell 包装区块）、无法确认属于 nxbridge 的插件缓存目录会原样留着，只在输出里说明，不影响卸载继续；已经失效的进程归属记录会一并清理。
 

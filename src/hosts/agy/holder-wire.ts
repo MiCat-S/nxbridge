@@ -12,8 +12,9 @@ import {agyFrame,AgyRpcError,type AgyInbound,type AgyRpcCall,type AgyStdio} from
 export type {AgyWireSnapshot} from './holder-transport-channel.js';
 export type AgyWireValue={inbound?:AgyInbound;result?:unknown;error?:Error};
 export type AgyWireEvent=AgyHolderEvent<AgyWireValue>;
-export interface AgyWire extends Pick<AgyStdio,'request'|'notify'|'onInbound'|'onDisconnect'|'disconnect'|'close'|'contained'|'permission'|'closed'> {
+export interface AgyWire extends Pick<AgyStdio,'request'|'notify'|'onDisconnect'|'disconnect'|'close'|'contained'|'permission'|'closed'> {
   child:{pid?:number};
+  onInbound?:(message:AgyInbound,promptId?:number)=>void;
   respond(id:string|number,result:unknown,requestSeq?:number):Promise<void>;
   reject(id:string|number,code:number,message:string,requestSeq?:number):Promise<void>;
 }
@@ -57,7 +58,7 @@ function restore(event:AgyHolderEvent<AgyTransportValue>):AgyWireEvent{
 
 export class AgyHolderWire implements AgyWire {
   readonly child:{pid:number};
-  onInbound?:(message:AgyInbound)=>void;
+  onInbound?:AgyWire['onInbound'];
   onDisconnect?:(error:Error)=>void;
   private callbacks?:Callbacks;
   private failure?:Error;
@@ -165,7 +166,7 @@ export class AgyHolderWire implements AgyWire {
     if(this.detached)return;
     if(event.kind==='inbound'){
       const message=event.value.inbound!;
-      if(handled!==false&&!obsolete)this.onInbound?.(message);
+      if(handled!==false&&!obsolete)this.onInbound?.(message,event.promptId);
       return;
     }
     if(event.kind==='exit'){

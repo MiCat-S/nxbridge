@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
 import test,{type TestContext} from 'node:test';
+import {promisify} from 'node:util';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {ElicitRequestSchema,type ElicitRequest,type ElicitResult} from '@modelcontextprotocol/sdk/types.js';
@@ -7,9 +9,11 @@ import {serveMcp} from '../integration/mcp/server.js';
 import {elicitRoomFormation} from '../integration/mcp/room-formation.js';
 import {sendOutcome} from '../integration/mcp/send-outcome.js';
 import {roomAdminArgs,roomCommandArgs,runRoomAdmin,runRoomCommand} from '../app/commands/room-command.js';
-import {BrokerSession,type brokerCall} from '../ipc/ipc.js';
+import {ensureHome} from '../ipc/home.js';
+import {BrokerSession,listenBroker,type brokerCall} from '../ipc/ipc.js';
 import {RpcClient} from '../ipc/rpc.js';
 import {BridgeError} from '../shared/errors.js';
+import {CLI_PATH} from '../shared/package-location.js';
 import type {RoomFormationPlan,RoomFormationReceipt} from '../shared/room-formation.js';
 import {temporary} from './support/temporary.js';
 import {formationReceiptModel,formationReceiptText} from '../integration/room-formation-view.js';
@@ -322,7 +326,7 @@ test('旧自动计划没有待选项时，新发信不提交，显式指定原�
   assert.deepEqual(f.methods(),['get','refresh']);
   const terminal=brokerFixture({initial});
   await runRoomCommand(roomCommandArgs(['form','--member','member','--plan','plan']),{
-    origin:async()=>({tty:true,pid:process.pid,procStart:'terminal'}),call:terminal.call,
+    call:terminal.call,
     terminal:{read:async()=>assert.fail('自动槽不用输入编号'),write:()=>{}},
   });
   assert.deepEqual(terminal.methods(),['origin','get','refresh']);
@@ -356,30 +360,44 @@ for(const action of ['dismiss','decline','repick'] as const)test(`原生管理�
   assert.deepEqual(calls,['room.formation.form',action==='dismiss'?'room.formation.release':'room.formation.cancel']);
 });
 
-test('终端沿用原计划，拒绝空白和越界编号，只用有效人工输入提交',async()=>{
-  const terminal_origin={tty:true,pid:process.pid,procStart:'terminal'} as const;
+for(const [mode,input] of [['form','3,1\n1,2\n'],['grow','']] as const)test(`命令行 ${mode} 接受管道输入，读到结尾时不替用户选择`,async t=>{
+  const f=brokerFixture(),home=temporary(t);
+  await ensureHome(home);
+  const server=await listenBroker(home,(method,params)=>f.call(method,params));
+  t.after(()=>server.close());
+  const work=promisify(execFile)(process.execPath,[CLI_PATH,'room',mode,'--member','member','--plan','plan'],{
+    env:{...process.env,NXBRIDGE_HOME:home,CLAUDECODE:'1',CODEX_THREAD_ID:'root'},windowsHide:true,timeout:10000,
+  });
+  work.child.stdin!.end(input);
+  const {stdout}=await work;
+  assert.deepEqual(f.methods(),['origin','get','form',input?'commit':'release']);
+  assert.equal(f.calls.at(-1)!.params.lease_id,'private-lease-1');
+  if(input)assert.deepEqual(f.calls.at(-1)!.params.selections,{claude:'attach-a',agy:'new-g'});
+  else assert.match(stdout,/计划保留/);
+});
+
+test('终端沿用原计划，拒绝空白和越界编号，只用有效输入提交',async()=>{
   const f=brokerFixture(),input=['','3,1','1,2'],output:string[]=[];
-  await runRoomCommand(roomCommandArgs(['form','--member','member','--plan','plan']),{origin:async()=>terminal_origin,call:f.call,
+  await runRoomCommand(roomCommandArgs(['form','--member','member','--plan','plan']),{call:f.call,
     terminal:{read:async()=>input.shift()!,write:line=>output.push(line)}});
   assert.deepEqual(f.methods(),['origin','get','form','commit']);
   const commit=f.calls.at(-1)!.params;
-  assert.deepEqual(commit.terminal_origin,terminal_origin);
+  assert.equal(commit.source,'terminal');assert.ok(!('terminal_origin'in commit));
   assert.deepEqual(commit.selections,{claude:'attach-a',agy:'new-g'});
   assert.ok(output.some(value=>value.includes('你的消息已保存，等待成员接收。')));
   assert.ok(output.every(value=>!value.includes('private-lease')));
 });
 
 for(const dismiss of [true,false])test(`终端${dismiss?'关闭':'明确取消'}只结算当前租约`,async()=>{
-  const terminal_origin={tty:true,pid:process.pid,procStart:'terminal'} as const,f=brokerFixture();
-  await runRoomCommand(roomCommandArgs(['grow','--member','member']),{origin:async()=>terminal_origin,call:f.call,
+  const f=brokerFixture();
+  await runRoomCommand(roomCommandArgs(['grow','--member','member']),{call:f.call,
     terminal:{read:async()=>{if(dismiss)throw new DOMException('终端关闭','AbortError');return 'q';},write:()=>{}}});
   assert.deepEqual(f.methods(),['origin','prepare','form',dismiss?'release':'cancel']);
   const end=f.calls.at(-1)!.params;
   assert.equal(end.lease_id,'private-lease-1');assert.equal(end.version,undefined);
-  assert.equal(end.terminal_origin,dismiss?undefined:terminal_origin);
+  assert.ok(!('terminal_origin'in end));
 });
 
-const adminOrigin={tty:true,pid:process.pid,procStart:'real-terminal'} as const;
 function roomAdminFixture(status:unknown,writeError?:BridgeError){
   const calls:{method:string;params:unknown;write:boolean}[]=[];
   const call=(async(method:string,params:unknown,options?:{mutation?:boolean})=>{
@@ -388,18 +406,18 @@ function roomAdminFixture(status:unknown,writeError?:BridgeError){
     if(writeError)throw writeError;
     return{id:'room-a',revision:4};
   }) as typeof brokerCall;
-  return{calls,run:(...args:string[])=>runRoomAdmin(roomAdminArgs(args),adminOrigin,call)};
+  return{calls,run:(...args:string[])=>runRoomAdmin(roomAdminArgs(args),call)};
 }
 
-test('房间管理命令提交明确成员和已读取版本，只带独立终端证明',async()=>{
+test('房间管理命令提交明确成员和已读取版本，可直接从管道调用',async()=>{
   const f=roomAdminFixture({rooms:[{id:'room-a',revision:3}],pairs:[]});
   assert.match(await f.run('create','--member','a','--member','b','--member','c'),/房间已创建.*版本 4/);
-  assert.deepEqual(f.calls[0],{method:'room.create',params:{peer_ids:['a','b','c'],terminal_origin:adminOrigin},write:true});
+  assert.deepEqual(f.calls[0],{method:'room.create',params:{peer_ids:['a','b','c']},write:true});
   for(const action of ['join','leave','pause','resume','archive']){
     const peerParams=action==='join'||action==='leave'?['--member','c']:[];
     await f.run(action,'--room','room-a',...peerParams);
     assert.deepEqual(f.calls.slice(-2),[{method:'status',params:undefined,write:false},
-      {method:'room.'+action,params:{room_id:'room-a',revision:3,terminal_origin:adminOrigin,
+      {method:'room.'+action,params:{room_id:'room-a',revision:3,
         ...(peerParams.length?{peer_id:'c'}:{})},write:true}]);
   }
 });

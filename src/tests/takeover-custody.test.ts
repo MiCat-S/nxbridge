@@ -191,7 +191,6 @@ for(const [name,frames] of modelTraces<Custody>('takeoverCustody')){
           break;
         }
         case'release':{
-          await assert.rejects(broker.dispatch('hosting.release',{peer_id:id,host:peer.host}),{code:'user_terminal_required'});
           if(late){assert.ok(releaseCheck);releaseCheck.resume();await assert.rejects(late,{code:'session_changed'});break;}
           const release=transfers.release(current());
           if(state.releasePending)assert.equal((await release as {status:string}).status,'held');
@@ -215,13 +214,13 @@ for(const [name,frames] of modelTraces<Custody>('takeoverCustody')){
           break;
         case'asserted':{
           const token=takeovers.wait(id)?.token;assert.ok(token);
-          await assert.rejects(broker.dispatch('open.confirm-closed',{peer_id:id,lease_token:token}),{code:'user_terminal_required'});
 
           releaseCheck=barrier();
           late=transfers.release(current());
           assert.equal(await Promise.race([releaseCheck.reached.then(()=>true),late.then(()=>false)]),true,'转交必须等待原生核验');
           assertedAt=Date.now();
-          assert.deepEqual(await takeovers.confirmClosed(id,token,()=>{}),{confirmed:true});
+          const result=await broker.dispatch('open.confirm-closed',{peer_id:id,lease_token:token}) as {confirmed:true};
+          assert.equal(result.confirmed,true);
           uncertain();
           assert.equal(held()?.verifiedNative,undefined);
           t.mock.timers.tick(1);

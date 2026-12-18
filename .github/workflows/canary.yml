@@ -4,12 +4,14 @@ on:
   schedule:
     - cron: '23 4 * * 1,4'
   workflow_dispatch:
+  push:
+    branches: ['ci/canary-**']
 
 permissions:
   contents: read
 
 concurrency:
-  group: canary
+  group: canary-${{ github.ref }}
   cancel-in-progress: true
 
 env:

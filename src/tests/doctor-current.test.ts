@@ -297,7 +297,7 @@ test('W2c 文案：doctor 结论不指回自己、不夹原因码、按事实给
   assert.match(byCode('ipc_token_missing').zh,/自动重建，无需操作/);
   assert.doesNotMatch(byCode('outage_ledger').zh,/[a-z]{4,}/i);
   assert.doesNotMatch(byCode('claude_bypass_consent_required').zh,/原操作/);
-  assert.match(byCode('claude_bypass_consent_required').step_zh!,/独立终端.*C:\\c-home.*CLAUDE_CONFIG_DIR.*\/exit/);
+  assert.match(byCode('claude_bypass_consent_required').step_zh!,/能看到并输入的终端窗口.*C:\\c-home.*CLAUDE_CONFIG_DIR.*\/exit/);
   assert.doesNotMatch(byCode('claude_plugin_disabled').step_zh!,/nxbridge setup/);
   assert.match(byCode('codex_mcp_missing').step_zh!,/C:\\codex-home/);
   assert.doesNotMatch(byCode('host_compat_codex').zh,/older-than-tested/);

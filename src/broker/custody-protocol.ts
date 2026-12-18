@@ -15,6 +15,8 @@ const buildIdSchema=z.string().regex(/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?-[0-9a-f]{12
 export const custodyPrepareSchema=z.object({protocol:z.literal(CUSTODY_PROTOCOL),expected:generationSchema,updater:generationSchema,buildId:buildIdSchema,startupToken:z.string().uuid()});
 const descriptorSchema=custodyPrepareSchema.omit({startupToken:true}).extend({updateId:updateIdSchema,ticket:z.string().regex(/^[0-9a-f]{64}$/),expiresAt:z.number().int().positive()});
 export type CustodyDescriptor=z.infer<typeof descriptorSchema>;
+
+export type SealedCustody={descriptor:CustodyDescriptor;startupToken:string};
 export type CustodyGeneration=z.infer<typeof generationSchema>;
 export type CustodyResult={used:boolean;transferred:number;held:number;pendingRoutes?:number};
 export const sameGeneration=(a:CustodyGeneration,b:CustodyGeneration)=>a.pid===b.pid&&a.startedAt===b.startedAt;

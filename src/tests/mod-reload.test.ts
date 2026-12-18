@@ -16,7 +16,7 @@ import {registration} from './support/registration.js';
 import {returnUnstarted,windowRequest} from './support/takeover-controller.js';
 import {forgetNativeOwnership,nativeOwnership,saveNativeOwnership} from '../process/owned-native.js';
 import {currentLinuxBootId} from '../process/owned-processes.js';
-import {claudeChildFile} from '../hosts/claude/claude-child.js';
+import {claudeChildFile,type ClaudeChildRecord} from '../hosts/claude/claude-child.js';
 import {atomicJson} from '../shared/files.js';
 import {generationFormat,processIdentity} from '../process/process.js';
 import {differentGeneration} from './support/process-generation.js';
@@ -40,8 +40,6 @@ import {formatGlobalStatus,formatStatus} from '../integration/mcp/presentation.j
 import {ClaudeAdapter} from '../hosts/claude/adapter.js';
 import type {Peer} from '../types.js';
 import {roomAdminArgs,runRoomAdmin} from '../app/commands/room-command.js';
-import type {RoomCoordinatorPorts} from '../broker/rooms/coordinator.js';
-import {requireExternalTerminal,terminalOriginSchema} from '../hosts/user-origin.js';
 
 const memory=()=>{const values=new Map<string,unknown>();return{setting:<T>(key:string)=>values.get(key) as T|undefined,setSetting:(key:string,value:unknown)=>{values.set(key,value);}};};
 const NEXT='b'.repeat(16);
@@ -1201,12 +1199,14 @@ for(const late of [false,true])test(`确切后继进程存活且尚未登记 Mod
   assert.equal(f.starts.length,1);
 });
 
+const fixtureWorker={workerExecutable:fixtureLaunch.executable,workerProfile:{id:fixtureLaunch.profileId,source:fixtureLaunch.profileSource}};
+
 test('关闭成员后本地明确拒绝启动，立即结算已领取 worker 且不再启动',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const f=backgroundFixture(t,'room'),{store,peer,broker}=f;
   let claims=0;
   f.adapter.wake=async(_peer,_ep,_signal,claim)=>{
-    await claim?.(undefined,randomUUID());claims++;
+    await claim?.(undefined,randomUUID(),undefined,fixtureWorker);claims++;
     store.updatePeer(peer.id,{enabled:false});
     throw markOwnedCreationAbsent(new BridgeError('member_disabled','领取后关闭成员，未提交原生启动'));
   };
@@ -1255,14 +1255,8 @@ for(const scenario of ['当前资格','成员资格变化','启动结果待核�
   const exit=`nxbridge room leave --room ${f.group.id} --member ${peer.id}`;
   let currentExit=exit;
   const moveRoom=async(checkDetached:boolean)=>{
-    const terminal={pid:process.pid,procStart:fixtureNative.startedAt,tty:true as const};
-    const {ports}=broker.roomCoordinator as unknown as {ports:RoomCoordinatorPorts};
-    t.mock.method(ports,'authorizeRoster',async(_change:unknown,actor:unknown,raw:{terminal_origin:unknown})=>{
-      assert.equal(actor,undefined);
-      await requireExternalTerminal(terminalOriginSchema.parse(raw.terminal_origin),async()=>({complete:true,reason:'root',ancestors:[fixtureNative]}));
-    });
     const call=<T>(method:string,params:unknown={})=>broker.dispatch(method,params) as Promise<T>;
-    assert.match(await runRoomAdmin(roomAdminArgs(exit.split(' ').slice(2)),terminal,call),/成员已退出房间/);
+    assert.match(await runRoomAdmin(roomAdminArgs(exit.split(' ').slice(2)),call),/成员已退出房间/);
     assert.equal(store.cooperationFor(peer.id),undefined);
     assert.equal(store.rooms.room(f.group.id)?.archived,false);
     if(checkDetached){
@@ -1271,7 +1265,7 @@ for(const scenario of ['当前资格','成员资格变化','启动结果待核�
       assert.doesNotMatch(JSON.stringify(detached),/自动再试|自动继续|automatically|nxbridge config|room leave|unpair/);
     }
     const otherMember=store.register(registration('codex','另一房间成员'));
-    const otherRoom=await call<{id:string}>('room.create',{peer_ids:[peer.id,otherMember.id],terminal_origin:terminal});
+    const otherRoom=await call<{id:string}>('room.create',{peer_ids:[peer.id,otherMember.id]});
     currentExit=`nxbridge room leave --room ${otherRoom.id} --member ${peer.id}`;
   };
   let reads=0,originalVisible=false,trusted=false;
@@ -1454,19 +1448,77 @@ for(const scenario of ['当前资格','成员资格变化','启动结果待核�
   }
 });
 
-test('已提交的同一 Linux worker 明确失败后沿用普通恢复额度',async t=>{
+test('旧后台仅记录 Node 时，协调器重启后按提交前选定的脚本核验同一次 worker 接续',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
-  const f=backgroundFixture(t,'room'),launchId=randomUUID();
+  const f=backgroundFixture(t,'room',randomUUID(),'disk'),{store,broker,peer}=f;
+  const launchId=randomUUID(),entry=path.join(broker.home,'wrapper.mjs'),file=claudeChildFile(broker.home,peer.id);
+  saveNativeOwnership({...nativeOwnership(broker.home,peer.id)!,executable:process.execPath});
+  const input=(await f.adapter.discover(peer.sessionId!))!;
+  f.adapter.wake=async(target,_endpoint,_signal,claim,affinity)=>{
+    await claim?.(undefined,launchId,undefined,{workerExecutable:entry,workerProfile:null});f.starts.push({peer:target,affinity});
+  };
+  await f.giveOutcome('unavailable');await f.pump();
+
+  const pending=pendingOwnedModLaunch(store,peer.id)!;
+  assert.equal(pending.workerLaunchId,launchId);assert.equal(pending.workerExecutable,entry);
+  assert.equal(pending.workerProfile,null);assert.equal(pending.affinity?.profileId,fixtureLaunch.profileId);
+  assert.equal(pending.affinity?.executable,process.execPath);
+  await broker.stop(false,null);
+  const restarted=new Broker(store,broker.config,broker.adapters,broker.home);
+  try{
+    restarted.enableRooms();
+    const life=lifecycle(restarted),recheck=()=>life.schedulePairedRecovery(peer.id,false);
+    const child:ClaudeChildRecord={version:1,launchId,peerId:peer.id,sessionId:peer.sessionId!,bootId:currentLinuxBootId(),
+      configHome:broker.home,cwd:peer.cwd,address:'测试 worker',phase:'active',hasSession:true,updatedAt:Date.now(),
+      configHomeExplicit:fixtureLaunch.configHomeExplicit,executable:entry,worker:fixtureNative,native:fixtureNative,
+      registration:{...input,endpoint:{...input.endpoint,modRevision:MOD_REVISION}}};
+    mkdirSync(path.dirname(file),{recursive:true});
+    for(const patch of [{executable:process.execPath},{executable:path.join(broker.home,'other.mjs')},{launchId:randomUUID()},
+      {sessionId:randomUUID()},{configHome:path.dirname(broker.home)},{configHomeExplicit:true},
+      {profileId:fixtureLaunch.profileId},{profileSource:fixtureLaunch.profileSource}]){
+      atomicJson(file,{...child,...patch});await recheck();
+      assert.equal(store.endpoint(peer.id),undefined);
+      assert.equal(pendingOwnedModLaunch(store,peer.id)?.workerLaunchId,launchId);
+    }
+    atomicJson(file,child);await recheck();
+    assert.equal(f.state(restarted)?.state,'ready');assert.equal(pendingOwnedModLaunch(store,peer.id),undefined);
+    assert.equal(store.endpoint(peer.id)?.epoch,input.endpoint.epoch);
+    assert.equal(f.starts.length,1);assert.equal(f.stops.length,1);
+  }finally{await restarted.stop(false,null);}
+});
+
+for(const failure of ['明确失败','命令改变且宿主未提交'])test('Linux worker '+failure+'后，空闲房间按普通恢复额度重新预约原会话',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=backgroundFixture(t,'room'),launchId=randomUUID(),retryId=randomUUID();
+  const filename=claudeChildFile(f.broker.home,f.peer.id),unsubmitted=failure==='命令改变且宿主未提交';
+  const first=unsubmitted?{workerExecutable:'临时脚本',workerProfile:null}:fixtureWorker;
   f.adapter.wake=async(peer,_endpoint,_signal,claim,affinity)=>{
-    await claim?.(undefined,launchId);f.starts.push({peer,affinity});
-    const filename=claudeChildFile(f.broker.home,peer.id);mkdirSync(path.dirname(filename),{recursive:true});
+    await claim?.(undefined,launchId,undefined,first);f.starts.push({peer,affinity});
+    mkdirSync(path.dirname(filename),{recursive:true});
     atomicJson(filename,{version:1,launchId,peerId:peer.id,sessionId:peer.sessionId,
-      configHome:f.broker.home,cwd:peer.cwd,address:'测试 worker',phase:'failed',hasSession:true,updatedAt:Date.now(),...fixtureLaunch});
+      configHome:f.broker.home,cwd:peer.cwd,address:'测试 worker',phase:'failed',hasSession:true,updatedAt:Date.now(),
+      ...(unsubmitted?{hostUnsubmitted:true,executable:first.workerExecutable,configHomeExplicit:fixtureLaunch.configHomeExplicit}:fixtureLaunch)});
     throw new BridgeError('claude_child_failed','原生 worker 明确失败');
   };
   await f.giveOutcome('unavailable');await f.pump();await f.pump();
   const incident=f.broker.managedRecovery.get(f.peer.id)!;
   assert.equal(incident.state,'pending');assert.equal(incident.attempts.length,0);assert.equal(f.starts.length,1);
+  const input=(await f.adapter.discover(f.peer.sessionId!))!;
+  const registration={...input,endpoint:{...input.endpoint,modRevision:MOD_REVISION}};
+  f.adapter.discover=async()=>registration;
+  f.adapter.wake=async(peer,_endpoint,_signal,claim,affinity)=>{
+    await claim?.(undefined,retryId,undefined,fixtureWorker);f.starts.push({peer,affinity});
+    atomicJson(filename,{version:1,launchId:retryId,peerId:peer.id,sessionId:peer.sessionId,configHome:f.broker.home,
+      cwd:peer.cwd,address:'新 worker',phase:'active',hasSession:true,updatedAt:Date.now(),...fixtureLaunch,
+      worker:fixtureNative,native:fixtureNative,registration});
+  };
+  await f.pump();await f.pump();
+  const recovered=f.broker.managedRecovery.get(f.peer.id)!;
+  assert.equal(recovered.id,incident.id);assert.equal(recovered.state,'ready');
+  assert.deepEqual(recovered.attempts.map(row=>row.workerLaunchId),[retryId]);
+  assert.equal(f.state()?.state,'ready');assert.equal(f.stops.length,1);
+  assert.deepEqual(f.starts.map(start=>start.peer.sessionId),[f.peer.sessionId,f.peer.sessionId]);
+  assertRefreshLaunches(t,f);
 });
 
 test('明确启动失败后，三成员房间按原有恢复额度接回原会话，旧 Mod 也可继续使用',async t=>{

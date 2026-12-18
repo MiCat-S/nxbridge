@@ -51,7 +51,7 @@ test('受管 home 提供取消固定命令，配置损坏改指实际错误行�
   const home=temporary(t),missing=path.join(home,'上一版目录');
   writeConfiguration(home,[{key:'hosts.claude.home',value:missing}],'terminal');
   const config=loadConfig(home),launch=()=>selectHostLaunch('claude',config,{home,cwd:home,baseline:{}});
-  assert.throws(launch,/请在独立终端运行 nxbridge config set hosts.claude.home <正确的配置目录>；不需要固定目录的话，运行 nxbridge config unset hosts.claude.home，沿用你平时的方式。/);
+  assert.throws(launch,/请运行 nxbridge config set hosts.claude.home <正确的配置目录>；不需要固定目录的话，运行 nxbridge config unset hosts.claude.home，沿用你平时的方式。/);
   for(const value of ['"未闭合的秘密','["非法类型的秘密"]']){
     writeFileSync(path.join(home,'config.toml'),'# 新编辑\n[hosts.codex]\nhome = '+value);
     assert.throws(launch,error=>{
@@ -115,16 +115,14 @@ test('失效的 Gemini 包装命令优先处理覆盖项，手写和自动保存
   const step=(configuration=configurationStatus(home))=>buildDoctorVerdict({geminiHost,configuration}).issues[0]?.step_zh??'';
   assert.match(step(),/nxbridge config unset hosts\.agy\.command/);
 
-  const terminal={origin:{pid:7,procStart:'10',tty:true as const},
-    ancestry:async()=>({ancestors:[{pid:7,parentPid:0,name:'xonsh',startedAt:'10'}],complete:true,reason:'root'})};
-  await configurationCommand(home,['unset','hosts.agy.command'],terminal);
+  await configurationCommand(home,['unset','hosts.agy.command']);
   assert.equal((await inspectAgyHost(loadConfig(home),home,home,execute)).state,'available');
 
   const userFile=path.join(home,'config.toml');
   writeFileSync(userFile,'[hosts.agy]\ncommand = '+JSON.stringify([script])+'\n','utf8');
   assert.match(step(),/config\.toml.*hosts\.agy\.command/);
   assert.doesNotMatch(step(),/config unset/);
-  await assert.rejects(configurationCommand(home,['unset','hosts.agy.command'],terminal),{code:'config_user_override'});
+  await assert.rejects(configurationCommand(home,['unset','hosts.agy.command']),{code:'config_user_override'});
 });
 
 test('Gemini 启用或有成员时才探测；缺少入口、未核验和版本可读各自有结论',async t=>{

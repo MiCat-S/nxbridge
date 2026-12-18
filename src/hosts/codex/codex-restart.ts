@@ -64,7 +64,7 @@ export function restartArguments(args:string[]):RestartSelector{
   if(args.length===5&&args[0]==='codex'&&args[1]==='--member'&&args[3]==='--accept-unconfirmed'&&
     /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(args[2]!)&&/^[0-9a-f]{24}$/.test(args[4]!))
     return{peer_id:args[2],accept_unconfirmed:args[4]};
-  if(args.includes('--accept-unconfirmed'))throw new BridgeError('invalid_arguments','请在独立终端运行状态提示中的完整命令，指定完整成员 ID 和本次令牌。');
+  if(args.includes('--accept-unconfirmed'))throw new BridgeError('invalid_arguments','请运行状态提示中的完整命令，指定完整成员 ID 和本次令牌。');
 
   if(args.length===2&&args[0]==='codex'&&(args[1]==='--current'||args[1]==='--partner'))return{partner:true};
   const flags={'--session':'session_id','--member':'peer_id','--pair':'pair_id'} as const,key=flags[args[1] as keyof typeof flags];

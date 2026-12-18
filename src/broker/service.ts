@@ -11,7 +11,7 @@ import {installationEnabled,listenServiceBroker,serviceOrigin,requireBrokerUpgra
 import {neutralEnvironmentAsync} from '../process/environment.js';
 import {registerRuntimeProcess,runtimeManifest,requireNoOtherBroker} from '../install/runtime-install.js';
 import {unlinkSync,existsSync} from 'node:fs';
-import {withBrokerStartup,assertStartupReservation} from './broker-startup.js';
+import {withBrokerStartup,assertStartupReservation,observeStartupReservation} from './broker-startup.js';
 import {forgetOwnedProcess,ownedProcesses,registerCurrentProcess} from '../process/owned-processes.js';
 import {ResourceHealth,resourceSampler} from './health/resource-health.js';
 import {Broker} from './coordinator.js';
@@ -51,7 +51,8 @@ export async function runService(home=bridgeHome()):Promise<void>{
     if(!entered||!owner)return;
     if(!installationEnabled(home))return;
     requireBrokerUpgradeComplete(home);
-    await requireNoOtherBroker(home,{pid:owner.record.pid,startedAt:owner.record.startedAt},owner.previous);
+
+    if(!process.env[CUSTODY_ENV])await requireNoOtherBroker(home,self,owner.previous);
     runtime=await registerRuntimeProcess(home,{role:'broker',lockAware:true});
     ownership=ownedProcesses(home).records.find(record=>record.role==='broker'&&record.identity.pid===owner!.record.pid&&record.identity.startedAt===owner!.record.startedAt)??await registerCurrentProcess(home,'broker');
     while(!halted&&installationEnabled(home)){
@@ -136,6 +137,7 @@ async function serveOwnedBroker(home:string,writer:BrokerOwner,origin:ServiceOri
   if(closing)return displaced;
   const validate=()=>validateCustodyStartup(home,descriptor!,startupToken,origin);
   const incoming=descriptor?await(trace?trace.measure('validate_custody',validate):validate()):undefined;
+  if(descriptor)await requireNoOtherBroker(home,writer.record,writer.previous,incoming?.claim?descriptor.expected:undefined);
   if(closing)return displaced;
   let custodyResult={...emptyCustodyResult(),held:incoming?.offered??0};
   trace?.mark('listen','begin');
@@ -181,7 +183,8 @@ async function serveOwnedBroker(home:string,writer:BrokerOwner,origin:ServiceOri
     const result=await broker.dispatch(method,params,{connected:()=>!socket.destroyed&&socket.writable,connection:socket});
     return method==='ping'?{...result as object,handoff:{protocol:CUSTODY_PROTOCOL,busyPreflight:true,
       upgradeHold:broker.upgradeHold,...custodyResult,...(!fullyStarted?{pending:true}:{})}}:result;
-  },writer),startupToken,true);if(!listening)return false;server=listening;}
+
+  },writer),startupToken,!descriptor);if(!listening)return false;server=listening;}
   catch(error){
     trace?.mark('listen','failed');
     if(error instanceof BridgeError&&error.code==='already_running')return false;throw error;
@@ -194,8 +197,14 @@ async function serveOwnedBroker(home:string,writer:BrokerOwner,origin:ServiceOri
     writer.update('starting',endpoint);
     ownershipWatch=setInterval(()=>{try{checkWriter();}catch(error){fence(error);}},1000);
     trace?.mark('register','end',undefined,runtime.record.generation);
-    if(closing||!installationEnabled(home))return displaced;
+    if(descriptor){
 
+      const {updater,expiresAt}=descriptor;
+      const [state]=await probeProcesses([{pid:updater.pid,procStart:updater.startedAt}]);
+      if(state!=='alive'||Date.now()>=expiresAt||observeStartupReservation(home,startupToken!,updater)!=='current')
+        throw new BridgeError('broker_reservation_lost','无法确认更新者仍持有交接启动预约，未打开协调器账本。');
+    }
+    if(closing||!installationEnabled(home))return displaced;
     checkWriter();
     store=Store.openBroker(path.join(home,'nxbridge.db'));
     await store.prepareMemberships(checkWriter);

@@ -15,9 +15,10 @@ import { connectBroker, listenWorkerSocket } from '../../ipc/ipc.js';
 import { registerRuntimeProcess } from '../../install/runtime-install.js';
 import {CLI_PATH} from '../../shared/package-location.js';
 import { configHomeFor, neutralEnvironment } from '../../process/environment.js';
-import {launchDiagnostics,prepareOwnedLaunch,recordHostLaunch,spawnSelectedHost} from '../host-launch.js';
-import {sameLiteralPath} from '../launch-profiles.js';
-import {claudeLaunchAffinity,claudeRestoreAffinity,type ClaudeLaunchAffinity} from './launch-affinity.js';
+import {launchDiagnostics,prepareOwnedLaunch,recordHostLaunch,selectHostLaunch,spawnSelectedHost,type HostLaunch} from '../host-launch.js';
+import {launchOptionsKey} from '../launch-env.js';
+import {sameLaunchProfileSource,sameLiteralPath} from '../launch-profiles.js';
+import {claudeLaunchAffinity,claudeRestoreAffinity,type ClaudeLaunchAffinity,type ClaudeWorkerSelection} from './launch-affinity.js';
 import {claudeConfigDiagnostics} from './claude-capability.js';
 import { selectSessionLaunch } from '../session-launch.js';
 import { generationFormat, matchesProcess, nativeDescendant, processIdentity, type ProcessIdentity } from '../../process/process.js';
@@ -66,6 +67,13 @@ export interface ClaudeChildRecord extends ClaudeLaunchAffinity {
 
   hostUnsubmitted?:true;
 }
+export function claudeChildRestoreAffinity(child:ClaudeChildRecord|undefined,...sources:(ClaudeLaunchAffinity|undefined)[]):ClaudeLaunchAffinity{
+  if(child?.phase!=='failed'||child.hostUnsubmitted!==true||child.workerStart||child.native||child.wrapper)
+    return claudeRestoreAffinity(child,...sources);
+
+  const {configHome,configHomeExplicit}=child;
+  return claudeRestoreAffinity({configHome,configHomeExplicit},...sources,child);
+}
 type ChildProcessGeneration=Pick<ProcessIdentity,'pid'|'startedAt'>;
 export interface ClaudeChildStopGeneration {
   readonly peerId:string;readonly sessionId:string;readonly configHome:string;readonly address:string;
@@ -97,6 +105,12 @@ export function assertClaudeChildRelease(home:string,expected:ClaudeChildRecord)
     throw new BridgeError('process_record_changed','托管 Claude 的停止归属已经变化，已保留当前进程。');
 }
 export type ClaudeChildLaunchCause='foreground-handback';
+export type BeforeClaudeLaunch=(cause?:ClaudeChildLaunchCause,workerLaunchId?:string,begin?:()=>void,selection?:ClaudeWorkerSelection)=>void|Promise<void>;
+
+function workerCommandKey(launch:HostLaunch,config:BridgeConfig):string{
+  const {command,prefix}=launch.executable;
+  return createHash('sha256').update(JSON.stringify([!!launch.explicitExecutable,command,prefix,launchOptionsKey('claude',config)])).digest('hex');
+}
 export function claudeChildLaunchCause(record?:ClaudeChildRecord):ClaudeChildLaunchCause|undefined{
 
   if(record?.phase==='stopped'&&record.handoffId)return'foreground-handback';
@@ -383,7 +397,7 @@ export function grantClaudeWorker(home:string,record:ClaudeChildRecord,proof:Own
   });
 }
 export interface ClaudeChildLaunchAffinity extends ClaudeLaunchAffinity {modelProfile?:ModelProfile;authorizeWorkerStop?:WorkerAuthority}
-export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Peer,beforeLaunch?:(cause?:ClaudeChildLaunchCause,workerLaunchId?:string,begin?:()=>void)=>void|Promise<void>,sourcePermission?:PermissionClass,beforeCreate?:(scope?:{runtimeId:string})=>void|Promise<void>,affinity?:ClaudeChildLaunchAffinity&{expectedNative?:NativeOwnership;guard?:()=>void;beginControl?:()=>()=>void;checkMode?:()=>void;releaseGuard?:(id:string)=>void;onGranted?:()=>void}):Promise<ClaudeChildRecord>{
+export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Peer,beforeLaunch?:BeforeClaudeLaunch,sourcePermission?:PermissionClass,beforeCreate?:(scope?:{runtimeId:string})=>void|Promise<void>,affinity?:ClaudeChildLaunchAffinity&{expectedNative?:NativeOwnership;guard?:()=>void;beginControl?:()=>()=>void;checkMode?:()=>void;releaseGuard?:(id:string)=>void;onGranted?:()=>void}):Promise<ClaudeChildRecord>{
   const requireEnabled=()=>{affinity?.guard?.();if(disabledMember(home,{host:'claude',memberId:peer.id}))throw new BridgeError('member_disabled','此成员的 nxbridge 已关闭，未启动或恢复后台。');};requireEnabled();
   if(process.platform!=='linux')throw new BridgeError('claude_child_unsupported','此平台尚不支持托管 Claude 子进程。');
   await ensureHome(home);let previous=launchChild(home,peer);
@@ -404,7 +418,7 @@ export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Pee
   if(previous?.workerStart)throw pendingWorker(previous);
   const previousGeneration=childGeneration(previous);
   if(previous&&peer.sessionId&&peer.sessionId!==previous.sessionId)throw claudeModePending();
-  const original=claudeRestoreAffinity(previous,affinity?.expectedNative,affinity);
+  const original=claudeChildRestoreAffinity(previous,affinity?.expectedNative,affinity);
   if(previous&&['handoff','user'].includes(previous.phase))throw new BridgeError('claude_handoff','Claude 正在等待前台接管；运行 nxbridge open claude 完成接管。');
   if(previous?.foreground&&!await waitDead([previous.foreground]))throw new BridgeError('claude_foreground_active','原生前台窗口尚未退出，未恢复第二个 Claude 实例。');
   let workerAlive=!!previous&&await alive(previous.worker);
@@ -442,15 +456,16 @@ export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Pee
     affinity?.guard?.();
     const launchId=randomUUID(),controlName=workerSocketName(peer.id,launchId),directory=persistentSocketDirectory(home,controlName);
     const hasSession=previous?.hasSession||!!(previous?.configHome&&claudeHistoryExists(previous.configHome,previous.sessionId))||!previous&&!!peer.sessionId;
-    const launchStartedAt=Date.now();
+    const launchStartedAt=Date.now(),selected=claudeLaunchAffinity(launch);
     const record:ClaudeChildRecord={version:1,bootId:currentLinuxBootId(),launchId,peerId:peer.id,sessionId:peer.sessionId??previous?.sessionId??randomUUID(),
-      cwd:peer.cwd,address:path.join(directory,controlName),phase:'starting',workerStart:{stage:'reserved'},hasSession,...claudeLaunchAffinity(launch),launchStartedAt,updatedAt:launchStartedAt};
+      cwd:peer.cwd,address:path.join(directory,controlName),phase:'starting',workerStart:{stage:'reserved'},hasSession,...selected,launchStartedAt,updatedAt:launchStartedAt};
 
     if(!hasSession)record.creatingSession=true;
     record.launchSourcePermission=previous?.launchSourcePermission??(!hasSession?sourcePermission:undefined);
     record.modelProfile=previous?.modelProfile||affinity?.modelProfile?{...previous?.modelProfile,...affinity?.modelProfile}:undefined;
     if(record.launchSourcePermission!==undefined)requireClaudeBypassConsent(launch.configHome,peer.cwd,launch);
-    const env=neutralEnvironment({NXBRIDGE_HOME:home,NXBRIDGE_CLAUDE_WORKER_LAUNCH:launchId}).env,log=path.join(home,'run','claude-child.log');
+    const env=neutralEnvironment({NXBRIDGE_HOME:home,NXBRIDGE_CLAUDE_WORKER_LAUNCH:launchId,
+      NXBRIDGE_CLAUDE_WORKER_COMMAND:workerCommandKey(launch,config)}).env,log=path.join(home,'run','claude-child.log');
     const fd=openSync(log,'a',0o600);
     const resumeObservation=()=>{
       checkOwner(record);
@@ -467,7 +482,9 @@ export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Pee
         const begin=()=>{finish??=affinity?.beginControl?.();};
         requireEnabled();checkOwner(previous);affinity?.checkMode?.();
         if(childGeneration(launchChild(home,peer,record.sessionId))!==previousGeneration)throw pendingWorker(previous);
-        await beforeLaunch?.(claudeChildLaunchCause(previous),launchId,begin);claimed=!!beforeLaunch;requireEnabled();
+        await beforeLaunch?.(claudeChildLaunchCause(previous),launchId,begin,{workerExecutable:selected.executable,
+          workerProfile:selected.profileId?{id:selected.profileId,source:selected.profileSource}:null});
+        claimed=!!beforeLaunch;requireEnabled();
         let observation:NativeOwnership|undefined;
         begin();
         observation=claimClaudeWorker(home,peer,record,previousGeneration,resumeObservation);
@@ -564,6 +581,8 @@ export async function stopClaudeChild(home:string,record:ClaudeChildRecord,hando
 
 export async function runClaudeWorker(target:string):Promise<void>{
   const home=bridgeHome(),launchId=process.env.NXBRIDGE_CLAUDE_WORKER_LAUNCH;
+  const commandKey=process.env.NXBRIDGE_CLAUDE_WORKER_COMMAND;
+  delete process.env.NXBRIDGE_CLAUDE_WORKER_COMMAND;
   const invalid=()=>new BridgeError('claude_worker_record','缺少有效的托管 Claude 启动记录。');
   if(!launchId||!target.endsWith(':'+launchId))throw invalid();
   const peerId=target.slice(0,-launchId.length-1);
@@ -678,7 +697,16 @@ export async function runClaudeWorker(target:string):Promise<void>{
     const resuming=state.hasSession;
     const config=loadConfig(home);
     redact=claudeConfigDiagnostics(config).text;
-    const launch=await prepareOwnedLaunch(await selectSessionLaunch('claude',config,{cwd:state.cwd,home,sessionId:resuming?state.sessionId:undefined,...claudeRestoreAffinity(state)}));
+    const options={cwd:state.cwd,home,sessionId:resuming?state.sessionId:undefined,...claudeRestoreAffinity(state)};
+
+    if(!state.executable)throw invalid();
+    const reserved=selectHostLaunch('claude',config,{...options,unobserved:!state.profileId});
+    const actual=claudeLaunchAffinity(reserved);
+    if(commandKey!==workerCommandKey(reserved,config)||actual.executable!==state.executable||
+      actual.configHome!==state.configHome||actual.configHomeExplicit!==state.configHomeExplicit||
+      actual.profileId!==state.profileId||(state.profileSource||actual.profileSource)&&!sameLaunchProfileSource(state.profileSource,actual.profileSource))
+      throw new BridgeError('claude_launch_unverified','托管 Claude 的入口或登录在预约后已改变，未启动宿主。');
+    const launch=await prepareOwnedLaunch(await selectSessionLaunch('claude',config,options,{reserved}));
     redact=launchDiagnostics(launch).text;
     Object.assign(state,claudeLaunchAffinity(launch));
     if(disabledMember(home,{host:'claude',memberId:peerId}))throw new BridgeError('member_disabled','此成员的 nxbridge 已关闭，未启动原生后台。');

@@ -60,7 +60,7 @@ Claude Code 2.1.332 或更新的版本可核验协作规则已送到；版本更
 | `nxbridge adopt` / `release codex\|agy` | 在用户窗口与后台托管之间长期移交 Codex 或 Gemini 会话 |
 | `nxbridge partner-profile <codex\|claude\|agy>` | 查看或修改后台成员的模型、推理强度（Codex 另有服务档位） |
 | `nxbridge on` / `off <claude\|codex\|agy>` | 暂时关闭或重新打开某个成员的 nxbridge |
-| `nxbridge room form` / `grow --member <成员 ID>` | 在独立终端里组房间或加成员 |
+| `nxbridge room form` / `grow --member <成员 ID>` | 在终端里组房间或加成员 |
 | `nxbridge room leave --room <房间 ID> --member <成员 ID>` | 让一个成员离开房间（还有 `create`、`join`、`pause`、`resume`、`archive`） |
 | `nxbridge update --from <新版本文件夹>` | 更新到新版本（推荐在新版本文件夹里运行 `node nxbridge.mjs update --from .`，见使用说明） |
 | `nxbridge uninstall` | 卸载（加 `--dry-run` 先看会做什么） |

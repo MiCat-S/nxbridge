@@ -12,10 +12,10 @@ function sleepDeadline(call:Record<string,unknown>|undefined,at:number):number|u
     if(Number.isSafeInteger(duration)&&duration>0&&duration<=43200000&&Number.isFinite(new Date(at+duration).getTime()))return at+duration;
   }catch{                         }
 }
-export interface CodexPendingTools {calls:PendingTool[];complete:boolean}
+export interface CodexPendingTools {calls:PendingTool[];complete:boolean;completed?:ReadonlySet<string>}
 interface ToolScan {
   turnId:string;stat:BigIntStats;seam:RolloutSeam;headerEnd:number;start:RolloutTurnStart;frames?:RolloutFrames;
-  complete:boolean;context?:string;closed:boolean;pending:Map<string,PendingTool>;result?:CodexPendingTools;
+  complete:boolean;context?:string;closed:boolean;pending:Map<string,PendingTool>;completed:Set<string>;result?:CodexPendingTools;
 }
 const scans=new RolloutCache<ToolScan>();
 type ToolPatrol=Pick<PatrolReads,'claim'>;
@@ -54,7 +54,7 @@ async function readTools(file:string,sessionId:string,turnId:string,key:string,p
       if(!header)return;
       seam=await readRolloutSeam(read,size);
       const start=new RolloutTurnStart(header.end,size,seam.bytes.at(-1)!==10,turnId);
-      cursor={turnId,stat,seam,headerEnd:header.end,start,complete:false,closed:false,pending:new Map()};
+      cursor={turnId,stat,seam,headerEnd:header.end,start,complete:false,closed:false,pending:new Map(),completed:new Set()};
     }else seam=sameVersion?cursor.seam:await readRolloutSeam(read,size);
 
     const state=cursor,bytes=Math.min(ROLLOUT_SCAN_BYTES,cursor.frames?size-cursor.frames.offset:3*(size-cursor.headerEnd));
@@ -68,7 +68,7 @@ async function readTools(file:string,sessionId:string,turnId:string,key:string,p
       return{calls:[],complete:false};
     }
     const frames=state.frames??=new RolloutFrames(state.start.offset,undefined,false,true);
-    const {pending}=state;
+    const {pending,completed}=state;
     if(budget.bytes>0&&performance.now()<budget.deadline)await scanRollout(read,frames,Math.min(size,frames.offset+budget.bytes),frame=>{
       const projection=frame.kind==='oversize'?frame.projection:undefined;
       const row=frame.kind==='line'?parseCodexRolloutRecord(frame.bytes):null;
@@ -76,23 +76,23 @@ async function readTools(file:string,sessionId:string,turnId:string,key:string,p
 
       const type=row?.type??projection?.type,p=row?.payload,itemType=p?.type??projection?.payloadType;
       if(!type||type==='event_msg'&&(!itemType||itemType==='item_completed'&&projection&&!projection.itemId)){
-        pending.clear();state.complete=false;state.context=undefined;return;
+        pending.clear();completed.clear();state.complete=false;state.context=undefined;return;
       }
       if(row?.metadata?.compaction_output??projection?.compactionOutput)return;
       if(type==='event_msg'){
         const thread=projection?projection.eventThreadId:p?.thread_id;
         if(thread!==undefined&&thread!==sessionId)return;
         const eventTurn=projection?projection.eventTurnId:p?.turn_id;
-        if(itemType==='thread_rolled_back'){pending.clear();state.complete=false;state.context=undefined;state.closed=true;}
+        if(itemType==='thread_rolled_back'){pending.clear();completed.clear();state.complete=false;state.context=undefined;state.closed=true;}
         else if(rolloutStartEvents.has(itemType)){
           state.context=typeof eventTurn==='string'?eventTurn:undefined;
-          pending.clear();state.closed=eventTurn!==turnId;state.complete=!state.closed;
+          pending.clear();completed.clear();state.closed=eventTurn!==turnId;state.complete=!state.closed;
         }else if(rolloutEndEvents.has(itemType)&&eventTurn===turnId){pending.clear();state.closed=true;}
         else if(itemType==='item_completed'&&thread===sessionId){
           if(eventTurn===turnId){
             if(!state.closed)state.context=turnId;
             const itemId=p?.item?.id??projection?.itemId;
-            if(typeof itemId==='string')pending.delete(itemId);
+            if(typeof itemId==='string'){pending.delete(itemId);completed.add(itemId);}
           }
         }
         return;
@@ -108,18 +108,23 @@ async function readTools(file:string,sessionId:string,turnId:string,key:string,p
         if(typeof callId!=='string'||!callId||!Number.isFinite(at)){state.complete=false;return;}
 
         const sleepUntil=sleepDeadline(p,at);
+        completed.delete(callId);
         pending.set(callId,{id:callId,at,...(sleepUntil===undefined?{}:{sleepUntil})});
       }else if((itemType==='function_call_output'||itemType==='custom_tool_call_output')&&(explicitScope===undefined||explicitScope===turnId)){
-        if(typeof callId==='string'&&callId)pending.delete(callId);
+        if(typeof callId==='string'&&callId){
+
+          if(pending.delete(callId)||explicitScope===turnId)completed.add(callId);
+        }
         else state.complete=false;
       }else if(typeof itemType==='string'&&itemType.endsWith('_call'))state.complete=false;
     },budget.deadline);
     const current=await settleRollout(file,stat,read,seam);
     state.stat=stat;state.seam=seam;
     const continuing=frames.offset!==size||current.size!==stat.size;
-    scans.set(key,state,continuing,frames.retainedBytes+pending.size*192);
+    scans.set(key,state,continuing,frames.retainedBytes+pending.size*192+completed.size*160);
     if(continuing)return{calls:[],complete:false};
-    state.result={calls:[...pending.values()],complete:state.complete&&!state.closed&&!frames.partial};
+    const complete=state.complete&&!state.closed&&!frames.partial;
+    state.result={calls:[...pending.values()],complete,...(complete&&completed.size?{completed:new Set(completed)}:{})};
     return state.result;
   }catch{scans.delete(key);return;}finally{await fd.close();}
 }

@@ -7,6 +7,7 @@ import {BridgeError} from '../shared/errors.js';
 import {reservationMembership} from '../shared/codex-delivery-scope.js';
 import type {Store} from './store.js';
 import {statement} from './sql-statements.js';
+import {promotedCodexInputScope} from './effect-scope.js';
 
 
 interface Subject {roomId:string;membershipId:string}
@@ -287,9 +288,16 @@ export function reconcileMembershipEffects(store:Store,peerId:string):void{
   const conflict=record<{pairId?:string;membershipId?:string|null}>(store,conflictKey);
   if(conflict?.pairId&&!matches(conflictKey,{...conflict,pairId:conflict.pairId}))store.deleteSetting(conflictKey);
   const inputKey='codexInput:'+peerId;
-  const input=record<{group?:string;kind?:string;membershipId?:string|null}>(store,inputKey);
-  if(input&&(input.group!==room?.id||input.kind!==room?.kind||input.membershipId!==room?.membershipId))
-    store.deleteSetting(inputKey);
+  const input=record<{group?:string;kind?:string;membershipId?:string|null;scope:string;reconnect?:string;wait?:unknown}>(store,inputKey);
+  if(input&&(input.group!==room?.id||input.kind!==room?.kind||input.membershipId!==room?.membershipId)){
+
+    const upgrade=room?.kind==='room'&&room.legacyMember&&input.kind==='pair'&&
+      input.group===room.id&&input.membershipId===room.membershipId&&!input.wait;
+    const scope=upgrade&&promotedCodexInputScope(input.scope,room,peerId);
+    if(scope)store.setSetting(inputKey,{...input,kind:'room',scope,
+      reconnect:input.reconnect&&promotedCodexInputScope(input.reconnect,room,peerId)});
+    else store.deleteSetting(inputKey);
+  }
 
 
   const consentKey='codexIdentityConsent:'+peerId;

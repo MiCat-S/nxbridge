@@ -53,7 +53,7 @@ const texts:Record<Exclude<CodexDeliveryHoldCode,'restart_profile_unverified'>,{
 
 
 
-  restart_incomplete:{status:'上次重启没能按原设置完成（例如审批策略），为安全先暂停投递；在独立终端运行 nxbridge restart codex 按原设置重新启动，核对通过后会自动恢复投递。',model:'held: last restart did not complete with the original settings (e.g. approval policy); safety pause; do NOT run nxbridge resume. Tell the user: run nxbridge restart codex in an independent terminal to restart with the original settings; delivery resumes once verified.'},
+  restart_incomplete:{status:'上次重启没能按原设置完成（例如审批策略），为安全先暂停投递；运行 nxbridge restart codex 按原设置重新启动，核对通过后会自动恢复投递。',model:'held: last restart did not complete with the original settings (e.g. approval policy); safety pause; do NOT run nxbridge resume. Run nxbridge restart codex to restart with the original settings (not from inside the target codex; AI may run it for the user); delivery resumes once verified.'},
 };
 
 export interface CodexDeliveryHoldContext {peerId?:string;roomId?:string;kind?:'pair'|'room';exit?:RecoveryExit}
@@ -67,16 +67,16 @@ export function codexDeliveryHoldText(code:CodexDeliveryHoldCode,context?:CodexD
     if(context?.kind==='room'){
       const roomId=context.roomId??'<房间 ID>',enRoomId=context.roomId??'<room ID>';
 
-      return{status:`房间已暂停，消息先保留，恢复后再送（在独立终端运行 nxbridge room resume --room ${roomId}）`,model:`held: room paused; delivers after \`nxbridge room resume --room ${enRoomId}\`; no resend`};
+      return{status:`房间已暂停，消息先保留，恢复后再送（运行 nxbridge room resume --room ${roomId}）`,model:`held: room paused; delivers after \`nxbridge room resume --room ${enRoomId}\`; no resend`};
     }
     if(context?.kind==='pair'){
 
-      return{status:`配对已暂停，消息先保留，恢复后再送（在独立终端运行 nxbridge resume${peerSuffix}）`,model:`held: pair paused; delivers after \`nxbridge resume${peerSuffix}\`; no resend`};
+      return{status:`配对已暂停，消息先保留，恢复后再送（运行 nxbridge resume${peerSuffix}）`,model:`held: pair paused; delivers after \`nxbridge resume${peerSuffix}\`; no resend`};
     }
   }
   if(code==='restart_incomplete'&&peerSuffix){
 
-    return{status:`上次重启没能按原设置完成（例如审批策略），为安全先暂停投递；在独立终端运行 nxbridge restart codex${peerSuffix} 按原设置重新启动，核对通过后会自动恢复投递。`,model:`held: last restart did not complete with the original settings (e.g. approval policy); safety pause; do NOT run nxbridge resume. Tell the user: run nxbridge restart codex${peerSuffix} in an independent terminal to restart with the original settings; delivery resumes once verified.`};
+    return{status:`上次重启没能按原设置完成（例如审批策略），为安全先暂停投递；运行 nxbridge restart codex${peerSuffix} 按原设置重新启动，核对通过后会自动恢复投递。`,model:`held: last restart did not complete with the original settings (e.g. approval policy); safety pause; do NOT run nxbridge resume. Run nxbridge restart codex${peerSuffix} to restart with the original settings (not from the target codex's own session; AI may run it for the user); delivery resumes once verified.`};
   }
   return texts[code];
 }

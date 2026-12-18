@@ -10,7 +10,7 @@ import type {Peer,Endpoint} from '../types.js';
 import {BridgeError} from '../shared/errors.js';
 import {RpcClient} from '../ipc/rpc.js';
 import {harness,attachRefreshBroker,activeRefreshEndpoint} from './support/codex-refresh.js';
-import {withExternalTerminal} from './support/external-terminal.js';
+import {withCliProcess} from './support/external-terminal.js';
 import {modelTraces} from './support/model-traces.js';
 
 async function consentFixture(t:TestContext,inRoom=false){
@@ -334,12 +334,12 @@ test('历史缺口复查不重复扣维护次数，同一风险沿用原令牌�
   f.hooks.restart=normal;
 });
 
-test('独立终端接受一次未确认结果，按原会话恢复后另一次刷新不受阻，旧令牌返回当前提示',async t=>{
+test('非交互命令行接受一次未确认结果，按原会话恢复后另一次刷新不受阻，旧令牌返回当前提示',async t=>{
   const {f,id,peer,room,send,observe,token,stops}=await consentFixture(t);
   const message=send();
   await observe();t.mock.timers.tick(300001);
   const shown=token();
-  await withExternalTerminal(t,async terminal_origin=>{
+  await withCliProcess(async terminal_origin=>{
     const proof={peer_id:id,accept_unconfirmed:shown,terminal_origin};
     const preflight=()=>f.broker.dispatch('codex.restart.accept.target',proof);
     const stale={code:'refresh_consent_changed'};

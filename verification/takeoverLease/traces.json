@@ -1,5 +1,5 @@
 {
-  "specHash": "737b7162a40cd142f96d1fb54ebcd5862e93ab3b86c182c842677390326e9fcd",
+  "specHash": "91f53b5e9b48b792f2c4d01d34c5e5e11362ea3e1add35ab76ae7eca95990d24",
   "runs": {
     "abandoned": [
       {
@@ -4860,6 +4860,24 @@
       },
       {
         "event": "submit",
+        "state": {
+          "asserted": false,
+          "authorized": true,
+          "backendClosed": false,
+          "backendDead": false,
+          "boot": false,
+          "foregroundClosed": false,
+          "mode": "child",
+          "opaque": false,
+          "origin": "current",
+          "phase": "stopping",
+          "record": "original",
+          "recovered": false,
+          "settled": false
+        }
+      },
+      {
+        "event": "patrol",
         "state": {
           "asserted": false,
           "authorized": true,

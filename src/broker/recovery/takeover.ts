@@ -81,6 +81,12 @@ function originalAgyProcess(lease:Takeover,route:AgyStoppingRoute){
 
 function launchSnapshot(lease:Takeover|undefined){
   if(!lease)return;
+
+  if(lease.claude?.ready===false){
+    const {wait,...reservation}=lease;
+    const progress=wait?.reason==='stopping'&&typeof wait.since==='number'&&Object.keys(wait).length===2;
+    return JSON.stringify(progress?reservation:lease);
+  }
   const {wait,verifiedNative,nextObservation,window,agy,...issued}=lease;
   return JSON.stringify({...issued,window:window&&{...window,live:undefined},agy:agy&&{...agy,release:undefined,releaseVersion:undefined}});
 }
@@ -366,7 +372,9 @@ export class Takeovers {
   }
   readyClaude(lease:Takeover):void{
     const current=this.get(lease.peerId);
-    if(!current?.claude||JSON.stringify(current)!==JSON.stringify(lease))throw new BridgeError('handoff_changed','Claude 接管记录已经改变。');
+    if(current?.claude?.ready!==false||launchSnapshot(current)!==launchSnapshot(lease))
+      throw new BridgeError('handoff_changed','Claude 接管记录已经改变。');
+    delete current.wait;
     current.claude.ready=true;this.store.setSetting(key(lease.peerId),current);
   }
 

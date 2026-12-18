@@ -115,7 +115,7 @@ export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilit
   if(typed){
     const message=typed==='typed_pending'?
       'The user can answer the numbered choices in this Gemini window. End this turn and wait for their input. Never select or submit answers yourself.':
-      `This window could not open the room choices. The user can review the same plan in an independent terminal with \`${terminal}\`.`;
+      `This window could not open the room choices. The user can review the same plan in a terminal window they can see and type in with \`${terminal}\`.`;
     return{status:plan.status==='pending'?'formation_required':plan.status,plan:visible,...prior,reason:typed,
       message:[formationStateText(plan,'en'),message].filter(Boolean).join(' ')+draftState};
   }
@@ -129,13 +129,13 @@ export async function elicitRoomFormation(server:Pick<Server,'getClientCapabilit
     (earlier&&pendingDraft?' The earlier draft was cancelled.':fromSend&&!earlier?' The draft was not sent.':'')+skipped};
   if(plan.status==='expired')return{status:'formation_expired',plan:visible,message:'The room plan expired. A fresh send creates a new plan.'+skipped};
   const message=reason==='unavailable'&&agyForeground?'The room plan remains pending.':
-    reason==='unavailable'?`This window cannot show the native form. The user can confirm the same plan in an independent terminal with \`${terminal}\`.`:
+    reason==='unavailable'?`This window cannot show the native form. The user can confirm the same plan in a terminal window they can see and type in with \`${terminal}\`.`:
     reason==='blocked'?plan.slots.find(slot=>slot.mode==='unavailable'&&slot.status_text)?.status_text?.en??state??`Room formation is pending. ${formationHoldText(plan.reason_code??plan.slots.find(slot=>slot.reason_code)?.reason_code,'en')}.`:
     reason==='candidate_not_ready'?errors.formation_candidate_not_ready:
     reason==='held'?'A native form is already open for this plan.':
     reason==='changed'?'The plan changed while the form was open. Use choose_partner with this plan ID to review the current choices.':
     reason==='dismissed'?plan.terminal_command?
-      `Still no choice. Do not reopen automatically. The user can continue in an independent terminal with \`${plan.terminal_command}\`.`:
+      `Still no choice. Do not reopen automatically. The user can continue in a terminal window they can see and type in with \`${plan.terminal_command}\`.`:
       'No choice received. Ask in chat whether to reopen this plan once with choose_partner. Only the user may pick in the form.':
     'Room formation is pending.';
   return{status:'formation_required',plan:visible,...(reason?{reason}:{}),...prior,

@@ -63,7 +63,7 @@ test('官方专用 Codex HTTP：空闲成对注入、忙碌真实取件、中断
   await waitForBrokerReady();
   await brokerCall('codex.connect',{endpoint},{home});const {thread}=await client!.request('thread/start',{cwd:root,approvalPolicy:'never',sandbox:'read-only'});
   const status=()=>brokerCall<any>('status',{}, {home});let target:any;await wait(async()=>{target=(await status()).peers.find((peer:any)=>peer.sessionId===thread.id);return!!target;});
-  diagnostics=async()=>{const value=await status(),native=(await client!.request('thread/read',{threadId:thread.id,includeTurns:false})).thread;return{peers:value.peers,messages:value.messages.map((message:any)=>({id:message.id,state:message.state})),history:await readCodexHistory(native.path,thread.id),nativeItems};};
+  diagnostics=async()=>{const value=await status(),native=(await client!.request('thread/read',{threadId:thread.id,includeTurns:false})).thread;return{peers:value.peers,messages:value.messages.map((message:any)=>({id:message.id,state:message.state,attempts:message.attempts})),history:await readCodexHistory(native.path,thread.id),nativeItems};};
   const identity=await processIdentity(process.pid),sender=await brokerCall<any>('register',{host:'claude',sessionId:'http-source',cwd:root,kind:'root',endpoint:{mode:'embedded',address:'',epoch:'source',pid:identity.pid,procStart:identity.startedAt}},{home});
   await brokerCall('pair',{claude:sender.id,codex:target.id},{home});
   let sequence=0;const send=async(body:string)=>brokerCall<any>('send',{actor:{host:'claude',sessionId:'http-source',callId:'send-'+sequence++},message:body},{home});
@@ -81,12 +81,25 @@ test('官方专用 Codex HTTP：空闲成对注入、忙碌真实取件、中断
   const during=await send('HTTP_PRIVATE_BODY_WHILE_BUSY');assert.equal((await status()).messages.find((message:any)=>message.id===during.message_id).state,'accepted');
 
   hold=false;pull=true;finishHeld!();finishHeld=undefined;await wait(()=>observed(during.message_id),40000);await wait(()=>completed.has(active.turn.id));await wait(idle);
-  const baseline=completed.size;hold=true;const busy=await client!.request('turn/start',{threadId:thread.id,input:[{type:'text',text:'隔离的待中断轮次'}]});await wait(()=>!!finishHeld);
-  const pending=await send('HTTP_PRIVATE_BODY_AFTER_INTERRUPT');assert.equal((await status()).messages.find((message:any)=>message.id===pending.message_id).state,'accepted');
-  await client!.request('turn/interrupt',{threadId:thread.id,turnId:busy.turn.id});await wait(()=>completed.size>baseline);hold=false;finishHeld=undefined;
+  hold=true;const busy=await client!.request('turn/start',{threadId:thread.id,input:[{type:'text',text:'隔离的待中断轮次'}]});await wait(()=>!!finishHeld);
+  const pending=await send('HTTP_PRIVATE_BODY_AFTER_INTERRUPT');
+  const checkPending=async(stage:string)=>{
+    const snapshot=await status(),peer=snapshot.peers.find((item:any)=>item.id===target.id&&item.sessionId===thread.id);
+    const message=snapshot.messages.find((item:any)=>item.id===pending.message_id);
+    const details=JSON.stringify({stage,turnId:busy.turn.id,observedTurn:peer?.health?.turnId,peer:peer?.state,pauseReason:peer?.pauseReason,state:message?.state,attempts:message?.attempts});
+    assert.equal(message?.state,'accepted',details);
+    assert.equal(message.attempts,0,details);
+    return peer;
+  };
+  await checkPending('中断前');
+  await client!.request('turn/interrupt',{threadId:thread.id,turnId:busy.turn.id});
+  await wait(()=>completed.has(busy.turn.id));assert.equal(completed.get(busy.turn.id).status,'interrupted');
+  hold=false;finishHeld=undefined;
 
-
-  const resumeBaseline=new Set(completed.keys());await brokerCall('shutdown',{releaseOwned:false},{home,start:false});await waitForBrokerReady();assert.equal((await status()).messages.find((message:any)=>message.id===pending.message_id).state,'accepted');
+  const interrupted=(peer:any)=>peer?.state==='paused'&&peer.pauseReason==='interrupted';
+  await wait(async()=>interrupted(await checkPending('等待暂停')));
+  const resumeBaseline=new Set(completed.keys());await brokerCall('shutdown',{releaseOwned:false},{home,start:false});await waitForBrokerReady();
+  assert.ok(interrupted(await checkPending('重启后')),'重启后原会话必须保留中断暂停');
   await brokerCall('resume',{}, {home});await wait(()=>observed(pending.message_id));await wait(()=>[...completed.values()].some(turn=>!resumeBaseline.has(turn.id)&&turn.status==='completed'));await wait(idle);
   const failureBaseline=new Set(completed.keys());fail=true;const failed=await send('HTTP_PRIVATE_BODY_AFTER_FAILURE');await wait(()=>[...completed.values()].some(turn=>!failureBaseline.has(turn.id)&&turn.status==='failed'));
   await wait(()=>observed(failed.message_id));await wait(async()=>(await status()).peers.find((peer:any)=>peer.id===target.id).health?.state==='failed');

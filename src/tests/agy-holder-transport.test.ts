@@ -190,6 +190,27 @@ test('模型活动合并为证据，同一批终态后的新工具阻止退役�
   assert.equal(await next.retire(),true);
 });
 
+test('持有端不把上一轮的工具终态补丁计为本轮产出，保留单帧调用和实际工具进度',async t=>{
+  const f=await fixture(t),wire=await f.connect(),{events}=activate(wire);
+  await f.open(wire);
+  for(const [updates,produced] of [
+    [[update('tool_call',{toolCallId:'first',status:'completed'})],true],
+    [[update('tool_call_update',{toolCallId:'first',status:'completed'})],false],
+    [[update('tool_call_update',{toolCallId:'next',status:'in_progress'}),
+      update('tool_call_update',{toolCallId:'next',status:'completed'})],true],
+  ] as const){
+    const turn=wire.request('session/prompt',{sessionId,prompt:[]});
+    await turn.written;
+    f.send(...updates,{id:f.writes.at(-1)!.id,result:{stopReason:'end_turn'}});
+    await turn.response;
+    const event=events.at(-1)!;
+    assert.ok(event.kind==='result');
+    assert.equal(event.command.activity,true);
+    assert.equal(event.command.producedOutput,produced);
+  }
+  await wire.close();
+});
+
 test('持有端在同一租约和水位核对工具超时，新进度或审批先到时不能中断',async t=>{
   const f=await fixture(t),wire=await f.connect(),{events}=activate(wire);
   let now=Date.now();

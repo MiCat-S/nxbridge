@@ -72,9 +72,9 @@ export async function verifiedLaunchStatus(home:string,config:BridgeConfig,cwd=p
   return status;
 }
 
-export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:HostLaunchOptions={},dependencies:{version?:(launch:HostLaunch)=>Promise<string>;writer?:string}={}):Promise<HostLaunch>{
+export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:HostLaunchOptions={},dependencies:{version?:(launch:HostLaunch)=>Promise<string>;writer?:string;reserved?:HostLaunch}={}):Promise<HostLaunch>{
   if(host==='agy')throw new BridgeError('room_host_required','AGY 使用房间 ACP 连接，不采用双人配对的恢复入口。');
-  if(!options.sessionId)return selectNewSessionLaunch(host,config,options,dependencies.version??versionOf);
+  if(!options.sessionId)return dependencies.reserved??selectNewSessionLaunch(host,config,options,dependencies.version??versionOf);
   const home=options.home??bridgeHome(),state=profileState(home);
   const restored=restoreLogin(state,host,options),{source}=restored;
   const records=[...latestLaunchObservations(state),...state.profiles].filter(restored.matches);
@@ -87,7 +87,8 @@ export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:
   const matches=(record:LaunchProfile)=>!options.executable||matchesLaunchExecutable(record,options.executable,options.profileId);
   const preferred=source&&matches(source)?{record:source,executable:options.executable,source:'原启动证明'}:undefined;
   const boundEntry=bound&&matches(bound)&&all.includes(bound)?bound:undefined;
-  const candidates:{record?:LaunchProfile;executable?:string;source:string}[]=pinned?[{source:'显式配置'}]:[
+
+  const candidates:{record?:LaunchProfile;executable?:string;source:string}[]=dependencies.reserved?[{source:'已预约的启动入口'}]:pinned?[{source:'显式配置'}]:[
     ...(preferred?[preferred]:[]),
     ...(options.executable?[{record:boundEntry??exact.find(matches),executable:options.executable,source:'原启动证明'}]:[]),
     ...exact.filter(matches).sort((a,b)=>b.capturedAt-a.capturedAt).map(record=>({record,source:record.kind==='daemon'?'本会话 daemon':record.kind==='managed'?'本会话托管后台':'本会话窗口'})),
@@ -102,7 +103,7 @@ export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:
     let launch:HostLaunch|undefined;
     try{
       const record=candidate.record;
-      launch=selectHostLaunch(host,config,{...options,configHome:originalHome,configHomeExplicit:configHomeExplicit??(record&&profileHomeExplicit(record)),
+      launch=dependencies.reserved??selectHostLaunch(host,config,{...options,configHome:originalHome,configHomeExplicit:configHomeExplicit??(record&&profileHomeExplicit(record)),
         record,profileId:record?.id??options.profileId,unobserved:!record,executable:candidate.executable??record?.exe},state);
       const environmentProfile=launchEnvironmentProfile(launch);
       const key=JSON.stringify([launch.executable,source?environmentProfile?.id:candidate.record?.id]);if(seen.has(key))continue;seen.add(key);
@@ -143,6 +144,6 @@ export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:
   const detail=checked.length?checked.map(value=>value.executable+'（'+(value.version??'版本未知')+'）：'+value.reason).join('；'):'此会话尚未留下可核验的程序来源';
   const pins=[...(config[commandKey]?['command']:[]),...(config[binaryKey]?['binary']:[])];
   const configHome=originalHome??config[homeKey]??'<原配置目录>';
-  const repair=pins.length?`先在独立终端取消固定入口：${pins.map(key=>'nxbridge config unset hosts.'+host+'.'+key).join('；')}；或者把它改成支持原会话版本的程序完整路径。`:`在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径>，指定原安装渠道里能用的 ${HOST_METADATA[host].label}（配置目录仍用 ${configHome}）；也可以在 ${options.cwd??process.cwd()} 里用平时的方式按会话 ID ${options.sessionId} 打开它，nxbridge 会记下新的程序。`;
+  const repair=pins.length?`先取消固定入口：${pins.map(key=>'nxbridge config unset hosts.'+host+'.'+key).join('；')}；或者把它改成支持原会话版本的程序完整路径。`:`运行 nxbridge config set hosts.${host}.binary <程序完整路径>，指定原安装渠道里能用的 ${HOST_METADATA[host].label}（配置目录仍用 ${configHome}）；也可以在 ${options.cwd??process.cwd()} 里用平时的方式按会话 ID ${options.sessionId} 打开它，nxbridge 会记下新的程序。`;
   throw Object.assign(new BridgeError(code,`无法恢复原 ${HOST_METADATA[host].label} 会话${writer?'（写入版本 '+writer+'）':''}。检查过：${detail}。${repair}原消息已保留；${code==='launch_probe_unavailable'?'临时的核验失败会按退避自动重试。':'入口或配置一变就会重新核验。'}`),{launchCandidates:checked});
 }

@@ -184,8 +184,8 @@ export class ClaudeReplacements {
         op.phase==='waiting'?['新的后台 Claude 已准备好，正在核验双方是否空闲。','Replacement ready. Checking whether both sessions are idle.']:
         ['新的后台 Claude 还在核验，原成员继续工作。','Still checking the staged Claude. The original member remains in place.'];
       return[{member_id,since,zh:zh+
-        '如需取消并回收新后台，在独立终端运行 '+command+'。',
-        en:en+' To cancel and reclaim the staged member, the user can run '+command+' in a separate terminal.'}];
+        '如需取消并回收新后台，运行 '+command+'。',
+        en:en+' To cancel and reclaim the staged member on user request, run '+command+'.'}];
     }).flat();
   }
 

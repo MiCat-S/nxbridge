@@ -25,7 +25,8 @@ const statusName=(value:unknown):string=>typeof value==='string'||typeof value==
 const imageStatuses:Record<string,number>={INVALID_ARGUMENT:400,UNSUPPORTED_MEDIA_TYPE:415,UNPROCESSABLE_ENTITY:422};
 const publicProviderStatuses=new Set([...quotaCodes,...authCodes,'MODEL_NOT_FOUND','NOT_FOUND','PERMISSION_DENIED',
   'UNAVAILABLE','INTERNAL','UNKNOWN','DEADLINE_EXCEEDED','MODEL_CAPACITY_EXHAUSTED','PREFILL_QUEUE_OVERLOADED',
-  'GEMINI_ENTERPRISE_USER_QUOTA_EXHAUSTED','INVALID_ARGUMENT','UNSUPPORTED_MEDIA_TYPE','UNPROCESSABLE_ENTITY']);
+  'GEMINI_ENTERPRISE_USER_QUOTA_EXHAUSTED','INVALID_ARGUMENT','UNSUPPORTED_MEDIA_TYPE','UNPROCESSABLE_ENTITY',
+  'FAILED_PRECONDITION','UNIMPLEMENTED']);
 
 export interface AgyProviderError {
   code:'agy_quota'|'agy_spend_cap'|'agy_login_required'|'agy_model_not_found'|'agy_permission_denied'|'agy_provider_error';
@@ -67,6 +68,14 @@ export function classifyAgyProviderError(input:{rpcCode?:number;data?:unknown;me
   const upstream=rpcObject(details?.error);
   const statuses=[upstream?.status,upstream?.code,upstream?.statusCode,upstream?.httpStatus,
     details?.status,details?.code,details?.statusCode,details?.httpStatus];
+
+  if(!details&&input.rpcCode===undefined&&typeof input.message==='string'){
+    const raw=input.message.trim();
+    const http=/^HTTP(?:\/\d+(?:\.\d+)?)?\s+([45]\d{2})(?=\s|$)/i.exec(raw);
+    const named=/^([A-Z][A-Z\d_]+)(?=\s*[:.]|\s*$)/i.exec(raw);
+    if(http)statuses.push(http[1]);
+    else if(named&&publicProviderStatuses.has(statusName(named[1])))statuses.push(named[1]);
+  }
   if(input.rpcCode!==undefined&&input.rpcCode!==-32000)statuses.push(input.rpcCode);
   const reasons=[details?.reason,upstream?.reason,...[details?.details,details?.errors,upstream?.details,upstream?.errors].flatMap(entries=>
     Array.isArray(entries)?entries.map(value=>rpcObject(value)?.reason):[])];
@@ -88,7 +97,10 @@ export function classifyAgyProviderError(input:{rpcCode?:number;data?:unknown;me
   const code=names.some(name=>['INSUFFICIENT_QUOTA','GEMINI_ENTERPRISE_USER_QUOTA_EXHAUSTED'].includes(name))?'agy_spend_cap':
     names.some(name=>quotaCodes.has(name))||planText?'agy_quota':explicitAuth||names.some(name=>authCodes.has(name))?'agy_login_required':
     modelExplicit?'agy_model_not_found':names.some(name=>name==='403'||name==='PERMISSION_DENIED')?'agy_permission_denied':
-    httpStatus===404||httpStatus!==undefined&&httpStatus>=500||names.some(name=>['NOT_FOUND','UNAVAILABLE','INTERNAL','UNKNOWN','DEADLINE_EXCEEDED','MODEL_CAPACITY_EXHAUSTED','PREFILL_QUEUE_OVERLOADED'].includes(name))?
+    httpStatus===404||httpStatus===408||httpStatus!==undefined&&httpStatus>=500||
+
+      input.rpcCode===undefined&&(httpStatus!==undefined||upstreamStatus!==undefined)||
+      names.some(name=>['NOT_FOUND','UNAVAILABLE','INTERNAL','UNKNOWN','DEADLINE_EXCEEDED','MODEL_CAPACITY_EXHAUSTED','PREFILL_QUEUE_OVERLOADED'].includes(name))?
       'agy_provider_error':undefined;
   if(!code)return;
   const retryAfterMs=code==='agy_quota'?agyRetryDelay(details,upstream):undefined;

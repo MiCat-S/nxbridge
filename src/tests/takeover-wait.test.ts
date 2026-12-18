@@ -25,9 +25,9 @@ test('接管未核验前五分钟静默，与同源离线、暂缓和恢复只�
   const shown=project(QUIET_MS),row=shown.problems[0]!;
   assert.equal(shown.problems.length,1);assert.equal(row.owner,'user');assert.equal(row.since,since);
   assert.equal(shown.status_bar.user,row.zh);assert.equal(buildDoctorVerdict({geminiInUse:false,bridge:shown}).ok,false);
-  assert.match(row.zh,/小青（Codex）.*另一个 WSL 发行版.*不会重发.*WSL Ubuntu 的独立终端/);
-  assert.ok(row.zh.includes(command));assert.ok(row.en.includes(command));assert.match(row.en,/only the user.*Never run it yourself/);
-  assert.match(row.zh,/只有确认窗口已经关掉时再运行.*本人/);
+  assert.match(row.zh,/小青（Codex）.*另一个 WSL 发行版.*不会重发.*WSL Ubuntu 上运行/);
+  assert.ok(row.zh.includes(command));assert.ok(row.en.includes(command));assert.match(row.en,/user confirms.*AI may run it for the user/);
+  assert.match(row.zh,/只有确认窗口已经关掉时再运行.*上运行 nxbridge confirm-closed/);
   const raw={room,members,...shown,lines:roomStatusLines(room,'self',members,shown.problems)};
   const global=formatGlobalStatus({rooms:[{...room,members:[member],...shown}],peers:[{...members[0],id:'m'}]});
   assert.ok(global.includes(command));assert.ok(formatStatus(raw).includes(command));
@@ -66,8 +66,8 @@ test('已登记的开窗时间与原域只用于识别窗口，保留等待原�
     ['cross-machine',foreign,/另一台机器.*07:05 打开的 小青 窗口（在 另一台 WSL Ubuntu 机器）/]] as const){
     const takeover_wait={...wait,reason,window,domain:'Windows'};
     const {problems:[row]}=projectStatus({members:[{...member,takeover_wait}]},since+QUIET_MS);
-    assert.match(row!.zh,match);assert.match(row!.zh,/用完的话关掉你 .*退出后会自动重新核对.*Windows 的独立终端/);
-    assert.match(row!.en,/User may close the "小青" window opened at 07:05.*when done. Rechecks on exit.*terminal on Windows/);
+    assert.match(row!.zh,match);assert.match(row!.zh,/用完的话关掉你 .*退出后会自动重新核对.*Windows 上运行/);
+    assert.match(row!.en,/User may close the "小青" window opened at 07:05.*when done. Rechecks on exit.*confirm-closed.* on Windows/);
     assert.doesNotMatch(JSON.stringify(row),/确认已退出|已经恢复|原进程|aaaaaa|cbf799da/);
   }
 });
@@ -123,10 +123,10 @@ test('外部窗口重新登记时立即保留一行，优先于旧权限失败�
 test('外窗确认区分原窗、后来窗口和失效的原成员授权',()=>{
   const window={opened_at:new Date(2026,11,16,7,5).getTime()};
   const row=(data:Partial<TakeoverWait>)=>projectStatus({members:[{...member,takeover_wait:{...wait,window,reason:'foreign',...data}}]},since+QUIET_MS).problems[0]!;
-  assert.match(row({includeOriginal:true}).zh,/如果你 07:05 打开的 小青 窗口和后来又打开的窗口都已经关了.*独立终端.*confirm-closed.*2 分钟/);
+  assert.match(row({includeOriginal:true}).zh,/如果你 07:05 打开的 小青 窗口和后来又打开的窗口都已经关了.*上运行 nxbridge confirm-closed.*2 分钟/);
   assert.match(row({}).zh,/关掉那个窗口后会自动接着处理.*如果后来打开的那个窗口已经关了/);
   assert.match(row({foreignCount:2}).zh,/关掉这些窗口.*后来打开的窗口都已经关了/);
-  assert.match(row({}).en,/only the user may run.*Never run it yourself/);
+  assert.match(row({}).en,/user confirms.*run nxbridge confirm-closed.*AI may run it for the user/);
   const revoked=row({reason:'asserted',readiness:'revoked'});
   assert.match(revoked.zh,/确认已经失效.*独立核实/);
   assert.doesNotMatch(revoked.zh,/自动继续|confirm-closed/);
@@ -192,8 +192,8 @@ test('重入被拒绝时只给本人本次确认命令，核对中只说明进�
     startedAt:new Date(2026,11,16,7,5).getTime(),foreground:{pid:303,procStart:'原进程'}};
   const offer=takeoverAcquisitionError(peer,lease,{token:wait.token,notify:true});
   assert.equal(offer.message,offer.user_text);
-  assert.match(offer.user_text,/07:05 打开的 小青 窗口.*不能重新加入、配对或切换会话.*本人.*独立终端.*2 分钟.*可.*重试.*通知/);
-  assert.match(offer.model_message,/opened at 07:05.*independent terminal.*Never run it yourself.*same request/);
+  assert.match(offer.user_text,/07:05 打开的 小青 窗口.*不能重新加入、配对或切换会话.*上运行 nxbridge confirm-closed.*2 分钟.*可.*重试.*通知/);
+  assert.match(offer.model_message,/opened at 07:05.*AI may run it for the user.*same request/);
   for(const text of [offer.user_text,offer.model_message]){
     assert.equal(text.split(command).length,2);
     assert.ok(text.includes(takeoverCommandDomain()));

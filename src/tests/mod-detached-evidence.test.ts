@@ -187,6 +187,26 @@ test('worker、包装器和原生子进程分别核实，启动未登记子进�
   assert.equal((await f.observe(launch)).exit,undefined);
   save({launchId:claimed,native:identity(next)});f.states.set(next,'dead');
   assert.equal((await f.observe(launch)).exit,'dead');
+  const entry=path.join(f.home,'wrapper.mjs');
+  launch.refresh.affinity={configHome:f.home,executable:process.execPath};
+  save({launchId:claimed,native:identity(next),executable:entry});
+  assert.equal((await f.observe(launch)).exit,undefined,'旧账本无本次入口，不能把任意脚本等同于解释器');
+  launch.refresh.workerExecutable=entry;
+  assert.equal((await f.observe(launch)).exit,'dead');
+  launch.refresh.affinity.profileId='原模板';
+  assert.equal((await f.observe(launch)).exit,undefined,'旧预约仍要求原模板');
+  launch.refresh.workerProfile=null;
+  assert.equal((await f.observe(launch)).exit,'dead','显式配置已在启动前选定，不借用原模板');
+  const profileSource={sessionId:'新窗口',kind:'captured'} as const;
+  launch.refresh.workerProfile={id:'新模板',source:profileSource};
+  const selected={launchId:claimed,native:identity(next),executable:entry,profileId:'新模板',profileSource};
+  assert.equal((await f.observe(launch)).exit,undefined,'改选模板后不能退回无模板的启动');
+  save({...selected,profileSource:{...profileSource,sessionId:'另一窗口'}});
+  assert.equal((await f.observe(launch)).exit,undefined);
+  save({...selected,profileId:'原模板'});assert.equal((await f.observe(launch)).exit,undefined);
+  save(selected);assert.equal((await f.observe(launch)).exit,'dead');
+  save({...selected,executable:process.execPath});
+  assert.equal((await f.observe(launch)).exit,undefined,'提交新入口后不能再用旧映像代替它');
 });
 
 test('健康接续前台可用，独立接管优先，外窗逐代退出才清除活证据',async t=>{

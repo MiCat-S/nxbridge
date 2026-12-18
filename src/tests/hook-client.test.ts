@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { readOnlyNodeFixture, temporaryDirectory } from './support/temporary.js';
+import { readOnlyNodeFixture, temporary, temporaryDirectory } from './support/temporary.js';
 import { FakeAdapter } from './support/fake-adapter.js';
 import { registration } from './support/registration.js';
 import { Store } from '../storage/store.js';
@@ -13,7 +13,8 @@ import { listenBroker } from '../ipc/ipc.js';
 import {ensureHome} from '../ipc/home.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import {sameDirectory} from '../shared/files.js';
-import {BridgeError} from '../shared/errors.js';
+import {BridgeError,DeliveryError,RuntimeRecoveryHold} from '../shared/errors.js';
+import {hook} from '../integration/hooks/hook-control.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {WAKE_NOTICE} from '../types.js';
 import { writeMemberControls } from '../broker/member-control.js';
@@ -21,6 +22,31 @@ import {WindowsIdentitySession,WindowsIdentityTimeout} from '../process/windows/
 import {withWindowsIdentityHome} from '../process/windows/windows-hook-identity.js';
 import {HookIdentityChecks,unverifiedHookOutput} from '../broker/health/hook-identity.js';
 import {QUIET_MS} from '../shared/status-visibility.js';
+
+test('命令式 hook 在恢复等待时停止处理，不能借旧身份执行命令、取通知或确认回执',async t=>{
+  const home=temporary(t),runtime={pid:123,procStart:'start',appServer:true,managedDaemon:true};
+  const invoke=async(event:string,failure:unknown,at:string,extra:Record<string,unknown>={})=>{
+    const input={session_id:'held',hook_event_name:event,...extra},calls:string[]=[];
+    const output=await hook('codex',input,()=>assert.fail('不能确认旧通知'),{home,configHome:home,runtime,
+      call:async<T>(method:string)=>{calls.push(method);if(method===at)throw failure;return{} as T;}});
+    assert.deepEqual(calls,at==='mcp.register'?[at]:[event==='PreToolUse'?'context.lookup':'mcp.register','hook']);
+    assert.ok(!('context_key'in input));
+    return output;
+  };
+  const wire=Object.assign(new DeliveryError('native_thread_wedged','等待核验'),{phase:'prepare'});
+  assert.deepEqual(await invoke('PostToolUse',wire,'mcp.register'),{});
+  assert.deepEqual(await invoke('UserPromptSubmit',wire,'mcp.register',{prompt:WAKE_NOTICE}),{continue:false});
+  const command=await invoke('UserPromptSubmit',wire,'mcp.register',{prompt:'nxbridge off'});
+  assert.equal((command as {decision?:string}).decision,'block');
+  const local=new RuntimeRecoveryHold('owned_subscription_waiting','等待核验');
+  assert.deepEqual(await invoke('PostToolUse',Object.assign(new DeliveryError(local.code,local.message),
+    {phase:'prepare',operation:'hook_recovery_hold'}),'hook'),{});
+  const denied=await invoke('PreToolUse',local,'hook',{tool_input:{message:'nxref:msg:test'}});
+  assert.equal((denied as {hookSpecificOutput:{permissionDecision:string}}).hookSpecificOutput.permissionDecision,'deny');
+  const uncertain=Object.assign(new DeliveryError(wire.code,wire.message,true),{phase:'prepare'});
+  await assert.rejects(invoke('PostToolUse',uncertain,'mcp.register'),{uncertain:true});
+  await assert.rejects(invoke('PostToolUse',new DeliveryError('internal','真实错误'),'mcp.register'),{code:'internal'});
+});
 
 test('异步作用域外停止协调器仍由服务统一关闭身份助手',async t=>{
   const temp=temporaryDirectory(),home=temp.directory,store=new Store(':memory:');

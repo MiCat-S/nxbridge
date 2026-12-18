@@ -207,8 +207,7 @@ test('离房后只有真实加入被拒才能确认旧窗口，核对静默后�
   const {token}=await offer();
   assert.equal(store.cooperationFor(id),undefined);
   assert.equal(takeovers.wait(id)?.token,undefined);
-  await assert.rejects(broker.dispatch('open.confirm-closed',{peer_id:id,lease_token:token}),{code:'user_terminal_required'});
-  const result=await takeovers.confirmClosed(id,token,()=>{});
+  const result=await broker.dispatch('open.confirm-closed',{peer_id:id,lease_token:token}) as Awaited<ReturnType<Takeovers['confirmClosed']>>;
   assert.ok(result.detached?.notify);
   const status=()=>broker.dispatch('open.confirmation-status',{peer_id:id,receipt:result.detached!.receipt});
   await assert.rejects(takeovers.confirmClosed(id,token,()=>{}),{code:'takeover_confirmation_unavailable'});

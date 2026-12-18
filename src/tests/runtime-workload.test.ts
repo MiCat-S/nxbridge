@@ -15,7 +15,7 @@ import { ownedProcessState, stopOwnedProcess, type OwnedIdentity } from '../proc
 import { delay } from '../shared/time.js';
 import { temporaryDirectory } from './support/temporary.js';
 import {releaseNativeTestLaunches,startNativeTestHost} from './support/native-launch.js';
-import {captureMcpGroups,cleanupMcpGroups,readMcpProcesses,verifyMcpGroup,type McpGroupProof} from '../process/posix/mcp-groups.js';
+import {captureMcpGroups,cleanupMcpGroups,groupSnapshot,readMcpProcesses,verifyMcpGroup,type McpGroupProof} from '../process/posix/mcp-groups.js';
 
 const batchLiteral=(value:string)=>{
   const quote=!value||value.endsWith('\\')||[...value].some(character=>character.charCodeAt(0)<128&&!/[\w#$*+./:?@\\-]/.test(character)||/[\x00-\x1f\x7f-\x9f]/.test(character));
@@ -318,6 +318,56 @@ test('Darwin 多个 MCP 共用一次 ps/JXA/ps 快照，跨查询复用的代次
   assert.deepEqual(calls,['/bin/ps','/usr/bin/osascript','/bin/ps']);
   calls=[];changed=true;
   await assert.rejects(readMcpProcesses(rows.map(row=>row.pid),query,'darwin'),{code:'runtime_workload_active'});
+});
+
+test('Darwin 组快照按原排空期限逐次缩短命令超时，不足一毫秒时不再启动命令',async t=>{
+  let now=1000;
+  t.mock.method(performance,'now',()=>now);
+  const commands=['/usr/bin/pgrep','/bin/ps','/usr/bin/osascript','/bin/ps'],calls:[string,number][]=[];
+  const read=(deadline?:number)=>groupSnapshot([200],[],deadline,{
+    platform:'darwin',select:async()=>assert.fail('Darwin 不使用 procfs'),
+    query:async(command,_args,{timeout})=>{
+      calls.push([command,timeout]);now+=10;
+      return {stdout:command==='/usr/bin/pgrep'?'201':command==='/usr/bin/osascript'?
+        JSON.stringify([{pid:201,group:200,session:100}]):'201 200 S Wed Dec  2 12:00:00 2026 /usr/bin/node'};
+    },
+  });
+  assert.deepEqual((await read(now+45.5)).map(row=>row.pid),[201]);
+  assert.deepEqual(calls,commands.map((command,index)=>[command,45-10*index]));
+  for(let count=0;count<=commands.length;count++){
+    calls.length=0;
+    await assert.rejects(read(now+count*10+0.5),{code:'timeout'});
+    assert.deepEqual(calls,commands.slice(0,count).map((command,index)=>[command,(count-index)*10]));
+  }
+  calls.length=0;
+  await read();
+  assert.deepEqual(calls,commands.map(command=>[command,3000]));
+});
+
+test('Darwin 的 pgrep 和 ps 仅在正常结束且无匹配时返回空组',async()=>{
+  for(const stage of ['/usr/bin/pgrep','/bin/ps']){
+    const read=(killed:boolean)=>groupSnapshot([200],[],undefined,{
+      platform:'darwin',select:async()=>assert.fail('Darwin 不使用 procfs'),
+      query:async command=>{
+        if(command===stage)throw Object.assign(Error('无输出'),{code:1,killed,stdout:''});
+        return {stdout:'201'};
+      },
+    });
+    assert.deepEqual(await read(false),[]);
+    await assert.rejects(read(true),{code:1,killed:true});
+  }
+});
+
+test('Linux 组快照按原期限和单次枚举上限取较早值，过期不再读取 procfs',async t=>{
+  const now=1000,deadlines:number[]=[];
+  t.mock.method(performance,'now',()=>now);
+  const read=(deadline?:number)=>groupSnapshot([200],[],deadline,{
+    platform:'linux',query:async()=>assert.fail('Linux 不启动命令'),
+    select:async(_select,until)=>{deadlines.push(until);return [];},
+  });
+  await read(now+50.5);await read(now+5000);await read();
+  await assert.rejects(read(now+0.5),{code:'timeout'});
+  assert.deepEqual(deadlines,[now+50.5,now+3000,now+3000]);
 });
 
 test('批量组复核覆盖所有原生根，已捕获的活后代离开组时仍阻止停止',async()=>{

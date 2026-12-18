@@ -11,11 +11,13 @@ module detachedWindow {
   pure val resets = Set("restart","gap","unreadable","staleSample","rollback")
   pure val samples = Set("poll","almost","tick")
   pure val offers = Set("refuseFast","refuseSlow","cliFast","cliSlow")
-  pure val inert = Set("priorAssertion","wrongToken","wrongSession","wrongActor","wrongOperation","wrongLease","oldToken","aiConfirm",
+  // 已指定本次令牌的 CLI 确认，不区分终端和宿主工具。
+  pure val confirmations = Set("confirm","aiConfirm")
+  pure val inert = Set("priorAssertion","wrongToken","wrongSession","wrongActor","wrongOperation","wrongLease","oldToken","missingToken",
     "clockJump","unknownExit","stop","autoJoin","transfer","resumePermit","claimHandoff","restoreBaseline","closeHistory")
   // 拒绝在事务内只产生候选。外层回滚后重读，一致才成为 offers，原资格仍在则丢弃。
-  pure val events = changes.union(resets).union(samples).union(offers).union(inert)
-    .union(Set("five","hour","confirm","stricter","pending","settled","identityRestored","moved","relinquish","foreignExit","restorePair","retirementQueued","candidate","rollbackMember","rollbackGone","rollbackDetached","notify","acquire","switch","exit"))
+  pure val events = changes.union(resets).union(samples).union(offers).union(inert).union(confirmations)
+    .union(Set("five","hour","stricter","pending","settled","identityRestored","moved","relinquish","foreignExit","restorePair","retirementQueued","candidate","rollbackMember","rollbackGone","rollbackDetached","notify","acquire","switch","exit"))
   pure val member = { ...initial,phase:"member" }
   pure def checking(s:Window):bool = watches.contains(s.phase)
   pure def ready(s:Window):bool = s.phase=="clear"
@@ -69,7 +71,7 @@ module detachedWindow {
         request:if (Set("cliFast","cliSlow").contains(e)) "none" else "watch" }
     else if (e=="stricter" and (Set("short","checkingShort").contains(s.phase) or (ready(s) and s.age<3600000)))
       { ...initial,age:s.age,request:outcome(s,"failed") }
-    else if (issued.contains(s.phase) and e=="confirm")
+    else if (issued.contains(s.phase) and confirmations.contains(e))
       s.with("phase",if (s.phase=="short") "checkingShort" else "checking")
     else if (s.phase=="waiting" and e=="five" and s.age==0) s.with("age",300000)
     else if (s.phase=="waiting" and e=="hour") s.with("age",3600000)
@@ -102,7 +104,7 @@ module detachedWindow {
       (t.phase=="short") implies t.age>=300000,
       (t.phase=="long") implies t.age>=3600000,
       (checking(t) and not(checking(s))) ==
-        ((issued.contains(s.phase) and e=="confirm") or (ready(s) and resets.contains(e))),
+        ((issued.contains(s.phase) and confirmations.contains(e)) or (ready(s) and resets.contains(e))),
       (t.quiet>=0) implies (checking(t) and t.quiet<120000),
       (ready(t) and not(ready(s))) ==
         (checking(s) and samples.contains(e) and elapsed(s.quiet,e)>=120000),
@@ -143,7 +145,7 @@ module detachedWindow {
   action step = { nondet e=events.oneOf() take(e) }
   action quietWindow = take("poll").then(take("poll")).then(take("poll")).then(take("poll")).then(take("poll"))
   run closureTest = init.expect(extend(reachable)==reachable and reachable.forall(s=>
-    events.forall(e=>safe(s,e)) and
+    events.forall(e=>safe(s,e)) and advance(s,"aiConfirm")==advance(s,"confirm") and
     ((checking(s)) implies ready(1.to(5).fold(s,(x,_)=>advance(x,"poll"))))))
   action inRoom = all { state'=member,event'="inRoom" }
   run refusalReplayTest = inRoom.then(take("priorAssertion")).then(take("candidate")).then(take("refuseFast"))
@@ -171,8 +173,8 @@ module detachedWindow {
     .then(take("pending")).then(take("refuseSlow")).then(take("wrongSession")).then(quietWindow)
     .then(take("settled")).then(take("cliSlow")).then(take("ownerChanged")).then(take("confirm"))
     .then(take("hour")).then(take("cliSlow")).then(take("identityRestored")).then(take("stop")).then(take("exit"))
-  run permissionsReplayTest = init.then(take("hour")).then(take("refuseSlow")).then(take("aiConfirm"))
-    .then(take("wrongLease")).then(take("wrongSession")).then(take("priorAssertion")).then(take("confirm"))
+  run permissionsReplayTest = init.then(take("hour")).then(take("refuseSlow")).then(take("missingToken"))
+    .then(take("wrongLease")).then(take("wrongSession")).then(take("priorAssertion")).then(take("aiConfirm"))
     .then(quietWindow).then(take("wrongActor")).then(take("wrongOperation")).then(take("moved"))
     .then(take("notify")).then(take("switch")).then(take("claimHandoff")).then(take("restoreBaseline"))
     .then(take("resumePermit")).then(take("transfer")).then(take("closeHistory")).then(take("registered"))

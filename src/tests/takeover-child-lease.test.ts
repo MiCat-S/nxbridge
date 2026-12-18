@@ -131,6 +131,8 @@ for(const [name,frames] of modelTraces<Lease>('takeoverLease')){
             takeovers.readyClaude(lease);
             store.updatePeer(id,{state:'needsHuman'});
           });
+          assert.equal(takeovers.get(id)?.claude?.ready,true);
+          assert.equal(takeovers.get(id)?.wait,undefined);
           assert.ok(past!());
 
           assert.equal(store.restartUnsettled(id)?.state,'unknown');
@@ -193,6 +195,13 @@ for(const [name,frames] of modelTraces<Lease>('takeoverLease')){
         }
         case'writeStopped':assert.equal(await check(),false);break;
         case'patrol':
+          if(state.phase==='stopping'){
+
+            const release=coordinator.beginRestart(id);
+            try{assert.equal(await check(),false);}finally{release();}
+            assert.equal(takeovers.get(id)?.wait?.reason,'stopping');
+            break;
+          }
           assert.equal(await check(),false);
           await (broker as unknown as {syncClaudePair:(value:typeof pair)=>Promise<void>}).syncClaudePair(pair);
           break;

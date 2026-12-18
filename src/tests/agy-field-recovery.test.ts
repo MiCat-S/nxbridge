@@ -110,7 +110,8 @@ test(`AGY 原生正文证明与轮次执行健康独立（${mode}）`,async t=>{
     assert.equal(notices.length,1,'执行失败向发信人留下单份持久通知');
     assert.match(notices[0]!.message,/turn failed/);
     if(mode.includes('partial'))assert.match(notices[0]!.message,/stopped partway; work so far kept/);
-    if(mode==='proof-error')assert.ok(f.status().providerPause?.resumeAt);else assert.equal(f.status().providerPause?.resumeAt,undefined);
+    assert.equal(f.status().providerPause?.resumeAt,f.status().turnFailure!.at+60000);
+    assert.equal(f.status().providerReviewPending,true,'原件已确认到达或已有部分工作，可核对原会话');
     assert.equal(f.status().turnFailure?.partial,mode.includes('partial'));
     const next=f.send();await f.broker.pump();assert.equal(f.store.rooms.deliveryFor(next.id,f.target.id)?.state,'accepted');
   }
@@ -139,7 +140,12 @@ test('AGY 恢复预算和暂停等待策略持久有界，不对旧原文自动�
   assert.equal(providerPauseFor({...failure,code:'agy_login_required'},'same')?.resumeAt,31000);
   assert.equal(providerPauseFor({...failure,code:'agy_login_required',partial:true},'same')?.resumeAt,31000);
   assert.equal(providerPauseFor({...failure,code:'agy_turn_no_output'},'same'),undefined);
-  assert.equal(providerPauseFor({...failure,partial:true},'same')?.resumeAt,undefined);
+  assert.equal(providerPauseFor({...failure,partial:true},'same')?.resumeAt,61000);
+  assert.equal(providerPauseFor({...failure,partial:true,httpStatus:undefined},'same')?.resumeAt,61000);
+  for(const httpStatus of [400,404,415,501,505,511])
+    assert.equal(providerPauseFor({...failure,partial:true,httpStatus},'same')?.resumeAt,undefined);
+  for(const code of ['agy_quota','agy_permission_denied','agy_spend_cap','agy_model_not_found'])
+    assert.equal(providerPauseFor({...failure,code,partial:true},'same')?.resumeAt,undefined);
   assert.equal(providerPauseFor({...failure,code:'agy_refusal'},'same'),undefined);
 });
 
@@ -914,17 +920,26 @@ test('AGY 全局新成员默认值热重载不解除旧成员暂停，原生生�
   assert.equal(f.store.peer(f.target.id).model,'gemini-b');assert.equal(f.store.rooms.deliveryFor(first.id,f.target.id)?.attempts,1);
 });
 
-test('AGY 已实际回信再遇原生日志错误时按部分结果暂停，没有 ACP 输出也不定时重试',async t=>{
+test('AGY 已实际回信后遇临时故障，核对提示随新消息交付，不重复先前回复',async t=>{
   const f=fixture(t,'busy'),first=f.send();await f.broker.pump();await until(()=>f.messages().some(row=>row.method==='session/prompt'));
   const reply=await f.broker.dispatch('room.send',{actor:{host:'agy',memberId:f.target.id,sessionId:f.store.peer(f.target.id).sessionId!,callId:'actual-reply'},
     message:'已有部分结果',in_reply_to:first.id,to:f.sender.id}) as {message_id:string};
   assert.ok(f.store.rooms.message(reply.message_id));
   f.setMode('reply-error');await f.wires[0]!.request('_finish',{}).response;
   await until(()=>f.status().turnFailure?.code==='agy_provider_error');
-  assert.equal(f.status().turnFailure?.partial,true);assert.equal(f.status().providerPause?.resumeAt,undefined);
+  assert.equal(f.status().turnFailure?.partial,true);assert.equal(f.status().providerPause?.resumeAt,f.status().turnFailure!.at+60000);
   assert.equal(f.store.rooms.deliveryFor(first.id,f.target.id)?.state,'contextObserved');
   const next=f.send();await f.broker.pump();assert.equal(f.store.rooms.deliveryFor(next.id,f.target.id)?.state,'accepted');
   assert.equal(f.messages().filter(row=>row.method==='session/prompt').length,1);
+  f.setMode('ok');f.due();await f.broker.pump();
+  await until(()=>f.store.rooms.deliveryFor(next.id,f.target.id)?.state==='contextObserved'&&f.runtime.handoffReady());
+  const prompts=f.messages().filter(row=>row.method==='session/prompt');
+  assert.equal(prompts.length,2);
+  const body=JSON.stringify(prompts[1]!.params.prompt);
+  assert.match(body,/sent replies first/);assert.match(body,/任务 2/);assert.doesNotMatch(body,/任务 1|已有部分结果/);
+  assert.equal(f.store.rooms.deliveryFor(first.id,f.target.id)?.attempts,1);
+  assert.equal(f.status().providerReviewPending,undefined);
+  assert.equal(f.status().providerPause,undefined);
 });
 
 test('AGY 首次登记前的用户 on 和旧空 SID 请求不阻断已落盘会话的重启接回',async t=>{

@@ -17,7 +17,7 @@ import type {CodexIdentities} from '../broker/lifecycle/codex-identity.js';
 import {saveRoomBatch} from '../broker/rooms/batch-receipt.js';
 import {harness,activeRefreshEndpoint} from './support/codex-refresh.js';
 import {lifecycle} from './support/broker-fixture.js';
-import {withExternalTerminal} from './support/external-terminal.js';
+import {withCliProcess} from './support/external-terminal.js';
 import {modelTraces} from './support/model-traces.js';
 
 const changed={code:'refresh_consent_changed'};
@@ -140,7 +140,7 @@ for(const [name,frames] of modelTraces<Frame>('identityConsent'))test('Quint 身
   const h=await setup(t),{f,id,b,group,scope,ports}=h,{store,broker,codex}=f;
   const request_id=randomUUID(),proof=(token:string)=>({peer_id:id,accept_unconfirmed:token});
   let token='',old='',params:object|undefined,pending:Awaited<ReturnType<typeof h.execute>>|undefined;
-  await withExternalTerminal(t,async terminal_origin=>{
+  await withCliProcess(async terminal_origin=>{
     const target=(value:string)=>broker.dispatch('codex.restart.accept.target',{...proof(value),terminal_origin});
     for(const {event,state} of frames){
       switch(event){
@@ -253,7 +253,7 @@ for(const room of [false,true])test('身份确认只接受同批次已结束的�
 test('身份确认命令在原连接恢复后不再停止，不签收或重发原文',async t=>{
   const h=await setup(t,false),{broker,codex,store}=h.f;
   await h.check();
-  await withExternalTerminal(t,async origin=>{
+  await withCliProcess(async origin=>{
     const params=await h.command(h.show(),origin);
     await assert.rejects(broker.dispatch('codex.restart.accept',{...params,hooks_refresh:true}));
     await assert.rejects(broker.dispatch('codex.restart.accept',{...params,session_id:'wrong'}),changed);
@@ -269,7 +269,7 @@ test('身份确认命令在原连接恢复后不再停止，不签收或重发�
 for(const mode of ['信任','预约','升房','接管','正文','忙碌'] as const)test('身份确认在停止信号边界重新核对 '+mode,async t=>{
   const h=await setup(t,mode!=='升房'),{store,c}=h.f;
   await h.check();
-  await withExternalTerminal(t,async origin=>{
+  await withCliProcess(async origin=>{
     const params=await h.command(h.show(),origin),{result}=await h.execute(params);
     if(mode==='信任')t.mock.method(h.ports.hookTrust,'snapshot',()=>({trust:'required'}));
     if(mode==='预约')h.ports.codexWake.complete(h.id,h.scope,'wakeB');
@@ -293,7 +293,7 @@ for(const mode of ['信任','预约','升房','接管','正文','忙碌'] as con
 test('身份确认后同类风险逐项补证，未结算来源各收到一次通知',async t=>{
   const h=await setup(t),{store,broker,c}=h.f;
   await h.check();
-  await withExternalTerminal(t,async origin=>{
+  await withCliProcess(async origin=>{
     const params=await h.command(h.show(),origin),{result}=await h.execute(params);
     h.signal();
 
@@ -314,7 +314,7 @@ test('身份确认后同类风险逐项补证，未结算来源各收到一次�
 test('确认前只按原线程的同次已终结唤醒缩小风险，旧许可立即失效',async t=>{
   const h=await setup(t),{broker}=h.f;
   await h.check();
-  await withExternalTerminal(t,async origin=>{
+  await withCliProcess(async origin=>{
     const old=h.show(),params=await h.command(old,origin);
     h.turns.push({id:'wake',status:'completed'},{id:'other',status:'completed'},{id:'wakeB',status:'inProgress'});
     await assert.rejects(broker.dispatch('codex.restart.accept',params),changed);
@@ -328,7 +328,7 @@ test('确认前只按原线程的同次已终结唤醒缩小风险，旧许可�
 for(const mode of ['升房','替换预约','迟到通知'] as const)test('身份确认在停机提交后区分'+mode,async t=>{
   const h=await setup(t,mode!=='升房'),{store,broker}=h.f;
   await h.check();
-  await withExternalTerminal(t,async origin=>{
+  await withCliProcess(async origin=>{
     const params=await h.command(h.show(),origin),{result}=await h.execute(params);
     h.signal();
     if(mode==='升房')store.rooms.adoptPair(h.group,store.rooms.room(h.group)!.revision);
@@ -361,7 +361,7 @@ for(const mode of ['升房','替换预约','迟到通知'] as const)test('身份
 for(const submitted of [false,true])test('核实独立替代进程只撤销身份预约，不推断投递或重放，停机回执='+submitted,async t=>{
   const h=await setup(t),{store,broker,codex}=h.f;
   await h.check();
-  await withExternalTerminal(t,async origin=>{
+  await withCliProcess(async origin=>{
     const params=await h.command(h.show(),origin),{result}=await h.execute(params);
     if(submitted)h.signal();
     h.stop(new DeliveryError('disconnected','原协调器中断',true));
@@ -383,7 +383,7 @@ for(const submitted of [false,true])test('核实独立替代进程只撤销身�
 test('原生操作取消本身不作为停机前失败的证据',async t=>{
   const h=await setup(t),{store}=h.f;
   await h.check();
-  await withExternalTerminal(t,async origin=>{
+  await withCliProcess(async origin=>{
     const params=await h.command(h.show(),origin),{result}=await h.execute(params);
     h.stop(new BridgeError('cancelled','操作取消'));assert.ok('error'in await result);
     const record=store.restartRequest(params.request_id);

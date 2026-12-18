@@ -11,7 +11,6 @@ import {roomAdminArgs,runRoomAdmin} from '../app/commands/room-command.js';
 import {RoomFormationHosts} from '../broker/rooms/formation-hosts.js';
 import {registerPendingCodex} from '../broker/pending-windows.js';
 import type {CodexHooks} from '../broker/lifecycle/codex-hooks.js';
-import type {RoomCoordinatorPorts} from '../broker/rooms/coordinator.js';
 import type {RoomFormationService} from '../broker/rooms/formation-service.js';
 import type {RoomFormationInventoryRequest} from '../broker/rooms/formation.js';
 import type {RoomServices} from '../broker/rooms/services.js';
@@ -31,7 +30,6 @@ import {AgyRuntimeRecords} from '../hosts/agy/runtime-record.js';
 import {runtimeFor,saveManagedRuntime} from '../hosts/managed-runtimes.js';
 import {startOwnedCodex} from '../hosts/owned-launch-policy.js';
 import {managedMarker} from '../install/installation.js';
-import {requireExternalTerminal,terminalOriginSchema} from '../hosts/user-origin.js';
 import type {RpcClient} from '../ipc/rpc.js';
 import {processIdentity} from '../process/process.js';
 import {atomicJson} from '../shared/files.js';
@@ -814,16 +812,8 @@ for(const [size,code] of [[2,'timeout'],[3,'timeout'],[2,'claude_release_unresol
     const recovery=status.peers.find(peer=>peer.id===target.id)?.recovery;
     assert.equal(recovery?.state,'unknown');
     const step=recovery?.user_step??'',command=step.match(/nxbridge room leave --room [0-9a-f-]+ --member [0-9a-f-]+/)?.[0];
-    assert.ok(command);assert.match(step,/不想等的话，在独立终端运行/);assert.doesNotMatch(step,/unpair/);
-
-    const terminal={pid:process.pid,procStart:f.native.startedAt,tty:true as const};
-    const {ports}=broker.roomCoordinator as unknown as {ports:RoomCoordinatorPorts};
-    t.mock.method(ports,'authorizeRoster',async(_change:unknown,actor:unknown,raw:{terminal_origin:unknown})=>{
-      assert.equal(actor,undefined);
-      await requireExternalTerminal(terminalOriginSchema.parse(raw.terminal_origin),async()=>({complete:true,reason:'root',
-        ancestors:[{pid:terminal.pid,parentPid:0,startedAt:terminal.procStart,name:'node'}]}));
-    });
-    assert.match(await runRoomAdmin(roomAdminArgs(command.split(' ').slice(2)),terminal,call),/成员已退出房间/);
+    assert.ok(command);assert.match(step,/不想等的话.*运行/);assert.doesNotMatch(step,/unpair|独立终端/);
+    assert.match(await runRoomAdmin(roomAdminArgs(command.split(' ').slice(2)),call),/成员已退出房间/);
     assert.equal(store.cooperationFor(target.id),undefined);
     assert.equal(store.rooms.room(room.id)?.archived,false);
     assert.deepEqual(store.rooms.members(room.id).map(member=>member.peerId).sort(),remaining.sort());

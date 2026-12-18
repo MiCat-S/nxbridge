@@ -651,7 +651,7 @@ export class AgyAdapter implements AgyHostOps {
   }
 
   private bindWire(runtime:Runtime):void{
-    runtime.wire.onInbound=message=>this.onInbound(runtime,message);
+    runtime.wire.onInbound=(message,promptId)=>this.onInbound(runtime,message,promptId);
     runtime.wire.onDisconnect=()=>{void this.onDisconnect(runtime);};
   }
 
@@ -763,10 +763,10 @@ export class AgyAdapter implements AgyHostOps {
       if(!message)continue;
       const row=prior.get(request.seq);
       if(row){
-        this.onInbound(runtime,message,row);
+        this.onInbound(runtime,message,request.promptId,row);
         (runtime.restoredRequests??=new Set()).add(request.seq);
       }
-      else tasks.push(()=>this.onInbound(runtime,message));
+      else tasks.push(()=>this.onInbound(runtime,message,request.promptId));
     }
     for(const reply of options.replies??[]){
       const {commandId:id,requestKey,receipt}=reply;
@@ -881,9 +881,12 @@ export class AgyAdapter implements AgyHostOps {
     }else this.report(()=>this.events.nativeRequest?.(pending.request));
   }
 
-  private onInbound(runtime:Runtime,message:AgyInbound,restored?:AgyCustodySnapshot['requests'][number]):void{
+  private onInbound(runtime:Runtime,message:AgyInbound,promptId?:number,restored?:AgyCustodySnapshot['requests'][number]):void{
     runtime.custody?.check();
     const {wire} = runtime;
+
+
+    const currentPrompt=runtime.promptSent&&(!runtime.custody||promptId!==undefined&&runtime.custody.prompt?.id===promptId);
     const params = rpcObject(message.params);
     if (message.id === undefined) {
       if (message.method !== 'session/update' || typeof params?.sessionId !== 'string') return;
@@ -896,7 +899,7 @@ export class AgyAdapter implements AgyHostOps {
       }
       if(runtime.promptSent)runtime.promptActivity=true;
       if(update?.sessionUpdate==='available_commands_update')runtime.compactOffered=offersCompact(update);
-      if(update?.sessionUpdate==='usage_update'&&runtime.promptSent&&runtime.attempt?.origin){
+      if(update?.sessionUpdate==='usage_update'&&currentPrompt&&runtime.attempt?.origin){
         runtime.turnUsage=contextUsage(update);
         const route=this.route(runtime),usage=runtime.turnUsage;
         if(route&&usage&&!runtime.replaying)this.report(()=>this.events.contextUsage?.(route,usage.used));
@@ -908,13 +911,14 @@ export class AgyAdapter implements AgyHostOps {
       }
       if (!runtime.replaying) {
         const activity=toolActivity(update);
-        if(activity&&runtime.promptSent){
+        if(activity&&currentPrompt){
           const route=this.route(runtime);
           if(route)this.report(()=>this.events.toolActivity?.(route));
         }
-        const progress=activity?(this.advanceTool(runtime,activity,message.receivedAt)?'tool':undefined):modelProgress(update);
-        if(runtime.promptSent&&(activity||progress==='response'))runtime.turnProducedOutput=true;
-        if(progress&&runtime.promptSent&&runtime.turnProgress)runtime.turnProgress={kind:progress,at:Date.now()};
+        const progress=activity?(this.advanceTool(runtime,activity,currentPrompt,message.receivedAt)?'tool':undefined):modelProgress(update);
+
+        if(currentPrompt&&(progress==='response'||progress==='tool'||activity&&update?.sessionUpdate==='tool_call'))runtime.turnProducedOutput=true;
+        if(progress&&currentPrompt&&runtime.turnProgress)runtime.turnProgress={kind:progress,at:Date.now()};
       }
       return;
     }
@@ -931,7 +935,7 @@ export class AgyAdapter implements AgyHostOps {
       return;
     }
     if(runtime.promptSent)runtime.promptActivity=true;
-    if(runtime.enabled&&runtime.promptSent&&runtime.attempt&&!runtime.attempt.origin&&!runtime.attempt.noticeOnly&&
+    if(runtime.enabled&&currentPrompt&&runtime.attempt&&!runtime.attempt.origin&&!runtime.attempt.noticeOnly&&
       (message.method==='session/request_permission'||message.method==='elicitation/create')){
 
       const cancelled=message.method==='session/request_permission'?{outcome:{outcome:'cancelled'}}:{action:'cancel'};
@@ -942,7 +946,7 @@ export class AgyAdapter implements AgyHostOps {
     const {requestSeq,receivedAt}=message;
     const requestKey=requestSeq===undefined?randomUUID():route.generation+'-'+requestSeq;
     if(restored&&restored.requestKey!==requestKey)throw unverified();
-    const origin=restored?restored.origin??null:runtime.promptSent?runtime.attempt?.origin??null:null;
+    const origin=restored?restored.origin??null:currentPrompt?runtime.attempt?.origin??null:null;
     const base={route,requestKey,origin,...(requestSeq!==undefined?{requestSeq,receivedAt}:{})};
     let request: AgyNativeRequest;
     if (message.method === 'session/request_permission') {
@@ -978,10 +982,10 @@ export class AgyAdapter implements AgyHostOps {
     }
   }
 
-  private advanceTool(runtime:Runtime,tool:NonNullable<ReturnType<typeof toolActivity>>,at?:number):boolean{
+  private advanceTool(runtime:Runtime,tool:NonNullable<ReturnType<typeof toolActivity>>,currentPrompt:boolean,at?:number):boolean{
     runtime.heldRevision=(runtime.heldRevision??0)+1;
     if(!updateAgyTool(runtime.backgroundTools,runtime.completedTools,tool,at))return false;
-    if(tool.state!=='terminal'&&runtime.promptSent&&runtime.attempt&&!runtime.attempt.origin&&!runtime.attempt.noticeOnly)
+    if(tool.state!=='terminal'&&currentPrompt&&runtime.attempt&&!runtime.attempt.origin&&!runtime.attempt.noticeOnly)
       this.cancelCompaction(runtime);
     this.refreshIdle(runtime);
     return true;

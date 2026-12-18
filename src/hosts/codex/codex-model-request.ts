@@ -12,6 +12,8 @@ export interface ModelRequestStatus {
   state:'retrying'|'failed'|'succeeded';kind:'http'|'auth'|'quota'|'network'|'timeout'|'request';
   statusCode?:number;at:number;source:'native-log'|'app-server';attempt?:number;blocking?:boolean;since?:number;
   imageRejection?:ImageAdmissionRejection;
+
+  terminal?:true;
 }
 
 export function codexHttpStatus(error:unknown):number|undefined{
@@ -227,7 +229,8 @@ export function providerBlocked(health:TurnHealth|undefined):boolean{
 }
 export function withModelRequest(health:TurnHealth,request:ModelRequestStatus|undefined):TurnHealth{
   if(!request)return health;
-  const result:TurnHealth={...health,modelRequest:{...request,state:request.state!=='retrying'?request.state:health.state==='failed'||request.at<health.lastProgressAt||health.state==='ready'?'failed':'retrying'}};
+  const result:TurnHealth={...health,modelRequest:{...request,...(request.state==='failed'?{terminal:true}:{}),
+    state:request.state!=='retrying'?request.state:health.state==='failed'||request.at<health.lastProgressAt||health.state==='ready'?'failed':'retrying'}};
 
   if(health.state==='failed'&&request.state==='failed'&&(request.statusCode===401||request.statusCode===403))result.loginRejection=request.statusCode;
   if(result.loginRejection){
@@ -253,13 +256,13 @@ export function codexImageFailure(pause:boolean,open?:string){
     zh:'模型服务拒收了图片输入。'+(pause?
       'nxbridge 已停止往这个会话发新图片（只针对当前模型和服务），文字和图片引用照常送达。为避免误删新内容，没有自动撤回。'+
       '会话记录里的旧图片还会随历史再次发送，所以可能继续失败。请'+
-      (open?'在独立终端运行 '+open+' 打开原会话，用 /model':'在原会话里用 /model')+
+      (open?'在你能看到并输入的终端窗口里运行 '+open+' 打开原会话，用 /model':'在原会话里用 /model')+
       ' 换一个能接收这些图片的模型，看一眼进度再继续。没有合适的模型就等服务恢复。':
       '会话记录里的旧图片还会随历史再次发送。'),
     en:'The model service rejected image input. '+(pause?
       'nxbridge paused new inline images for this session on this model and provider. Text and image refs are still delivered. No automatic rollback, which could delete new work. '+
       'Earlier images are resent with history, so turns may keep failing. The user can '+
-      (open?'open the original session with '+open+' in an independent terminal, then use /model':'use /model in the original session')+
+      (open?'open the original session with '+open+' in a terminal window they can see and type in, then use /model':'use /model in the original session')+
       ' to pick a model that accepts these images, check progress and continue. If none is available, wait for service recovery.':
       'Earlier images may be resent with history.'),
     failed:true,

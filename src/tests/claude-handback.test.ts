@@ -94,6 +94,24 @@ for(const [name,frames] of modelTraces<LeaseState>('takeoverLease')){
   });
 }
 
+test('Claude 停止期间若接管凭据改变或等待记录另有含义，原预约不得发布',t=>{
+  const {store,peer,lease,leases}=setup(t);
+  const wait={since:Date.now(),reason:'stopping'} as const;
+  const changes:Partial<Takeover>[]=[
+    {controller:{pid:51001,procStart:'另一控制器'}},
+    {claude:{...lease.claude!,generation:'后继代次'}},
+    {verifiedNative:{pid:51002,procStart:'后来登记'}},
+    {wait:{...wait,token:randomUUID()}},
+    {wait:{...wait,reason:'settleFailed',failures:1}},
+  ];
+  for(const change of changes){
+    store.setSetting('takeover:'+peer.id,{...lease,wait,...change});
+    const before=leases.get(peer.id);
+    assert.throws(()=>leases.readyClaude(lease),{code:'handoff_changed'});
+    assert.deepEqual(leases.get(peer.id),before);
+  }
+});
+
 test('停止中的 Claude 后台回调不重建端点，也不破坏 worker 的交接文件',{skip:process.platform!=='linux'},async t=>{
   const f=setup(t),{peer,broker,store,endpoint,lease}=f;
   assert.ok(f.handoff());

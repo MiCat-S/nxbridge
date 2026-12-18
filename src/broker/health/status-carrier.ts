@@ -54,13 +54,13 @@ export function statusDeliveryWait(member:DeliveryMember,wait:DeliveryWait,pause
   const resume=dead?.resume;
   const here=member.interactive&&!dead;
   const original='请核对'+name+'的原会话。';
-  const action=wait.state==='needs_human'?name+' 有审批或问题等你处理。'+(open?'在独立终端运行 '+open+' 打开原会话处理。':
+  const action=wait.state==='needs_human'?name+' 有审批或问题等你处理。'+(open?'在你能看到并输入的终端窗口里运行 '+open+' 打开原会话处理。':
       resume?'在项目目录运行 '+resume+' 打开原会话处理。':here?'请在原窗口处理。':original)+'nxbridge 不会自动批准。':
     wait.reason==='awaiting_first_prompt'?'所选 Codex 窗口还没开始新对话，请先在那个窗口输入一条消息。':
     wait.reason==='native_context_changed'?'会话已切换，原消息已保留。'+original:
     wait.state==='waiting_native_input'?('发给'+name+'的消息在等取件。'+(here&&member.daemon&&member.session_verified?
       '请在原窗口输入 nxbridge pickup。':original)):
-    wait.state==='waiting_native_interaction'?'正在等'+name+'下一次交互时取件，消息已保留。':
+    wait.state==='waiting_native_interaction'?name+' 正在工作，消息已保留，它下次调用工具或这一轮结束时会取走，不需要你操作。':
     wait.state==='context_changing'?'正在核对'+name+'切换后的会话，消息已保留。':
     wait.state==='paused'?'会话已暂停，消息已保留。':name+' 暂时无法取件。'+(resume?'在项目目录运行 '+resume+' 恢复原会话。':original);
   return{...facts,message:action,...(open?{open_command:open}:{}),...(resume?{resume_command:resume}:{})};

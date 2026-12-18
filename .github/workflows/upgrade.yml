@@ -1,0 +1,89 @@
+name: Upgrade
+
+on:
+  push:
+    branches: ['ci/upgrade-**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DISABLE_AUTOUPDATER: '1'
+  PREVIOUS_TAG: v0.1.2
+  PREVIOUS_ASSET: nxbridge-0.1.2-2235e14a9fd9.zip
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build
+
+  claude-upgrade:
+    name: upgrade from previous release (Linux)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-fund --no-audit
+      - uses: ./.github/actions/official-clis
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: build
+      - name: Fetch the previous public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          previous="$RUNNER_TEMP/previous"; mkdir -p "$previous"
+          gh release download "$PREVIOUS_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$PREVIOUS_ASSET" --dir "$previous"
+          unzip -q "$previous/$PREVIOUS_ASSET" -d "$previous"
+          entry=$(find "$previous" -maxdepth 2 -name nxbridge.mjs -print -quit)
+          test -n "$entry"
+          echo "NXBRIDGE_TEST_PREVIOUS_PUBLISH=$(dirname "$entry")" >> "$GITHUB_ENV"
+      - name: Claude background (current release)
+        run: node tools/run-tests.mjs --test --test-concurrency=1 --test-timeout=180000 '--test-name-pattern=回环模型' dist/native-tests/claude-child.test.js
+      - name: Claude background after upgrade (transport migration)
+        if: ${{ !cancelled() }}
+        run: node tools/run-tests.mjs --test --test-concurrency=1 --test-timeout=180000 '--test-name-pattern=只迁移一次' dist/native-tests/claude-child.test.js
+      # 原样接回可能要等插件刷新的稳定与结算期（约 140 秒），超出测试运行器单会话 180 秒上限；直接运行验收脚本，由本步骤限时。
+      - name: Claude background after upgrade (adopted as-is)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/adopt"
+          timeout 480 node tools/test-claude-child.mjs "$RUNNER_TEMP/adopt" "$PWD/publish/nxbridge.mjs" --upgrade-adopt "$NXBRIDGE_TEST_PREVIOUS_PUBLISH/nxbridge.mjs" > "$RUNNER_TEMP/adopt-report.json"
+          status=$?
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify({passed:r.passed,paidCalls:r.paidCalls,steps:r.steps,upgradeAdopt:r.upgradeAdopt,refreshFailures:r.refreshFailures,error:r.error,legacyTransport:r.legacyTransport,postUpdatePing:r.postUpdatePing,nativeChildren:r.nativeChildren,cleanupError:r.cleanupError},null,1));process.exit(r.passed===true&&r.paidCalls===0&&["in_place","owned_refresh"].includes(r.upgradeAdopt?.outcome)?0:1)' "$RUNNER_TEMP/adopt-report.json"
+          verdict=$?
+          echo "harness exit $status, verdict $verdict"
+          [ "$status" -eq 0 ] && [ "$verdict" -eq 0 ]
+      # 失败时保留完整验收报告（含旧版事件、运行记录、原生调试日志），便于离线分析。
+      - name: Upload adopted as-is report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: adopt-report
+          path: ${{ runner.temp }}/adopt-report.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Codex background and coordinator handoff after upgrade
+        if: ${{ !cancelled() }}
+        run: node tools/run-tests.mjs --test --test-concurrency=1 --test-timeout=180000 dist/native-tests/setup-broker-custody.test.js
+      - name: Legacy coordinator custody replay
+        if: ${{ !cancelled() }}
+        run: node tools/run-tests.mjs --test --test-concurrency=1 --test-timeout=180000 dist/tests/broker-legacy-custody.test.js

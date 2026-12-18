@@ -8,7 +8,7 @@ import { currentLinuxBootId, ownedProcesses, ownedRecordState, predatesLinuxBoot
 import { ownedDrainWait, ownedProcessState, stopOwnedProcess } from '../../process/process-stop.js';
 import { groupSnapshot } from '../../process/posix/mcp-groups.js';
 import { generationFormat, nativeConfigHome, type ProcessIdentity } from '../../process/process.js';
-import { assertRuntimeWorkloadIdle, ownedWindowsConsoleInfrastructure } from '../../process/runtime-workload.js';
+import { assertRuntimeWorkloadIdle, createMcpWorkload, ownedWindowsConsoleInfrastructure } from '../../process/runtime-workload.js';
 import { BridgeError } from '../../shared/errors.js';
 import { sameDirectory } from '../../shared/files.js';
 import type { Endpoint, Peer } from '../../types.js';
@@ -20,7 +20,7 @@ import { hostVersion } from '../host-version.js';
 import { verifyCodexNativeGeneration, verifyDedicatedCodex } from './codex-isolation.js';
 import { codexParent, codexSubagent } from './codex-lineage.js';
 import { loadedCodexThreads, type probeCodexRecycleQueue } from './codex-runtime-work.js';
-import { codexMcpWorkload, codexWorkloadCommands, codexWorkloadSources } from './codex-workload.js';
+import { codexMcpCommandContext, codexMcpWorkload, codexWorkloadCommands, codexWorkloadSources } from './codex-workload.js';
 import { codexRestartSourceId, prepareRestartProfile } from './codex-restart-profile.js';
 import { timeCodexRestart } from './codex-restart-timing.js';
 import { assertSessionProfileAvailable, builtinCodexPermission, codexCollaborationContext, normalizedPermission, planCodexResume, readSessionProfile, settleSessionProfile, verifyRestartProfileCurrent, withPersistedCodexPermission, type SessionProfile } from './codex-session-profile.js';
@@ -168,9 +168,11 @@ function holderOf(candidate:ProcessIdentity):CodexRecycleHolder{
 }
 
 
-async function recycleServices({home,cwd,rpc,runtime,native}:WorkInput,sources:typeof codexWorkloadSources){
+async function recycleServices({home,cwd,rpc,runtime,native}:WorkInput,sources:typeof codexWorkloadSources,configuredOnly:boolean){
   const commands=await codexWorkloadCommands(home,runtime,cwd,rpc,sources.inventory);
   const processes={...sources.processes,arguments:(candidate:ProcessIdentity)=>sources.processes.arguments(candidate).catch(()=>[])};
+
+  if(configuredOnly)return createMcpWorkload(native,commands,await codexMcpCommandContext(home,runtime,native,cwd,sources.path),undefined,processes);
   return codexMcpWorkload(home,runtime,cwd,native,commands,{...sources,processes});
 }
 
@@ -180,29 +182,48 @@ export async function collectCodexRecycleWork(input:WorkInput,sources=codexWorkl
   const before=await familyWork(input,scope,profile);
   const candidates=new Map<string,CodexRecycleHolder>(),services=new Set<string>(),detached=new Set<string>();
   let incomplete=false,recheckGroups:(()=>Promise<void>)|undefined;
-  const mcp=before.idle?await recycleServices(input,sources).catch(()=>undefined):undefined;
+  const discover=()=>recycleServices(input,sources,!before.idle).catch(()=>undefined);
+  let inspected=before.idle,servicesProof=before.idle?await discover():undefined;
   try{
     if(io.platform==='win32'&&!records.some(owner=>owner.windowsJob))incomplete=true;
     await assertRuntimeWorkloadIdle({native,owners:records,infrastructure:async(candidate,context)=>{
       if(ownedWindowsConsoleInfrastructure(candidate,context)&&await io.state(candidate)==='alive')return true;
-      const key=holderKey(candidate);
-      candidates.set(key,holderOf(candidate));
-      if(mcp&&await mcp.infrastructure(candidate,context)){
-        services.add(key);
-        if(!context.inContainer)detached.add(key);
+      const key=holderKey(candidate),prior=candidates.get(key),holder=holderOf(candidate);
+
+      if(context.inContainer&&(!prior||prior.inContainer))holder.inContainer=true;
+      candidates.set(key,holder);
+      if(!before.idle&&(context.inContainer||io.platform==='win32'))return true;
+      if(!inspected){inspected=true;servicesProof=await discover();}
+      try{
+        if(servicesProof&&await servicesProof.infrastructure(candidate,context)){
+          if(before.idle)services.add(key);
+          if(!context.inContainer)detached.add(key);
+        }
+      }catch(error){
+        if(before.idle)throw error;
+
+        incomplete=true;
       }
       return true;
     }},io);
+    const mcp=servicesProof;
     if(mcp&&detached.size){
-      for(const proof of await mcp.recheck())for(const member of proof.members){
+      const groups=await mcp.recheck();
+      for(const proof of groups)for(const member of proof.members){
         const key=holderKey(member),holder=candidates.get(key)??holderOf(member);
+        if(!before.idle&&!holder.inContainer&&(detached.has(key)||!candidates.has(key)))
+          holder.mcpGroup={pid:proof.root.pid,procStart:proof.root.startedAt,session:proof.session};
+        delete holder.inContainer;
         if(member.pid===proof.group)holder.session=proof.session;
-        if(!candidates.has(key))services.add(key);
+        if(before.idle&&!candidates.has(key))services.add(key);
         candidates.set(key,holder);detached.add(key);
       }
       recheckGroups=async()=>{
-        for(const proof of await mcp.recheck())if(proof.members.some(member=>!detached.has(holderKey(member))))
-          throw new BridgeError('codex_recycle_work_changed','停止前独立 MCP 组又派生了进程，已保留原会话。');
+        for(const proof of await mcp.recheck()){
+          const prior=groups.find(group=>holderKey(group.root)===holderKey(proof.root)&&group.session===proof.session);
+          if(!prior||proof.members.some(member=>!prior.members.some(old=>holderKey(old)===holderKey(member))))
+            throw new BridgeError('codex_recycle_work_changed','停止前独立 MCP 组的归属或成员已改变，已保留原会话。');
+        }
       };
     }
   }catch{incomplete=true;}
@@ -358,16 +379,28 @@ export async function stopCodexRecycleOld(home:string,old:CodexRecycleGeneration
 
 const retirementSources={inspectOld:inspectCodexRecycleOld,state:ownedProcessState,groups:groupSnapshot};
 
+function retirementOwners(home:string,old:CodexRecycleGeneration,deadline?:number){
+  const record=exactOld(home,old),scope=owners(home,old);
+  return {record,scope,probes:Promise.all(scope.map(owner=>ownedRecordState(owner,{deadline})))};
+}
+
+function inMcpGroup(holder:CodexRecycleHolder,leader:CodexRecycleHolder){
+  const group=holder.mcpGroup;
+  return group?.pid===leader.pid&&group.procStart===leader.procStart&&group.session===leader.session;
+}
+
 
 async function holderStates(holders:CodexRecycleHolder[],deadline:number|undefined,io:typeof retirementSources){
   const states=await Promise.all(holders.map(holder=>io.state({pid:holder.pid,startedAt:holder.procStart,generationFormat:holder.generationFormat},{deadline})));
   const leaders=holders.filter((holder,index)=>holder.session!==undefined&&states[index]==='dead');
   if(leaders.length){
-    const members=await io.groups(leaders.map(leader=>leader.pid)).catch(()=>undefined);
+    const members=await io.groups(leaders.map(leader=>leader.pid),[],deadline).catch(()=>undefined);
     for(const leader of leaders){
       const group=members?.filter(member=>member.group===leader.pid&&member.session===leader.session);
 
-      if(!group||group.length&&!group.some(member=>member.pid===leader.pid&&member.startedAt!==leader.procStart))
+      const covered=group?.every(member=>holders.some((holder,index)=>states[index]==='alive'&&holder.pid===member.pid
+        &&holder.procStart===member.startedAt&&inMcpGroup(holder,leader)));
+      if(!group||!covered&&!group.some(member=>member.pid===leader.pid&&member.startedAt!==leader.procStart))
         states[holders.indexOf(leader)]='unknown';
     }
   }
@@ -375,27 +408,34 @@ async function holderStates(holders:CodexRecycleHolder[],deadline:number|undefin
 }
 
 
-export async function checkCodexRecycleHolders(home:string,old:CodexRecycleGeneration,guard:()=>void,work?:CodexRecycleWork,drainUntil=0,io=retirementSources) {
+export async function checkCodexRecycleHolders(home:string,old:CodexRecycleGeneration,guard:()=>void,work?:CodexRecycleWork,drainUntil=0,
+  io:typeof retirementSources&{owners?:typeof retirementOwners}=retirementSources) {
   const drain=ownedDrainWait(drainUntil);
   const holders=predatesLinuxBoot(old.bootId)?[]:[...work?.unattested??[],...work?.detached??[]];
-  let record:ReturnType<typeof exactOld>,scope:ReturnType<typeof owners>;
+  const groups=holders.filter(holder=>inMcpGroup(holder,holder));
 
   let deadline=drain.current();
   for(;;){
     guard();
-    record=exactOld(home,old);scope=owners(home,old);
-    const [ownersState,states]=await Promise.all([Promise.all(scope.map(owner=>ownedRecordState(owner,{deadline}))),holderStates(holders,deadline,io)]);
+    const {record,scope,probes}=(io.owners??retirementOwners)(home,old,deadline);
+    const [ownersState,states]=await Promise.all([probes,holderStates(holders,deadline,io)]);
     const unattested=states.slice(0,work?.unattested?.length??0);
     const leftover=unattested.filter(state=>state==='alive').length;
     const remaining=scope.filter((_,index)=>ownersState[index]!=='dead'),unverified=states.some(state=>state!=='dead');
     const runtimeState=!unverified&&!remaining.length&&record?await managedRuntimeState(home,record.value,undefined,deadline):undefined;
-    if(!unverified&&!remaining.length&&(!runtimeState||runtimeState==='dead'))break;
+    if(!unverified&&!remaining.length&&(!runtimeState||runtimeState==='dead'))return {record,scope};
 
     const owner=remaining.length===1?remaining[0]:undefined,runtime=record?.value;
-    const draining=!unverified&&owner?.role==='codex-runtime'&&owner.proof.kind==='spawn'&&runtime
+    const supervised=owner?.role==='codex-runtime'&&owner.proof.kind==='spawn'&&runtime
       &&owner.peerId===runtime.peerId&&owner.identity.pid===runtime.wrapperPid&&owner.identity.startedAt===runtime.wrapperProcStart
       &&owner.native?.pid===old.pid&&owner.native.startedAt===old.procStart
       &&(owner.posixGroup&&owner.posixControl||owner.windowsJob&&owner.windowsHolder);
+    const contained=supervised&&runtime?.peerId&&ownersState.includes('alive');
+    const draining=!unverified?supervised:states.every((state,index)=>{
+      if(state!=='alive')return state==='dead';
+      const holder=holders[index]!;
+      return index>=unattested.length||contained&&holder.inContainer===true||groups.some(leader=>inMcpGroup(holder,leader));
+    });
     const detached=unverified&&unattested.every(state=>state==='dead');
     if((draining||detached)&&(deadline=await drain.next())!==undefined)continue;
     throw Object.assign(new BridgeError('codex_recycle_old_holder','原后台还有未核验结束的监督进程或后代，暂停恢复同一会话。'),{
@@ -407,13 +447,12 @@ export async function checkCodexRecycleHolders(home:string,old:CodexRecycleGener
       ].map(process=>[JSON.stringify([process.pid,process.procStart]),process])).values()].sort((a,b)=>a.pid-b.pid||a.procStart.localeCompare(b.procStart)),oldHolderEvidence:{
         owners:scope.map((owner,index)=>({role:owner.role,pid:owner.identity.pid,procStart:owner.identity.startedAt,
           container:owner.posixGroup?'posix_group':owner.windowsJob?'windows_job':undefined,state:ownersState[index]})),
-        unattested:holders.slice(0,unattested.length).map(({pid,procStart,role,parentPid},index)=>({pid,procStart,role,parentPid,state:states[index]})),
+        unattested:holders.slice(0,unattested.length).map(({pid,procStart,role,parentPid,inContainer,mcpGroup},index)=>({pid,procStart,role,parentPid,inContainer,mcpGroup,state:states[index]})),
         detached:holders.slice(unattested.length).map(({pid,procStart,role,parentPid,session},index)=>({pid,procStart,role,parentPid,session,state:states[index+unattested.length]})),
         runtime:record&&{state:runtimeState??'not_checked',nativeExited:record.value.nativeExited,wrapperPid:record.value.wrapperPid,wrapperProcStart:record.value.wrapperProcStart}
       }
     });
   }
-  return {record,scope};
 }
 
 

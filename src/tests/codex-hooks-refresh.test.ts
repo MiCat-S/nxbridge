@@ -566,7 +566,7 @@ for(const condition of ['intact','old_broker_alive','generation_changed','profil
     const issue=f.controller.runtimeIssues([f.x.id])[0]!;
     assert.equal(issue.refresh_wait,'profile');assert.equal(issue.retry_command,undefined);
     assert.equal(issue.exit_command,'nxbridge unpair --member '+f.x.id);
-    assert.match(issue.message,/Cannot read.*Don't run it yourself/);
+    assert.match(issue.message,/Cannot read.*on user request, run /);
   }
   assert.equal(f.store.endpoint(f.x.id)?.pid,identity.pid);assert.equal(f.store.peer(f.x.id).sessionId,'x');
 });
@@ -852,6 +852,34 @@ test('活进程阻塞结论只在同一份工作证据内复用，新进展或�
     f.hooks.restart=succeed;await f.sweep();assert.equal(f.calls.length,2);
     if(change==='progress')assert.equal(await ownedProcessState(owner.identity),'alive');
   }
+});
+
+test('接回后遇到两代存活工作进程，逐个等到退出再自动刷新同一会话',async t=>{
+  const f=harness(t),first=await runningBlocker(t,f.home),second=await runningBlocker(t,f.home);
+  const original=f.store.endpoint(f.x.id)!,restart=f.hooks.restart;
+  let attempts=0;
+  f.hooks.restart=async(peer,endpoint,onRequest)=>{
+    assert.equal(peer.sessionId,f.x.sessionId);
+    assert.equal(endpoint.runtimeId,original.runtimeId);
+    if(++attempts===4)return restart(peer,endpoint,onRequest);
+    onRequest(randomUUID());
+    const phase={restartPhase:'before_stop',restartMaintenanceResumeSubmitted:true};
+    if(attempts===1)throw Object.assign(new BridgeError('history_not_persisted','接回后尚未落盘'),phase);
+    const {pid,startedAt:procStart}=(attempts===2?first:second).identity;
+    throw Object.assign(new BridgeError('runtime_workload_active','工作进程仍在运行'),phase,{restartBlocker:{pid,procStart}});
+  };
+  f.mark();await f.sweep();f.advance(5000);await f.sweep();
+  for(const [index,owner] of [first,second].entries()){
+    f.advance(60000);await f.sweep();
+    assert.equal(attempts,index+2);
+    const issue=f.controller.runtimeIssues([f.x.id])[0]!;
+    assert.equal(issue.blocker?.pid,owner.identity.pid);
+    assert.equal(issue.maintenance_attempts,1,'正常等待不计入维护失败');
+    await owner.stop();await f.sweep();
+  }
+  assert.equal(attempts,4);assert.equal(f.calls.length,1);
+  assert.notEqual(f.store.endpoint(f.x.id)!.runtimeId,original.runtimeId);
+  assert.equal(f.controller.runtimeIssues([f.x.id]).length,0);
 });
 
 test('旧版进程等待缺少工作进度时先保留阻塞，下一次重建仍能识别真正的工作变化',async t=>{
@@ -1184,9 +1212,9 @@ test('旧配对原位升级后按房间退出，保留两种提示且离房后�
   const issue=f.reload().runtimeIssues([f.x.id])[0]!;
   assert.equal(issue.exit_scope,'room');assert.equal(issue.retry_command,undefined);
   assert.equal(issue.exit_command,`nxbridge room leave --room ${two.id} --member ${f.x.id}`);
-  assert.match(issue.message,/To stop waiting, user runs nxbridge room leave.*other members and session history stay.*in-flight sends marked unknown.*unverified processes stay/);
+  assert.match(issue.message,/To stop waiting, on user request, run nxbridge room leave.*other members and session history stay.*in-flight sends marked unknown.*unverified processes stay/);
   assert.doesNotMatch(issue.message,/\p{Script=Han}/u);
-  assert.match(hookRefreshIssueMessage(issue,true),/不想等的话，在独立终端运行 nxbridge room leave.*房间、其他成员和原会话历史都保留.*正在投递的标成待核对.*确认不了的会保留/);
+  assert.match(hookRefreshIssueMessage(issue,true),/不想等的话，运行 nxbridge room leave.*房间、其他成员和原会话历史都保留.*正在投递的标成待核对.*确认不了的会保留/);
   f.store.rooms.leave(two.id,f.x.id,two.revision);
   const detached=f.controller.runtimeIssues([f.x.id])[0]!;
   assert.equal(detached.exit_command,undefined);assert.equal(detached.retry_command,undefined);
@@ -1322,7 +1350,7 @@ test('没有插件刷新时，损坏的重启档案仍按当前配对或房间�
     assert.equal(hold.code,'restart_profile_unverified');
     assert.ok(hold.status.includes(command)&&hold.model.includes(command));
     assert.match(hold.status,/设置文件无法读取.*权限.*原会话和消息/);
-    assert.match(hold.model,/Cannot read.*Don't run it yourself/);
+    assert.match(hold.model,/Cannot read.*on user request, run /);
     assert.doesNotMatch(hold.status+hold.model,/doctor|codex-restart-|未完成的设置|restart codex/);
     const rows=status.problems.filter((row:{member_id?:string;zh:string})=>row.member_id===id&&row.zh.includes('重启'));
     assert.deepEqual(rows,[{member_id:id,code:'restart_profile_unverified',owner:'user',zh:hold.status,en:hold.model}]);

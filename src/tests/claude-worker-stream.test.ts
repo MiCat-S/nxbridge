@@ -8,12 +8,13 @@ import {syncBuiltinESMExports} from 'node:module';
 import {Store} from '../storage/store.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {writeConfiguration} from '../config/configuration.js';
-import {childCall,claudeChild,ensureClaudeChild,stopClaudeChild,type ClaudeChildRecord} from '../hosts/claude/claude-child.js';
+import {loadConfig} from '../config/load.js';
+import {launchProfilesFile} from '../hosts/launch-profiles.js';
+import {childCall,claudeChild,claudeChildFile,claudeChildRestoreAffinity,ensureClaudeChild,stopClaudeChild,type ClaudeChildRecord} from '../hosts/claude/claude-child.js';
 import {ClaudeAdapter,type ClaudeReleaseGeneration} from '../hosts/claude/adapter.js';
 import {modelTraces} from './support/model-traces.js';
 import {workerExited} from '../hosts/claude/claude-mode.js';
 import {atomicJson} from '../shared/files.js';
-import {claudeChildFile} from '../hosts/claude/claude-child.js';
 import {saveClaudeBackground} from '../hosts/claude/claude-capability.js';
 import {NATIVE_RESUME_HANDBACK,nativeOwnership,saveNativeOwnership,type NativeOwnership} from '../process/owned-native.js';
 import {ensureHome} from '../ipc/home.js';
@@ -185,6 +186,86 @@ test('托管 Claude 仅在 -p 会话应用一次附加参数，命令前缀和�
     assert.equal(active.executable,claudeCommand[1]);
     assert.ok(!JSON.stringify(active).includes(trace));
   }finally{await stopClaudeChild(f.home,active);}
+});
+
+test('worker 预约后配置改指同一 Node 的另一脚本，不能探测或启动新入口',linux,async t=>{
+  const {home,configHome,config,peer}=await managedWorker(t);
+  const other=path.join(configHome,'other.cjs'),trace=path.join(configHome,'other.jsonl');
+  writeFileSync(other,nativeSource,'utf8');
+  let claimed:string|undefined;
+  await assert.rejects(ensureClaudeChild(home,config,peer,(_cause,id,_begin,selection)=>{
+    claimed=id;assert.deepEqual(selection,{workerExecutable:config.claudeCommand[1],workerProfile:null});
+    writeConfiguration(home,[{key:'hosts.claude.command',value:[process.execPath,other]},
+      {key:'hosts.claude.env',value:{FIXTURE_ARGUMENTS:trace}}],'setup');
+  }),{code:'claude_child_failed',message:/入口或登录/});
+  const failed=claudeChild(home,peer.id)!;
+  assert.equal(failed.launchId,claimed);assert.equal(failed.executable,config.claudeCommand[1]);
+  assert.equal(failed.hostUnsubmitted,true);assert.equal(existsSync(trace),false);
+});
+
+for(const change of ['取消固定命令','原窗口更换模板'])test('worker 预约后'+change+'，确认未提交后以新编号接回原登录的最新模板',linux,async t=>{
+  const {home,configHome,peer,config}=await managedWorker(t);
+  const original=path.join(configHome,'original.cjs'),trace=path.join(configHome,'arguments.jsonl');
+  writeFileSync(original,nativeSource,'utf8');
+  const source={sessionId:'原窗口',kind:'captured'} as const;
+  const affinity={configHome,configHomeExplicit:true,executable:original,profileId:'原模板',profileSource:source};
+  const publish=(id:string)=>atomicJson(launchProfilesFile(home),{version:1,preferred:{},profiles:[{
+    id,host:'claude',exe:original,version:'2.1.328',cwd:peer.cwd,configHome,configHomeExplicit:true,env:{},
+    sourceSession:source.sessionId,sourcePid:11,sourceGeneration:'代次',capturedAt:Date.now(),dropped:[]}]});
+  publish(affinity.profileId);
+  const pinned=change==='取消固定命令';
+  writeConfiguration(home,[{key:'hosts.claude.command',value:pinned?config.claudeCommand:undefined},
+    {key:'hosts.claude.env',value:{FIXTURE_ARGUMENTS:trace}}],'setup');
+  let before='';
+  await assert.rejects(ensureClaudeChild(home,loadConfig(home),peer,(_cause,_id,_begin,selection)=>{
+    assert.equal(selection?.workerExecutable,pinned?config.claudeCommand[1]:original);
+    before=readFileSync(trace,'utf8');
+    if(pinned)writeConfiguration(home,[{key:'hosts.claude.command'}],'setup');
+    publish('新模板');
+  },undefined,undefined,affinity),{code:'claude_child_failed',message:/入口或登录/});
+  const failed=claudeChild(home,peer.id)!;
+  assert.equal(failed.hostUnsubmitted,true);assert.equal(readFileSync(trace,'utf8'),before);
+  if(pinned){
+    assert.equal(claudeChildRestoreAffinity(failed,{configHome}).executable,failed.executable);
+    assert.equal(claudeChildRestoreAffinity(failed,{...affinity,configHomeExplicit:false}).executable,failed.executable);
+    assert.equal(claudeChildRestoreAffinity({...failed,hostUnsubmitted:undefined},affinity).executable,failed.executable);
+  }
+  await until(()=>workerExited(failed),'未提交的 worker 尚未退出');
+  const latest=loadConfig(home),adapter=new ClaudeAdapter(latest,home);
+  t.after(()=>adapter.close());
+  saveClaudeBackground(home,latest,{available:false,checkedAt:Date.now()});
+  let claimed:string|undefined;
+  await adapter.wake(peer,undefined,undefined,(_cause,id,_begin,selection)=>{
+    claimed=id;
+    assert.deepEqual(selection,{workerExecutable:original,workerProfile:{id:'新模板',source}});
+  },affinity);
+  const active=claudeChild(home,peer.id)!;
+  try{
+    assert.ok(claimed);assert.notEqual(claimed,failed.launchId);assert.equal(active.launchId,claimed);
+    assert.equal(active.phase,'active');assert.equal(active.sessionId,peer.sessionId);
+    assert.equal(active.configHome,configHome);assert.equal(active.configHomeExplicit,true);
+    assert.equal(active.profileId,'新模板');assert.deepEqual(active.profileSource,source);
+    const sessions=readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line) as string[]).filter(args=>args.includes('-p'));
+    assert.equal(sessions.length,1);
+    const args=sessions[0]!;
+    assert.equal(args[args.indexOf('--resume')+1],peer.sessionId);
+  }finally{await stopClaudeChild(home,active);}
+});
+
+test('含 Node 选项的命令只变更包装器参数，worker 在版本探测前拒绝且预约不记录参数',linux,async t=>{
+  const {home,configHome,config,peer}=await managedWorker(t);
+  const trace=path.join(configHome,'arguments.jsonl'),claudeEnv={FIXTURE_ARGUMENTS:trace};
+  const prefix=[process.execPath,'--no-warnings',config.claudeCommand[1]!,'--settings'];
+  const marker='仅供测试的私有参数',claudeCommand=[...prefix,JSON.stringify({marker})];
+  writeConfiguration(home,[{key:'hosts.claude.command',value:claudeCommand},{key:'hosts.claude.env',value:claudeEnv}],'setup');
+  let original='';
+  await assert.rejects(ensureClaudeChild(home,{...config,claudeCommand,claudeEnv},peer,()=>{
+    original=readFileSync(trace,'utf8');assert.match(original,/--version/);
+    writeConfiguration(home,[{key:'hosts.claude.command',value:[...prefix,'{}']}],'setup');
+  }),{code:'claude_child_failed',message:/入口或登录/});
+  assert.equal(readFileSync(trace,'utf8'),original);
+  const failed=claudeChild(home,peer.id)!;
+  assert.equal(failed.hostUnsubmitted,true);assert.equal(JSON.stringify(failed).includes(marker),false);
 });
 
 test('恢复包装器改写原生配置目录时，不认领其中同一会话的登记',linux,async t=>{

@@ -230,7 +230,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         const output=await hooks.run(request.params.arguments,(request.params._meta??{}) as Record<string,unknown>,extra.requestId,hookReceipts,extra.signal,supportsMcpForm(server));
         return{content:[{type:'text' as const,text:JSON.stringify(output)}]};
       }
-      if(toolName==='set_enabled'&&(request.params.arguments as {enabled?:boolean}|undefined)?.enabled===true)throw new BridgeError('member_enable_human_required','开启必须由用户亲自输入 nxbridge on（Claude 使用 /nxbridge on），或在独立终端运行 nxbridge on <宿主> --member <成员 ID>。');
+      const allowedWhileOff=toolName==='status'||toolName==='set_enabled';
       let actor:Actor;
 
       let beforeTool:(()=>void)|undefined;
@@ -251,7 +251,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         if(disabled){
 
           codexPartnerActor(identity.actor,{id:disabled.peerId,kind:identity.registration.kind});
-          locallyDisabled=true;if(toolName!=='status')return off({host,id:disabled.peerId});
+          locallyDisabled=true;if(!allowedWhileOff)return off({host,id:disabled.peerId});
           actor={...identity.actor,memberId:disabled.peerId,sessionId:disabled.sessionId!};
         }else{
         locallyDisabled=false;
@@ -264,15 +264,15 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         const registered=await registerMcpIdentity<{id:string;enabled?:boolean;kind?:Peer['kind'];binding?:Actor['binding']}>(connection,'mcp.register',identity.registration,active);
         active();
         actor=codexPartnerActor(identity.actor,registered);
-        if(registered.enabled===false)return off({host,id:registered.id});
-        await capture(actor.sessionId,native,active);
+        if(registered.enabled===false){if(!allowedWhileOff)return off({host,id:registered.id});}
+        else await capture(actor.sessionId,native,active);
         active();
         }
       }else if(agyForeground){
         const identity=await requireAgyForegroundIdentity(request.params._meta??{},request.params.name,await bridgeIdentity(),
           supportsMcpForm(server),params=>brokerCall('agy.foreground.mcp',params,{mutation:true}));
         actor=identity.actor;
-        if(identity.peer.enabled===false&&toolName!=='status')return off(identity.peer);
+        if(identity.peer.enabled===false&&!allowedWhileOff)return off(identity.peer);
         formWindow=identity.interactive;
         if(!formWindow&&(toolName==='choose_partner'||toolName==='resolve_native_request'))
           throw new BridgeError('formation_user_window_required','当前 Gemini 进程不是交互窗口。');
@@ -284,7 +284,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         const identity=await resolveClaude(),address=process.env.CLAUDE_CODE_MESSAGING_SOCKET;
         localContext={host,sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt};
         const disabled=disabledMember(bridgeHome(),localContext);
-        if(disabled){locallyDisabled=true;if(toolName!=='status')return off({host,id:disabled.peerId});actor={host,sessionId:disabled.sessionId!,memberId:disabled.peerId,callId:randomUUID()};}
+        if(disabled){locallyDisabled=true;if(!allowedWhileOff)return off({host,id:disabled.peerId});actor={host,sessionId:disabled.sessionId!,memberId:disabled.peerId,callId:randomUUID()};}
         else{
         locallyDisabled=false;
         if(claudeRootTool(toolName))await brokerCall('claude.mcp.consume',{
@@ -321,7 +321,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
           value=await resolveNativeRequest(server,request_id,(method,params,beforeSend)=>brokerCall(method,{actor,...params},{mutation:true,beforeSend}),
             {signal:extra.signal,relatedRequestId:extra.requestId});break;
         }
-        case'recover_partner':{const input=recoverPartnerSchema.parse(request.params.arguments??{});value=await brokerCall('partner.recover',{actor,...input},{mutation:input.action==='confirm_stop'||input.action==='retry'||input.action==='recycle',timeout:input.action==='recycle'?75000:45000});break;}
+        case'recover_partner':{const input=recoverPartnerSchema.parse(request.params.arguments??{});value=await brokerCall('partner.recover',{actor,...input},{mutation:input.action==='confirm_stop'||input.action==='retry'||input.action==='recycle'||input.action==='recover_turn',timeout:input.action==='recycle'?75000:45000});break;}
         case'config':value=await brokerCall('config.model',{actor,input:request.params.arguments},{mutation:true});break;
         case'ask':{
           if(host==='claude')throw new BridgeError('unknown_tool','Claude 通过 Mod 路由原生提问。');

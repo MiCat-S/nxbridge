@@ -44,14 +44,14 @@ const recordedInterpreter=(profile:LaunchProfile,executable:string,profileId?:st
 export const matchesLaunchExecutable=(profile:LaunchProfile,executable:string,profileId?:string)=>
   recordedInterpreter(profile,executable,profileId)||sameHostImage(profile.exe,executable,profile.host);
 function missingLaunch(host:Host,kind:'exe'|'home'|'cwd',value:string):BridgeError{
-  const pin=`在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径>`;
+  const pin=`运行 nxbridge config set hosts.${host}.binary <程序完整路径>`;
   return new BridgeError('launch_profile_missing',kind==='exe'?`记录的 ${HOST_METADATA[host].label} 程序已不存在：${value}，同一安装渠道里也没找到可用的新版本。重新安装或更新这个 ${HOST_METADATA[host].label} 后会自动重试；要改用别的程序，${pin}。`:kind==='home'?`记录的 ${HOST_METADATA[host].label} 配置目录已不存在：${value}。原会话的历史和设置都在这个目录里，不能换到别的目录接着跑；把它恢复到原位置后会自动重试。`:`原会话的项目目录已不存在：${value}。把目录恢复到原位置后会自动重试；不再需要这个会话的话，可以让它退出，换一个新成员。`);
 }
 
 function missingRecordedHome(host:Host,recordedHome:string,records:LaunchProfile[]):BridgeError{
   const homes=[...new Set(records.filter(value=>value.host===host).map(value=>value.configHome))];
   const otherHomes=homes.some(value=>!sameDirectory(value,recordedHome)&&existsSync(value));
-  const remedy=`把目录恢复到原位置，或者正常打开一次 ${HOST_METADATA[host].label}，nxbridge 会记下新的配置目录。也可以在独立终端运行 nxbridge config set hosts.${host}.home <配置目录> 指定。`;
+  const remedy=`把目录恢复到原位置，或者正常打开一次 ${HOST_METADATA[host].label}，nxbridge 会记下新的配置目录。也可以运行 nxbridge config set hosts.${host}.home <配置目录> 指定。`;
   const message=otherHomes?`之前用的 ${HOST_METADATA[host].label} 配置目录已不存在：${recordedHome}。其他配置目录里也有记录，但没有自动换过去，免得用错账号或设置。${remedy}`:`之前记录的 ${HOST_METADATA[host].label} 配置目录都已不存在（${homes.join('、')}），没有自动改用默认目录，免得用错账号或设置。${remedy}`;
   return Object.assign(new BridgeError('launch_profile_missing',message),{missingHome:recordedHome});
 }
@@ -91,7 +91,7 @@ export function selectFromProfiles(profiles:ReturnType<typeof launchProfiles>,co
     ?[...observations,...state.profiles].find(value=>value.id===options.profileId&&matches(value))
     :options.sessionId?[...observations,...state.profiles].find(value=>value.sourceSession===options.sessionId&&matches(value)):undefined);
   const mismatch=options.record&&(!matches(options.record)||source&&!sameProfileLogin(source,options.record));
-  if(!explicitExecutable&&(mismatch||options.profileId&&!bound&&!options.executable))throw new BridgeError('launch_profile_missing',`原来选定的 ${HOST_METADATA[host].label} 启动记录和现在的配置目录或程序对不上，没有改用别的记录。在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径> 指定程序，或者让它退出，换一个新成员。`);
+  if(!explicitExecutable&&(mismatch||options.profileId&&!bound&&!options.executable))throw new BridgeError('launch_profile_missing',`原来选定的 ${HOST_METADATA[host].label} 启动记录和现在的配置目录或程序对不上，没有改用别的记录。运行 nxbridge config set hosts.${host}.binary <程序完整路径> 指定程序，或者让它退出，换一个新成员。`);
 
 
   const automatic=!live&&!restoring&&!options.unobserved;
@@ -136,7 +136,7 @@ export function selectFromProfiles(profiles:ReturnType<typeof launchProfiles>,co
 
 
   if(image&&(!profile||profile.kind||profile.owned)&&/^node(?:js)?(?:\.exe)?$/i.test(path.basename(image)))
-    throw new BridgeError('launch_provenance_missing',`之前记录的 ${HOST_METADATA[host].label} 启动方式里只有 Node，没有 ${HOST_METADATA[host].label} 程序本身，后台没法照着启动。请在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`);
+    throw new BridgeError('launch_provenance_missing',`之前记录的 ${HOST_METADATA[host].label} 启动方式里只有 Node，没有 ${HOST_METADATA[host].label} 程序本身，后台没法照着启动。请运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`);
   if(image&&environmentProfile&&!profiles.exists(image))throw missingLaunch(host,'exe',image);
   const executable=explicitExecutable?configuredEntry(host,config,home,env,command?'command':'binary'):
     resolveCli(host,image,env);
@@ -214,7 +214,7 @@ export async function prepareOwnedLaunch(launch:HostLaunch):Promise<HostLaunch>{
   if(!launch.explicitExecutable&&(launch.updatedFrom||launch.version===undefined&&(desktopHostImages(launch.executable.command,launch.host)?.images.length??0)>1)){
 
     const stdout=launch.version??await runCli(launch.host,['--version'],{launch,home:launch.env.NXBRIDGE_HOME,timeout:8000});
-    if(!profileVersionSupported(stdout,stdout))throw new BridgeError('launch_profile_missing',`${HOST_METADATA[launch.host].label} 安装渠道里的新版本 ${launch.executable.command} 没有报出可识别的版本号，所以没有用它启动。可能是更新还没完成，完成后会自动重试；也可以在独立终端运行 nxbridge config set hosts.${launch.host}.binary <程序完整路径>。`);
+    if(!profileVersionSupported(stdout,stdout))throw new BridgeError('launch_profile_missing',`${HOST_METADATA[launch.host].label} 安装渠道里的新版本 ${launch.executable.command} 没有报出可识别的版本号，所以没有用它启动。可能是更新还没完成，完成后会自动重试；也可以运行 nxbridge config set hosts.${launch.host}.binary <程序完整路径>。`);
     launch.version=stdout.trim();
   }
   return{...launch,env:{...launch.env,NXBRIDGE_OWNED_LAUNCH:launch.host+':'+randomUUID()}};

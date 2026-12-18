@@ -23,7 +23,7 @@ const PROFILE_SPEC={name:'partner_profile',isDeferred:true,description:"view/cha
 
 
 const memberProfile={type:'object',properties:{model:{type:'string'},effort:effortSchema,service_tier:{type:'string'}},additionalProperties:false};
-const OPEN_SPEC={name:'choose_partner',isDeferred:true,description:"open the native room-forming form for the user: per enabled member host, an existing/restorable session or a new background member; in a room already: shows members + adds missing enabled hosts (no replace/leave here; to remove a member, user runs `nxbridge room leave --room <id> --member <id>` in their own terminal — ids in status); older backends: legacy partner picker. use when user asks to form a room or add members; you never pick, user does. profiles: only from user's words, per host {model?, effort?, service_tier?} for a new background member",inputSchema:{type:'object',properties:{
+const OPEN_SPEC={name:'choose_partner',isDeferred:true,description:"open the native room-forming form for the user: per enabled member host, an existing/restorable session or a new background member; in a room already: shows members + adds missing enabled hosts (no replace/leave here; to remove a member on user request, run `nxbridge room leave --room <id> --member <id>` — ids in status); older backends: legacy partner picker. use when user asks to form a room or add members; you never pick, user does. profiles: only from user's words, per host {model?, effort?, service_tier?} for a new background member",inputSchema:{type:'object',properties:{
   mode:{type:'string',enum:['form','grow'],description:'form a room or invite missing eligible hosts'},
   plan_id:{type:'string',minLength:1,description:'reopen the saved plan and keep its original draft'},
   profiles:{type:'object',properties:{claude:memberProfile,codex:memberProfile,agy:memberProfile},additionalProperties:false}},additionalProperties:false}};
@@ -167,7 +167,7 @@ export async function pairingCommand($,e){
   const source=await inputSource($,e);
   const match=/^(?:room|pair(?:\s+(\d{4}))?)$/.exec(e.args?.trim()??'');
   if(!attestedHuman(e,source))return refuseHuman($,'pair',source,match?.[1]
-    ?'配对码必须由你本人在这个 Claude 窗口的输入框里提交。也可以在系统终端运行 nxbridge pair，从列表里选要配对的 Claude 和 Codex 窗口。'
+    ?'配对码必须由你本人在这个 Claude 窗口的输入框里提交。也可以在你能看到并输入的终端窗口里运行 nxbridge pair，从列表里选要配对的 Claude 和 Codex 窗口。'
     :'组房间命令必须由你本人在这个 Claude 窗口的输入框里提交。也可以在 Codex 窗口的输入框里输入 nxbridge room。');
   if(!match)return{text:'用法：/nxbridge room，或 /nxbridge pair 四位配对码。'};
   if(match[1]){

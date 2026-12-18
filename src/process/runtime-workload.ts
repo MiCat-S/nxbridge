@@ -161,8 +161,16 @@ async function inspectRuntimeWorkload({ native, owners, infrastructure }: Runtim
       if(container?.posixGroup&&children.some(child=>!scope.has(generation(child)))){
 
         const current=await io.descendants(container.identity,container);
-        for(const member of current)if(!ended(member))containerMembers.set(generation(member),member);
+        const members=new Map([container.identity,...current].filter(member=>!ended(member)).map(member=>[generation(member),member]));
+
+        for(const key of containerMembers.keys())if(!members.has(key))containerMembers.delete(key);
+        for(const [key,member] of members)if(!scope.has(key)||containerMembers.has(key))containerMembers.set(key,member);
         collect(current);
+      }
+      if(container?.posixGroup)for(const child of children){
+
+        if('group' in child&&child.group!==container.identity.pid||'session' in child&&child.session!==container.identity.pid)
+          containerMembers.delete(generation(child));
       }
       collect(children);
       frontier = children.flatMap(child => seen.has(child.pid) ? [] : [child.pid]);

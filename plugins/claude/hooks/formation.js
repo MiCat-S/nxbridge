@@ -346,7 +346,7 @@ export function formationText(outcome,{draft=false,pending=false}={}){
     case'committed':return receiptText(outcome.receipt,{draft,pending});
     case'cancelled':return pending==='plan'?'没有组房间，这次的新消息没有发出；下次发信时会再问你。':pending?'没有组房间，之前那条消息和这次的新消息都没有发出；下次发信时会再问你。':draft?'没有组房间，消息没有发出；下次发信时会再问你。':'没有组房间，什么都没有改；之后发信时会再问你。';
     case'released':return '没收到你的选择，组房间计划先留着（10 分钟内有效）。'+(pending?'这次的新消息未发送，也未排队。':'')+
-      (outcome.terminal?'可在独立终端继续选择，运行 '+outcome.terminal:'可在输入框输入 /nxbridge room 重新打开。');
+      (outcome.terminal?'可在你能看到并输入的终端窗口里继续选择，运行 '+outcome.terminal:'可在输入框输入 /nxbridge room 重新打开。');
     case'current':return currentText(outcome);
     case'blocked':return outcome.plan_reason?.startsWith('rules_')?blockedPlanText({reason_code:outcome.plan_reason,reason_member:outcome.reason_member})+(draft?'消息没有发出。':''):
       `组队暂缓。${outcome.plan_reason?planReason(outcome.plan_reason):blockedText(outcome.slots)}${unsent}。`;
@@ -379,7 +379,7 @@ export function formationModel(outcome,{draft=false,pending=false}={}){
     case'cancelled':return draft?'room not formed (user cancelled); message not sent; next send asks again':'room not formed (user cancelled); nothing changed';
 
     case'released':return outcome.terminal?
-      'Still no choice. Do not reopen automatically or resend. The user can continue in an independent terminal with '+outcome.terminal:
+      'Still no choice. Do not reopen automatically or resend. The user can continue in a terminal window they can see and type in with '+outcome.terminal:
       'No choice received. Ask in chat whether to reopen this plan once with choose_partner. Only the user may pick in the form. Do not resend.';
     case'current':return currentModel(outcome);
 

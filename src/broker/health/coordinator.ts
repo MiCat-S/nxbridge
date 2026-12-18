@@ -48,6 +48,7 @@ import {originalPairWindow,pairLoss,pairLossKey,pairLossText,type PairLoss} from
 import {sessionPresence} from '../deleted-sessions.js';
 import {claudeResumeGuidance} from './claude-resume-status.js';
 import {CodexDaemons,daemonPermission} from '../../hosts/codex/codex-daemon.js';
+import {codexRequestWaiting} from '../../hosts/codex/codex-native-rpc.js';
 import {CodexDirectDelivery} from '../../hosts/codex/codex-direct.js';
 import {ManagedRecovery,recoveryUserStep,type ManagedIncident} from '../recovery/managed-recovery.js';
 import {assertedTakeover,hostingGate,hostingStatus,hostingRecord} from '../recovery/session-hosting.js';
@@ -602,7 +603,15 @@ export class BrokerHealthCoordinator {
       const cleanup=peer.host==='codex'&&this.environment.store.cooperationFor(peerId)?readMcpCleanup(this.environment.store,peer):undefined;
       if(cleanup?.survivors.length)issues.push({kind:'mcp_cleanup_incomplete',message:mcpCleanupMessage(cleanup.survivors),firstSeenAt:cleanup.since??cleanup.at});
       const mod=this.services.pairAnomalies.modStatus(peer,includeMessage);
-      if(!issues.length)return mod?[mod]:[];
+      const endpoint=peer.host==='codex'&&this.services.daemons.hasWaits?currentMemberEndpoint(this.environment.store,peer):undefined;
+      const since=endpoint&&this.services.daemons.waitSince(peer,endpoint);
+      const waiting=since!==undefined&&Date.now()-since>=QUIET_MS?[{
+        peerId,host:peer.host,code:'native_thread_unconfirmed',since,human_message:codexRequestWaiting,
+        model_message:"Codex hasn't answered nxbridge's request for this session yet. Messages are kept; nxbridge re-checks automatically.",
+        ...(includeMessage?{message:codexRequestWaiting}:{})
+      }]:[];
+      const extra=mod?[...waiting,mod]:waiting;
+      if(!issues.length)return extra;
 
       const homes=this.environment.store.activeEndpoints(peerId).map(endpoint=>endpoint.configHome??this.environment.config.codexHome??codexHome());
       const configHome=!homes.length?this.environment.config.codexHome??codexHome():homes.every(home=>sameDirectory(home,homes[0]!))?homes[0]:undefined;
@@ -611,7 +620,7 @@ export class BrokerHealthCoordinator {
         ...(issue.kind==='hooks_trust_required'&&configHome&&!sameDirectory(configHome,codexHome())?{config_home:configHome}:{}),
         ...(issue.kind==='mcp_cleanup_incomplete'&&cleanup?{since:this.conditions.cleanupSince(peer,cleanup),human_message:mcpCleanupMessage(cleanup.survivors,true),
           model_message:issue.message,processes:cleanup.survivors.map(({pid,image})=>({pid,...(image?{image}:{})}))}:{})}));
-      return mod?[...mapped,mod]:mapped;
+      return[...mapped,...extra];
     }
 
   deliveryAdmission(peer:Peer,pair:Pair){
@@ -704,14 +713,17 @@ export class BrokerHealthCoordinator {
       const pending=this.pendingToolEvidence.get(peer.id);
       if(health&&peer.host==='codex'&&this.shouldCheckTools(health)){
         if(pending?.scope===this.pendingToolScope(peer,endpoint,health)){
-          const tools=[...new Set([...health.tools,...pending.calls.map(call=>call.id)])];
+
+          const observed=pending.completed?health.tools.filter(id=>!pending.completed!.has(id)):health.tools;
+          const tools=[...new Set([...observed,...pending.calls.map(call=>call.id)])];
           const verified=health.progressEvidence!==false&&pending.complete;
           const since=pending.calls.reduce((time,call)=>Math.max(time,call.at),health.lastProgressAt);
           const sleepUntil=verified&&tools.length===1?pending.calls[0]?.sleepUntil:undefined;
 
-          health={...health,tools,state:tools.length?'waitingTool':health.state,progressEvidence:health.tools.length?health.progressEvidence:verified,
+          const state=health.state!=='waitingTool'?health.state:Date.now()-health.lastProgressAt>=SILENCE_MS?'silent':'running';
+          health={...health,tools,state:tools.length?'waitingTool':state,progressEvidence:observed.length?health.progressEvidence:verified,
             ...(tools.length?{toolWait:{since,...(sleepUntil===undefined?{}:{sleepUntil})}}:{})};
-        }else if(health.state==='silent')health={...health,progressEvidence:false};
+        }else if(!health.tools.length)health={...health,progressEvidence:false};
       }
 
       if(!health||health.state==='ready'&&!includeCompletedRequest||peer.host!=='codex'||!peer.sessionId||!endpoint?.configHome||!endpoint.pid)return health;
@@ -727,7 +739,7 @@ export class BrokerHealthCoordinator {
     }
 
   private shouldCheckTools(health:TurnHealth):boolean{
-      return (health.state==='running'||health.state==='silent'||health.state==='waitingTool')&&Date.now()-health.lastProgressAt>=QUIET_MS;
+      return ['running','silent','waitingTool','networkRetrying'].includes(health.state)&&Date.now()-health.lastProgressAt>=QUIET_MS;
   }
 
   private pendingToolScope(peer:Peer,endpoint:Endpoint|undefined,health:TurnHealth):string{
@@ -740,15 +752,17 @@ export class BrokerHealthCoordinator {
       this.turnHealthProbes.set(peer.id,{key,at:now});return true;
     }
 
-  private async probePendingTools(peer:Peer,endpoint:Endpoint,health:TurnHealth,file:unknown,mode?:'patrol'):Promise<TurnHealth|undefined>{
+  private async probePendingTools(peer:Peer,endpoint:Endpoint,health:TurnHealth,file:unknown,mode?:'patrol',native=false):Promise<TurnHealth|undefined>{
       const scope=this.pendingToolScope(peer,endpoint,health),evidence=await readCodexPendingTools(file,peer.sessionId!,health.turnId,mode?this.patrolReads:undefined);
       if(this.hooks.stopped())return;
       const current=this.environment.store.peer(peer.id),currentEndpoint=this.environment.store.endpoint(peer.id);
       if(current.sessionId!==peer.sessionId||currentEndpoint?.epoch!==endpoint.epoch)throw new BridgeError('session_changed','工具等待核对期间目标会话已经改变。');
-      const latest=endpoint.mode==='app-server'?this.services.health.get(endpoint.address,peer.sessionId!):this.services.foregroundHealth.get(current);
+      const latest=native||endpoint.mode==='app-server'?this.services.health.get(endpoint.address,peer.sessionId!):this.services.foregroundHealth.get(current);
 
       if(latest&&this.pendingToolScope(current,currentEndpoint,latest)===scope){
-        this.pendingToolEvidence.delete(peer.id);this.pendingToolEvidence.set(peer.id,{scope,calls:evidence?.calls??[],complete:evidence?.complete===true});
+        const completed=latest.tools.filter(id=>evidence?.completed?.has(id));
+        this.pendingToolEvidence.delete(peer.id);this.pendingToolEvidence.set(peer.id,{scope,calls:evidence?.calls??[],complete:evidence?.complete===true,
+          ...(completed.length?{completed:new Set(completed)}:{})});
         while(this.pendingToolEvidence.size>64)this.pendingToolEvidence.delete(this.pendingToolEvidence.keys().next().value!);
       }
       return latest;
@@ -775,7 +789,7 @@ export class BrokerHealthCoordinator {
       });
     }
 
-  async probeTurnHealth(peer:Peer,endpoint:Endpoint,mode?:'patrol'):Promise<TurnHealth|undefined>{
+  async probeTurnHealth(peer:Peer,endpoint:Endpoint,mode?:'patrol',read?:()=>ReturnType<typeof readCodexThread>):Promise<TurnHealth|undefined>{
     const {store}=this.environment;
       this.hooks.requireEnabled(peer);
       const currentRevision=()=>this.services.health.revision(endpoint.address,peer.sessionId!);
@@ -783,7 +797,13 @@ export class BrokerHealthCoordinator {
       const sameMember=()=>this.services.incidents.scope(store.peer(peer.id),store.endpoint(peer.id))===identity;
       const priorFailure=this.failedRuntimeProbes.get(peer.id);
       let result:{thread:Awaited<ReturnType<typeof readCodexThread>>};
-      try{const rpc=await this.environment.adapters.codex.connect(endpoint.address);this.hooks.requireEnabled(peer);result={thread:await readCodexThread(rpc,peer.sessionId!,{timeout:5000,progress:true})};}
+      try{
+        if(read)result={thread:await read()};
+        else{
+          const rpc=await this.environment.adapters.codex.connect(endpoint.address);this.hooks.requireEnabled(peer);
+          result={thread:await readCodexThread(rpc,peer.sessionId!,{timeout:5000,progress:true})};
+        }
+      }
       catch(error){
         if(sameMember()){this.services.health.unverified(endpoint.address,peer.sessionId!,revision);this.recordRuntimeProbeFailure(peer,endpoint);}
         throw error;
@@ -805,7 +825,7 @@ export class BrokerHealthCoordinator {
         observedRevision=currentRevision();
       };
       if(mode)observe();
-      await this.refreshCodexPermission(current,result.thread.path,mode);
+      if(current.kind!=='subagent')await this.refreshCodexPermission(current,result.thread.path,mode);
       if(this.hooks.stopped())return;
       if(!sameMember())
         throw new BridgeError('session_changed','历史补证期间目标会话已经改变。');
@@ -814,9 +834,9 @@ export class BrokerHealthCoordinator {
 
       if(observedRevision!==currentRevision())return this.modelRequestHealth(peer,endpoint,health);
       const latest=result.thread.turns?.at(-1);
-      if(latest?.id===health?.turnId&&typeof latest?.completedAt==='number')this.hooks.providerPauses?.observeCodex(current,endpoint,latest);
+      if(current.kind!=='subagent'&&latest?.id===health?.turnId&&typeof latest?.completedAt==='number')this.hooks.providerPauses?.observeCodex(current,endpoint,latest);
 
-      if(health&&this.shouldCheckTools(health))health=await this.probePendingTools(peer,endpoint,health,result.thread.path??endpoint.nativeSession?.transcriptPath,mode);
+      if(health&&this.shouldCheckTools(health))health=await this.probePendingTools(peer,endpoint,health,result.thread.path??endpoint.nativeSession?.transcriptPath,mode,true);
       return this.modelRequestHealth(peer,endpoint,health);
     }
 
@@ -1123,7 +1143,7 @@ export class BrokerHealthCoordinator {
       if(previous?.recoveryId)this.services.deliveryHealth.cancel(pair.id,recipient.id,previous.recoveryId);
       const incident:Incident={id:randomUUID(),pairId:pair.id,peerId:peer.id,turnId:health.turnId,lastProgressAt:health.lastProgressAt,scope,endpointEpoch:endpoint.epoch};
       store.setSetting(incidentKey,incident);store.event('health.alert',{...incident,health:{state:health.state,lastEventAt:health.lastEventAt,...(health.retry?{retry:health.retry}:{}),...(health.error?{error:health.error}: {})}});
-        const message=`nxbridge runtime monitor (not partner reply or user msg): codex ${health.state}, turn ${health.turnId}, last progress ${displayTimestamp(health.lastProgressAt)}. ${health.retry?'native retry: '+health.retry.message:'no observed progress 10+ min, cause unknown, not proof of deadlock'}. work + msg ledger kept. dont resend tasks or kill processes. tools in progress: ${health.tools.length}${health.retry?'; keep native retry; interrupt/restart cannot repair a provider outage':'; explicit recovery (user, outside codex): nxbridge recover codex --turn '+health.turnId}`;
+        const message=`nxbridge runtime monitor (not partner reply or user msg): codex ${health.state}, turn ${health.turnId}, last progress ${displayTimestamp(health.lastProgressAt)}. ${health.retry?'native retry: '+health.retry.message:'no observed progress 10+ min, cause unknown, not proof of deadlock'}. work + msg ledger kept. dont resend tasks or kill processes. tools in progress: ${health.tools.length}${health.retry?'; keep native retry; interrupt/restart cannot repair a provider outage':'; explicit recovery on user request: nxbridge recover codex --turn '+health.turnId}`;
       this.services.deliveryHealth.enqueue(pair.id,recipient.id,{id:incident.id,message,tier,wake:false,state:'pending',source:'turn_health',kind:'turn_health:'+peer.id,phase:'alert',scope});
     }
 }

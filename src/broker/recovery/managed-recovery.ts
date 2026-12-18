@@ -169,7 +169,7 @@ export function unknownRecoveryUserStep(sessionId:string,exit?:RecoveryExit,huma
 
 
 export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'cwd'|'launchFailure'>&{name?:string},incident:ManagedIncident,human=true,memberRetry=memberRetryAvailable(store,incident)):string|undefined{
-  if(incident.state==='exhausted')return memberRetry?undefined:`稍后会自动重试；想马上看它在做什么，可以在独立终端运行 nxbridge open ${peer.host} --member ${incident.peerId}（切到前台）。`;
+  if(incident.state==='exhausted')return memberRetry?undefined:`稍后会自动重试；想马上看它在做什么，可以在你能看到并输入的终端窗口里运行 nxbridge open ${peer.host} --member ${incident.peerId}（切到前台）。`;
   if(incident.state!=='blocked'&&incident.state!=='unknown')return;
   const sid=incident.sessionId,home=incident.configHome?'配置目录 '+incident.configHome:'原来的配置目录',
     entry=incident.proof.executable?`原来的 ${peer.host} 入口（${incident.proof.executable}）`:`原来的 ${peer.host} 启动方式`;
@@ -204,7 +204,7 @@ export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'
       return recycleOldUnknownUserStep(old.pid,old.procStart);
     }
     case 'codex_recycle_stop_cancelled':
-      return `如需继续，在独立终端运行 nxbridge open codex --member ${incident.peerId} 打开原会话`;
+      return `如需继续，在你能看到并输入的终端窗口里运行 nxbridge open codex --member ${incident.peerId} 打开原会话`;
     case 'codex_recycle_stop_deadline':{
       const stage=incident.recycle,revision=partnerRecycleRevision(stage);
       if(!revision||stage?.phase!=='held'||stage.basis?.acceptance||hasRecoveryMember(store,incident))return;
@@ -214,7 +214,7 @@ export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'
       return recycleAmbiguousUserStep(!codexRecycleFenced(incident)&&sid?codexResumeCommand(sid,incident.configHome,undefined,peer.cwd):undefined);
     case 'codex_recycle_partner_unreachable':{
       const stage=incident.recycle,revision=stage?.phase==='held'&&!stage.retryPending&&!stage.observationGap?.exhausted?stage.basis?.decision.revision:undefined;
-      return revision?`在独立终端运行 nxbridge recover codex --member ${incident.peerId} --recycle --incident ${incident.id} --revision ${revision} --reason "填写原因"`:undefined;
+      return revision?`运行 nxbridge recover codex --member ${incident.peerId} --recycle --incident ${incident.id} --revision ${revision} --reason "填写原因"`:undefined;
     }
     case 'owned_profile_unverified':case 'restart_profile_unverified':case 'restart_profile_changed':{
       const exit=recoveryExitFor(store,incident.peerId,incident);
@@ -229,7 +229,7 @@ export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'
     }
 
     case 'bootstrap_required':
-      return(peer.host==='codex'?'Claude 会先试着运行一次；不行的话，':'')+'在独立终端（PowerShell）里运行 nxbridge bootstrap';
+      return(peer.host==='codex'?'Claude 会先试着运行一次；不行的话，':'')+'在普通 PowerShell 里运行 nxbridge bootstrap';
     case 'bootstrap_policy_unsupported':
       return `更新${entry}，或用 nxbridge setup --codex-command 指定支持严格启动的 Codex`;
     case 'workspace_untrusted':
@@ -240,16 +240,16 @@ export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'
     case 'launch_proxy_unavailable':
       return '恢复原会话启动时用的本机代理';
     case 'launch_profile_missing':
-      return `重新安装或更新${entry}后会自动重试；要换用别的程序，在独立终端运行 nxbridge config set hosts.${peer.host}.binary <程序完整路径>`;
+      return `重新安装或更新${entry}后会自动重试；要换用别的程序，运行 nxbridge config set hosts.${peer.host}.binary <程序完整路径>`;
     case 'launch_command_missing':case 'launch_command_invalid':
       return `改正你设置的 hosts.${peer.host}.command（运行 nxbridge config get hosts.${peer.host}.command 查看）`;
     case 'launch_probe_unavailable':
       return (!incident.launchPark&&!blocksOrdinary(incident)&&Number.isFinite(incident.nextAt)&&incident.nextAt>0&&incident.nextAt<Number.MAX_SAFE_INTEGER?
         LAUNCH_VERSION_PROBE_TEXT.retrying:LAUNCH_VERSION_PROBE_TEXT.unavailable)[human?'zh':'en'];
     case 'launch_provenance_missing':
-      return `在独立终端运行 nxbridge config set hosts.${peer.host}.binary <程序完整路径>，指定原安装渠道的程序；或在 ${peer.cwd} 里按会话 ID ${sid} 打开一次，让 nxbridge 记下程序`;
+      return `运行 nxbridge config set hosts.${peer.host}.binary <程序完整路径>，指定原安装渠道的程序；或在 ${peer.cwd} 里按会话 ID ${sid} 打开一次，让 nxbridge 记下程序`;
     case 'launch_image_ambiguous':
-      return `等 Claude 桌面端更新完成（必要时完全退出再打开一次），会自动重试；或在独立终端运行 nxbridge config set hosts.${peer.host}.binary <程序完整路径>，指定要用的那一份`;
+      return `等 Claude 桌面端更新完成（必要时完全退出再打开一次），会自动重试；或运行 nxbridge config set hosts.${peer.host}.binary <程序完整路径>，指定要用的那一份`;
     case 'profile_version_unsupported':case 'dedicated_mode_unsupported':
       return `把${entry}更新到支持这个会话的版本，再重新打开会话 ${sid}`;
     case 'original_home_changed':case 'cwd_mismatch':
@@ -303,8 +303,8 @@ export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'
       return;
   }
 }
-export const recoverPartnerSchema=z.object({target_member_id:z.string().min(1).optional(),action:z.enum(['preview','retry','result','recycle','confirm_stop']).default('preview'),incident_id:z.string().min(1).max(128).optional(),evidence_revision:z.string().min(1).max(128).optional(),reason:z.string().trim().min(1).max(800).optional()});
-export const RECOVER_PARTNER_TOOL={name:'recover_partner',description:RECOVER_PARTNER_DESCRIPTION,inputSchema:{type:'object' as const,properties:{target_member_id:{type:'string'},action:{type:'string',enum:['preview','retry','result','recycle','confirm_stop']},incident_id:{type:'string'},evidence_revision:{type:'string'},reason:{type:'string'}},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}};
+export const recoverPartnerSchema=z.object({target_member_id:z.string().min(1).optional(),action:z.enum(['preview','retry','result','recycle','confirm_stop','recover_turn']).default('preview'),incident_id:z.string().min(1).max(128).optional(),evidence_revision:z.string().min(1).max(128).optional(),thread_id:z.string().min(1).max(128).optional(),turn_id:z.string().min(1).max(128).optional(),reason:z.string().trim().min(1).max(800).optional()});
+export const RECOVER_PARTNER_TOOL={name:'recover_partner',description:RECOVER_PARTNER_DESCRIPTION,inputSchema:{type:'object' as const,properties:{target_member_id:{type:'string'},action:{type:'string',enum:['preview','retry','result','recycle','confirm_stop','recover_turn']},incident_id:{type:'string'},evidence_revision:{type:'string'},thread_id:{type:'string'},turn_id:{type:'string'},reason:{type:'string'}},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}};
 
 
 export class ManagedRecovery {

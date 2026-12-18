@@ -11,6 +11,26 @@ import {BridgeError} from '../shared/errors.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 
+test('未配对前台窗口也能看到持续的原生请求等待，不提示用户处理后台进程',()=>{
+  const member={member_id:'x',name:'Codex',address:'codex',host:'codex',state:'busy',enabled:true,owner:'user'} as const;
+  const issue={peerId:'x',code:'native_thread_unconfirmed',since:1000,
+    human_message:'等待原生响应',model_message:'Waiting for confirmation'};
+  const result=projectStatus({room:null,members:[member],integrationIssues:[issue]},301000);
+  const problem=result.problems.find(value=>value.code===issue.code);
+  assert.ok(problem);assert.equal(problem.owner,'auto');assert.equal(problem.quiet,false);
+  assert.match(problem.zh,/等待原生响应/);assert.match(problem.en,/Waiting for confirmation/);
+});
+
+test('退订空窗核验满五分钟才提示，未证实的中断不能显示成已经中断',()=>{
+  const member={member_id:'c',name:'小桥',address:'codex',host:'codex',state:'ready',enabled:true,
+    codex_input_wait:{kind:'observation',since:1000,work:'message'}} as const;
+  const problems=(elapsed:number)=>projectStatus({room:{id:'r',paused:false},members:[member]},1000+elapsed).problems;
+  assert.equal(problems(299999).length,0);
+  const pending=problems(300000).find(p=>p.code==='codex_interrupt_checking');
+  assert.match(pending!.zh,/小桥.*正在自动核对.*消息先留着/);
+  assert.match(pending!.en,/Checking whether.*Messages are kept/);
+});
+
 test('升级待办按登记时间静默五分钟，覆盖过时服务提示且只显示本房间提供的成员',()=>{
   const since=1000,members=[{member_id:'c',name:'Codex',address:'codex',host:'codex',state:'ready',enabled:true}] as const;
   const issue={peerId:'c',code:'hooks_refresh_pending',state:'service_upgrading',since};
@@ -251,7 +271,7 @@ test('刷新预检被损坏的重启档案阻止时，退出选项立即出现�
   const {problems,status_bar}=projectStatus({members:[member],integrationIssues:[issue]});
   assert.equal(problems[0]?.owner,'user');
   assert.match(status_bar.user??'',/设置文件无法读取.*nxbridge unpair --member x/);
-  assert.match(problems[0]!.en,/Cannot read.*nxbridge unpair --member x.*Don't run it yourself/);
+  assert.match(problems[0]!.en,/Cannot read.*on user request, run nxbridge unpair --member x/);
   assert.equal(status_bar.info,undefined);
 });
 
@@ -341,6 +361,15 @@ test('最后一轮失败优先采用有结构的原生原因，裸文本不猜�
   assert.match(quota?.zh??'',/额度.*429/);
   assert.match(providerStatusCause({state:'failed',error:'服务：{"status":400,"error":{"message":"requires a newer version of Codex"}}'})?.en??'',/newer Codex version/);
   assert.equal(providerStatusCause({state:'failed',error:'quota maybe; retry limit'})?.zh,'quota maybe; retry limit');
+});
+
+test('自动刷新等待工作进程退出，满五分钟才提示且无需用户重启',()=>{
+  const since=1000000,member={member_id:'x',name:'Codex',address:'x',host:'codex',enabled:true,state:'ready',owner:'nxbridge'} as const;
+  const issue={peerId:'x',owner:'nxbridge',code:'hooks_refresh_pending',state:'blocked',error_code:'runtime_workload_active',blocker:{pid:1234},since};
+  const bar=(elapsed:number)=>projectStatus({members:[member],integrationIssues:[issue]},since+elapsed).status_bar;
+  assert.doesNotMatch(bar(299999).info??'',/1234/);
+  assert.equal(bar(300000).user,undefined);
+  assert.match(bar(300000).info!,/进程 1234 .*退出.*自己重试/);
 });
 
 test('读大会话记录的刷新等待是自动行：前 5 分钟不显示，之后写明已持续多久、不用操作',()=>{
@@ -487,7 +516,7 @@ test('组队核验只展示当前预约复核时间，自动等待满五分钟�
 test('恢复行接管启动故障的步骤，状态和诊断只显示同一处处理方式',()=>{
   const member={member_id:'c',name:'Claude',address:'claude',host:'claude',state:'unknown',enabled:true,
     launch_failure:{code:'claude_release_unresolved'},recovery:{state:'blocked',precondition:'claude_release_unresolved',
-      user_step:'在独立终端运行 nxbridge room leave --room r --member c，之后再加一个新的 Claude 成员。'}} as const;
+      user_step:'运行 nxbridge room leave --room r --member c，之后再加一个新的 Claude 成员。'}} as const;
   const status=projectStatus({room:{id:'r',paused:false},members:[member]});
   assert.equal(status.problems.length,1);
   assert.equal(status.problems[0]?.owner,'user');
@@ -563,4 +592,24 @@ test('诊断区分自动回收、未提供回收动作、可用子进程模式�
   assert.equal(geminiInUse,undefined);
   const unavailable=buildDoctorVerdict({...report,geminiInUse,compatibility:{hosts:{}}});
   assert.deepEqual(unavailable.unchecked.map(item=>item.section),['gemini']);
+});
+
+test('Codex 轮次恢复：五分钟内不显示，之后按状态说明 nxbridge 在做什么，子代理单独点明',()=>{
+  const now=Date.parse('2026-12-18T10:00:00Z');
+  const member={member_id:'root',name:'Codex',address:'codex',host:'codex',state:'busy',enabled:true,owner:'nxbridge'} as const;
+  const turn=(state:string,extra:object={})=>({thread_id:'t',turn_id:'u',peer_id:'child',kind:'subagent',since:now-60_000,state,...extra}) as never;
+  const quiet=projectStatus({members:[{...member,codex_turn_recovery:[turn('observing')]}]},now).problems.filter(p=>p.code==='codex_turn_recovery');
+  assert.ok(quiet.every(p=>p.quiet),'auto rows stay quiet under five minutes');
+  const rows=(state:string,extra:object={})=>projectStatus({members:[{...member,codex_turn_recovery:[turn(state,{since:now-600_000,...extra})]}]},now)
+    .problems.filter(p=>p.code==='codex_turn_recovery'&&!p.quiet);
+  assert.match(rows('observing')[0]!.zh,/^子代理的这一轮在反复重试模型请求.*自动打断并在原处接着做/);
+  assert.equal(rows('observing')[0]!.owner,'auto');
+  assert.match(rows('native_retry')[0]!.zh,/先让 Codex 自己继续重试，服务恢复后会自动接上/);
+  assert.match(rows('confirming')[0]!.zh,/已经打断它，正在确认它停下，然后在原处接着做/);
+  assert.match(rows('resuming')[0]!.zh,/已经打断，nxbridge 正在原处提交接着做的请求/);
+  assert.match(rows('backoff',{resume_at:now+120_000})[0]!.zh,/接着做时模型服务暂时出错，或接着做的请求确认没有送达，nxbridge 约 2 分钟后会在原处再试/);
+  assert.ok(rows('backoff',{resume_at:now+120_000})[0]!.en.includes("continuation hit a temporary provider error or wasn't sent; nxbridge retries in place"));
+  assert.match(rows('uncertain')[0]!.zh,/不会重复操作/);
+  assert.match(rows('blocked',{reason:'lease_invalid'})[0]!.en,/can't verify or control the subagent turn \(lease_invalid\); rechecking/);
+  assert.doesNotMatch(rows('blocked',{reason:'lease_invalid'})[0]!.zh,/lease_invalid/);
 });

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readModelBody } from './model-http-fixture.js';
 import { stringify } from 'smol-toml';
-import { CodexAdapter, connectAppServer, threadRegistration } from '../hosts/codex/adapter.js';
+import { CodexAdapter, connectAppServer } from '../hosts/codex/adapter.js';
 import { Broker, type Adapters } from '../broker/coordinator.js';
 import { Store } from '../storage/store.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
@@ -76,7 +76,13 @@ test('用户观察租约自动释放后仍可唤醒；关闭窗口后原 ID 可�
   const first=await window.request('thread/start',{cwd:root});
   await window.request('turn/start',{threadId:first.thread.id,input:[{type:'text',text:'生成持久历史'}]});
   await wait(async()=>requests>0&&(await window.request('thread/read',{threadId:first.thread.id,includeTurns:false})).thread.status.type==='idle','本地轮次没有完成');
-  const peer=store.register({...threadRegistration(first.thread,endpoint,first)!,endpoint:{...threadRegistration(first.thread,endpoint,first)!.endpoint,configHome:codexHome}}),other=store.register(registration('claude','subscription-partner',{cwd:root}));store.pair(other.id,peer.id);
+
+  await wait(async()=>!!store.find('codex',first.thread.id),'观察连接未登记用户线程');
+  const peer=store.find('codex',first.thread.id)!,observed=store.endpoint(peer.id)!;
+  assert.ok(runtime.pid&&runtime.procStart&&runtime.generationFormat);
+  assert.equal(observed.address,endpoint);assert.equal(observed.runtimeId,runtime.id);
+  assert.equal(observed.pid,runtime.pid);assert.equal(observed.procStart,runtime.procStart);assert.equal(observed.generationFormat,runtime.generationFormat);
+  const other=store.register(registration('claude','subscription-partner',{cwd:root}));store.pair(other.id,peer.id);
 
   const releaseObservation=()=>wait(async()=>{
     await (broker as any).releaseIdleCodexSubscriptions();return !adapter.hasSubscription(peer,store.endpoint(peer.id)!);
@@ -85,12 +91,23 @@ test('用户观察租约自动释放后仍可唤醒；关闭窗口后原 ID 可�
   await releaseObservation();
   assert.equal((await window.request('thread/read',{threadId:first.thread.id,includeTurns:false})).thread.status.type,'idle');
   assert.equal(store.endpoint(peer.id)?.active,true,'其他订阅仍在，不能结束前台路由');
+  const observation=()=>{
+    const route=store.endpoint(peer.id),health=(broker as any).health.get(endpoint,first.thread.id);
+    const input=store.setting<{turnId?:string;observation?:{anchor?:string|null;missing:number}}>('codexInput:'+peer.id);
+    return{state:store.peer(peer.id).state,subscribed:!!route&&adapter.hasSubscription(store.peer(peer.id),route),
+      turn:health?.turnId,health:health?.state,input:input?.turnId,anchor:input?.observation?.anchor,missing:input?.observation?.missing};
+  };
+  const before=observation();
   const events:any[]=[];adapter.on('native',event=>{if(event.message.params?.threadId===first.thread.id)events.push(event.message);});
   let finishResponse!:()=>void;responseHold=new Promise(resolve=>finishResponse=resolve);
   const userTurn=await window.request('turn/start',{threadId:first.thread.id,input:[{type:'text',text:'用户窗口开始新一轮'}]});
   try{
     await wait(async()=>requests===2&&adapter.hasSubscription(store.peer(peer.id),store.endpoint(peer.id)!)&&(broker as any).health.get(endpoint,first.thread.id)?.turnId===userTurn.turn.id,'全局忙碌通知没有恢复用户线程的事件观察');
     assert.equal((broker as any).health.get(endpoint,first.thread.id).state,'running');
+  }catch(error){
+    t.diagnostic(JSON.stringify({requests,expected:userTurn.turn.id,before,after:observation(),
+      events:events.slice(-12).map(({method,params})=>({method,status:params.status?.type,turn:params.turnId??params.turn?.id}))}));
+    throw error;
   }finally{finishResponse();responseHold=undefined;}
   await wait(async()=>events.some(event=>event.method==='item/completed')&&events.some(event=>event.method==='turn/completed')&&(broker as any).health.get(endpoint,first.thread.id)?.state==='ready','恢复运行中观察后未收到正文及轮次结束事件');
   await releaseObservation();assert.equal(adapter.hasSubscription(peer,store.endpoint(peer.id)!),false);

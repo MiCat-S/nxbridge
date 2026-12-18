@@ -16,7 +16,7 @@ const peerFamilies=[
   'claudeReplacement','claudeReplacementStage','claudeReplacementRetire','claudeReplacementReceipt','claudeReplacementCustody','claudeReplacementFailure',
   'claudeContextHold','claudeContextResume','claudeResumeCustody','claudeCopiedSessions','modCompact','modMarkerUntil','modReloadRestart','modDetached','roomImageExposure','roomImageRejections','roomImageLog',
   'agyRoomStatus','agyTypedPrompts','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','claudeTurnObservation','codexDirect','codexFailedRecovery',
-  'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence','codexIdentityConsent','codexInput',
+  'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence','codexTurnRun','codexIdentityConsent','codexInput',
   'codexRecycleAt','codexRecycleCandidate','codexRecycleDeliveredTurn','codexRecycleUserLine','codexRecycleFeedback','codexTranscript',
   'codexWake','codexWakeScan','codexChildScan','codexPatrolProfile','codexHealthProfile','communicationTips','communicationTurn','completionWakeBudget','cooperation','cooperationUnpaired',
   'conditionOnset','conditionWork','daemonContinuity','deliveryOnset','embeddedWake','functionalDelivery','functionalDeliveryScope','healthNoticeAdmission','hookCallFailure','idleNotice',

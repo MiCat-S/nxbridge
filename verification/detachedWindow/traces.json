@@ -1,5 +1,5 @@
 {
-  "specHash": "3dbfb59bb2cb020381dcea1496dd1d3da87f02bf7ba7729094a255ffd35a1972",
+  "specHash": "cd7d793460e537be53913afc169712cadb47032cd35f36374d14d10ba3512d2c",
   "runs": {
     "cli": [
       {
@@ -1722,7 +1722,7 @@
         }
       },
       {
-        "event": "aiConfirm",
+        "event": "missingToken",
         "state": {
           "age": 3600000,
           "failedNotice": false,
@@ -1766,7 +1766,7 @@
         }
       },
       {
-        "event": "confirm",
+        "event": "aiConfirm",
         "state": {
           "age": 3600000,
           "failedNotice": false,

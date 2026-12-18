@@ -314,13 +314,13 @@ function codexReloadSteps(targets?:CodexUpdateTargets,trustPending=true,pluginCh
     :`你自己开的 Codex 窗口：这次更新没有改 Codex 插件的 hooks${trustPending?'':'，不需要重新信任'}；窗口里 nxbridge 的工具要等这个窗口退出再恢复原会话后才用上新版，不急的话下次重开时自然生效。已有窗口如果还在报“plugin contents changed”，按 nxbridge status 里的清单处理。`;
   const autoOwned=`nxbridge 后台的 Codex：${first?'信任 hooks 后，':''}nxbridge 会在它们空闲时自动按原会话重启，不用操作（忙着的等这一轮做完）。`;
   if(!targets)return[
-    `nxbridge 后台的 Codex：${first}等它空闲后，在独立终端运行 nxbridge restart codex（有多个可选的 Codex 会话时，加 --member <成员 ID>，成员 ID 见 nxbridge status）。`,
+    `nxbridge 后台的 Codex：${first}等它空闲后运行 nxbridge restart codex（有多个可选的 Codex 会话时，加 --member <成员 ID>，成员 ID 见 nxbridge status）。`,
     userLine,
   ];
   const owned=targets.owned.map(peer=>`「${peer.name}」：nxbridge restart codex --member ${peer.id}`);
   const bootstrapOwned='nxbridge 后台的 Codex：要重启才能用上新插件，但独立后台还没启动，没法自动重启：先在普通 PowerShell 运行一次 nxbridge bootstrap，之后 nxbridge 会在它们空闲时自动按原会话重启。';
   return[
-    ...(owned.length?[targets.autoRestartAvailable?autoOwned:targets.autoRestartAvailable===false?bootstrapOwned:`nxbridge 后台的 Codex：${first}等它空闲后，在 Codex 之外的终端执行（完成前不要关闭终端）：`+owned.join('；')+'。']:[]),
+    ...(owned.length?[targets.autoRestartAvailable?autoOwned:targets.autoRestartAvailable===false?bootstrapOwned:`nxbridge 后台的 Codex：${first}等它空闲后运行（不要在对应的 Codex 里运行；完成前不要关闭终端）：`+owned.join('；')+'。']:[]),
     ...(targets.user.length?[userLine]:[]),
   ];
 }
@@ -495,7 +495,7 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
     const label=HOST_METADATA[host as Host].label;
     const causes:Record<string,string>={launch_profile_missing:'记录的程序已不存在，同一安装渠道里也没有新版本',launch_command_missing:`找不到程序 ${name}`,cli_missing:`找不到程序 ${name}`,launch_command_invalid:'设置的启动命令格式无效',invalid_config:'原生配置无法解析',launch_image_ambiguous:'同一版本有多份程序，报出的版本或架构不一致'};
     const cause=launch.missingHome?`之前用的配置目录已不存在（${launch.missingHome}）`:causes[launch.code]??`默认启动入口无法解析（${launch.code}）`;
-    const remedy=launch.missingHome?`把目录恢复到原位置；或者正常打开一次 ${label}，nxbridge 会记下新的配置目录；也可以在独立终端运行 nxbridge config set hosts.${host}.home <配置目录> 指定。`:key?`检查你设置的 hosts.${host}.${key}（运行 nxbridge config get hosts.${host}.${key} 查看）并改正。`:`在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`;
+    const remedy=launch.missingHome?`把目录恢复到原位置；或者正常打开一次 ${label}，nxbridge 会记下新的配置目录；也可以运行 nxbridge config set hosts.${host}.home <配置目录> 指定。`:key?`检查你设置的 hosts.${host}.${key}（运行 nxbridge config get hosts.${host}.${key} 查看）并改正。`:`运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`;
     return[`安装不受影响，但修好之前，nxbridge 没法在后台启动 ${label}：${cause}。${remedy}`];
   })];
   const claudeAutonomy=background.mode==='native'||background.mode==='child'?claudeLaunchPrerequisite(services.claudeDirectory,process.cwd(),claudeEnv):undefined;
@@ -1001,9 +1001,10 @@ export async function uninstall(home=bridgeHome(),options:{dryRun?:boolean;purge
   const retryEntry=retainedEntry??purgeEntry;
   const compatibleRetry=ledgerIssue!=='schema_newer'&&ledgerIssue!=='schema_outdated';
   const retryCommand=cleanupPending&&compatibleRetry&&retryEntry&&lstatSync(retryEntry,{throwIfNoEntry:false})?.isFile()?uninstallRetryCommand(home,retryEntry,options.purge):undefined;
-  const retryTerminal=process.platform==='win32'?'普通 PowerShell 里':'Claude、Codex 之外的终端里';
   const ledger=path.join(home,'nxbridge.db');
-  const ledgerRetry=retryCommand?`再在${retryTerminal}运行下面这条卸载命令：\n${retryCommand}`:'再从独立终端用可读取这个记录库的 nxbridge 版本继续卸载。';
+
+  const retryShell=process.platform==='win32'?'（在 PowerShell 里）':'';
+  const ledgerRetry=retryCommand?`再运行下面这条卸载命令${retryShell}：\n${retryCommand}`:'再用可读取这个记录库的 nxbridge 版本继续卸载。';
   let ledgerNotice:string|undefined;
   switch(ledgerIssue){
     case 'corrupt':{
@@ -1012,17 +1013,17 @@ export async function uninstall(home=bridgeHome(),options:{dryRun?:boolean;purge
       break;
     }
     case 'busy':ledgerNotice=`卸载暂时读不了 nxbridge 的记录库 ${ledger}，这个文件正被占用。`+(retryCommand
-      ?`请稍等一会儿，再在${retryTerminal}运行下面这条卸载命令；如果你正用数据库工具打开着这个文件，请先关掉它：\n${retryCommand}`
-      :'如果你正用数据库工具打开着这个文件，请先关掉它，再从独立终端继续卸载。');break;
-    case 'schema_newer':ledgerNotice=`卸载暂时读不了 nxbridge 的记录库 ${ledger}。这个记录库来自较新版本，请在独立终端使用能读取它的较新版本继续卸载。`;break;
-    case 'schema_outdated':ledgerNotice=`卸载暂时读不了 nxbridge 的记录库 ${ledger}。请按下方的版本提示处理记录库，再从独立终端用能读取它的版本继续卸载。`;break;
+      ?`请稍等一会儿，再运行下面这条卸载命令${retryShell}；如果你正用数据库工具打开着这个文件，请先关掉它：\n${retryCommand}`
+      :'如果你正用数据库工具打开着这个文件，请先关掉它，再继续卸载。');break;
+    case 'schema_newer':ledgerNotice=`卸载暂时读不了 nxbridge 的记录库 ${ledger}。这个记录库来自较新版本，请使用能读取它的较新版本继续卸载。`;break;
+    case 'schema_outdated':ledgerNotice=`卸载暂时读不了 nxbridge 的记录库 ${ledger}。请按下方的版本提示处理记录库，再用能读取它的版本继续卸载。`;break;
     case 'access':ledgerNotice=`卸载暂时读不了 nxbridge 的记录库 ${ledger}。请按下方的错误说明，恢复对这个文件和所在文件夹的读写权限，${ledgerRetry}`;break;
     case 'unavailable':ledgerNotice=`卸载暂时读不了 nxbridge 的记录库 ${ledger}。请按下方的错误说明处理，${ledgerRetry}`;break;
   }
   const removed=allRemoved&&failures.length===0&&!cleanupPending;
   const preservedNotice=ledgerNotice??(removed
     ?`nxbridge 的配置、配对账本和消息记录已保留在 ${home}；nxbridge 命令已移除。如需一并清除私有数据（会保留防止旧窗口重启的停用标记和锁文件），请${purgeStep}。`
-    :cleanupPending&&retryCommand?`卸载还没全部完成，配置、配对信息和消息记录都还保留在 ${home}。请在${retryTerminal}运行下面这条命令再卸载一次：\n${retryCommand}`
+    :cleanupPending&&retryCommand?`卸载还没全部完成，配置、配对信息和消息记录都还保留在 ${home}。请运行下面这条命令${retryShell}再卸载一次：\n${retryCommand}`
     :cleanupPending?`卸载还没全部完成，配置、配对信息和消息记录都还保留在 ${home}。请${retryUninstall}。`
     :`卸载没有全部完成，配置、配对账本和消息记录都还在 ${home}；处理完上面的失败项后，请${retryUninstall}。`);
   return{removed,wrappers,files:managed.removed,processes,purged,notes,failures,...(cleanupPending?{cleanupPending,...(retryCommand?{retryCommand}:{})}:{}),

@@ -7,12 +7,12 @@ import { fixture as baseFixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 import { temporary } from './support/temporary.js';
 import { FakeAdapter } from './support/fake-adapter.js';
-import { saveManagedRuntime } from '../hosts/managed-runtimes.js';
+import { saveManagedRuntime,type ManagedRuntime } from '../hosts/managed-runtimes.js';
 import { managedMarker } from '../install/installation.js';
 import { randomUUID } from 'node:crypto';
 import { Broker, type Adapters } from '../broker/coordinator.js';
 import { hostingGate, codexForegroundEndKey } from '../broker/recovery/session-hosting.js';
-import { processIdentity } from '../process/process.js';
+import { generationFormat,processIdentity } from '../process/process.js';
 import {RpcClient,type RpcRequestOptions} from '../ipc/rpc.js';
 import {CodexNativeRpc} from '../hosts/codex/codex-native-rpc.js';
 
@@ -90,6 +90,27 @@ test('用户状态观察只读取线程，不建立恢复订阅',async t=>{
   await adapter.observe(peer,endpoint);assert.deepEqual(calls,['thread/read']);assert.equal(adapter.hasSubscription(peer,endpoint),false);
 });
 
+test('Unix 连接先于进程声明时只补齐本次启动，交接前收到的旧通知不借用新代次',t=>{
+  const home=temporary(t),adapter=new CodexAdapter(DEFAULT_CONFIG,home),endpoint='unix:///path/to/codex.sock';
+  const pool=adapter as unknown as {
+    installPool(address:string,rpc:RpcClient,runtime:ManagedRuntime):void;
+    bindPoolGeneration(rpc:RpcClient,runtime:ManagedRuntime):void;
+  };
+  const starting:ManagedRuntime={id:randomUUID(),owner:managedMarker(home),kind:'owned',state:'starting',endpoint,createdAt:Date.now()};
+  const declared={...starting,pid:process.pid,procStart:runtimeIdentity.startedAt,generationFormat};
+  const rpc=new RpcClient(()=>{},()=>{});t.after(()=>adapter.close());
+  pool.installPool(endpoint,rpc,starting);
+  const events:unknown[]=[];
+  adapter.on('native',({sender,runtime})=>events.push([sender.runtimeId,sender.pid,sender.procStart,sender.generationFormat,runtime.pid]));
+  const notify=()=>rpc.receive({method:'item/started',params:{threadId:'user',turnId:'turn'}});
+  const handoff=adapter.pauseHandoff();
+  pool.bindPoolGeneration(rpc,{...declared,id:randomUUID()});notify();
+  pool.bindPoolGeneration(rpc,declared);
+  pool.bindPoolGeneration(rpc,{...declared,procStart:'另一代次'});notify();
+  assert.deepEqual(events,[]);handoff.resume();
+  assert.deepEqual(events,[[starting.id,null,null,undefined,null],[starting.id,process.pid,declared.procStart,generationFormat,process.pid]]);
+});
+
 test('App Server 原生进展只属于实际物理订阅，断线和同连接退订后都须取得新证据',async t=>{
   const adapter=new CodexAdapter(DEFAULT_CONFIG,temporary(t)),store=new Store(':memory:');t.after(()=>{adapter.close();store.close();});
   const peer=store.register(registration('codex','observed')),endpoint=store.endpoint(peer.id)!;
@@ -116,6 +137,41 @@ test('App Server 原生进展只属于实际物理订阅，断线和同连接退
   assert.equal(lease(),undefined);progress();assert.equal(observations.at(-1),undefined);
   thread.status.type='active';await adapter.observeActive(peer,endpoint);
   const third=lease();assert.ok(third);assert.notEqual(third,second);progress();assert.equal(observations.at(-1),third);
+});
+
+for(const unloaded of [false,true])test('退订超时后的成功回执只撤销原物理订阅，期间卸载并重订：'+unloaded,async t=>{
+  const adapter=new CodexAdapter(DEFAULT_CONFIG,temporary(t)),store=new Store(':memory:');
+  const peer=store.register(registration('codex','late-unsubscribe')),endpoint=store.endpoint(peer.id)!;
+  const thread={id:peer.sessionId,cwd:peer.cwd,status:{type:'active'}};
+  let sent!:(id:string|number)=>void,resumes=0;
+  const unsubscribe=new Promise<string|number>(resolve=>sent=resolve);
+  const rpc=new CodexNativeRpc(request=>{
+    if(request.method==='thread/unsubscribe'){sent(request.id!);return;}
+    if(request.method==='thread/resume')resumes++;
+    const result=request.method==='thread/loaded/list'?{data:[thread.id]}:request.method==='thread/turns/list'?{data:[]}:{thread};
+    rpc.receive({id:request.id,result});
+  },()=>{},endpoint.address);
+  t.after(()=>{adapter.close();store.close();});
+  adapter.connect=async()=>rpc;adapter['installPool'](endpoint.address,rpc);
+  const lease=()=>adapter.deliveryTurnSubscription(peer,endpoint);
+  await adapter.observeActive(peer,endpoint);
+  const first=lease();assert.ok(first);
+  thread.status.type='idle';
+  t.mock.timers.enable({apis:['setTimeout']});
+  const failed=assert.rejects(adapter.releaseIdle(peer,endpoint,()=>true),{code:'native_thread_unconfirmed'});
+  const id=await unsubscribe;
+  t.mock.timers.tick(15000);await failed;
+  assert.equal(lease(),first);
+  thread.status.type='active';
+  if(unloaded){
+    rpc.receive({method:'thread/unloaded',params:{threadId:thread.id}});
+    await adapter.observeActive(peer,endpoint);
+  }
+  const current=lease();
+  rpc.receive({id,result:{status:'unsubscribed'}});
+  assert.equal(lease(),unloaded?current:undefined);
+  await adapter.observeActive(peer,endpoint);
+  assert.ok(lease());assert.notEqual(lease(),first);assert.equal(resumes,2);
 });
 
 test('owner=user 的子代理不属于用户窗口观察租约，也不被自动退订',async t=>{
@@ -267,6 +323,30 @@ for(const status of ['active','idle','notLoaded'])test('运行中观察只订阅
   assert.equal(calls.includes('thread/resume'),status==='active');assert.equal(adapter.hasSubscription(peer,endpoint),status==='active');
 });
 
+test('订阅漏收正常终态时由空闲事件补证一次，完整终态不额外读取',async t=>{
+  const {store,broker,x,c,codex}=fixture(t),endpoint=store.endpoint(x.id)!,pair=store.pair(c.id,x.id);
+  const allowed=()=>broker['codexWakeAllowed'](store.peer(x.id),endpoint,pair.id);
+  let reads=0,confirmed=0;
+  const snapshot=codex.injectionState.bind(codex);
+  codex.injectionState=async(peer,route)=>{
+    reads++;
+    const value=await snapshot(peer,route);
+    value.thread.turns=[{id:'first',status:'completed'}];
+    return{...value,confirmTurn:()=>{confirmed++;return true;}};
+  };
+  const native=(method:string,id:string)=>codex.emit('native',{address:endpoint.address,sender:endpoint,
+    message:{method,params:{threadId:x.sessionId,turn:{id,status:method==='turn/started'?'inProgress':'completed'}}}});
+  for(const id of ['first','second']){
+    native('turn/started',id);codex.emit('turnStarted',x.sessionId,endpoint.address,id,endpoint);
+    if(id==='second')native('turn/completed',id);
+    codex.emit('state',x.sessionId,'ready',endpoint.address,endpoint);
+    assert.equal(allowed(),id==='second');
+    await Promise.all(broker['codexObservationChecks'].values());
+    assert.ok(allowed());assert.equal(reads,1);assert.equal(confirmed,1);
+    assert.equal(codex.attached.length,1,'同步登记必须复用已调度的观察任务');
+  }
+});
+
 test('用户轮次的全局忙碌通知恢复观察，补回轮次健康和切换间隙的工具回执',async t=>{
   const {store,broker,x,c,codex}=fixture(t),pair=store.pair(c.id,x.id),endpoint=store.endpoint(x.id)!,message=store.accept(pair,c,'观察恢复期间的消息','observer-receipt');
   assert.ok(store.claimPair(message.id,0,endpoint));
@@ -279,6 +359,35 @@ test('用户轮次的全局忙碌通知恢复观察，补回轮次健康和切�
   assert.equal(subscriptions,1);assert.equal(store.message(message.id).state,'contextObserved');assert.equal((broker as any).health.get(endpoint.address,x.sessionId).turnId,'user-turn');
   codex.emit('native',{address:endpoint.address,message:{method:'thread/status/changed',params:{threadId:x.sessionId,status:{type:'active',activeFlags:['waitingForApproval']}}}});
   assert.equal((broker as any).health.get(endpoint.address,x.sessionId).state,'needsHuman');
+});
+
+for(const oldFirst of [true,false])test('配对前尚未返回的观察不能合并或覆盖配对后的活动，旧读取先完成：'+oldFirst,async t=>{
+  const {store,broker,x,c,codex}=fixture(t),endpoint=store.endpoint(x.id)!,address=endpoint.address;
+  const peer=()=>store.peer(x.id),threadId=x.sessionId!;
+  const state=(value:'ready'|'busy')=>codex.emit('state',threadId,value,address,endpoint);
+  const release:(()=>void)[]=[],snapshot=codex.injectionState.bind(codex);
+  let observations=0;
+  codex.observeActive=async()=>{observations++;};
+  codex.injectionState=async(member,route)=>{
+    const turn=release.length?'current':'stale',result=await snapshot(member,route);
+    await new Promise<void>(resolve=>release.push(resolve));
+    result.thread.turns=[{id:turn,status:'inProgress'}];
+    return result;
+  };
+  const settle=()=>new Promise<void>(resolve=>setImmediate(resolve));
+  state('busy');await settle();
+  const first=broker['observeActiveCodex'](peer());
+  state('ready');store.pair(c.id,x.id);state('busy');await settle();
+  const second=broker['observeActiveCodex'](peer());
+  try{
+    assert.notEqual(first,second);assert.equal(observations,2);assert.equal(release.length,2);
+    const earlier=oldFirst?0:1,later=1-earlier;
+    release[earlier]!();await (oldFirst?first:second);
+    assert.equal(broker.health.get(address,threadId)?.turnId,oldFirst?undefined:'current');
+    release[later]!();await Promise.all([first,second]);
+    assert.equal(broker.health.get(address,threadId)?.turnId,'current');
+    assert.equal(broker['codexObservationChecks'].size,0);
+  }finally{for(const finish of release)finish();}
 });
 
 for(const [state,completed] of [['busy',false],['needsHuman',false],['busy',true]] as const)test('旧观察读取期间出现新一轮活动后补读最新轮次：'+state+'/'+completed,async t=>{

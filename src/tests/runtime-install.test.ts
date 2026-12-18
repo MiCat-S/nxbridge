@@ -8,13 +8,14 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { temporary, temporaryAlias } from './support/temporary.js';
-import { activeRuntime, fileHashes, inspectRuntime, ownsRuntime, pointerDetails, pruneRuntimes, registerRuntimeProcess, runtimeProcessRecords, stageRuntime, verifyPublish } from '../install/runtime-install.js';
+import { activeRuntime, fileHashes, inspectRuntime, ownsRuntime, pointerDetails, pruneRuntimes, registerRuntimeProcess, requireNoOtherBroker, runtimeProcessRecords, stageRuntime, verifyPublish } from '../install/runtime-install.js';
 import { installShim, managedMarker, planShim } from '../install/installation.js';
 import {atomicJson,readJson} from '../shared/files.js';
 import {CLI_PATH,PACKAGE_ROOT} from '../shared/package-location.js';
 import {delay} from '../shared/time.js';
 import { brokerCall } from '../ipc/ipc.js';
-import { rememberOwnedChild } from '../process/owned-processes.js';
+import { forgetOwnedProcess, processRegistryDirectory, registerCurrentProcess, rememberOwnedChild } from '../process/owned-processes.js';
+import {generationFormat} from '../process/process.js';
 import { windowsHelperStatus } from '../process/windows/windows-hook-identity.js';
 
 const execute=promisify(execFile);
@@ -33,6 +34,43 @@ test('入口登记区分协调器和 Claude worker，并保留旧格式证据',a
   assert.equal(runtimeProcessRecords(home).records.find(value=>value.file===worker.file)?.record.lockAware,undefined);
   atomicJson(path.join(run,'runtime-673-wrong.json'),{owner:managedMarker(home),pid:673,generation:'changed',entry:CLI_PATH});
   assert.match(runtimeProcessRecords(home).notes.join(' '),/runtime-673-wrong\.json/);
+});
+
+test('封存证明仅排除本次交接的旧代，普通启动和其他登记仍须核验',async t=>{
+  const home=temporary(t);
+  mkdirSync(path.join(home,'run'));
+  const {file,record}=await registerRuntimeProcess(home);
+  const old={pid:record.pid,startedAt:record.generation};
+  const blocked={code:'broker_legacy_unverified'};
+  await assert.rejects(requireNoOtherBroker(home),blocked);
+  await assert.rejects(requireNoOtherBroker(home,undefined,undefined,{...old,startedAt:'旧代'}),blocked);
+  await assert.rejects(requireNoOtherBroker(home,undefined,undefined,{...old,pid:old.pid+1}),blocked);
+  await requireNoOtherBroker(home,undefined,undefined,old);
+  atomicJson(file,{...record,generationFormat:undefined});
+  await requireNoOtherBroker(home,undefined,undefined,old);
+  await assert.rejects(requireNoOtherBroker(home),blocked);
+  atomicJson(file,{...record,generationFormat:generationFormat==='win-filetime'?'linux-starttime':'win-filetime'});
+  await assert.rejects(requireNoOtherBroker(home,undefined,undefined,old),blocked);
+  await assert.rejects(requireNoOtherBroker(home,old),blocked);
+});
+
+test('同一 PID 的两份旧登记只有本机格式能证明换代时，不能覆盖另一份未知代次',async t=>{
+  const home=temporary(t);
+  mkdirSync(path.join(home,'run'));
+  const owned=await registerCurrentProcess(home,'broker');
+  try{
+    const {record}=await registerRuntimeProcess(home,{role:'broker',lockAware:true});
+    const prior=generationFormat==='darwin-lstart'?'Sat Jan  1 00:00:00 2000':'1';
+    const stale=path.join(home,'run',`runtime-${record.pid}-${prior.replace(/[^\w-]/g,'_')}.json`);
+    atomicJson(stale,{...record,generation:prior});
+    await requireNoOtherBroker(home,owned.identity);
+    atomicJson(path.join(processRegistryDirectory(home),owned.id+'.json'),{
+      ...owned,identity:{...owned.identity,startedAt:prior,generationFormat:undefined}});
+    await assert.rejects(requireNoOtherBroker(home,owned.identity),{code:'broker_legacy_unverified'});
+  }finally{
+
+    forgetOwnedProcess(owned);
+  }
 });
 
 function manifestFor(source:string){

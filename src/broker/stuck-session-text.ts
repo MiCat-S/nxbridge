@@ -161,8 +161,8 @@ export function recycleCensusText(peer:{name:string;id:string},expired:boolean,c
     if(!canOpen)return {zh:`后台 Codex「${peer.name}」的进程一直没能查清，之前的停止确认已作废。暂时无法接管，正在等待原操作结束。`,
       en:`Background Codex ${peer.name}: stop consent expired while the process list was incomplete. Waiting for takeover to become available.`};
     const open='nxbridge open codex --member '+peer.id;
-    return {zh:`后台 Codex「${peer.name}」的进程一直没能查清，为免误停别的任务，这次没有停下它，你之前的确认已作废。如果还想停，在独立终端运行 ${open} 打开它，在窗口里手动停止或退出。`,
-      en:`Background Codex ${peer.name} could not be stopped safely because its process list was incomplete. Your earlier consent expired. To stop it, run ${open} in a separate terminal and stop or exit it there.`};
+    return {zh:`后台 Codex「${peer.name}」的进程一直没能查清，为免误停别的任务，这次没有停下它，你之前的确认已作废。如果还想停，在你能看到并输入的终端窗口里运行 ${open} 打开它，在窗口里手动停止或退出。`,
+      en:`Background Codex ${peer.name} could not be stopped safely because its process list was incomplete. Your earlier consent expired. To stop it, run ${open} in a terminal window you can see and type in, then stop or exit it there.`};
   }
   return {zh:`后台 Codex「${peer.name}」还没查清它当前在跑的全部进程，为免误停别的任务，暂时没按你的确认停止它。会自动重查，确认还是原来那项任务就接着停止。如果任务已经变了，会重新问你。`,
     en:`Background Codex ${peer.name} has an incomplete process list. Your stop consent is held to avoid stopping other work. The check repeats automatically. If the task is unchanged the stop proceeds. If it changed you’ll be asked again.`};
@@ -266,7 +266,7 @@ export function recycleOldUnknownUserStep(pid?:number|null,procStart?:string|nul
 
 export const RECYCLE_AMBIGUOUS_USER_STEP='正在核对原进程，确认前请不要另开这个会话';
 export function recycleAmbiguousUserStep(resumeCommand?:string):string{
-  return resumeCommand?`在独立终端运行 ${resumeCommand} 打开原会话接手（会由你接手，这次恢复随之结束）`:RECYCLE_AMBIGUOUS_USER_STEP;
+  return resumeCommand?`在你能看到并输入的终端窗口里运行 ${resumeCommand} 打开原会话接手（会由你接手，这次恢复随之结束）`:RECYCLE_AMBIGUOUS_USER_STEP;
 }
 
 export type StuckUserKind='auto_recovered'|'partner_recovered'|'user_recovered'|'held'|'no_partner'|'stop_failed'|'authority_lost'|'launch_unknown'|'cleanup_blocked'|'old_unknown';
@@ -335,6 +335,6 @@ export function stuckStatusText(phase:StuckPhase,f:StuckUserFields):string|undef
 
 
 
-export const RECOVER_PARTNER_DESCRIPTION='inspect or act on a background member\'s recovery (target_member_id when several). preview/result: read-only. retry: resume the same session using remaining automatic attempts after backoff; no incident_id needed when none is open. After automatic attempts exhaust, one extra managed launch needs the current incident_id. preview may offer a one-time idle restart: action=retry w/ its incident_id + evidence_revision; same session, context kept; only while still idle. recycle: only for a stuck-session notice — ends the stuck process + restores the same session (may cut whatever it is running); needs that notice\'s incident_id + evidence_revision; stale revision -> returns current facts, nothing done. confirm_stop: only when recovery.confirmed_stop offers evidence_revision for stuck background Claude; pass incident_id and evidence_revision to ask once in the original native user window. Only the user can approve. Declined or expired -> don\'t ask again for this incident. retry/recycle need a recorded reason; never touch user-opened windows, config or approvals; repeating an extra attempt or recycle returns its existing result. (Gemini: retry once only when the preview offers an incident_id; pass that id and a reason. No recycle; never re-enable a Gemini the user turned off.)';
+export const RECOVER_PARTNER_DESCRIPTION='inspect or act on a background member\'s recovery (target_member_id when several). preview/result: read-only. retry: resume the same session using remaining automatic attempts after backoff; no incident_id needed when none is open. After automatic attempts exhaust, one extra managed launch needs the current incident_id. preview may offer a one-time idle restart: action=retry w/ its incident_id + evidence_revision; same session, context kept; only while still idle. recycle: only for a stuck-session notice — ends the stuck process + restores the same session (may cut whatever it is running); needs that notice\'s incident_id + evidence_revision; stale revision -> returns current facts, nothing done. confirm_stop: only when recovery.confirmed_stop offers evidence_revision for stuck background Claude; pass incident_id and evidence_revision to ask once in the original native user window. Only the user can approve. Declined or expired -> don\'t ask again for this incident. retry/recycle need a recorded reason; never touch user-opened windows, config or approvals; repeating an extra attempt or recycle returns its existing result. recover_turn: Codex turn stuck in provider retries (root/fork/subagent; preview lists codex_turns w/ thread_id + turn_id + action): interrupts that turn, then continues the same thread; pass thread_id, turn_id + reason; no incident needed; turn already ended/changed -> current facts back, nothing done. (Gemini: retry once only when the preview offers an incident_id; pass that id and a reason. No recycle; never re-enable a Gemini the user turned off.)';
 
 export const RECOVER_RECYCLE_HELP='recover codex [目标] --recycle --incident <事件ID> --revision <证据版本> --reason <原因>：结束卡住的后台 Codex 并按原会话恢复，可能中断它正在做的事（先用 recover codex --recycle --dry-run 查看事件ID和证据版本）';

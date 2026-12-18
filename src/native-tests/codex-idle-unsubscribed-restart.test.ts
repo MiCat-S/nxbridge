@@ -21,7 +21,7 @@ import {listenBroker} from '../ipc/ipc.js';
 import type {RpcClient,RpcRequestOptions} from '../ipc/rpc.js';
 import {installedCacheDirectories} from '../install/installation.js';
 import {preparePlugins} from '../install/setup.js';
-import {processIdentity} from '../process/process.js';
+import {codexArguments,processIdentity} from '../process/process.js';
 import {ownedProcessState} from '../process/process-stop.js';
 import {resolveCli,runCli} from '../process/host-command.js';
 import {atomicJson,readJson} from '../shared/files.js';
@@ -92,12 +92,25 @@ child.once('error',error=>{console.error(error);process.exitCode=1;});child.once
     }
   });
   const hooks=(broker as unknown as {codexHooks:CodexHooks}).codexHooks;
+
+  const blockerState=async()=>{
+    const last=store.events(0,10000).findLast(event=>event.type==='codex.restart.result')?.data as
+      {error?:{restartBlocker?:{pid:number;procStart:string}}}|undefined;
+    const blocker=last?.error?.restartBlocker;
+    if(!blocker)return;
+    const {pid,procStart}=blocker,state=await ownedProcessState({pid,startedAt:procStart});
+    const current=state==='alive'?await processIdentity(pid).catch(()=>undefined):undefined;
+    if(!current||current.startedAt!==procStart)return{pid,procStart,state};
+    const args=path.basename(current.image??current.name)==='git'?await codexArguments(current).catch(()=>[]):[];
+    const operation=args.find(arg=>['clone','fetch','ls-remote','remote-https','index-pack','upload-pack','status','rev-parse','config'].includes(arg));
+    return{pid,procStart,state,parentPid:current.parentPid,operation};
+  };
   const wait=async(stage:string,check:()=>boolean|Promise<boolean>,budget=25000)=>{
     const until=performance.now()+budget;
     while(!await check()){
       if(modelError)throw modelError;
       if(performance.now()>=until){
-        t.diagnostic(JSON.stringify({stage,peers:store.peers().map(peer=>({id:peer.id,owner:peer.owner,state:peer.state,pauseReason:peer.pauseReason})),
+        t.diagnostic(JSON.stringify({stage,blocker:await blockerState(),peers:store.peers().map(peer=>({id:peer.id,owner:peer.owner,state:peer.state,pauseReason:peer.pauseReason})),
           endpoints:store.endpoints().map(endpoint=>({peerId:endpoint.peerId,active:endpoint.active,mode:endpoint.mode,interactive:endpoint.nativeSession?.interactive})),
           configIssues:hooks.configIssues(),runtimeIssues:hooks.runtimeIssues(),events:store.events(0,10000).filter(event=>/hooks|restart|failed/.test(String(event.type))).slice(-8)}));
         assert.fail('隔离空闲重启超时：'+stage);
@@ -230,7 +243,12 @@ await server.connect(new StdioServerTransport());
             if(await ownedProcessState({pid,startedAt:procStart})!=='dead')retriedWhileActive.push(identity);
             else blockers.add(identity);
           }
-          return restart(...args);
+          try{return await restart(...args);}
+          catch(error){
+            const blocker=(error as {restartBlocker?:{pid:number;procStart:string}}).restartBlocker;
+            if(blocker)t.diagnostic(JSON.stringify({stage:'等待工作进程退出',pid:blocker.pid,procStart:blocker.procStart}));
+            throw error;
+          }
         });
         const readinessChecks:{ready:boolean;subscribed:boolean}[]=[];
         const checked=t.mock.method(adapter,'hookRestartReadiness',async(...args:Parameters<typeof adapter.hookRestartReadiness>)=>{

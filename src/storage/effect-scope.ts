@@ -37,6 +37,28 @@ export function memberStamp(peer:Peer,room:CooperationMembership|undefined,bindi
 }
 
 
+export function codexWindowScope(store:Store,peer:Peer,endpoint:Endpoint,bootId:string|undefined):string{
+  const native=endpoint.native??endpoint;
+  const lease=store.setting<{id:string}>('takeover:'+peer.id);
+  return JSON.stringify([memberStamp(peer,store.cooperationFor(peer.id),store.bindings.current(peer.id),endpoint),
+    peer.owner,endpoint.mode,endpoint.address,endpoint.daemon?.address,endpoint.deliveryRevision,endpoint.configHome,
+    endpoint.pid,endpoint.procStart,native.generationFormat,bootId,lease?.id,store.rawSetting('memberHookBoundary:'+peer.id)]);
+}
+
+
+export function promotedCodexInputScope(scope:string,room:CooperationMembership,peerId:string):string|undefined{
+  try{
+    const parts=JSON.parse(scope);
+    if(!Array.isArray(parts)||parts[1]!=='user'||parts[2]!=='app-server'||parts[4]!==null)return;
+    const member=JSON.parse(parts[0]);
+    if(!Array.isArray(member)||member[0]!=='pair'||member[1]!==room.id||member[2]!==room.membershipId||member[3]!==peerId)return;
+    member[0]='room';
+    parts[0]=JSON.stringify(member);
+    return JSON.stringify(parts);
+  }catch{return;}
+}
+
+
 export function sameSessionCredit(a:EffectScope,b:EffectScope):boolean{
   const matches=(left:string,right:string)=>{
     const x:unknown=JSON.parse(left),y:unknown=JSON.parse(right);

@@ -238,7 +238,7 @@ export class NativeRoomUser implements AgyNativeUserPort {
   claim(actor:Actor,id:string){
     const now=Date.now(),entry=this.get(actor,id,now);
     const pausedRoom=entry.questionPresentation?this.store.cooperationFor(entry.origin.peerId):undefined;
-    if(pausedRoom?.paused)throw new BridgeError('paused','房间已暂停。在独立终端运行 nxbridge room resume --room '+pausedRoom.id+' 恢复后再回答。');
+    if(pausedRoom?.paused)throw new BridgeError('paused','房间已暂停。运行 nxbridge room resume --room '+pausedRoom.id+' 恢复后再回答。');
     const state=this.claimState(entry);
     if(!state.canClaim)throw expired();
     if(state.lease&&state.lease.expiresAt>now)throw new BridgeError('native_request_claimed','此原生请求已在用户表单中处理。');

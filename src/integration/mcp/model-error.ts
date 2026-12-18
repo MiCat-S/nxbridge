@@ -21,16 +21,16 @@ export const errors:Record<string,string>={
   subagent_active:'own subagent thread(s) still running on this runtime; restart refused; nothing stopped; retry once after they finish; no loop',
   subagent_control_unverified:'subagent workload check unconfirmed; runtime preserved; retry after native child unload; no loop',
   storage_busy:'nxbridge storage busy; retry only when uncertain=false and phase=prepare|enqueue; otherwise check delivery before retry',
-  member_disabled:'nxbridge is off for this member; nothing sent or started; pair + queued msgs kept. Human re-enables from either window: Claude /nxbridge on <host>, Codex nxbridge on <host>; independent terminal nxbridge on <host> --member <id>',
-  member_enable_human_required:'only human input can enable a member: Claude /nxbridge on [claude|codex|agy|self], Codex nxbridge on [claude|codex|agy|self], or independent terminal nxbridge on <claude|codex|agy> --member <id>',
+  member_disabled:'nxbridge is off for this member; nothing sent or started; pair + queued msgs kept. Re-enable on user request: user types /nxbridge on <host> in Claude or nxbridge on <host> in Codex, or run nxbridge on <host> --member <id>',
+  member_enable_human_required:'enable only on explicit user request: set_enabled w/ user_requested=true, or run nxbridge on <claude|codex|agy> --member <id>',
   unregistered:'session not registered',unverified_identity:'cant verify root/fork/subagent identity; human: attach native app-server or trusted hooks',
   pair_lost:'former pair ended; no new partner started; inspect status for restore command or explicitly choose a new partner',pair_restore_unavailable:'original session history missing or changed; no new session created; inspect status/config home, or explicitly choose a new partner',
 
   subagent_denied:'root-session-only op (cfg subagent_send=deny may also apply); nothing done; if subagent -> report to parent',unverified_parent:'subagent parent chain unverified',not_current_partner:'nothing sent: several unpaired windows here; ask user which; commit only explicit choice via select_partner; never choose yourself',
   ambiguous_partner:'nothing sent: several unpaired windows here; ask user which; commit only explicit choice via select_partner; never choose yourself',partner_missing:'no partner; implicit start disabled',unpaired:AI_GUIDANCE_TEXT_TABLE.unpaired,
   target_required:AI_GUIDANCE_TEXT_TABLE.target_required,
-  room_member_not_pair:'pair-only command; this member is in a room; tell user to run nxbridge room --help in an independent terminal for pause/resume/leave commands',
-  room_select_partner:'select_partner is pair-only; use choose_partner to add missing room hosts, or tell user to run nxbridge room --help in an independent terminal',
+  room_member_not_pair:'pair-only command; this member is in a room; run nxbridge room --help for pause/resume/leave commands',
+  room_select_partner:'select_partner is pair-only; use choose_partner to add missing room hosts, or run nxbridge room --help',
   invalid_target:AI_GUIDANCE_TEXT_TABLE.invalid_target,
   target_mismatch:AI_GUIDANCE_TEXT_TABLE.target_mismatch,
   profile_change_unsupported:AI_GUIDANCE_TEXT_TABLE.profile_change_unsupported,
@@ -182,7 +182,7 @@ export function modelError(error:unknown):{code:string;message:string;user_text?
   const user_text=detail?.user_text;
   const host=HOSTS.find(host=>host===detail?.host);
   const message=detail?.model_message??switching?.en??(detail?.issues?'invalid args: '+detail.issues.map(i=>`${i.path.join('.')||'$'}: ${i.message.replace(/\s+/g,' ')}`).join('; '):['disconnected','timeout'].includes(code)?
-    `${code==='disconnected'?'connection lost':'confirmation timeout'}; ${detail?.uncertain===true?'outcome unknown, may have applied; resend may duplicate':'no unconfirmed write; retry ok'}`:enable_command?`nxbridge is off for this member; nothing sent or started; pair + queued msgs kept; human re-enables in an independent terminal: ${enable_command}`:code==='process_identity_unknown'&&typeof detail.message==='string'?errors[code]+'; '+detail.message:errors[code]??unmappedModelMessage(error,code,detail.message));
+    `${code==='disconnected'?'connection lost':'confirmation timeout'}; ${detail?.uncertain===true?'outcome unknown, may have applied; resend may duplicate':'no unconfirmed write; retry ok'}`:enable_command?`nxbridge is off for this member; nothing sent or started; pair + queued msgs kept; re-enable on user request: run ${enable_command}`:code==='process_identity_unknown'&&typeof detail.message==='string'?errors[code]+'; '+detail.message:errors[code]??unmappedModelMessage(error,code,detail.message));
   const status_text=switching??(code==='broker_busy'?{en:'Broker unresponsive; AI can run nxbridge repair to inspect and repair --apply for verified targets.',zh:'协调器持续未响应；AI 可运行 nxbridge repair 查看，再用 nxbridge repair --apply 修复已核验的目标。'}:
     code==='broker_upgrade_pending'?{en:'Broker upgrade pending; no new writer started. Tell the user to rerun nxbridge update from an ordinary terminal outside Claude/Codex.',zh:'协调器升级尚未完成，本次没有启动或切换协调器。请在 Claude/Codex 等 AI 工具之外的普通终端窗口里重新运行 nxbridge update。'}:undefined);
   return{code,message,...(user_text?{user_text}:{}),...(host?{host}:{}),...(code==='stale_context'&&detail.recoverable===true?{recoverable:true}:{}),...(enable_command?{enable_command}:{}),...(status_text?{status_text}:{}),...(code==='continuation_pair_conflict'?continuationRepairFields(error):{}),...(code==='storage_busy'?{uncertain:detail.uncertain!==false}:error instanceof DeliveryError||typeof detail?.uncertain==='boolean'?{uncertain:detail.uncertain===true}:{}),...(detail.phase?{phase:detail.phase}:{}),...(detail.operation?{operation:detail.operation}:{}),...(detail.sqliteCode===undefined?{}:{sqliteCode:detail.sqliteCode})};

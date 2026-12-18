@@ -10,17 +10,22 @@ module recycleWorkload {
 
   // X12。输入是 runtime-workload 在一个有界快照中取得的原子证明。node 是
   // 一个候选进程及其到原生根的路径。容器可为 Job 或 POSIX 组，group 是独立
-  // POSIX 组。groupOK 含组长、会话、全组父链和停止前再次核对，不能只看组号。
+  // POSIX 组。groupOK 含组长、会话与全组父链；发出停止信号前还要独立复核。
   // exact 含真实映像和完整参数。helper 的 deletedPair 仅指内核证明同包的两个旧文件。
   type Generation = { pid: int, birth: int }
+  type Group = { leader: Generation, session: int }
+  type Member = { id: Generation, group: Group }
+  pure val mcpGroup = { leader: { pid: 10, birth: 1 }, session: 1 }
   // role 只取候选进程的映像角色，与证明来源 root 无关。
   type Node = { id: Generation, role: str, root: str, image: str, exact: bool, declaration: str, path: str,
-    tree: str, lineage: bool, current: bool, groupOK: bool }
+    tree: str, lineage: bool, current: bool, groupOK: bool, group: Group }
   pure val direct = { id: { pid: 8, birth: 1 }, role: "node", root: "configured", image: "executable", exact: true,
-    declaration: "enabled", path: "absolute", tree: "root", lineage: true, current: true, groupOK: true }
+    declaration: "enabled", path: "absolute", tree: "root", lineage: true, current: true, groupOK: true, group: mcpGroup }
   pure val helper = { ...direct, id: { pid: 9, birth: 1 }, root: "helper", role: "codex-code-mode-host", image: "samePackage" }
+  pure val bridge = { ...direct, root: "bridge", declaration: "owned" }
   pure val plugin = { ...direct, id: { pid: 10, birth: 1 }, root: "plugin", declaration: "installed", path: "native", tree: "child" }
   pure val separate = { ...plugin, tree: "group" }
+  pure val groupChild = { ...separate, id: { pid: 12, birth: 1 } }
   pure val tool = { ...direct, id: { pid: 11, birth: 1 }, root: "tool" }
   pure val middleTool = { ...plugin, id: { pid: 12, birth: 1 }, declaration: "disabled" }
   pure val laterTool = { ...tool, id: { pid: 13, birth: 1 } }
@@ -89,10 +94,48 @@ module recycleWorkload {
     "noHistory" -> nativeGap, "noCensus" -> partial
   )
 
+  // 排空资格和工作豁免分开。忙时即使有完整 MCP 证明，成员仍保留在工作与审批范围。
+  // 原容器内的基础进程可由容器一并证明退出，独立组则须跨原生退出追踪到最后一名成员。
+  type Holders = { pinned: Set[Generation], inside: Set[Generation], verified: Set[Member], groups: Set[Group] }
+  pure val noHolders: Holders = { pinned: Set(), inside: Set(), verified: Set(), groups: Set() }
+  pure def observed(a: Sample): Set[Node] = a.nodes.foldl(Set(), (acc,p) => acc.union(Set(p)))
+  // 取证前未证明线程全空闲时，只认与配置或插件声明精确匹配的命令。
+  // helper 和 bridge 表示仅有同包或运行登记证明，不能为忙时的独立组提供等待资格。
+  pure def independent(before: Threads, p: Node): bool =
+    p.tree == "group" and infrastructure(p) and
+      (values(before) == Set("idle") or Set("configured","plugin").contains(p.root))
+  pure def members(a: Sample): Set[Member] =
+    observed(a).filter(p => independent(a.before,p)).map(p => { id: p.id, group: p.group })
+  pure def pin(scans: Set[Sample]): Holders = {
+    val rows = scans.map(a => observed(a)).flatten()
+    val captured = scans.map(a => members(a)).flatten()
+    val unattested = scans.map(a => identities(a)).flatten()
+    val pinned = unattested.union(captured.map(m => m.id))
+    // 同轮多次读取及跨轮取证均不能抹去离组的反证。只在最后一轮出现的内部代次也必须核销。
+    val inside = pinned.filter(id => rows.forall(p =>
+      p.id != id or (p.current and Set("root","child").contains(p.tree))))
+    // 独立组没有监督容器兜底。三轮都要看见同一个成员代次、组长代次及会话。
+    val consistent = captured.filter(m => scans.forall(a => members(a).contains(m) and
+      observed(a).forall(p => p.id != m.id or (independent(a.before,p) and p.group == m.group))))
+    // 未分类成员还须有组长本人的跨轮证明。空闲时已豁免的独立组沿用原来的退出核验。
+    val verified = consistent.filter(m => not(unattested.contains(m.id)) or
+      consistent.contains({ id: m.group.leader, group: m.group }))
+    { pinned: pinned, inside: inside, verified: verified, groups: captured.map(m => m.group) }
+  }
+  // 对最后一轮已核实的组重新读取完整清单。成员可退出，换组、换代或新增成员必须重新取证。
+  pure def rechecked(last: Sample, finalRead: Sample): bool = {
+    val saved = members(last)
+    // 只复查已捕获的组号及成员代次。其他组的工作仍由 pin 保留，不能借此取得组证明。
+    val watched = observed(finalRead).filter(p => saved.exists(m => m.id == p.id or
+      (p.tree == "group" and p.group.leader.pid == m.group.leader.pid)))
+    saved == Set() or (finalRead.complete and
+      watched.forall(p => independent(last.before,p) and saved.contains({ id: p.id, group: p.group })) and
+      saved.forall(m => watched.exists(p => p.id == m.group.leader and p.group == m.group)))
+  }
+
   // 按 restart 的允许表构造正例，独立改变各个必要证明。包括不确定工作与真实
   // 工作混合的快照。即使每个剩余进程都是基础进程，缺失的线程证据也不能补全。
-  pure val sources = Set(helper, { ...helper, image: "deletedPair" }, direct, plugin,
-    { ...direct, root: "bridge", declaration: "owned" })
+  pure val sources = Set(helper, { ...helper, image: "deletedPair" }, bridge, direct, plugin)
   pure val validPaths = Set("root", "child", "group")
   pure def parity(p: Node): bool = {
     val single = inspect(snapshot([p]))
@@ -125,12 +168,12 @@ module recycleWorkload {
   pure val owner = { incident: 1, member: 1, requester: 1, session: 1, seat: 1 }
   type Op = { now: int, scope: str, liveKind: str, detached: bool, phase: str, since: int,
     current: Authority, origin: Authority, faults: int, faultAt: int,
-    offer: Facts, revision: int, pinned: Set[Generation], stops: int, launches: int, resumes: int,
+    offer: Facts, revision: int, holders: Holders, stops: int, launches: int, resumes: int,
     ack: bool, replacementDead: bool, admitted: int, results: int }
   pure def original(scope: str): Op = {
     now: start, scope: scope, liveKind: scope, detached: false, phase: "observing",
     current: owner, origin: owner, faults: 0, faultAt: -1,
-    since: -1, offer: facts(clean), revision: 0, pinned: Set(), stops: 0, launches: 0, resumes: 0,
+    since: -1, offer: facts(clean), revision: 0, holders: noHolders, stops: 0, launches: 0, resumes: 0,
     ack: false, replacementDead: false, admitted: 0, results: 0 }
   pure def authorized(s: Op): bool = not(s.detached) and s.liveKind == s.scope
   pure val censusHeld = Set("checkingCensus","sampledCensus")
@@ -180,8 +223,8 @@ module recycleWorkload {
   // 每个 first 已有稳定的重复样本，approval 为当前事故内的版本，0 表示自动巡检。
   // 工作读不清可在明确同意后中断，缺失进程范围则没有资格。census 归一化为
   // 进程取证不全的暂缓，巡检继续取证。一次停止的三轮快照都要独立核验。
-  pure def requestAt(s: Op, first: Sample, middle: Sample, last: Sample, approval: int, eligible: bool,
-      elapsed: int, finalOwner: Authority): Op = {
+  pure def requestChecked(s: Op, first: Sample, middle: Sample, last: Sample, approval: int, eligible: bool,
+      elapsed: int, finalOwner: Authority, finalRead: Sample): Op = {
     val basis = facts(first)
     val held = consentHeld.contains(s.phase)
     val same = (s.phase == "awaiting_partner" or held) and basis == s.offer
@@ -209,8 +252,12 @@ module recycleWorkload {
     else if (scans.exists(a => a.before != a.after or basis != facts(a))) stage(s,"observing")
     else if (finalOwner != s.current or (held and finalOwner != s.origin) or (finalState.phase == "lapsed" and s.phase != "lapsed"))
       finalState
-    else stage({ ...finalState, stops: s.stops+1, pinned: scans.map(a => identities(a)).flatten() },"stop_requested")
+    else if (not(rechecked(last,finalRead))) stage(finalState,"observing")
+    else stage({ ...finalState, stops: s.stops+1, holders: pin(scans) },"stop_requested")
   }
+  pure def requestAt(s: Op, first: Sample, middle: Sample, last: Sample, approval: int, eligible: bool,
+      elapsed: int, finalOwner: Authority): Op =
+    requestChecked(s,first,middle,last,approval,eligible,elapsed,finalOwner,last)
   pure def request(s: Op, first: Sample, middle: Sample, last: Sample, approval: int, eligible: bool): Op =
     requestAt(s,first,middle,last,approval,eligible,0,s.current)
   pure def auto(s: Op,a: Sample): Op = request(s,a,a,a,0,true)
@@ -238,12 +285,41 @@ module recycleWorkload {
     val renewed = { ...s.current, incident: s.current.incident+1 }
     { ...original(s.liveKind), now: s.now, current: renewed, origin: renewed }
   }
-  // retireOld 要求原生已死且监督容器、运行时、所有未分类代次均已核实结束。
-  // 状态未知时只准继续探测。PID 重用只证明对应旧代次已死，不能处理新进程。
-  pure def retire(s: Op, native: str, owners: str, gone: Set[Generation]): Op =
+  // 共享原停止期限和最多五秒的单调时长。经过探针、等待或墙钟回拨后只可缩短预算。
+  pure val drainMs = 5000
+  pure def remaining(left: int, elapsed: int, wallLeft: int): int =
+    if (left-elapsed < wallLeft) left-elapsed else wallLeft
+  // alive 只表示原代受托监督器精确匹配且存活。dead 覆盖容器和运行时均已确认退出。
+  // gone 和 live 以外的代次一律未知。survivors 来自组长退出后对原组和会话的只读复核。
+  type DrainProbe = { supervisor: str, gone: Set[Generation], live: Set[Generation],
+    readable: bool, survivors: Set[Member] }
+  pure val emptyProbe: DrainProbe = { supervisor: "dead", gone: Set(), live: Set(), readable: true, survivors: Set() }
+  pure def drain(h: Holders, d: DrainProbe, left: int): str = {
+    val pending = h.pinned.exclude(d.gone)
+    val groups = h.groups.filter(g => d.gone.contains(g.leader))
+    val known = h.verified.filter(m => groups.contains(m.group) and d.live.contains(m.id))
+    val inside = if (d.supervisor == "alive") h.inside else Set()
+    val allowed = inside.union(h.verified.map(m => m.id))
+    if (d.live.intersect(d.gone) != Set() or not(pending.subseteq(d.live)) or
+        (groups != Set() and not(d.readable)) or not(d.survivors.subseteq(known))) "held"
+    else if (pending == Set() and d.supervisor == "dead") "clear"
+    else if (left > 0 and pending.subseteq(allowed) and Set("alive","unknown","dead").contains(d.supervisor)) "wait"
+    else "held"
+  }
+  // 只有原生、容器、运行时和所有代次均确认退出才能启动。等待和阻塞均不能补发停止。
+  pure def retireAfter(s: Op, native: str, d: DrainProbe, left: int): Op =
     if (not(authorized(s)) or not(Set("stop_requested","stopped").contains(s.phase)) or native != "dead") s
-    else if (owners != "dead" or not(s.pinned.subseteq(gone))) stage(s,"stopped")
+    else if (drain(s.holders,d,left) != "clear") stage(s,"stopped")
     else stage({ ...s, launches: s.launches+1 },"launch_requested")
+  pure def retire(s: Op, native: str, owners: str, gone: Set[Generation]): Op =
+    retireAfter(s,native,{ ...emptyProbe, supervisor: owners, gone: gone },0)
+  pure def duringTurn(rows: List[Node]): Sample = { ...snapshot(rows), before: active, after: active }
+  pure val activeGroup = duringTurn([separate,groupChild])
+  pure val outside = snapshot([{ ...tool, tree: "escaped" }])
+  pure def approvedStop(a: Sample): Op = {
+    val offered = auto(original("pair"),a)
+    request(offered,a,a,a,offered.revision,true)
+  }
   // 原生代次 1 是旧宿主，2 是本次预约，3 是交回普通恢复后独立核验的下一代。
   // launchSettled 是记录中的单个字段。完整的精确进程和容器死亡证明独立于该位，
   // 无法核验归属、看不到记录、启动或恢复超时，都不能据此断言替代进程已经消失。
@@ -329,11 +405,11 @@ module recycleWorkload {
     else if (e == "observeTool") auto(s,mixed)
     else if (e == "staleConsent") request(s,mixed,mixed,mixed,s.revision+1,true)
     else if (e == "consentRotated") request(s,mixed,preflight,lastScan,s.revision,true)
-    else if (e == "unknownOld") retire(s,"unknown","dead",s.pinned)
-    else if (e == "unknownOwner") retire(s,"dead","unknown",s.pinned)
+    else if (e == "unknownOld") retire(s,"unknown","dead",s.holders.pinned)
+    else if (e == "unknownOwner") retire(s,"dead","unknown",s.holders.pinned)
     else if (e == "firstGone") retire(s,"dead","dead",Set(tool.id))
     else if (e == "middleAlive") retire(s,"dead","dead",Set(tool.id,laterTool.id))
-    else if (e == "cleared") retire(s,"dead","dead",s.pinned)
+    else if (e == "cleared") retire(s,"dead","dead",s.holders.pinned)
     else if (e == "absent") verify(s,"absent",dead)
     else if (e == "unknownLaunch") verify(s,"absent",{ ...replacement, native: "unknown" })
     else if (e == "wrongGeneration") verify(s,"matched",{ ...replacement, generation: 1 })
@@ -619,8 +695,8 @@ module recycleWorkload {
   type Effect = { phase: str, since: int, pinned: int, stops: int, launches: int, resumes: int,
     detached: bool, admitted: int, results: int, step: str }
   type Display = { stored: List[int], feedback: List[int], issued: List[int], shown: List[int], required: List[int] }
-  type View = { workload: List[Work], recovery: List[Effect], notice: List[Display] }
-  pure def effect(o: Op): Effect = { phase: o.phase, since: o.since, pinned: o.pinned.size(),
+  type View = { workload: List[Work], recovery: List[Effect], notice: List[Display], drain: List[str] }
+  pure def effect(o: Op): Effect = { phase: o.phase, since: o.since, pinned: o.holders.pinned.size(),
     stops: o.stops, launches: o.launches, resumes: o.resumes, detached: o.detached,
     admitted: o.admitted, results: o.results, step: actionFor(o) }
   pure def display(m: Mail): Display = {
@@ -633,18 +709,30 @@ module recycleWorkload {
   action write(o: Op,m: Mail,v: View,e: str): bool =
     all { operation' = o, mail' = m, state' = v, event' = e }
   action sample(e: str): bool = write(original("pair"),window("pair"),
-    { workload: [inspect(samples.get(e))], recovery: [], notice: [] },e)
+    { workload: [inspect(samples.get(e))], recovery: [], notice: [], drain: [] },e)
   action startOp(k: str): bool = write(original(k),window(k),
-    { workload: [], recovery: [effect(original(k))], notice: [] }, if (k == "room") "initRoom" else "initPair")
+    { workload: [], recovery: [effect(original(k))], notice: [], drain: [] }, if (k == "room") "initRoom" else "initPair")
   action op(e: str): bool = {
     val t = advanceOp(operation,e)
-    write(t,mail,{ workload: [], recovery: [effect(t)], notice: [] },e)
+    write(t,mail,{ workload: [], recovery: [effect(t)], notice: [], drain: [] },e)
   }
   action startMail(k: str): bool = write(original(k),window(k),
-    { workload: [], recovery: [], notice: [display(window(k))] },if (k == "room") "roomWindow" else "pairWindow")
+    { workload: [], recovery: [], notice: [display(window(k))], drain: [] },if (k == "room") "roomWindow" else "pairWindow")
   action send(e: str): bool = {
     val t = advanceMail(mail,e)
-    write(operation,t,{ workload: [], recovery: [], notice: [display(t)] },e)
+    write(operation,t,{ workload: [], recovery: [], notice: [display(t)], drain: [] },e)
+  }
+  // 每帧是一份独立的退出探针。回放在同一次核验中仅为 wait 再提供一份全退快照。
+  action drainFrame(e: str): bool = {
+    val a = if (e == "outside") outside
+      else if (Set("inside","insideOrphan").contains(e)) samples.get("active") else activeGroup
+    val sent = approvedStop(a)
+    val pending = if (e == "cleared") Set() else Set(if (e == "outside") tool.id else separate.id)
+    val d = { ...emptyProbe, gone: sent.holders.pinned.exclude(pending), live: if (e == "unknown") Set() else pending,
+      supervisor: if (Set("insideOrphan","orphanGroup","cleared").contains(e)) "dead" else "alive" }
+    val left = if (e == "expired") 0 else drainMs
+    write(retireAfter(sent,"dead",d,left),window("pair"),
+      { workload: [], recovery: [], notice: [], drain: [drain(sent.holders,d,left)] },e)
   }
   run recoveryClosureTest = startOp("room").expect(allOps.fresh == Set() and allOps.seen.forall(s => custody(s)))
   run deliveryClosureTest = startMail("pair").expect(allMail.fresh == Set() and allMail.seen.forall(m => uniqueDelivery(m)))
@@ -705,7 +793,7 @@ module recycleWorkload {
         val good = Set("helper","configuredChild","pluginChild").contains(e)
         (p.stops == 1) == good and request(s,a,a,a,0,false).stops == 0
       }),
-      gap.phase == "awaiting_partner" and checked.stops == 1 and checked.pinned == Set(helper.id,plugin.id),
+      gap.phase == "awaiting_partner" and checked.stops == 1 and checked.holders.pinned == Set(helper.id,plugin.id),
       Set("lateTool","lateGroupChange","midProfile","midWork").forall(e => advanceOp(s,e).stops == 0),
       advanceOp(pending,"staleConsent").stops == 0 and request(pending,mixed,mixed,mixed,pending.revision,false).stops == 0,
       Set({ ...mixed, generation: 2 }, { ...mixed, profile: 2 }, { ...mixed, before: active, after: active },
@@ -715,12 +803,131 @@ module recycleWorkload {
         request(pending,mixed,mixed,a,pending.revision,true).stops == 0 and
         request(pending,a,mixed,mixed,pending.revision,true).stops == 0),
       advanceOp(pending,"auto").stops == 1,
-      prior.pinned == Set(tool.id,reused.id) and retire(prior,"dead","dead",Set(reused.id)).launches == 0,
-      sent.stops == 1 and sent.pinned == pinned,
+      prior.holders.pinned == Set(tool.id,reused.id) and retire(prior,"dead","dead",Set(reused.id)).launches == 0,
+      sent.stops == 1 and sent.holders.pinned == pinned,
       Set("dead","alive","unknown").forall(native => Set("dead","alive","unknown").forall(owners =>
         pinned.union(Set(reused.id)).powerset().forall(gone => (retire(sent,native,owners,gone).launches == 1) ==
           (native == "dead" and owners == "dead" and gone.contains(tool.id) and
             gone.contains(middleTool.id) and gone.contains(laterTool.id))))),
+    }
+  })
+  run groupProofTest = startOp("pair").expect({
+    val s = original("pair")
+    val offered = auto(s,activeGroup)
+    val sent = approvedStop(activeGroup)
+    val idleGroup = snapshot([separate,groupChild])
+    val asleep = auto(s,idleGroup)
+    val root = duringTurn([separate])
+    val newer = { ...mcpGroup, leader: { ...separate.id, birth: 2 } }
+    val moved = { ...mcpGroup, session: 2 }
+    val drift = Set({ ...groupChild, group: newer },{ ...groupChild, group: moved },
+      { ...groupChild, exact: false },{ ...groupChild, lineage: false },{ ...groupChild, groupOK: false },
+      { ...groupChild, tree: "escaped" },{ ...groupChild, tree: "child" })
+    and {
+      inspect(activeGroup) == { kind: "active_turn", unattested: 2, unresolved: false },
+      facts(activeGroup).roles == Set("node") and offered.phase == "awaiting_partner" and offered.stops == 0,
+      inspect(idleGroup).kind == "idle" and facts(idleGroup).roles == Set(),
+      asleep.stops == 1 and asleep.holders == sent.holders,
+      sent.stops == 1 and sent.holders.pinned == Set(separate.id,groupChild.id),
+      sent.holders.verified == members(activeGroup) and sent.holders.inside == Set(),
+      // 任何一轮缺少组证据或看到反证都撤销该成员的排空资格，保留其退出核验义务。
+      drift.map(p => duringTurn([separate,p])).union(Set(root)).forall(a => {
+        val h = pin(Set(activeGroup,a))
+        h.pinned == sent.holders.pinned and h.inside == Set() and h.verified == members(root)
+      }),
+      Set(duringTurn([separate,groupChild,{ ...groupChild, id: laterTool.id }]),
+        duringTurn([separate,{ ...groupChild, tree: "escaped" }]),
+        duringTurn([{ ...separate, group: moved },groupChild]),{ ...activeGroup, complete: false },
+        duringTurn([{ ...separate, groupOK: false }])).forall(a =>
+          requestChecked(offered,activeGroup,activeGroup,activeGroup,offered.revision,true,0,owner,a).stops == 0),
+      requestChecked(offered,activeGroup,activeGroup,activeGroup,offered.revision,true,0,owner,root).stops == 1,
+    }
+  })
+  run groupRootsTest = startOp("pair").expect({
+    val plain = { ...noHolders, pinned: Set(separate.id) }
+    val certified = { ...plain, verified: Set({ id: separate.id, group: mcpGroup }), groups: Set(mcpGroup) }
+    val running = { ...emptyProbe, supervisor: "alive", live: plain.pinned }
+    val gone = { ...emptyProbe, gone: plain.pinned }
+    val registered = { ...bridge, tree: "group", group: { ...mcpGroup, leader: bridge.id } }
+    val both = approvedStop(duringTurn([separate,registered]))
+    val changed = { ...bridge, tree: "group", id: separate.id }
+    and {
+      // 固定组长代次与会话，只改变根证明。线程不明也不能借用空闲时的允许表。
+      sources.forall(p => {
+        val a = snapshot([{ ...p, tree: "group", id: separate.id }])
+        val asleep = auto(original("pair"),a)
+        val configured = Set(direct,plugin).contains(p)
+        asleep.stops == 1 and asleep.holders == certified and
+        Set(active,childBusy,missing).forall(t => {
+          val busy = { ...a, before: t, after: t }
+          val sent = approvedStop(busy)
+          and {
+            facts(busy).roles == Set(p.role) and sent.stops == 1,
+            sent.holders == (if (configured) certified else plain),
+            drain(sent.holders,running,drainMs) == (if (configured) "wait" else "held"),
+            retireAfter(sent,"dead",running,drainMs).launches == 0 and retireAfter(sent,"dead",gone,0).launches == 1,
+          }
+        })
+      }),
+      // 两组同为 node，运行登记不能借另一组的命令证明，也不妨碍对方独立排空。
+      both.stops == 1 and both.holders == { ...certified, pinned: Set(separate.id,bridge.id) },
+      drain(both.holders,{ ...running, live: Set(separate.id,bridge.id) },drainMs) == "held",
+      drain(both.holders,{ ...running, gone: Set(bridge.id) },drainMs) == "wait",
+      Set(Set(duringTurn([separate]),duringTurn([changed])),Set(duringTurn([separate,changed]))).forall(scans =>
+        drain(pin(scans),running,drainMs) == "held"),
+    }
+  })
+  run mixedDrainTest = startOp("room").expect({
+    val a = duringTurn([separate,tool])
+    val h = approvedStop(a).holders
+    val both = { ...emptyProbe, supervisor: "alive", live: h.pinned }
+    val one = { ...emptyProbe, gone: Set(tool.id), live: Set(separate.id) }
+    val escaped = { ...tool, tree: "escaped" }
+    and {
+      drain(h,both,1) == "wait" and drain(h,one,1) == "wait",
+      Set("dead","foreign","unknown").forall(x => drain(h,{ ...both, supervisor: x },drainMs) == "held"),
+      drain(h,{ ...one, supervisor: "unknown" },1) == "wait",
+      drain(h,{ ...both, live: Set(tool.id) },drainMs) == "held",
+      drain(h,{ ...both, live: Set(separate.id) },drainMs) == "held",
+      // 同一轮看到某个代次离组，或另一次观察没有容器证明，后来的正证不能覆盖。
+      Set(Set(a,duringTurn([separate,escaped])),Set(duringTurn([separate,tool,escaped]))).forall(scans => {
+        val changed = pin(scans)
+        drain(changed,both,drainMs) == "held" and drain(changed,one,drainMs) == "wait"
+      }),
+      pin(Set(duringTurn([escaped]),duringTurn([reused]))).inside == Set(reused.id),
+    }
+  })
+  run groupExitTest = startOp("pair").expect({
+    val sent = approvedStop(activeGroup)
+    val child = { id: groupChild.id, group: mcpGroup }
+    val orphan = { ...emptyProbe, gone: Set(separate.id), live: Set(groupChild.id), survivors: Set(child) }
+    // 中途读取组长命令失败，即使取证后代时已可读，也不能在组长退出后继续等待该后代。
+    val leaderGap = duringTurn([{ ...separate, exact: false },groupChild])
+    val offered = auto(original("pair"),activeGroup)
+    val unstable = request(offered,activeGroup,leaderGap,activeGroup,offered.revision,true)
+    val gone = { ...emptyProbe, gone: sent.holders.pinned }
+    val first = remaining(drainMs,0,300)
+    val last = remaining(first,250,drainMs)
+    val expired = remaining(last,50,drainMs)
+    val waiting = retireAfter(sent,"dead",orphan,last)
+    val restarted = advanceOp(waiting,"restart")
+    val expiredWait = retireAfter(restarted,"dead",orphan,expired)
+    val cleared = retireAfter(expiredWait,"dead",gone,expired)
+    and {
+      first == 300 and last == 50 and expired == 0 and remaining(expired,0,drainMs) == 0,
+      remaining(drainMs,0,15000) == drainMs and remaining(last,1,5) == 5,
+      drain(sent.holders,orphan,last) == "wait" and drain(sent.holders,orphan,expired) == "held",
+      unstable.stops == 1 and unstable.holders.pinned == sent.holders.pinned and
+        drain(unstable.holders,orphan,last) == "held",
+      Set({ ...orphan, readable: false },{ ...gone, readable: false },
+        { ...orphan, survivors: Set(child,{ ...child, id: laterTool.id }) },
+        { ...orphan, survivors: Set({ ...child, id: { ...groupChild.id, birth: 2 } }) },
+        { ...orphan, live: Set() }).forall(d =>
+          drain(sent.holders,d,last) == "held" and retireAfter(sent,"dead",d,last).launches == 0),
+      Set(waiting,restarted,expiredWait).forall(p =>
+        p.stops == 1 and p.launches == 0 and p.holders == sent.holders and auto(p,clean) == p),
+      cleared.launches == 1 and cleared.stops == 1 and retireAfter(cleared,"dead",gone,0) == cleared,
+      retireAfter(advanceOp(waiting,"replace"),"dead",gone,last).launches == 0,
     }
   })
   run progressTest = startOp("pair").expect(scopes.forall(k => {
@@ -864,6 +1071,10 @@ module recycleWorkload {
     .then(sample("brokerPath")).then(sample("foreignChild")).then(sample("reusedPid"))
     .then(sample("mixed")).then(sample("active")).then(sample("childStarts")).then(sample("childStops"))
     .then(sample("noHistory")).then(sample("noCensus"))
+  run holderDrainReplayTest = drainFrame("inside").then(drainFrame("insideOrphan"))
+    .then(drainFrame("activeGroup")).then(drainFrame("orphanGroup")).then(drainFrame("outside"))
+    .then(drainFrame("unknown")).then(drainFrame("expired")).then(drainFrame("cleared"))
+    .expect(operation.stops == 1 and operation.launches == 1)
   run originalLeaseReplayTest = startOp("pair").then(op("midRevoke")).then(op("lastRevoke")).then(op("stableLease"))
     .expect(operation.stops == 1)
   run nextLeaseReplayTest = startOp("room").then(op("midRevoke")).then(op("afterClose"))

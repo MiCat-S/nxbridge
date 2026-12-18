@@ -279,7 +279,10 @@ test('托管端点未登记时说明无法核验，不误称为用户自管窗�
 });
 
 test('恢复检查读取到最近进展时拒绝中断，不受旧 rollout 或旧 turn 状态误导',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=fixture(t);f.store.pair(f.c.id,f.x.id);f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'busy'});
+  f.broker.health.read(f.store.endpoint(f.x.id)!.address,{id:'x',status:{type:'active'},turns:[{id:'t',status:'inProgress',items:[]}]});
+  t.mock.timers.tick(31000);
   const calls:string[]=[];
   f.codex.connect=async()=>({request:async(method?:string)=>{calls.push(method!);return boundedResult(method,{id:'x',status:{type:'active'},turns:[{id:'t',status:'inProgress',items:[{id:'new',type:'agentMessage',text:'已经恢复'}]}]});}}) as any;
   await assert.rejects(f.broker.dispatch('codex.recover',{turn_id:'t',request_id:'test'}),{code:'turn_recovered'});
@@ -310,14 +313,14 @@ for(const waiting of [false,true])test('明确恢复只中断指定 turn 并提�
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'busy'});
   const message=f.store.accept(pair,f.c,'已经完成的原任务','original');f.store.transition(message.id,'contextObserved','原生历史证据');
   const before=f.store.messages(),address=f.store.endpoint(f.x.id)!.address,turn:any={id:'t',status:'inProgress',items:[]},thread={id:'x',status:{type:'active'},turns:[turn]},calls:{method:string;params:any}[]=[];
-  f.codex.connect=async()=>({request:async(method:string,params:any)=>{
+  f.codex.connect=async()=>({request:async(method:string,params:any,options:any)=>{
     calls.push({method,params});
+    options?.beforeSend?.();options?.writeAhead?.();
     if(method==='thread/read')return{thread};
     if(method==='thread/turns/list'||method==='thread/items/list')return boundedResult(method,thread);
-    if(method==='turn/interrupt'){assert.equal(params.turnId,'t');turn.status='interrupted';return{};}
-    assert.equal(method,'turn/start');thread.turns.push({id:'new',status:'inProgress',items:[]});return{turn:{id:'new'}};
+    if(method==='turn/interrupt'){assert.equal(params.turnId,'t');turn.status='interrupted';thread.status.type='idle';return{};}
+    assert.equal(method,'turn/start');thread.status.type='active';thread.turns.push({id:'new',status:'inProgress',items:[]});return{turn:{id:'new'}};
   }}) as any;
-  f.codex.continueInjected=async(peer,endpoint)=>{await((await f.codex.connect(endpoint.address)) as any).request('turn/start',{threadId:peer.sessionId,input:[]});return'new';};
   f.broker.health.read(address,thread);t.mock.timers.tick(31000);
   if(waiting){
     const direct=(f.broker as unknown as {codexDirect:CodexDirectDelivery}).codexDirect,current=f.store.peer(f.x.id),endpoint=f.store.endpoint(f.x.id)!;
@@ -332,7 +335,9 @@ for(const waiting of [false,true])test('明确恢复只中断指定 turn 并提�
   assert.notEqual(f.store.peer(f.x.id).state,'paused','明确恢复导致的旧轮中断迟到后不得重新暂停');
   await f.broker.pump();
   assert.equal(calls.filter(call=>call.method==='turn/interrupt').length,1);const starts=calls.filter(call=>call.method==='turn/start');assert.equal(starts.length,1);
-  assert.equal(starts[0]!.params.toolOutput,undefined);assert.deepEqual(starts[0]!.params.input,[]);const notice=f.codex.injectedNotices[0]!;assert.match(notice.body,/inspect partial file changes/);assert.doesNotMatch(notice.body,/已经完成的原任务/);assert.equal(f.codex.delivered.length,0);
+  assert.equal(starts[0]!.params.toolOutput,undefined);assert.equal(starts[0]!.params.input.length,1);
+  const notice=starts[0]!.params.input[0].text;assert.match(notice,/inspect partial file changes/);assert.doesNotMatch(notice,/已经完成的原任务/);
+  assert.equal(f.codex.injectedNotices.length,0);assert.equal(f.codex.delivered.length,0);
   assert.deepEqual(f.store.messages(),before);assert.equal((await f.broker.dispatch('codex.recover.result',{request_id:'recover'}) as any).state,'submitted');
   await f.broker.dispatch('hook',{hook_event_name:'Interrupt',session_id:'x',turn_id:'new'});assert.equal(f.store.peer(f.x.id).state,'paused','用户中断新轮次仍正常暂停');
 });
@@ -369,7 +374,7 @@ test('明确恢复发送结果未知时不会再次中断，迟到的真实用�
   let interrupts=0;
   f.codex.connect=async()=>({request:async(method:string,_params:unknown,options:any)=>{
     if(method!=='turn/interrupt')return boundedResult(method,thread);
-    options.beforeSend();interrupts++;throw Object.assign(Error('连接断开'),{uncertain:true});
+    options.beforeSend();options.writeAhead();interrupts++;throw Object.assign(Error('连接断开'),{uncertain:true});
   }}) as any;
   f.broker.health.read(endpoint.address,thread);t.mock.timers.tick(31000);
   const recover=(request_id:string)=>f.broker.dispatch('codex.recover',{turn_id:'t',request_id});

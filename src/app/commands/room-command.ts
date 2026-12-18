@@ -2,7 +2,6 @@ import {createInterface} from 'node:readline/promises';
 import {stdin,stdout} from 'node:process';
 import {brokerCall} from '../../ipc/ipc.js';
 import {BridgeError,legacyPairExitError} from '../../shared/errors.js';
-import {externalTerminalOrigin,type TerminalOrigin} from '../../hosts/user-origin.js';
 import {HOST_METADATA,HOSTS} from '../../shared/host-metadata.js';
 import type {Actor,Host} from '../../types.js';
 import type {Room} from '../../shared/room-model.js';
@@ -15,7 +14,7 @@ const usage=[
   'nxbridge room create --member <成员 ID> --member <成员 ID> [--member <成员 ID> …]',
   'nxbridge room join|leave --room <房间 ID> --member <成员 ID> [--revision <版本>]',
   'nxbridge room pause|resume|archive --room <房间 ID> [--revision <版本>]',
-  '请在独立的交互终端中运行。成员和房间 ID 可通过 nxbridge status --json 查看。',
+  '成员和房间 ID 可通过 nxbridge status --json 查看。',
 ].join('\n');
 const invalid=()=>new BridgeError('invalid_arguments',usage);
 interface RoomCommandArgs {mode:'form'|'grow';memberId:string;planId?:string;profiles:RoomFormationProfiles}
@@ -82,9 +81,9 @@ export function roomAdminArgs(args:string[]):RoomAdminArgs{
 }
 
 type RoomStatusRow={id:string;revision?:number};
-export async function runRoomAdmin(args:RoomAdminArgs,terminal_origin:TerminalOrigin,call:typeof brokerCall):Promise<string>{
+export async function runRoomAdmin(args:RoomAdminArgs,call:typeof brokerCall):Promise<string>{
   let result:Room;
-  if(args.action==='create')result=await call<Room>('room.create',{peer_ids:args.peerIds,terminal_origin},{mutation:true,timeout:45000});
+  if(args.action==='create')result=await call<Room>('room.create',{peer_ids:args.peerIds},{mutation:true,timeout:45000});
   else{
     const status=await call<{rooms?:RoomStatusRow[];pairs?:RoomStatusRow[];pair?:RoomStatusRow|null}>('status');
     const room=status.rooms?.find(value=>value.id===args.roomId);
@@ -97,7 +96,7 @@ export async function runRoomAdmin(args:RoomAdminArgs,terminal_origin:TerminalOr
       throw new BridgeError('room_membership_changed','房间版本已经改变，请查看当前成员后重新执行命令。');
     const revision=args.revision??current.revision;
     if(revision===undefined)throw new BridgeError('room_revision_required','当前协调器未提供房间版本。请更新协调器，或用 --revision 指定已核验的版本。');
-    result=await call<Room>('room.'+args.action,{room_id:current.id,revision,terminal_origin,
+    result=await call<Room>('room.'+args.action,{room_id:current.id,revision,
       ...(args.peerId?{peer_id:args.peerId}:{})},{mutation:true,timeout:45000});
   }
   return adminActions[args.action].result+`，房间 ${result.id}（版本 ${result.revision}）。\n`;
@@ -149,19 +148,15 @@ export function terminalFormationForm(terminal:TerminalForm):FormationDisplay{
 }
 
 interface RoomCommandIo {
-  origin():Promise<TerminalOrigin|undefined>;
   call:typeof brokerCall;
   terminal:TerminalForm;
 }
 
-export async function runRoomCommand(args:RoomCommandArgs,{origin,call,terminal}:RoomCommandIo):Promise<void>{
-  const terminal_origin=await origin();
-  if(!terminal_origin)throw new BridgeError('user_terminal_required','请在独立的交互终端中运行 nxbridge room。');
-  const currentActor=await call<Actor>('room.formation.origin',{member_id:args.memberId,terminal_origin});
+export async function runRoomCommand(args:RoomCommandArgs,{call,terminal}:RoomCommandIo):Promise<void>{
+  const currentActor=await call<Actor>('room.formation.origin',{member_id:args.memberId});
   const {capabilities}=await call<{capabilities?:{formation_queue?:true}}>('ping');
   const actor:Actor=capabilities?.formation_queue?{...currentActor,formationCapability:2}:currentActor;
-  const rpc=<T>(method:string,params:Record<string,unknown>)=>call<T>(method,{actor,...params,
-    ...(['room.formation.form','room.formation.commit','room.formation.cancel'].includes(method)?{terminal_origin}:{})},
+  const rpc=<T>(method:string,params:Record<string,unknown>)=>call<T>(method,{actor,...params},
     {mutation:method!=='room.formation.get',timeout:45000});
   const requested_profiles=Object.keys(args.profiles).length?args.profiles:undefined;
   let initial:FormationOutcome;
@@ -193,15 +188,25 @@ export async function runRoomCommand(args:RoomCommandArgs,{origin,call,terminal}
 export async function roomCommand(args:string[]):Promise<void>{
   if(!args.length||args.length===1&&args[0]==='--help'){stdout.write(usage+'\n');return;}
   const parsed=isAdminAction(args[0])?roomAdminArgs(args):roomCommandArgs(args);
-  const terminal_origin=await externalTerminalOrigin(undefined,'action' in parsed&&(parsed.action==='pause'||parsed.action==='resume'));
-  if(!terminal_origin)throw new BridgeError('user_terminal_required','请在独立的交互终端中运行 nxbridge room。');
-  if('action' in parsed){stdout.write(await runRoomAdmin(parsed,terminal_origin,brokerCall));return;}
+  if('action' in parsed){stdout.write(await runRoomAdmin(parsed,brokerCall));return;}
   const input=createInterface({input:stdin,output:stdout}),closed=new AbortController();
+
+  const lines=stdin.isTTY?undefined:input[Symbol.asyncIterator]();
   input.once('SIGINT',()=>input.close());
   input.once('close',()=>closed.abort());
   try{
-    await runRoomCommand(parsed,{origin:async()=>terminal_origin,call:brokerCall,
-      terminal:{write:value=>stdout.write(value),read:(prompt,signal)=>{
+    await runRoomCommand(parsed,{call:brokerCall,
+      terminal:{write:value=>stdout.write(value),read:async(prompt,signal)=>{
+        if(lines){
+          const stop=()=>input.close();
+          signal.throwIfAborted();
+          signal.addEventListener('abort',stop,{once:true});
+          try{
+            const line=await lines.next();
+            if(line.done)throw new DOMException('没有更多输入','AbortError');
+            return line.value;
+          }finally{signal.removeEventListener('abort',stop);}
+        }
         const current=AbortSignal.any([signal,closed.signal]);
         current.throwIfAborted();
         return input.question(prompt,{signal:current});

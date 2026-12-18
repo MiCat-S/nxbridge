@@ -29,7 +29,8 @@ const offValue=(operation:string)=>['monitor','monitor-prepare'].includes(operat
 
 function switchParams(input:any){
   const enabled=z.boolean().parse(input.enabled),target=z.enum(['self','partner']).optional().parse(input.target),target_member_id=z.string().min(1).optional().parse(input.target_member_id),human=input.origin==='composer'&&!input.agentId;
-  if(enabled&&!human)throw new BridgeError('member_enable_human_required','开启 nxbridge 需要用户在原生输入框输入 /nxbridge on，或在独立终端运行 nxbridge on。');
+  if(input.agentId||input.via)throw new BridgeError('subagent_denied','开关只接受原生根窗口操作。');
+  if(!human&&(enabled||input.user_requested!==undefined))z.literal(true).parse(input.user_requested);
   return{target,target_member_id,host:z.enum(['claude','codex','agy']).optional().parse(input.host),enabled,user_requested:true as const,...(human?{origin:'composer' as const,composer_credential:input.composer_credential}:{})};
 }
 
@@ -219,6 +220,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'native-user-status':case'native-user-claim':case'native-user-answer':case'native-user-release':{
       const operation=input.operation.slice('native-user-'.length);
       return request('native-user.'+operation,{actor,source:'mod',credential:input.read_credential,...(operation==='status'?{feedback_id:input.feedback_id,feedback_check:input.feedback_check}:{request_id:input.request_id}),
+        ...(operation==='status'&&latches&&input.turnScope!==undefined?{turnScope:input.turnScope}:{}),
         ...(['answer','release'].includes(operation)?{lease:input.lease}:{}),...(operation==='release'&&input.reason?{reason:input.reason}:{}),
         ...(operation==='answer'?{action:input.action,content:input.content,annotations:input.annotations}:{})},{mutation:operation!=='status'||!!input.feedback_id});
     }
@@ -236,8 +238,8 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'selection-resolve':return request('pair.selection.resolve',{actor,selection_id:input.selection_id},{mutation:true}).then(deliveryClockView);
     case'selection-commit':return request('pair.selection.commit',{actor,selection_id:input.selection_id,key:input.key,action:input.action,...(input.model!==undefined?{model:input.model}:{}),...(input.effort!==undefined?{effort:input.effort}:{}),...(input.serviceTier!==undefined?{serviceTier:input.serviceTier}:{})},{mutation:true}).then(deliveryClockView);
     case'partner-profile':{const action=input.action??'get';return request('partner.profile',{actor,action,target_member_id:input.target_member_id,...(input.change_id!==undefined?{change_id:input.change_id}:{}),...(input.model!==undefined?{model:input.model}:{}),...(input.effort!==undefined?{effort:input.effort}:{}),...(input.serviceTier!==undefined?{serviceTier:input.serviceTier}:{})},{mutation:action!=='get'}).then(profileClockView);}
-    case'partner-recover':{const action=input.action??'preview';return request('partner.recover',{actor,action,target_member_id:input.target_member_id,incident_id:input.incident_id,evidence_revision:input.evidence_revision,reason:input.reason},
-      {mutation:action==='confirm_stop'||action==='retry'||action==='recycle',timeout:action==='recycle'?75000:45000}).then(modelRecoveryResult);}
+    case'partner-recover':{const action=input.action??'preview';return request('partner.recover',{actor,action,target_member_id:input.target_member_id,incident_id:input.incident_id,evidence_revision:input.evidence_revision,thread_id:input.thread_id,turn_id:input.turn_id,reason:input.reason},
+      {mutation:action==='confirm_stop'||action==='retry'||action==='recycle'||action==='recover_turn',timeout:action==='recycle'?75000:45000}).then(modelRecoveryResult);}
     case'pair-code':return request('pair.code',{actor});
     case'pair-code-commit':{if(input.origin!=='composer'||input.agentId)throw new BridgeError('pairing_human_origin_required','配对码必须由本窗口用户输入。');return request('pair.code.commit',{actor,code:input.code,origin:'composer',composer_credential:input.composer_credential},{mutation:true});}
     case'switch':return request('member.switch',{actor,...switchParams(input)},{mutation:true});

@@ -161,7 +161,7 @@ nxbridge setup --prepare-only
 更新后，已打开的窗口要重新加载才会用上新版本：
 
 - **Claude：** 窗口执行 `/reload-plugins`；如果在用 `bridge` MCP 备用入口，再到 `/mcp` 里重新连接。
-- **Codex：** 信任 hooks 后，nxbridge 后台的 Codex 会在空闲时自动按原会话重启（Windows 上独立后台还没启动时，先在普通 PowerShell 运行一次 `nxbridge bootstrap`），或在 Codex 之外的终端执行 `nxbridge restart codex`；你自己开的 Codex 窗口，按提示退出后用原会话 ID 恢复。
+- **Codex：** 信任 hooks 后，nxbridge 后台的 Codex 会在空闲时自动按原会话重启（Windows 上独立后台还没启动时，先在普通 PowerShell 运行一次 `nxbridge bootstrap`），或执行 `nxbridge restart codex`（不要在要重启的那个 Codex 里执行）；你自己开的 Codex 窗口，按提示退出后用原会话 ID 恢复。
 - **Gemini：** 后台 Gemini（`agy`）由协调器直接持有；更新交接时会等待当前轮次完成后关闭旧进程，之后由新协调器在下次唤醒时按原会话恢复并直接使用新版本运行文件，无需手动重新加载。你自己打开的前台 `agy` 窗口，退出后按原会话重新打开（`agy --conversation <会话 ID>`）即可加载更新后的插件。
 
 前提条件：

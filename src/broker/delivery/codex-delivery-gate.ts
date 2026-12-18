@@ -13,6 +13,7 @@ interface DeliveryHooks {
   activationHold(id:string):CodexDeliveryHoldCode|undefined;
   restartProfileHold(peer:Peer):'restart_incomplete'|'restart_profile_unverified'|undefined;
   subscribed(peer:Peer,endpoint:Endpoint):boolean;
+  observing(peer:Peer,endpoint:Endpoint):boolean;
   subscriptionHold(id:string):Pick<CodexDeliveryHold,'code'|'reason'>|undefined;
   childRunning(peer:Peer):boolean;
 }
@@ -49,6 +50,7 @@ export class CodexDeliveryGate {
     if(current.state==='needsHuman')return held('pending_user');
     if(current.state==='busy')return held('session_busy');
     if(current.state!=='ready')return held('runtime_unavailable');
+    if(this.hooks.observing(current,endpoint))return held('session_history_pending');
     if(this.hooks.childRunning(current))return held('subagent_active');
   }
 }

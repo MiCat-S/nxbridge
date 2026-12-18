@@ -1,35 +1,57 @@
 import type {Store} from '../../storage/store.js';
-import {memberStamp} from '../../storage/effect-scope.js';
+import {codexWindowScope} from '../../storage/effect-scope.js';
 import type {Endpoint,Peer} from '../../types.js';
 import {currentLinuxBootId,predatesLinuxBoot} from '../../process/owned-processes.js';
 import {currentRecoveryScope,type ManagedIncident} from '../recovery/managed-recovery.js';
 import {codexRuntimeEndpoint,type CodexRuntimeRoute} from '../../hosts/codex/codex-lineage.js';
 import {codexPromptEvidence} from '../../hosts/codex/codex-prompt-evidence.js';
+import type {CodexThread} from '../../hosts/codex/adapter.js';
+import {codexThreadIdle,codexThreadState} from '../../hosts/codex/codex-thread-state.js';
+import {codexTurnSummaryPage} from '../../hosts/codex/codex-evidence.js';
+import {codexUserWindow} from '../../types.js';
 import type {PatrolReads} from '../../hosts/codex/codex-patrol-reads.js';
 import {currentMemberEndpoint} from '../rooms/member-facts.js';
 import type {TurnHealth} from './turn-health.js';
 
-export interface CodexInputWait {kind:'image'|'interrupt';since:number;work?:'message'|'reply'}
+export interface CodexInputWait {kind:'image'|'interrupt'|'observation';since:number;work?:'message'|'reply'}
 export interface CodexRecoveryFence {
   sessionId:string;endpointEpoch:string;pairId:string;membershipId?:string|null;turnId:string;requestId?:string;
   route?:CodexRuntimeRoute;acknowledged?:boolean;providerIssue?:boolean;interruptScope?:string;
+  rootId?:string;rootScope?:string;direct?:boolean;
 }
 interface Input {
   group?:string;kind?:string;membershipId?:string|null;
-  scope:string;turnId:string;startedAt:number;
+  scope:string;turnId?:string;startedAt:number;
+
+  observation?:{since:number;missing:number;anchor?:string|null};
+  reconnect?:string;
   prompt?:true;
   terminal?:'ready'|'interrupted';
-  wait?:CodexInputWait&{file?:string};
+  wait?:{kind:'image'|'interrupt';since:number;file?:string};
 }
 const key=(id:string)=>'codexInput:'+id;
 
 
 export function codexInputScope(store:Store,peer:Peer,endpoint:Endpoint):string{
-  const native=endpoint.native??endpoint;
-  const lease=store.setting<{id:string}>('takeover:'+peer.id);
-  return JSON.stringify([memberStamp(peer,store.cooperationFor(peer.id),store.bindings.current(peer.id),endpoint),
-    peer.owner,endpoint.mode,endpoint.address,endpoint.daemon?.address,endpoint.deliveryRevision,endpoint.configHome,
-    endpoint.pid,endpoint.procStart,native.generationFormat,currentLinuxBootId(),lease?.id,store.rawSetting('memberHookBoundary:'+peer.id)]);
+  return codexWindowScope(store,peer,endpoint,currentLinuxBootId());
+}
+
+
+export function codexRecoveryInterrupt(store:Store,peer:Peer,endpoint:Endpoint,turnId:string|undefined,
+  source:'hook'|'adapter'|'rollout'):boolean{
+  if(!turnId)return false;
+  const fence=store.setting<CodexRecoveryFence>('codexRecoveryFence:'+peer.id);
+  if(!fence||fence.turnId!==turnId||fence.sessionId!==peer.sessionId||fence.endpointEpoch!==endpoint.epoch||
+    fence.route&&!codexRuntimeEndpoint(endpoint,fence.route,'route'))return false;
+  const owner=store.cooperationFor(fence.rootId??peer.id);
+  if(!owner||fence.pairId!==owner.id||fence.membershipId!==undefined&&fence.membershipId!==owner.membershipId)return false;
+  if(fence.interruptScope&&fence.interruptScope!==codexInputScope(store,peer,endpoint))return false;
+
+  if(source==='rollout')return !!(fence.direct&&fence.route&&fence.interruptScope&&
+    fence.rootId===peer.id&&fence.rootScope===fence.interruptScope);
+  if(!fence.rootId)return true;
+  const root=store.getPeer(fence.rootId),rootEndpoint=root&&store.endpoint(root.id);
+  return !!(root&&rootEndpoint&&codexInputScope(store,root,rootEndpoint)===fence.rootScope);
 }
 
 interface Ports {
@@ -44,25 +66,131 @@ interface Ports {
 
 export class CodexInput {
   private readonly reading=new Set<string>();
+  private readonly retryAfter=new Map<string,number>();
+
+  private readonly candidates=new WeakMap<object,{turnId:string;scope:string;since:number;missing:number}>();
   constructor(private readonly store:Store,private readonly ports:Ports){}
 
   private current(peer:Peer,endpoint:Endpoint):Input|undefined{
     const prior=this.store.setting<Input>(key(peer.id));
     if(prior&&prior.scope===codexInputScope(this.store,peer,endpoint))return prior;
   }
-  private frame(peer:Peer,endpoint:Endpoint,turnId:string,startedAt:number):Input{
+  private frame(peer:Peer,endpoint:Endpoint,turnId:string|undefined,startedAt:number):Input{
     const member=this.store.cooperationFor(peer.id);
     return{scope:codexInputScope(this.store,peer,endpoint),turnId,startedAt,
       group:member?.id,kind:member?.kind,membershipId:member?.membershipId};
   }
 
+  learnNative(peer:Peer,before:Endpoint,after:Endpoint):void{
+    const saved=this.current(peer,before);
+
+    if(saved&&!saved.wait)this.store.setSetting(key(peer.id),{...saved,scope:codexInputScope(this.store,peer,after)});
+  }
+
+
+  disconnected(peer:Peer,endpoint:Endpoint):void{
+    const native=endpoint.native??endpoint;
+    if(!codexUserWindow(peer)||endpoint.daemon||endpoint.runtimeId||!native.pid||!native.procStart)return;
+    const saved=this.current(peer,endpoint);
+    if(!saved||saved.wait)return;
+    const reconnect=codexInputScope(this.store,peer,{...endpoint,deliveryRevision:undefined});
+    this.store.setSetting(key(peer.id),{...saved,reconnect});
+  }
+
+  reconnected(peer:Peer,endpoint:Endpoint):void{
+    if(!codexUserWindow(peer)||!endpoint.deliveryRevision||endpoint.daemon||endpoint.runtimeId)return;
+    const saved=this.store.setting<Input>(key(peer.id));
+    if(!saved?.reconnect||saved.reconnect!==codexInputScope(this.store,peer,{...endpoint,deliveryRevision:undefined}))return;
+    this.store.setSetting(key(peer.id),{...saved,reconnect:undefined,scope:codexInputScope(this.store,peer,endpoint)});
+  }
+
+  beginObservation(peer:Peer,endpoint:Endpoint):void{
+    if(!codexUserWindow(peer)||endpoint.mode!=='app-server'||endpoint.daemon||peer.state==='paused')return;
+    const prior=this.current(peer,endpoint);
+    if(prior?.wait)return;
+    const active=peer.state==='busy'||peer.state==='needsHuman';
+    if(active&&prior?.observation)return;
+
+    const current=prior??this.frame(peer,endpoint,this.ports.health(peer,endpoint)?.turnId,0);
+    const anchor=prior?.observation?.anchor===undefined?current.turnId??null:prior.observation.anchor;
+
+    const missing=active&&prior?.turnId&&!prior.terminal?0:(prior?.observation?.missing??0)+1;
+    this.store.setSetting(key(peer.id),{...current,observation:{since:prior?.observation?.since??Date.now(),missing,anchor}});
+  }
+
+
+  idle(peer:Peer,endpoint:Endpoint):void{
+    if(!codexUserWindow(peer)||endpoint.mode!=='app-server'||endpoint.daemon||peer.state==='paused')return;
+    const saved=this.current(peer,endpoint);
+    if(!saved?.turnId||saved.wait||saved.terminal||saved.observation)return;
+    this.store.setSetting(key(peer.id),{...saved,observation:{since:Date.now(),missing:0,anchor:saved.turnId}});
+  }
+
+  observing(peer:Peer,endpoint:Endpoint,includeOpenTurn=false):boolean{
+    if(!codexUserWindow(peer)||endpoint.mode!=='app-server'||endpoint.daemon)return false;
+    const saved=this.store.setting<Input>(key(peer.id));
+
+    return !!saved&&!!(saved.observation||includeOpenTurn&&saved.turnId&&!saved.terminal)&&saved.scope===codexInputScope(this.store,peer,endpoint);
+  }
+
+
+  observation(peer:Peer,endpoint:Endpoint){
+    const saved=this.current(peer,endpoint);
+    if(!saved?.observation)return;
+    const {since,missing}=saved.observation;
+    const anchor=saved.observation.anchor===undefined?saved.turnId:saved.observation.anchor;
+    const turnIds=[...new Set([anchor,saved.turnId,this.ports.health(peer,endpoint)?.turnId].filter((id):id is string=>!!id))];
+    return{since,turnIds,accept:(thread:CodexThread,confirm:(mode?:'health')=>boolean,subscription?:object)=>{
+      const turns=thread.turns,turn=turns?.at(-1);
+      if(!turns?.length||!codexTurnSummaryPage({data:turns})||thread.id!==peer.sessionId)return false;
+
+      if(turn.status==='inProgress'?thread.status?.type!=='active':!codexThreadIdle(thread))return false;
+      if(turnIds.some(id=>!turns.some(row=>row.id===id)))return false;
+      if(anchor&&turns.length-1-turns.findIndex(row=>row.id===anchor)<missing)return false;
+      const current=this.store.peer(peer.id),route=currentMemberEndpoint(this.store,current);
+      if(!route||current.state==='paused'||!this.ports.active(current.id)||
+        JSON.stringify(this.current(current,route))!==JSON.stringify(saved))return false;
+      if(!anchor){
+
+        if(!subscription||!missing||turn.status!=='inProgress'||!['busy','needsHuman'].includes(current.state)||
+          saved.turnId&&saved.turnId!==turn.id||!confirm('health'))return false;
+        this.candidates.set(subscription,{turnId:turn.id,scope:saved.scope,since,missing});
+        return 'health' as const;
+      }
+      if(!confirm())return false;
+      this.store.transaction(()=>{
+        const next=turn.id===saved.turnId?saved:this.frame(current,route,turn.id,Date.now());
+        this.store.setSetting(key(peer.id),{...next,observation:turn.status==='inProgress'?{since,missing:0,anchor:turn.id}:undefined});
+        if(turn.status==='interrupted')this.interrupt(current,route,turn.id,route.address,'adapter');
+        else{
+          if(turn.status!=='inProgress')this.terminal(current,route,turn.id,'ready');
+          const state=codexThreadState(thread);
+          if(current.state!==state)this.store.updatePeer(current.id,{state});
+        }
+      });
+      return true;
+    }};
+  }
+
+
+  liveEnd(peer:Peer,endpoint:Endpoint,subscription:object,turnId:string):void{
+    const candidate=this.candidates.get(subscription);
+    if(!candidate||candidate.turnId!==turnId)return;
+    const saved=this.current(peer,endpoint);
+    if(saved?.scope!==candidate.scope||saved.observation?.since!==candidate.since||
+      saved.observation.missing!==candidate.missing||saved.turnId&&saved.turnId!==turnId)return;
+    this.candidates.delete(subscription);
+    this.started(peer,endpoint,turnId);
+  }
+
   status(peer:Peer):CodexInputWait|undefined{
     if(peer.host!=='codex')return;
     const saved=this.store.setting<Input>(key(peer.id));
-    if(!saved?.wait||saved.wait.kind==='image'&&peer.pauseReason!=='interrupted')return;
+    const wait=saved?.wait??(saved?.observation&&peer.state==='ready'?{kind:'observation' as const,since:saved.observation.since}:undefined);
+    if(!saved||!wait||wait.kind==='image'&&peer.pauseReason!=='interrupted')return;
     const endpoint=currentMemberEndpoint(this.store,peer);
     if(!endpoint)return;
-    const {kind,since}=saved.wait;
+    const {kind,since}=wait;
     if(saved.scope===codexInputScope(this.store,peer,endpoint)){
       if(kind==='image')return{kind,since};
 
@@ -80,16 +208,26 @@ export class CodexInput {
 
   matches(peer:Peer,endpoint:Endpoint,turnId:string|undefined,startedAt?:number):boolean{
     const prior=this.current(peer,endpoint);
-    if(prior)return prior.turnId===turnId&&(!prior.prompt||startedAt===undefined||startedAt>=prior.startedAt);
+    if(prior)return !prior.observation?.missing&&prior.turnId===turnId&&(!prior.prompt||startedAt===undefined||startedAt>=prior.startedAt);
     const health=this.ports.health(peer,endpoint);
 
     return !health||health.nativeStartedAt===undefined||health.turnId===turnId;
   }
 
   started(peer:Peer,endpoint:Endpoint,turnId:string):void{
-    if(peer.kind==='subagent'||!turnId)return;
+    if(!turnId)return;
     const prior=this.current(peer,endpoint);
-    if(prior?.turnId===turnId)return;
+
+    if(peer.kind==='subagent'){
+      if(prior&&prior.turnId!==turnId)this.store.deleteSetting(key(peer.id));
+      return;
+    }
+    if(prior?.turnId===turnId){
+
+      if(prior.observation?.missing&&prior.observation.anchor!==turnId)
+        this.store.setSetting(key(peer.id),{...prior,observation:undefined});
+      return;
+    }
     const next=this.frame(peer,endpoint,turnId,Date.now());
     if(prior?.wait?.kind==='image'&&peer.pauseReason==='interrupted')next.wait={kind:'image',since:prior.wait.since};
     this.store.setSetting(key(peer.id),next);
@@ -97,9 +235,11 @@ export class CodexInput {
 
   prompt(peer:Peer,endpoint:Endpoint,turnId:string,startedAt:number,file?:string):boolean{
     const prior=this.current(peer,endpoint),same=prior?.turnId===turnId;
-    if(same?prior.prompt||prior.terminal:prior&&startedAt<=prior.startedAt)return false;
+    if(same?prior!.prompt||prior!.terminal:prior&&startedAt<=prior.startedAt)return false;
     const next=this.frame(peer,endpoint,turnId,startedAt);
     next.prompt=true;
+
+    if(prior?.observation)next.observation=prior.observation;
     if(file)next.wait={kind:'image',file,since:prior?.wait?.kind==='image'?prior.wait.since:Date.now()};
     this.store.setSetting(key(peer.id),next);
     return true;
@@ -109,21 +249,19 @@ export class CodexInput {
     source:'hook'|'adapter',startedAt?:number):boolean{
     if(peer.pauseReason==='restart_incomplete'||address!==undefined&&address!==endpoint.address||
       !this.matches(peer,endpoint,turnId,startedAt))return false;
+
+    if(this.current(peer,endpoint)?.terminal==='interrupted')return false;
     const incident=this.ports.recovery(peer.id),stage=incident?.recycle;
     const stop=stage?.phase==='held'?stage.paused:stage;
     const attempt=stop?.phase==='stop_requested'&&stop.signal==='possibly_submitted'||stop?.phase==='stopped'&&stop.drainUntil!==undefined?
       stop.attempt:undefined;
-    const membership=this.store.cooperationFor(peer.id),native=endpoint.native??endpoint,old=attempt?.old;
+    const native=endpoint.native??endpoint,old=attempt?.old;
     const signal=!!(attempt&&old&&incident&&incident.state!=='closed'&&incident.sessionId===peer.sessionId&&
-      peer.owner==='nxbridge'&&currentRecoveryScope(incident,membership)&&!predatesLinuxBoot(old.bootId)&&
+      peer.owner==='nxbridge'&&currentRecoveryScope(incident,this.store.cooperationFor(peer.id))&&!predatesLinuxBoot(old.bootId)&&
       endpoint.address===old.endpoint&&endpoint.runtimeId===old.runtimeId&&native.pid===old.pid&&native.procStart===old.procStart&&
       (!old.generationFormat||native.generationFormat===old.generationFormat)&&
       (attempt.interruptScope?attempt.interruptScope===codexInputScope(this.store,peer,endpoint):!endpoint.deliveryRevision));
-    const fence=this.store.setting<CodexRecoveryFence>('codexRecoveryFence:'+peer.id);
-    const explicit=!!(turnId&&fence?.turnId===turnId&&fence.sessionId===peer.sessionId&&fence.endpointEpoch===endpoint.epoch&&
-      (!fence.route||codexRuntimeEndpoint(endpoint,fence.route,'route'))&&
-      (!fence.interruptScope||fence.interruptScope===codexInputScope(this.store,peer,endpoint))&&
-      fence.pairId===membership?.id&&(fence.membershipId===undefined||fence.membershipId===membership.membershipId));
+    const explicit=codexRecoveryInterrupt(this.store,peer,endpoint,turnId,source);
 
     if(!explicit&&(address===undefined&&(source==='adapter'||signal)||signal&&!turnId)){
       if(turnId)this.uncertain(peer,endpoint,turnId);
@@ -149,12 +287,26 @@ export class CodexInput {
     const current=prior??this.frame(peer,endpoint,turnId,Date.now());
     const wait=result==='ready'&&current.wait?.kind==='image'?current.wait:undefined;
     const terminal=result==='interrupted'?'interrupted':'ready';
-    if(current.terminal!==terminal||current.wait!==wait)this.store.setSetting(key(peer.id),{...current,wait,terminal});
+    if(current.terminal!==terminal||current.wait!==wait||current.observation)this.store.setSetting(key(peer.id),{...current,wait,terminal,observation:undefined});
   }
 
-  async reconcile(peer:Peer):Promise<void>{
+  async reconcile(peer:Peer,retryObservation?:()=>void):Promise<void>{
     const id=peer.id,saved=this.store.setting<Input>(key(id));
-    if(!saved?.wait||!this.ports.active(id))return;
+    if(saved?.observation&&retryObservation){
+      const now=Date.now();
+      if((this.retryAfter.get(id)??0)>now||!this.ports.active(id))return;
+      const current=this.store.peer(id),route=currentMemberEndpoint(this.store,current);
+      if(!route)return;
+      if(saved.scope!==codexInputScope(this.store,current,route)){this.store.deleteSetting(key(id));return;}
+
+      if(current.state==='ready'&&saved.observation.anchor===null)return;
+
+      this.retryAfter.set(id,now+(current.state==='ready'||saved.observation.missing?5000:30000));
+      retryObservation();
+      return;
+    }
+    if(!saved?.observation)this.retryAfter.delete(id);
+    if(!saved?.wait||!saved.turnId||!this.ports.active(id))return;
     peer=this.store.peer(id);
     if(!peer.sessionId)return;
     const endpoint=currentMemberEndpoint(this.store,peer);

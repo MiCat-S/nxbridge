@@ -22,7 +22,7 @@ import type { CommonHostOps, DeliveryMessage, EffectiveModelProfile, HostRuntime
 import { deliverClaudeInbox, type SessionRecord } from './claude-inbox.js';
 import { ClaudeReplySockets } from './claude-reply-sockets.js';
 import { claudeBackground, claudeBackgroundMode, claudeLaunchKey, probeClaudeBackground, saveClaudeBackground, requireClaudeBackground, CLAUDE_UNRESOLVED_LAUNCH_NOTICE } from './claude-capability.js';
-import { assertClaudeChildRelease, assertClaudeChildStopGeneration, claudeChild, claudeChildGeneration, childCall, ensureClaudeChild, findClaudeChild, launchChild, reconcileClaudeChildStart, retireClaudeChild, stopClaudeChild, type ClaudeChildRecord, type ClaudeChildLaunchAffinity, type ClaudeChildLaunchCause, type ClaudeChildStopGeneration } from './claude-child.js';
+import { assertClaudeChildRelease, assertClaudeChildStopGeneration, claudeChild, claudeChildGeneration, claudeChildRestoreAffinity, childCall, ensureClaudeChild, findClaudeChild, launchChild, reconcileClaudeChildStart, retireClaudeChild, stopClaudeChild, type BeforeClaudeLaunch, type ClaudeChildRecord, type ClaudeChildLaunchAffinity, type ClaudeChildStopGeneration } from './claude-child.js';
 import {assertSessionOwner,assertWorkerMode,canResumeNatively,claudeModePending,nativeHandback,workerExited} from './claude-mode.js';
 import {assertClaudeUnwatched} from './claude-session.js';
 import {probePeerRuntime} from '../../broker/health/probe.js';
@@ -341,7 +341,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
   async wake(...args:Parameters<ClaudeAdapter['wakeMember']>):Promise<void>{
     return this.withRestartProbe(args[0].id,()=>this.wakeMember(...args));
   }
-  private async wakeMember(peer:Peer,endpoint?:Endpoint,_signal?:AbortSignal,beforeLaunch?:(cause?:ClaudeChildLaunchCause,workerLaunchId?:string,begin?:()=>void)=>void|Promise<void>,affinity?:ClaudeChildLaunchAffinity&{nativeLaunchId?:string;ownedAutonomous?:boolean;releaseGuard?:()=>void;resumeGuard?:()=>void;submittedStopId?:string;retiredStop?:(incidentId:string)=>void}):Promise<void>{
+  private async wakeMember(peer:Peer,endpoint?:Endpoint,_signal?:AbortSignal,beforeLaunch?:BeforeClaudeLaunch,affinity?:ClaudeChildLaunchAffinity&{nativeLaunchId?:string;ownedAutonomous?:boolean;releaseGuard?:()=>void;resumeGuard?:()=>void;submittedStopId?:string;retiredStop?:(incidentId:string)=>void}):Promise<void>{
     this.requireMember(peer);
     requireClaudeBackground(this.home,this.config);
     const previous=nativeOwnership(this.home,peer.id,{includePreviousBoot:true});
@@ -382,7 +382,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     const source=!expectedOwner||preparedOnly?recoveryBeforeLaunch(this.home,peer.id,peer.sessionId):undefined;
     const saved=source?.phase==='resume'?source:undefined;
     if(submitted&&saved?.incidentId!==submitted)throw recoveryWaiting();
-    const original=claudeRestoreAffinity(child,previous,saved,restart&&claudeLaunchAffinity(restart.launch),affinity,endpoint);
+    const original=claudeChildRestoreAffinity(child,previous,saved,restart&&claudeLaunchAffinity(restart.launch),affinity,endpoint);
     let consumed=false;
     const checkSource=()=>{
       this.requireMember(peer);

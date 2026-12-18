@@ -1,0 +1,519 @@
+{
+  "specHash": "aa6508c8dcb24a49b176d2b6320b36277ae8bc2be53ef65e4a8c3beab63b2eba",
+  "runs": {
+    "automatic": [
+      {
+        "event": "begin",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "early",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "phase": "interrupting",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "phase": "confirming",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "phase": "confirming",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "idleInterrupted",
+        "state": {
+          "phase": "pending",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "phase": "starting",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "phase": "busy",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "phase": "busy",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "early",
+        "state": {
+          "phase": "busy",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "phase": "busy",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "phase": "busy",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "phase": "busy",
+          "stops": 1,
+          "starts": 1
+        }
+      }
+    ],
+    "explicit": [
+      {
+        "event": "begin",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "explicit",
+        "state": {
+          "phase": "interrupting",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "phase": "confirming",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "idleInterrupted",
+        "state": {
+          "phase": "pending",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "phase": "starting",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "phase": "busy",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "failed503",
+        "state": {
+          "phase": "backoff",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "phase": "backoff",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "phase": "backoff",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "cooldown",
+        "state": {
+          "phase": "pending",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "phase": "starting",
+          "stops": 1,
+          "starts": 2
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "phase": "busy",
+          "stops": 1,
+          "starts": 2
+        }
+      },
+      {
+        "event": "done",
+        "state": {
+          "phase": "stopped",
+          "stops": 1,
+          "starts": 2
+        }
+      }
+    ],
+    "changed": [
+      {
+        "event": "begin",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "early",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "progress",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "approval",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "explicit",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "explicit",
+        "state": {
+          "phase": "interrupting",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "phase": "confirming",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "newParent",
+        "state": {
+          "phase": "stopped",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "idleInterrupted",
+        "state": {
+          "phase": "stopped",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "phase": "stopped",
+          "stops": 1,
+          "starts": 0
+        }
+      }
+    ],
+    "uncertain": [
+      {
+        "event": "begin",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "explicit",
+        "state": {
+          "phase": "interrupting",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "uncertain",
+        "state": {
+          "phase": "uncertain",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "phase": "uncertain",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "explicit",
+        "state": {
+          "phase": "uncertain",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "idleInterrupted",
+        "state": {
+          "phase": "uncertain",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "phase": "uncertain",
+          "stops": 1,
+          "starts": 0
+        }
+      }
+    ],
+    "no": [
+      {
+        "event": "begin",
+        "state": {
+          "phase": "busy",
+          "stops": 0,
+          "starts": 0
+        }
+      },
+      {
+        "event": "explicit",
+        "state": {
+          "phase": "interrupting",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "phase": "confirming",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "idleInterrupted",
+        "state": {
+          "phase": "pending",
+          "stops": 1,
+          "starts": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "phase": "starting",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "phase": "uncertain",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "phase": "uncertain",
+          "stops": 1,
+          "starts": 1
+        }
+      },
+      {
+        "event": "explicit",
+        "state": {
+          "phase": "uncertain",
+          "stops": 1,
+          "starts": 1
+        }
+      }
+    ]
+  }
+}

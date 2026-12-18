@@ -164,15 +164,20 @@ export class RoomServices {
         const peer=store.peer(route.memberId);
         for(const scope of scopes)this.images.recordNativeRejection(peer,scope,rejection);
       },
-      render:async(open,originals,contextRecovery,batchId)=>{
+      render:async(open,originals,contextRecovery,batchId,review)=>{
         const factsRouteKey=this.agyFactsKey(open.route);
         this.agyPendingFacts.delete(factsRouteKey);
         const peer=store.peer(open.route.memberId),endpoint=store.endpoint(peer.id);
         if(!endpoint)throw new BridgeError('room_route_changed','AGY 会话线路已变化。');
         const prepared=this.instructions.prepareAgy(open.route,contextRecovery),recovery=contextRecovery&&ports.recoveryFacts?.(open.route);
         if(contextRecovery&&(!recovery||!prepared))throw new BridgeError('agy_context_recovery_unavailable','暂时无法准备 AGY 的恢复上下文。');
-        const prefix=[prepared?.text,recovery].filter(Boolean).join('\n\n');
+        const prefix=[prepared?.text,recovery,review].filter(Boolean).join('\n\n');
         const textLimit=IMAGE_LIMITS.textBytes-(prefix?Buffer.byteLength(prefix):0);
+
+        if(review&&!originals.length){
+          if(textLimit<0)throw new BridgeError('agy_prompt_limit','继续提示和房间规则超过原生提示的文本上限。');
+          return{content:[{type:'text' as const,text:prefix}],count:0,selected:[],rules:prepared?.adoption,contextRecovery};
+        }
         const rawFacts=ports.memberViews?.(open.route.roomId).map(({member_id,model,model_family,user_window})=>
           ({member_id,model,model_family,user_window}));
         const factsSnapshot=rawFacts?.length?JSON.stringify(rawFacts):undefined;

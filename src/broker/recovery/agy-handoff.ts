@@ -67,7 +67,7 @@ export async function openAgyWindow(peer:Peer,controller:Takeover['controller'],
     group=await dedicatedGroup(controller.pid);
     if(!group){
       const command=release?'nxbridge release agy':'nxbridge open agy';
-      throw new BridgeError('user_terminal_required',`没有接手：${command} 需要在交互终端里直接运行，不能经由其他脚本转发。后台 Gemini 没有受影响。请在新的终端窗口里直接运行：${command} --member ${peer.id}${interrupt?' --interrupt':''}`);
+      throw new BridgeError('user_terminal_required',`无法确认 Gemini 窗口有独立的前台进程组，后台仍在运行。请在交互终端运行 ${command} --member ${peer.id}${interrupt?' --interrupt':''}。`);
     }
   }
   await checkPlugin(launch,home,peer.cwd,true,launchEnvironment('agy',config,process.env));

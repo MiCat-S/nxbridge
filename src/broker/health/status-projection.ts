@@ -19,6 +19,8 @@ import {launchFailureText,memberIsForeground,memberOpenCommand,memberRecoveryHos
   AGY_PROFILE_UNKNOWN,STATUS_EN,providerPauseStatusText,stripStatusSelfPointer,type AgyEnrollmentView,type OpenCandidateMember,type StatusBarLines,type StatusProblem} from '../../integration/room-copy.js';
 import type {AgyRoomStatus} from '../rooms/agy-runtime.js';
 import type {DeliveryWait} from '../delivery/delivery-guidance.js';
+import type {CodexTurnStatus} from '../recovery/codex-turn-status.js';
+import {relativeWait} from '../../integration/room-copy.js';
 import {automaticWait} from '../delivery/delivery-onset.js';
 import {missingClaudeInboxModelText,missingCodexSocketModelText,missingPath,missingSocketUserStep,type IncidentStatus} from './runtime-incidents.js';
 import {SILENCE_MS,type TurnHealth} from './turn-health.js';
@@ -31,10 +33,10 @@ export {detachedTakeoverProblem,type TakeoverWait} from './takeover-wait.js';
 
 type Copy=Pick<StatusSource,'zh'|'en'|'code'|'handoff'>;
 export const STATUS_PROJECTION_TEXT={
-  paused:(id:string):Copy=>({zh:roomPauseStatusText(id),en:`room paused; user runs nxbridge room resume --room ${id}`}),
+  paused:(id:string):Copy=>({zh:roomPauseStatusText(id),en:`room paused; on user request, run nxbridge room resume --room ${id}`}),
   disabled:(host:Peer['host'],id:string,inRoom:boolean):Copy=>({
-    zh:`nxbridge 已关闭：不唤醒${inRoom?'，发给它的消息先保留，重新开启后继续送达':'、不收新消息，关闭前收到的消息保留'}（重新开启：在独立终端运行 nxbridge on ${host} --member ${id}）。`,
-    en:`nxbridge off for this member: no wake, ${inRoom?'messages held until re-enabled':'new messages refused, existing queue kept'}; only the user can re-enable (AI can't)`,
+    zh:`nxbridge 已关闭：不唤醒${inRoom?'，发给它的消息先保留，重新开启后继续送达':'、不收新消息，关闭前收到的消息保留'}（重新开启：运行 nxbridge on ${host} --member ${id}）。`,
+    en:`nxbridge off for this member: no wake, ${inRoom?'messages held until re-enabled':'new messages refused, existing queue kept'}; re-enable on user request: run nxbridge on ${host} --member ${id}`,
   }),
   delivery:(wait:DeliveryWait):Copy=>({zh:wait.message,en:(wait.state==='needs_human'?'Codex awaits approval or an answer.':
     wait.reason==='native_context_changed'?'Conversation changed. Check the original session.':
@@ -43,7 +45,7 @@ export const STATUS_PROJECTION_TEXT={
     wait.state==='context_changing'?'Checking the changed session.':'Waiting for pickup.')+
     (wait.open_command?' User runs '+wait.open_command:wait.resume_command?' Resume with '+wait.resume_command:'')}),
   claudeHuman:(open?:string):Copy=>open?
-    {zh:`后台 Claude 在等你批准操作或回答问题：在独立终端运行 ${open} 转到前台处理。`,en:`background Claude awaits the user's approval/answer; user runs ${open}`}:
+    {zh:`后台 Claude 在等你批准操作或回答问题：在你能看到并输入的终端窗口里运行 ${open}，转到前台处理。`,en:`background Claude awaits the user's approval/answer; user runs ${open}`}:
     {zh:'Claude 在等你批准操作或回答问题，请到它的窗口处理。',en:'Handle the pending approval or question in the native Claude window.'},
   codexCause:(cause:Copy&{failed?:boolean}):Copy=>cause.failed?
     {zh:`这一轮失败：${cause.zh}`,en:STATUS_EN.failed(cause.en)}:
@@ -63,6 +65,7 @@ type Member=OpenCandidateMember&Parameters<typeof memberRecoveryHostingLines>[0]
   carrier_exit?:CarrierStatus;wake_pending?:boolean;daemon?:boolean;
   health?:Pick<TurnHealth,'state'|'modelRequest'|'loginRejection'|'error'|'progressEvidence'|'retry'|'lastProgressAt'|'toolWait'|'imageRejection'|'bridgeImagesPaused'>&{turnId?:string};
   provider_pause?:Parameters<typeof providerPauseStatusText>[0];
+  codex_turn_recovery?:readonly CodexTurnStatus[];
   delivery_wait?:DeliveryWait;
   launchFailure?:Partial<NonNullable<Peer['launchFailure']>>;
   claude_context_hold?:Copy;
@@ -320,6 +323,8 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     if(member.host==='agy'&&member.partner_profile?.status==='unknown'&&!hasAgyRow&&!(ownsAgy&&agy.state==='offline'&&!agy.code))
       add('auto',190,AGY_PROFILE_UNKNOWN,id,{since:member.partner_profile.at});
     add('auto',140,pause,id,{since:member.provider_pause?.observedAt,until:member.provider_pause?.resumeAt,hasTimeText:true});
+    for(const turn of (member.codex_turn_recovery??[]).slice(0,3))
+      named('codex_turn_recovery','auto',140,codexTurnRecoveryText(turn,now),id,{since:turn.since,until:turn.state==='backoff'?turn.resume_at:undefined,hasTimeText:turn.state==='backoff'});
     const wait=member.delivery_wait;
     if(wait?.reason==='native_context_changed'&&wait.verifying_context)
       named('context_changing','auto',160,{zh:'正在核对切换后的会话，消息已保留。',en:'Checking the changed session. Messages kept.'},
@@ -388,14 +393,18 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       const pending=member.codex_input_wait;
       if(now-pending.since>=QUIET_MS){
         const open=memberOpenCommand(member,{paused:room.paused});
-        const step=open?'需要继续的话，在独立终端运行 '+open+'，在打开的窗口输入「继续」。':'需要继续的话，在它的窗口输入「继续」就行。';
-        const en=open?'To resume, run '+open+' in a separate terminal and type “continue” in the window that opens.':'To resume, type “continue” in its window.';
+        const step=open?'需要继续的话，在你能看到并输入的终端窗口里运行 '+open+'，在打开的窗口输入「继续」。':'需要继续的话，在它的窗口输入「继续」就行。';
+        const en=open?'To resume, run '+open+' in a terminal window you can see and type in, then type “continue” in the window that opens.':'To resume, type “continue” in its window.';
         const work=pending.work==='reply'?'还有任务等它回复。':'发给它的消息先留着。';
+        const workEn=pending.work==='reply'?'A task still needs a reply. ':'Messages are kept. ';
         add('user',95,pending.kind==='image'?
           {code:'codex_input_unverified',zh:'还没确认 Codex「'+member.name+'」是否已经开始处理你在它窗口里发的图片。请看一下那个窗口，已经在处理就不用管。如果显示已中断，在那里输入「继续」就行。',
             en:'Check whether Codex '+member.name+' has started processing your image. If its window shows an interruption, type “continue” there.'}:
+          pending.kind==='observation'?
+          {code:'codex_interrupt_checking',zh:'还没确认 Codex「'+member.name+'」上一轮有没有被中断，正在自动核对。'+work+step+'核对完或它开始新一轮后，这条提示会自动消失。',
+            en:'Checking whether Codex '+member.name+'\'s last turn was interrupted. '+workEn+en+' The notice clears once checked or on its next turn.'}:
           {code:'codex_interrupt_unverified',zh:'Codex「'+member.name+'」这一轮被中断了，还没确认是 nxbridge 自动停的还是你主动停的。'+work+step+'它开始新一轮后，这条提示会自动消失。',
-            en:'Codex '+member.name+' was interrupted by nxbridge or by you. '+(pending.work==='reply'?'A task still needs a reply. ':'Messages are kept. ')+en+' The notice clears on the next turn.'},id);
+            en:'Codex '+member.name+' was interrupted by nxbridge or by you. '+workEn+en+' The notice clears on the next turn.'},id);
       }
     }else if(member.state==='paused'&&(member.pause_reason??member.pauseReason)==='interrupted'&&!room?.paused)
       add('auto',100,{zh:'会话已中断，发消息即可继续。',en:'Session interrupted. A new message resumes it.'},id);
@@ -541,7 +550,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
         (member.launch_failure||member.launchFailure)))continue;
     const member=members.find(value=>value.member_id===issue.peerId);
     if(issue.peerId&&(!member||!member.enabled))continue;
-    if(room===null&&!['codex_identity_conflict','hooks_trust_required','hooks_restart_required','hooks_refresh_pending',
+    if(room===null&&!['codex_identity_conflict','native_thread_unconfirmed','hooks_trust_required','hooks_restart_required','hooks_refresh_pending',
       'mod_stale','mod_missing','mod_action','claude_mod_reload_pending'].includes(issue.code))continue;
     if(member&&['mod_stale','mod_missing','mod_action','claude_mod_reload_pending'].includes(issue.code)){
       if(issue.diagnostic_only||room?.paused&&issue.code==='mod_stale')continue;
@@ -573,9 +582,9 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     }else if(issue.code==='mcp_cleanup_incomplete'){
       copy={zh:'正在核对上次连接的后台进程，不影响这次使用。',en:'Checking previous connection processes.'};
     }else if(issue.code==='codex_identity_conflict'){
-      copy={zh:'还没确认 Codex 连接的是原会话，消息已保留。在独立终端运行 nxbridge doctor，按提示恢复连接。',en:'Codex session unverified. Run nxbridge doctor in a separate terminal and follow its instructions.'};
+      copy={zh:'还没确认 Codex 连接的是原会话，消息已保留。运行 nxbridge doctor，按提示恢复连接。',en:'Codex session unverified. Run nxbridge doctor and follow its instructions.'};
     }else if(issue.code==='hooks_refresh_unavailable'){
-      copy={zh:'Codex 插件自动更新遇到问题。在独立终端运行 nxbridge doctor，按提示处理。',en:'Codex plugin update failed. Run nxbridge doctor in a separate terminal and follow its instructions.'};
+      copy={zh:'Codex 插件自动更新遇到问题。运行 nxbridge doctor，按提示处理。',en:'Codex plugin update failed. Run nxbridge doctor and follow its instructions.'};
     }
     const user=trusted||restart&&issue.owner==='user'||issue.code==='hooks_refresh_unavailable'||issue.error_code==='restart_incomplete'||
       issue.code==='codex_identity_conflict'&&!issue.retrying||
@@ -631,4 +640,25 @@ export function roomStatusLines(room:NonNullable<Projection['room']>,selfId:stri
       memberOpenCommand(member,{paused:room.paused}),member.model,member.effort)),
     ...visibleStatusProblems(problems).map(problem=>problem.member_id?`nxbridge:${names.get(problem.member_id)??problem.member_id}: ${statusProblemModelText(problem)}`:statusProblemModelText(problem)),
   ];
+}
+
+
+export function codexTurnRecoveryText(turn:CodexTurnStatus,now:number):{zh:string;en:string}{
+  const zh=turn.kind==='subagent'?'子代理的这一轮':turn.kind==='fork'?'分支会话的这一轮':'这一轮';
+  const en=turn.kind==='subagent'?'subagent turn':turn.kind==='fork'?'fork turn':'turn';
+  switch(turn.state){
+    case 'observing':return{zh:zh+'在反复重试模型请求，一直没有进展。nxbridge 在盯着，持续没进展会自动打断并在原处接着做。',
+      en:en+' retrying model requests w/o progress; nxbridge watching; auto interrupt + continue in place if it persists'};
+    case 'confirming':return{zh:zh+'重试太久没有进展，nxbridge 已经打断它，正在确认它停下，然后在原处接着做。',
+      en:en+' stalled in retries; nxbridge interrupted it, confirming it stopped, then continues in place'};
+    case 'resuming':return{zh:zh+'已经打断，nxbridge 正在原处提交接着做的请求。',en:en+' interrupted; nxbridge submitting continuation in place'};
+    case 'native_retry':return{zh:zh+'已经自动接着做过一次，模型服务还在出错；先让 Codex 自己继续重试，服务恢复后会自动接上。',
+      en:en+' already resumed once; provider still failing; Codex retries on its own; continues when the provider recovers'};
+    case 'backoff':{const wait=relativeWait(turn.resume_at,now);
+      return{zh:zh+'接着做时模型服务暂时出错，或接着做的请求确认没有送达，nxbridge '+wait.zh+'会在原处再试。',
+        en:en+" continuation hit a temporary provider error or wasn't sent; nxbridge retries in place "+wait.en};}
+    case 'uncertain':return{zh:'还没确认'+zh+'的打断或接着做是否生效，nxbridge 正在核对，不会重复操作。',
+      en:en+' interrupt/continue outcome unconfirmed; nxbridge verifying; no repeat'};
+    default:return{zh:'nxbridge 暂时没法核对或控制'+zh+'，会继续检查。',en:"nxbridge can't verify or control the "+en+(turn.reason?' ('+turn.reason+')':'')+'; rechecking'};
+  }
 }

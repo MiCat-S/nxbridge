@@ -112,6 +112,8 @@ test('旧版忙房间两次封存超时后连续明确拒绝，下一轮空闲�
     assert.equal(method,'ping');
     if(options?.reserved){
       assert.ok(options.custody);assert.ok(now<until);starts++;
+      assert.equal(options.custody.startupToken,await currentStartupToken(f.home));
+      assert.deepEqual(options.custody.descriptor.expected,{pid:identity.pid,startedAt:identity.startedAt});
       return{pid:identity.pid,runtime:{generation:'new',buildId:candidate.buildId}};
     }
     return{pid:identity.pid,runtime:{generation:identity.startedAt,buildId:'old'},handoff:{protocol:CUSTODY_PROTOCOL}};

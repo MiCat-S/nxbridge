@@ -1,5 +1,5 @@
 {
-  "specHash": "91f16e21196201e8c419fd34c2a3cab5c6beea5af56b92fd231314e4225ecd89",
+  "specHash": "e3f4ade8fffa98883c95f50d0181055d21c2632f9d12dfe19983213955ffc065",
   "runs": {
     "ack": [
       {
@@ -4960,6 +4960,352 @@
           "session": 1,
           "step": "",
           "turn": 3
+        }
+      }
+    ],
+    "promptAdmission": [
+      {
+        "event": "window",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "pair",
+          "member": 1,
+          "owner": "user",
+          "peer": "ready",
+          "reason": "",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "pair",
+          "member": 1,
+          "owner": "user",
+          "peer": "busy",
+          "reason": "",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "interrupted",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "pair",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "statusPending",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "pair",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "room",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "room",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "statusReply",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "room",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "fenced": true,
+          "floor": 0,
+          "host": "claude",
+          "kind": "room",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 2
+        }
+      },
+      {
+        "event": "consume",
+        "state": {
+          "fenced": true,
+          "floor": 0,
+          "host": "claude",
+          "kind": "room",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": true,
+          "session": 1,
+          "step": "",
+          "turn": 2
+        }
+      },
+      {
+        "event": "ackLost",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "room",
+          "member": 1,
+          "owner": "user",
+          "peer": "busy",
+          "reason": "",
+          "requested": 0,
+          "retry": true,
+          "session": 1,
+          "step": "",
+          "turn": 2
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "room",
+          "member": 1,
+          "owner": "user",
+          "peer": "busy",
+          "reason": "",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 2
+        }
+      }
+    ],
+    "promptAdmissionStale": [
+      {
+        "event": "window",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "pair",
+          "member": 1,
+          "owner": "user",
+          "peer": "ready",
+          "reason": "",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "pair",
+          "member": 1,
+          "owner": "user",
+          "peer": "busy",
+          "reason": "",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "interrupted",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "pair",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "pair",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "fenced": false,
+          "floor": 0,
+          "host": "claude",
+          "kind": "room",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "fenced": true,
+          "floor": 0,
+          "host": "claude",
+          "kind": "room",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 2
+        }
+      },
+      {
+        "event": "consume",
+        "state": {
+          "fenced": true,
+          "floor": 0,
+          "host": "claude",
+          "kind": "room",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 2
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "fenced": true,
+          "floor": 0,
+          "host": "claude",
+          "kind": "room",
+          "member": 1,
+          "owner": "user",
+          "peer": "paused",
+          "reason": "interrupted",
+          "requested": 0,
+          "retry": false,
+          "session": 1,
+          "step": "",
+          "turn": 2
         }
       }
     ],
