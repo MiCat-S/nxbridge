@@ -9,7 +9,8 @@ import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {bridgeHome} from '../shared/local-paths.js';
 import {CLI_PATH,PACKAGE_ROOT,COLLABORATION_GUIDE_PATH,CLI_OPS_SOURCE_PATH} from '../shared/package-location.js';
 import {delay} from '../shared/time.js';
-import {HOST_METADATA} from '../shared/host-metadata.js';
+import {HOST_METADATA,HOST_INSTALLATION,MARKETPLACE_HOSTS} from '../shared/host-metadata.js';
+import {collectHostProbes,probeMarketplaces,subsetEntry,onlyGemini,insufficientHosts,installationReceipt,type MarketHomes} from './setup-hosts.js';
 import {ensureHome} from '../ipc/home.js';
 import {preflightIpcTokenRepair,repairIpcToken} from './ipc-token-repair.js';
 import {clearBrokerUpgradePending,pendingBuildSince,readBrokerUpgradePending,sameBrokerUpgrade,type BrokerUpgradePending} from '../ipc/broker-upgrade.js';
@@ -32,8 +33,9 @@ import {unresolvedShutdownNotes} from '../storage/process-retirements.js';
 import { pruneProcessOwnership, releaseOwnedOfflineStatus, type OfflineLedgerIssue } from '../process/process-cleanup.js';
 import { brokerCall } from '../ipc/ipc.js';
 import { removeInstalledWrappers, updateInstalledWrappers } from '../hosts/shell.js';
+import {agyPluginDirectoryAbsent} from '../hosts/agy/plugin.js';
 import { agyHookDirectory } from '../hosts/agy/hook-bundle.js';
-import { configuredAgyDirectory, nativeAgyPlugin, preflightAgyPlugin, installAgyPlugin, uninstallAgyPlugin } from './agy-plugin.js';
+import { configuredAgyDirectory, nativeAgyPlugin, preflightAgyPlugin, installAgyPlugin, uninstallAgyPlugin, type AgyPluginControl } from './agy-plugin.js';
 import {AgyPluginTicket,agyInstallLimit,agyPluginIssue,deferAgyPlugin,pluginChanged,sameAgySetup,type AgySyncState} from './agy-plugin-ticket.js';
 import {agyPluginInstallCommand,preparePrivateAgyPlugin,privateAgyPlugin,removeAgyDirectory} from './agy-plugin-files.js';
 import {agyPluginAccessText,agyPluginText} from '../shared/agy-plugin-text.js';
@@ -48,9 +50,8 @@ import { brokerOwnerFile, withBrokerOwnerGuard } from '../broker/broker-owner.js
 import { inspectLegacyBrokers } from '../broker/broker-legacy.js';
 import { shutdownResponsiveBroker } from '../broker/broker-shutdown.js';
 import { updateBroker, type BrokerUpdate } from './setup-broker.js';
-import { activeRuntime, assertRuntimeLedgerCompatibility, fileHashes, pluginFileHashes, ownsRuntime, pendingBrokerRuntime, pointerDetails, pruneRuntimes, publishSource, requireRuntimeManifest, runtimeEntriesChanged, runtimeManifest, stageRuntime, verifyPublish, type InstallReceipt, type RuntimeCandidate } from './runtime-install.js';
+import { activeRuntime, assertRuntimeLedgerCompatibility, fileHashes, pluginFileHashes, ownsRuntime, pendingBrokerRuntime, pointerDetails, pruneRuntimes, publishSource, requireRuntimeManifest, runtimeEntriesChanged, runtimeManifest, stageRuntime, verifyPublish, type RuntimeCandidate } from './runtime-install.js';
 import { supportedNode } from './node-runtime.js';
-import { managedMarker } from './installation.js';
 import { probeClaudeBackground, saveClaudeBackground, type ClaudeBackgroundCapability } from '../hosts/claude/claude-capability.js';
 import { platformCompatibility, versionCompatibility, requireCodexVersion } from './compatibility.js';
 import { hostControlFailure } from '../hosts/host-control.js';
@@ -69,8 +70,12 @@ const setupStartupWaitMs=30000;
 
 const pluginInventoryArgs=(host:Host)=>['plugin','list','--json',...(host==='codex'?['--marketplace',MARKETPLACE]:[])];
 interface ConfigChange {keyPath:string;before:unknown;after:unknown;replacing?:unknown}
-interface PendingSetup {runtimeDirectory:string;buildId:string;source:string;binDirectory:string|null;commands?:Partial<Record<Host,string[]|null>>;hostHomes:Record<Host,string>;requestedHomes?:Partial<Record<Host,string>>}
-interface SetupState extends AgySyncState {version:1;changes:ConfigChange[];claudeInstalled:boolean;codexInstalled:boolean;marketplace:string;claudeMarketplace?:boolean;codexMarketplace?:boolean;managedFiles?:ManagedFile[];cacheDirectories?:{host:Host;directory:string}[];cacheInventory?:{host:Host;directory:string;nativeVersion:string|null;observedAt:string}[];hostHomes?:Record<Host,string>;pendingSetup?:PendingSetup;brokerUpgradePending?:BrokerUpgradePending;pendingReloadGuidance?:{buildId:string;reloadRequired:Record<Host,boolean>;codexPluginChanged:boolean}}
+interface PendingSetup {
+  runtimeDirectory:string;buildId:string;source:string;binDirectory:string|null;
+  commands?:Partial<Record<Host,string[]|null>>;hostHomes:MarketHomes;requestedHomes?:MarketHomes;
+  agyDirectory?:string;agyDirectoryPresent?:true;agyWriteId?:string|null;
+}
+interface SetupState extends AgySyncState {version:1;changes:ConfigChange[];claudeInstalled:boolean;codexInstalled:boolean;marketplace:string;claudeMarketplace?:boolean;codexMarketplace?:boolean;managedFiles?:ManagedFile[];cacheDirectories?:{host:Host;directory:string}[];cacheInventory?:{host:Host;directory:string;nativeVersion:string|null;observedAt:string}[];hostHomes?:MarketHomes;pendingSetup?:PendingSetup;brokerUpgradePending?:BrokerUpgradePending;pendingReloadGuidance?:{buildId:string;reloadRequired:Record<Host,boolean>;codexPluginChanged:boolean}}
 export interface SetupServices {
   agy?:typeof nativeAgyPlugin;
   run:(host:Host,args:string[])=>Promise<string>;
@@ -121,7 +126,13 @@ const servicesFor=(home:string,input:Partial<SetupServices>,config=loadConfig(ho
     get claudeDirectory(){return claudeDirectory??=selectHostLaunch('claude',config,{home}).configHome;},set claudeDirectory(value:string){claudeDirectory=value;},
   };
 };
-const items=(raw:string):any[]=>{const value=JSON.parse(raw);return Array.isArray(value)?value:value.marketplaces??value.plugins??value.installed??value.data??[];};
+function items(raw:string):any[]{
+  const value=JSON.parse(raw);
+  const list=Array.isArray(value)?value:value?.marketplaces??value?.plugins??value?.installed??value?.data;
+  if(!Array.isArray(list)||list.some(item=>!item||typeof item!=='object'||Array.isArray(item)))
+    throw new BridgeError('invalid_inventory','宿主没有返回可识别的插件或市场清单。');
+  return list;
+}
 const ownedPlugin=(value:any)=>value.id===`nxbridge@${MARKETPLACE}`||value.pluginId===`nxbridge@${MARKETPLACE}`||value.name===`nxbridge@${MARKETPLACE}`||value.name==='nxbridge'&&(value.marketplace===MARKETPLACE||value.marketplaceName===MARKETPLACE);
 const pluginPresent=(values:any[])=>values.some(value=>ownedPlugin(value)&&value.installed!==false);
 const marketplaceSource=(value:any)=>value?.source?.path??value?.source?.source?.path??value?.path??value?.root??value?.installLocation;
@@ -241,7 +252,7 @@ function preparePluginMcp(files:Map<string,Buffer>,host:Host,target:string,neutr
   files.set('.mcp.json',Buffer.from(JSON.stringify(mcp,null,2)+'\n'));
 }
 
-export async function preparePlugins(home=bridgeHome(),options:{packageRoot?:string;launcher?:string;codexVersion?:(payload:string)=>Promise<string>}={}):Promise<string>{
+export async function preparePlugins(home=bridgeHome(),options:{packageRoot?:string;launcher?:string;hosts?:Host[];codexVersion?:(payload:string)=>Promise<string>}={}):Promise<string>{
 
   await withWindowsIdentityHome(home,async()=>{
     await ensureHome(home,true);
@@ -255,9 +266,11 @@ export async function preparePlugins(home=bridgeHome(),options:{packageRoot?:str
   });
   const root=path.join(home,'marketplace');
   const stateFile=path.join(home,'setup-state.json'),state=existsSync(stateFile)?readJson<SetupState>(stateFile):undefined;assertMarketplace(home,state);
+
+  const hosts=options.hosts??MARKETPLACE_HOSTS;
   let codexVersion:string|undefined;
 
-  if(!options.codexVersion){
+  if(hosts.includes('codex')&&!options.codexVersion){
     const manifest=codexManifest(path.join(root,'plugins','codex'));
     if(existsSync(manifest))codexVersion=readJson<{version?:string|null}>(manifest).version??'local';
     if((state?.codexInstalled||existsSync(manifest))&&(typeof codexVersion!=='string'||!codexVersion))throw new BridgeError('installed_cache_missing','无法核验已发布的 Codex 插件版本，未准备新版插件源；请运行 nxbridge update，通过原生清单恢复。');
@@ -266,7 +279,7 @@ export async function preparePlugins(home=bridgeHome(),options:{packageRoot?:str
 
   const neutral=!options.codexVersion&&codexVersion!==undefined?installedCodexNamespace(home)==='nxbridge':
     existsSync(path.join(options.packageRoot??PACKAGE_ROOT,pluginSetupEntry))?true:undefined;
-  for(const host of['claude','codex'] as const){
+  for(const host of hosts){
     const target=path.join(root,'plugins',host);
     const source=path.join(options.packageRoot??PACKAGE_ROOT,'plugins',host),files=new Map(Object.keys(fileHashes(source)).map(file=>[file,readFileSync(path.join(source,file))]));
     const json=(value:unknown)=>Buffer.from(JSON.stringify(value,null,2)+'\n');
@@ -291,12 +304,16 @@ export async function preparePlugins(home=bridgeHome(),options:{packageRoot?:str
       for(const file of Object.keys(previous))if(!files.has(file))unlinkSync(path.join(directory,file));
     }
   }
-  mkdirSync(path.join(root,'.agents','plugins'),{recursive:true});
-  atomicJson(path.join(root,'.agents','plugins','marketplace.json'),{name:MARKETPLACE,plugins:[{name:'nxbridge',source:{source:'local',path:'./plugins/codex'},policy:{installation:'AVAILABLE',authentication:'ON_INSTALL'},category:'Productivity'}]});
-  mkdirSync(path.join(root,'.claude-plugin'),{recursive:true});
+  if(hosts.includes('codex')){
+    mkdirSync(path.join(root,'.agents','plugins'),{recursive:true});
+    atomicJson(path.join(root,'.agents','plugins','marketplace.json'),{name:MARKETPLACE,plugins:[{name:'nxbridge',source:{source:'local',path:'./plugins/codex'},policy:{installation:'AVAILABLE',authentication:'ON_INSTALL'},category:'Productivity'}]});
+  }
+  if(hosts.includes('claude')){
+    mkdirSync(path.join(root,'.claude-plugin'),{recursive:true});
 
-  const version=readJson<{version:string}>(path.join(root,'plugins','claude','.claude-plugin','plugin.json')).version;
-  atomicJson(path.join(root,'.claude-plugin','marketplace.json'),{name:MARKETPLACE,owner:{name:'nxbridge'},plugins:[{name:'nxbridge',source:'./plugins/claude',description:'Claude 与 Codex 的平等搭档通信',version}]});
+    const version=readJson<{version:string}>(path.join(root,'plugins','claude','.claude-plugin','plugin.json')).version;
+    atomicJson(path.join(root,'.claude-plugin','marketplace.json'),{name:MARKETPLACE,owner:{name:'nxbridge'},plugins:[{name:'nxbridge',source:'./plugins/claude',description:'Claude 与 Codex 的平等搭档通信',version}]});
+  }
   ensureConfiguration(home);
   return root;
 }
@@ -329,7 +346,7 @@ function codexReloadSteps(targets?:CodexUpdateTargets,trustPending=true,pluginCh
 }
 
 export type ServiceNotSwitched={reason:string;log?:string;serving:'old'|'new'|'unchanged'|'unknown';nextStep?:string};
-export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequired?:boolean,codexTargets?:CodexUpdateTargets,codexPluginChanged=true,serviceNotSwitched?:ServiceNotSwitched,waiting?:'busy'|'unconfirmed'|'recheck'):{next:string[];notice:string}{
+export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequired?:boolean,codexTargets?:CodexUpdateTargets,codexPluginChanged=true,serviceNotSwitched?:ServiceNotSwitched,waiting?:'busy'|'unconfirmed'|'recheck',hosts:readonly Host[]=MARKETPLACE_HOSTS):{next:string[];notice:string}{
   const trust=hookTrustRequired===true?(serviceNotSwitched
     ?'另外，Codex 里 nxbridge 的 hook 需要重新信任才会生效：'+trustStepZh()+'；用了别的配置目录的 Codex 要分别信任。'
     :'先做这一步：Codex 里 nxbridge 的 hook 需要重新信任才会生效。'+trustStepZh()+'；用了别的配置目录的 Codex 要分别信任。')
@@ -357,6 +374,7 @@ export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequ
   const base=serviceNotSwitched
     ?`更新没有全部完成：新版运行文件和插件已经装好，但协调器的切换还没确认。${serviceNotSwitched.reason.replace(/[。.]+$/,'')}。${serving}`
     :'更新完成，运行文件已复制到 nxbridge 私有目录，原工程目录可以移走或删除。';
+  const marketNames=hosts.map(host=>HOST_METADATA[host].label).join(' 和 ');
   const notice=serviceNotSwitched?base:reloadRequired.claude||reloadRequired.codex?base+(hookTrustRequired===true
     ?'插件内容有变化。Codex 里 nxbridge 的 hook 需要你重新信任一次，操作步骤见下方。'+(reloadRequired.claude?'支持自动重载的 Claude 窗口会在空闲时尝试加载新版。':'')
     :reloadRequired.claude&&reloadRequired.codex?'插件内容有变化。支持自动重载的 Claude 窗口会在空闲时尝试加载新版，Codex 会在下次启动时加载新版。想马上更新或遇到问题时，可查看下面的提示。'
@@ -364,14 +382,19 @@ export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequ
     :'Codex 会在下次启动时加载新版插件。想马上更新或遇到问题时，可查看下面的提示。')
     :trust?base+'插件内容没有变化，但 Codex 里 nxbridge 的 hook 还没有重新信任，请按下面的步骤确认。'
 
-    :base+'插件内容没有变化，这次更新不需要已打开的 Claude 和 Codex 窗口额外操作；以前就有的 Codex hook 报错（如“plugin contents changed”）仍按 nxbridge status 里的清单处理。';
+    :base+`插件内容没有变化，这次更新不需要已打开的 ${marketNames} 窗口额外操作`+
+      (hosts.includes('codex')?'；以前就有的 Codex hook 报错（如“plugin contents changed”）仍按 nxbridge status 里的清单处理。':'。');
   return{next,notice};
 }
 
 export async function setup(options:{home?:string;prepareOnly?:boolean;dryRun?:boolean;repairLegacy?:boolean;binDirectory?:string;from?:string;commands?:Partial<Record<Host,string[]|null>>;hostHomes?:Partial<Record<Host,string>>}={},input:Partial<SetupServices>={}):Promise<unknown>{
 
-  const controlHome=options.dryRun&&!options.prepareOnly?(process.platform==='win32'?await windowsTemporaryDirectory():mkdtempSync(path.join(tmpdir(),'nxbridge-preflight-'))):undefined,created=new Set<string>();
-  if(options.dryRun)for(const root of [options.home??bridgeHome(),...(controlHome?[controlHome]:[])])for(let directory=processRegistryDirectory(root);!existsSync(directory);directory=path.dirname(directory))created.add(directory);
+  const isolate=!options.prepareOnly&&(options.dryRun||process.platform==='win32'&&(!input.run||!input.agy||!input.control));
+  const controlHome=isolate?(process.platform==='win32'?await windowsTemporaryDirectory():mkdtempSync(path.join(tmpdir(),'nxbridge-preflight-'))):undefined;
+  const created=new Set<string>();
+  const roots=options.dryRun?[options.home??bridgeHome()]:[];
+  if(controlHome)roots.push(controlHome);
+  for(const root of roots)for(let directory=processRegistryDirectory(root);!existsSync(directory);directory=path.dirname(directory))created.add(directory);
   let result:unknown;
   try{
     if(controlHome){registerTestDirectory(controlHome);return result=await withWindowsIdentityHome(controlHome,()=>setupInner(options,input,controlHome));}
@@ -395,64 +418,93 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
   if(pending){
     if(options.dryRun||options.prepareOnly)throw new BridgeError('setup_recovery_pending',`检测到上次没装完的安装（${statePath}）。去掉 ${options.dryRun?'--dry-run':'--prepare-only'} 再运行一次同样的命令，就会接着装完；这次没有写入任何内容。`);
 
-    if(options.hostHomes&&!Object.entries(options.hostHomes).every(([host,value])=>sameDirectory(value!,pending.hostHomes[host as Host])))
+    if(options.hostHomes&&!Object.entries(options.hostHomes).every(([host,value])=>pending.hostHomes[host as Host]&&sameDirectory(value!,pending.hostHomes[host as Host]!)))
       throw new BridgeError('setup_recovery_pending',`上次的安装还没完成（${statePath}）。先不带新选项再运行一次同样的命令把它装完，再切换宿主配置目录。`);
+    if(options.commands&&Object.entries(options.commands).some(([name,command])=>{
+      const host=name as Host;
+      return !pending.hostHomes[host]&&!(command===null&&pending.commands?.[host]===null);
+    }))
+      throw new BridgeError('setup_recovery_pending','请先完成上次的安装，再为新增宿主指定启动命令。');
     const override=options.from||options.binDirectory||options.commands;
     options={...options,binDirectory:options.binDirectory??pending.binDirectory??undefined,
       commands:options.commands?{...pending.commands,...options.commands}:pending.commands,hostHomes:pending.requestedHomes};
     recoveryNotes.push(override?'在原宿主配置目录继续安装，显式指定的发布来源和命令位置优先。':'已沿用中断前的发布版本和命令位置，继续完成安装。');
   }
-  for(const host of ['codex','claude'] as const){const command=options.commands?.[host];if(command===null)delete config[commandKey(host)];else if(command!==undefined){if(!command.length||!command[0])throw new BridgeError('launch_command_invalid','自定义启动命令不能为空。');config[commandKey(host)]=command;}if(options.hostHomes?.[host])config[homeKey(host)]=path.resolve(options.hostHomes[host]!);}
+  for(const host of MARKETPLACE_HOSTS){
+    const command=options.commands?.[host];
+    if(command===null)delete config[commandKey(host)];
+    else if(command!==undefined){
+      if(!command[0])throw new BridgeError('launch_command_invalid','自定义启动命令不能为空。');
+      config[commandKey(host)]=command;
+    }
+    if(options.hostHomes?.[host])config[homeKey(host)]=path.resolve(options.hostHomes[host]!);
+  }
 
-  const installationConfig={...config};
-  for(const host of ['codex','claude'] as const){const recorded=state.hostHomes?.[host];if(recorded&&!options.hostHomes?.[host])installationConfig[homeKey(host)]=recorded;}
+  const installationConfig={...config},retainedHomes:MarketHomes={};
+  for(const host of MARKETPLACE_HOSTS){
+    const cache=state.cacheDirectories?.find(row=>row.host===host);
+    if(!pending?.hostHomes[host]&&!state[`${host}Installed`]&&!state[`${host}Marketplace`]&&!cache&&!(host==='codex'&&state.changes.length))continue;
+    const recorded=pending?.hostHomes[host]??state.hostHomes?.[host]??(cache?path.resolve(cache.directory,'../../../../..'):undefined);
+    if(!recorded)continue;
+    retainedHomes[host]=recorded;
+    if(!options.hostHomes?.[host])installationConfig[homeKey(host)]=recorded;
+  }
   const services=servicesFor(home,input,installationConfig),root=path.join(home,'marketplace');
   if(pending?.binDirectory===null)services.binDirectories=[];
   if(options.prepareOnly){if(options.dryRun)return{dryRun:true,actions:[`生成 ${root} 下的插件文件`],notice:'未写入文件。'};return{prepared:true,marketplace:await preparePlugins(home),notice:'只生成 nxbridge 自有插件文件，没有修改两家 CLI 配置。'};}
   if(!supportedNode(services.nodeVersion))throw new BridgeError('node_version',`需要 Node.js 24 或更高版本（当前 ${services.nodeVersion}），未执行安装。`);
   try{await import('node:sqlite');}catch{throw new BridgeError('sqlite_missing','当前 Node.js 不支持 node:sqlite，未执行安装。');}
   if(!existsSync(services.entry))throw new BridgeError('runtime_missing','没有找到构建好的运行文件；请先运行 npm run build:publish，或用 --from 指定一个 publish 目录。');
-  const installationFailure=(host:Host,error:unknown)=>{
-    const code=error instanceof BridgeError?error.code:'launch_probe_unavailable',name=config[commandKey(host)]?.[0]??(host==='codex'?config.codexBinary:config.claudeBinary)??host;
-    const cause=code==='launch_command_invalid'?'设置的启动命令格式无效':['launch_command_missing','cli_missing'].includes(code)?`找不到程序 ${name}`:code==='launch_profile_missing'?'程序或配置目录已不存在':describeError(error);
-    const remedy=pending?`这次没有改动任何文件，上次没装完的安装保持原样。在 ${path.join(home,'config.toml')} 里加上下面两行，再运行同样的命令接着安装：\n[hosts.${host}]\nbinary = "<程序完整路径>"`:`还没有写入任何文件。用 --${host}-command <程序完整路径> 指定程序后，重新运行 setup。`;
-    return new BridgeError(code,`setup 需要运行 ${host} 来登记插件，但${cause}。${remedy}`);
-  };
-
-  const selectedLaunches=input.run?undefined:Object.fromEntries((['codex','claude'] as const).map(host=>{
-    try{return[host,selectHostLaunch(host,installationConfig,{home})];}catch(error){throw installationFailure(host,error);}
-  }));
-  if(selectedLaunches){
-
-    if(!input.codexDirectory)services.codexDirectory=selectedLaunches.codex!.configHome;
-    if(!input.claudeDirectory)services.claudeDirectory=selectedLaunches.claude!.configHome;
-    services.run=(host,args)=>runCli(host,args,{config:installationConfig,home:controlHome??home,timeout:30000,launch:selectedLaunches[host]});
-  }
+  const {launches:selectedLaunches,versions,hosts}=await probeMarketplaces(home,installationConfig,services,input,controlHome,pending?.hostHomes,config);
+  const codex=versions.find(row=>row.host==='codex'),claude=hosts.includes('claude');
   if(controlHome&&!input.control)services.control=value=>configClient(value,controlHome,selectedLaunches?.codex??selectHostLaunch('codex',value,{home}));
   const diagnosticText=(host:Host)=>selectedLaunches?.[host]?launchDiagnostics(selectedLaunches[host]).text:redactDiagnosticText;
-
-  const versions=await Promise.all((['claude','codex'] as const).map(async host=>{
-    try{return{host,version:(await services.run(host,['--version'])).trim()};}catch(error){throw installationFailure(host,error);}
-  }));
-  try{requireCodexVersion(versions.find(value=>value.host==='codex')!.version);}
+  try{if(codex)requireCodexVersion(codex.version);}
   catch(error){if(error instanceof BridgeError)throw new BridgeError(error.code,diagnosticText('codex')(error.message));throw error;}
   const versionViews=versions.map(({host,version})=>({host,version:diagnosticText(host)(version)}));
-  if(process.platform==='win32'&&!input.run&&!options.dryRun)await windowsHookIdentityHelper(home,30000,true);
   const preflightNotes=versions.filter(({host,version})=>versionCompatibility(host,version).status==='unrecognized').map(({host})=>`${config[commandKey(host)]?'自定义 ':''}${host} 命令的版本输出无法识别；本次安装以必需能力检查结果为准。`);
+  const source=pending&&!options.from?{directory:pending.runtimeDirectory,repair:false}:publishSource(home,options.from);
+  const sourceManifest=requireRuntimeManifest(source.directory),subset=hosts.length<MARKETPLACE_HOSTS.length;
+  const preflightHosts:{agy?:Awaited<ReturnType<typeof preflightAgyPlugin>>;agyBackground?:{version:string}}={};
+
+  let verifiedAgy:PluginSetupPlanV1['verifiedAgy'];
+  if(subset){
+    if(!hostEnabled(installationConfig,'agy'))throw insufficientHosts(hosts,'disabled');
+    if(hosts.length)requireSubsetSupport(sourceManifest.files);
+    const control=await (services.agy??nativeAgyPlugin)(installationConfig,controlHome??home,undefined,home);
+    if(!hosts.length)throw await onlyGemini(control);
+    if(!control)throw insufficientHosts(hosts,'unavailable');
+    if(pending?.agyDirectory){
+      const changed=path.relative(pending.agyDirectory,control.directory)!=='';
+
+      const sync=state.agySync;
+      const writing=state.agyInstalled&&state.agyDirectory&&path.relative(state.agyDirectory,pending.agyDirectory)===''&&
+        sync?.attempted&&sync.buildId===pending.buildId&&sync.id&&(pending.agyWriteId===undefined||pending.agyWriteId===sync.id);
+      if(changed||pending.agyDirectoryPresent&&!writing&&agyPluginDirectoryAbsent(control.directory)){
+        const zh=`上次安装选定的 Gemini 插件目录是 ${pending.agyDirectory}，当前检测到 ${control.directory}。${changed?'目录已变更':'原目录已不存在'}，已保留未完成的计划。请恢复原目录和环境后重新运行 nxbridge setup。`;
+        throw Object.assign(new BridgeError('launch_home_changed',zh),{status_text:{zh}});
+      }
+    }
+    verifiedAgy={directory:control.directory,plugin:await planAgyPlugin({home,state,services,installationConfig,preflight:preflightHosts,notes:preflightNotes},
+      source.directory,sourceManifest.files,controlHome,{hosts,control})};
+    for(const host of MARKETPLACE_HOSTS)if(!hosts.includes(host)&&retainedHomes[host])
+      preflightNotes.push(`本次找不到 ${HOST_METADATA[host].label}，保留了原插件缓存和设置。恢复程序后再运行 nxbridge setup 即可同步。`);
+  }
   assertMarketplace(home,existsSync(statePath)?state:undefined);
   const preflightFailure=(host:Host,capability:string,error:unknown)=>{const version=versions.find(value=>value.host===host)!.version,compatibility=versionCompatibility(host,version);return new BridgeError('preflight_failed',diagnosticText(host)(`${host} ${version} 的必需能力 ${capability} 未通过；${compatibility.notice}\n${describeError(error)}`));};
-  const control=await services.control(installationConfig).catch(error=>{throw preflightFailure('codex','App Server initialize',error);});let effective:Record<string,any>,requirements:any;
-  try{const reads=await Promise.all([control.request('config/read',{includeLayers:true,cwd:process.cwd()}),control.request('configRequirements/read',{})]).catch(error=>{throw preflightFailure('codex','config/read 或 configRequirements/read',error);});effective=reads[0].config??{};requirements=reads[1].requirements;
-    const userLayer=reads[0].layers?.find((layer:any)=>layer.name?.type==='user'&&typeof layer.name.file==='string');
-    if(!input.codexDirectory&&userLayer)services.codexDirectory=path.dirname(userLayer.name.file);
-    if(installationConfig.codexCommand&&!installationConfig.codexHome&&!input.codexDirectory&&!userLayer&&!chooseUserProfile(home,'codex',process.cwd()).profile)throw new BridgeError('launch_home_unknown','无法确认自定义 Codex 命令使用的配置目录；请用 --codex-home 指定。');
-  }finally{await control.close();}
-  const source=pending&&!options.from?{directory:pending.runtimeDirectory,repair:false}:publishSource(home,options.from);
-  const sourceManifest=requireRuntimeManifest(source.directory);
+  let effective:Record<string,any>={},requirements:any;
+  if(codex){
+    const control=await services.control(installationConfig).catch(error=>{throw preflightFailure('codex','App Server initialize',error);});
+    try{const reads=await Promise.all([control.request('config/read',{includeLayers:true,cwd:process.cwd()}),control.request('configRequirements/read',{})]).catch(error=>{throw preflightFailure('codex','config/read 或 configRequirements/read',error);});effective=reads[0].config??{};requirements=reads[1].requirements;
+      const userLayer=reads[0].layers?.find((layer:any)=>layer.name?.type==='user'&&typeof layer.name.file==='string');
+      if(!input.codexDirectory&&userLayer)services.codexDirectory=path.dirname(userLayer.name.file);
+      if(installationConfig.codexCommand&&!installationConfig.codexHome&&!input.codexDirectory&&!userLayer&&!chooseUserProfile(home,'codex',process.cwd()).profile)throw new BridgeError('launch_home_unknown','无法确认自定义 Codex 命令使用的配置目录；请用 --codex-home 指定。');
+    }finally{await control.close();}
+  }
   const namespace=sourceManifest.files[pluginSetupEntry]?'nxbridge':'claude';
-  const configFile=path.join(services.codexDirectory,'config.toml');
+  const configFile=codex?path.join(services.codexDirectory,'config.toml'):undefined;
   const readCodexConfig=()=>{
-    const config=existsSync(configFile)?parse(readFileSync(configFile,'utf8')) as Record<string,any>:{};
+    const config=configFile&&existsSync(configFile)?parse(readFileSync(configFile,'utf8')) as Record<string,any>:{};
     if(config.mcp_servers?.[namespace])throw new BridgeError('namespace_conflict',`用户已配置名为 ${namespace} 的 MCP 服务，不能覆盖。请先处理命名冲突。`);
     return config;
   };
@@ -460,9 +512,8 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
   let shim=planShim(home,{directories:options.binDirectory?[options.binDirectory]:services.binDirectories,pathValue:services.pathValue,entry:services.entry});
 
   for(const file of state.managedFiles??[])if(existsSync(file.file)&&readFileSync(file.file,'utf8')!==file.content)throw new BridgeError('managed_file_modified',`${file.file} 被改动过，未覆盖；确认不需要这些改动后删除该文件，再重新执行 setup。`);
-  const inventories=await Promise.all((['claude','codex'] as const).map(async host=>{
-    const version=versions.find(value=>value.host===host)!.version;
-    const readInventory=async(args:string[])=>{let raw:string|undefined;try{raw=await services.run(host,args);const result=items(raw);if(!Array.isArray(result))throw Error('返回内容不是清单数组');return result;}catch(error){const launch=selectedLaunches?.[host];throw preflightFailure(host,args.join(' '),raw===undefined?error:hostControlFailure(host,[...(launch?.executable.prefix??[]),...args],{code:0,stdout:raw,detail:describeError(error)},launch?.env,launch?.envKeys));}};
+  const inventories=await collectHostProbes(versions.map(async({host,version})=>{
+    const readInventory=async(args:string[])=>{let raw:string|undefined;try{raw=await services.run(host,args);return items(raw);}catch(error){const launch=selectedLaunches?.[host];throw preflightFailure(host,args.join(' '),raw===undefined?error:hostControlFailure(host,[...(launch?.executable.prefix??[]),...args],{code:0,stdout:raw,detail:describeError(error)},launch?.env,launch?.envKeys));}};
     const marketplaces=await readInventory(['plugin','marketplace','list','--json']),plugins=await readInventory(pluginInventoryArgs(host));
     if(host==='claude'&&!input.claudeDirectory&&!installationConfig.claudeHome&&!chooseUserProfile(home,'claude',process.cwd()).profile){const installed=plugins.find(value=>ownedPlugin(value)&&typeof value.installPath==='string');if(installed)services.claudeDirectory=path.resolve(installed.installPath,'../../../../..');else if(config.claudeCommand)throw new BridgeError('launch_home_unknown','还不能确认自定义 Claude 命令使用的配置目录；请用它正常打开一次 Claude 窗口让 nxbridge 记录，或用 --claude-home 指定。');}
     const existing=marketplaces.find(value=>value.name===MARKETPLACE);
@@ -472,13 +523,17 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
     }
     return{host,version:version.trim(),marketplace:!!existing,installed:pluginPresent(plugins),plugins:plugins.filter(ownedPlugin)};
   }));
-  const background=await probeClaudeBackground(args=>services.run('claude',args),installationConfig);
+  const background=claude?await probeClaudeBackground(args=>services.run('claude',args),installationConfig):undefined;
   const namespacePolicyNote='Codex 策略限制了直接工具命名，保留原配置，由原生 MCP 策略决定工具名称。';
-  let direct=requirements?.featureRequirements?.non_prefixed_mcp_tool_names!==false&&effective.features?.code_mode_only_strict_3p_tools!==true&&current.features?.code_mode_only_strict_3p_tools!==true;
-  if(!direct)preflightNotes.push(namespacePolicyNote);
-  for(const host of ['codex','claude'] as const){const cache=state.cacheDirectories?.find(value=>value.host===host),oldHome=state.hostHomes?.[host]??(cache?path.resolve(cache.directory,'../../../../..'):undefined),nextHome=host==='codex'?services.codexDirectory:services.claudeDirectory;if(oldHome&&state[host==='codex'?'codexInstalled':'claudeInstalled']&&!sameDirectory(oldHome,nextHome))throw new BridgeError('launch_home_changed',`${host} 的配置目录和安装时不同。为避免改乱另一套配置，请先执行 uninstall 卸载原安装，再对新目录执行 setup。`);}
-  await codexPublicationVersion(home,services.codexDirectory,inventories.find(value=>value.host==='codex')!.plugins);
-  const launches=Object.fromEntries((['codex','claude'] as const).map(host=>{
+  let direct=!!codex&&requirements?.featureRequirements?.non_prefixed_mcp_tool_names!==false&&effective.features?.code_mode_only_strict_3p_tools!==true&&current.features?.code_mode_only_strict_3p_tools!==true;
+  if(codex&&!direct)preflightNotes.push(namespacePolicyNote);
+  for(const host of hosts){
+    const oldHome=retainedHomes[host],nextHome=services[`${host}Directory`];
+    if(oldHome&&!sameDirectory(oldHome,nextHome))
+      throw new BridgeError('launch_home_changed',`${host} 的配置目录和安装时不同。为避免改乱另一套配置，请先执行 uninstall 卸载原安装，再对新目录执行 setup。`);
+  }
+  if(codex)await codexPublicationVersion(home,services.codexDirectory,inventories.find(value=>value.host==='codex')!.plugins);
+  const launches=Object.fromEntries(hosts.map(host=>{
     const configHome=host==='codex'?services.codexDirectory:services.claudeDirectory,version=inventories.find(value=>value.host===host)!.version,versionProbe=versionViews.find(value=>value.host===host)!.version;
     if(input.run)return[host,{method:'injected-test-services',configHome,versionProbe}];
     const launch=selectedLaunches![host]!,selectedConfigHome=launch.configHome;
@@ -487,7 +542,7 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
 
   type RuntimeSelection=(ReturnType<typeof launchMetadata>&{purpose:string})|{error:string;code:string;missingHome?:string};
   let claudeEnv:NodeJS.ProcessEnv|undefined;
-  const runtimeLaunches=Object.fromEntries((['codex','claude'] as const).map((host):[Host,RuntimeSelection]=>{
+  const runtimeLaunches=Object.fromEntries(hosts.map((host):[Host,RuntimeSelection]=>{
     try{
       const launch=selectHostLaunch(host,config,{home});
       if(host==='claude')claudeEnv=launch.env;
@@ -505,12 +560,14 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
     const remedy=launch.missingHome?`把目录恢复到原位置；或者正常打开一次 ${label}，nxbridge 会记下新的配置目录；也可以运行 nxbridge config set hosts.${host}.home <配置目录> 指定。`:key?`检查你设置的 hosts.${host}.${key}（运行 nxbridge config get hosts.${host}.${key} 查看）并改正。`:`运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`;
     return[`安装不受影响，但修好之前，nxbridge 没法在后台启动 ${label}：${cause}。${remedy}`];
   })];
-  const claudeAutonomy=background.mode==='native'||background.mode==='child'?claudeLaunchPrerequisite(services.claudeDirectory,process.cwd(),claudeEnv):undefined;
-  const preflight={requiredCapabilities:{passed:true,codex:['App Server initialize','config/read','configRequirements/read','plugin marketplace list','plugin list','命名空间策略'],claude:['plugin marketplace list','plugin list']},claudeBackground:background,...(claudeAutonomy?{claudeAutonomy}:{}),compatibility:{hosts:Object.fromEntries(versions.map(({host,version},index)=>[host,{...versionCompatibility(host,version),reported:versionViews[index]!.version}])),platform:platformCompatibility()},notice:'必需的只读能力检查通过；不调用模型，不证明已有窗口已加载插件或完整会话协议可用。'};
+  const claudeAutonomy=background?.mode==='native'||background?.mode==='child'?claudeLaunchPrerequisite(services.claudeDirectory,process.cwd(),claudeEnv):undefined;
+  const requiredCapabilities={passed:true,...Object.fromEntries(hosts.map(host=>[host,HOST_INSTALLATION[host].checks])),
+    ...(preflightHosts.agy?.validated?{agy:HOST_INSTALLATION.agy.checks}:preflightHosts.agyBackground?{agy:['--version']}:{})};
+  const preflight={...preflightHosts,requiredCapabilities,claudeBackground:background,...(claudeAutonomy?{claudeAutonomy}:{}),compatibility:{hosts:Object.fromEntries(versions.map(({host,version},index)=>[host,{...versionCompatibility(host,version),reported:versionViews[index]!.version}])),platform:platformCompatibility()},notice:'必需的只读能力检查通过；不调用模型，不证明已有窗口已加载插件或完整会话协议可用。'};
   const binPlan={directory:shim.directory,reason:shim.reason,command:shim.command,...(shim.notice?{notice:shim.notice}:{})};
-  const agy=options.dryRun&&await planAgyPlugin({home,state,services,installationConfig,preflight,notes:runtimeNotes},
-    source.directory,sourceManifest.files,controlHome);
-  const actions=[`把 ${source.directory} 复制到 nxbridge 私有目录；保留当前版和上一版，仍在被运行中进程使用的旧版稍后再清理`,`准备 ${root} 下的插件文件`,`同步两端已安装插件；保留已有启用状态，不代为批准 hooks`,shim.directory?`安装自有命令 ${shim.files[0]!.file}`:shim.notice!,direct?`将 Codex 中本插件的工具命名空间设为 ${namespace}`:'保留 Codex 命名空间配置',`平滑重启 broker；现有会话和 App Server 不受影响`];
+  const agy=options.dryRun&&(verifiedAgy?verifiedAgy.plugin:await planAgyPlugin({home,state,services,installationConfig,preflight,notes:runtimeNotes},
+    source.directory,sourceManifest.files,controlHome));
+  const actions=[`把 ${source.directory} 复制到 nxbridge 私有目录；保留当前版和上一版，仍在被运行中进程使用的旧版稍后再清理`,`准备 ${root} 下的插件文件`,`同步 ${hosts.map(host=>HOST_METADATA[host].label).join("、")} 的插件，保留已有启用状态`,shim.directory?`安装自有命令 ${shim.files[0]!.file}`:shim.notice!,...(codex?[direct?`将 Codex 中本插件的工具命名空间设为 ${namespace}`:'保留 Codex 命名空间配置']:[]),`平滑重启 broker；现有会话和 App Server 不受影响`];
   if(needsTokenRepair)actions.unshift('修复损坏的本地 IPC 令牌并重新连接协调器');
   if(agy){
     if(agy.denied)runtimeNotes.push(agySetupDenied(agy.directory));
@@ -524,148 +581,180 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
   const previousRuntime=activeRuntime(home),previousManifest=previousRuntime?runtimeManifest(previousRuntime.directory):undefined;
   if(pending&&!options.from&&sourceManifest.buildId!==pending.buildId)throw new BridgeError('setup_recovery_conflict',`${pending.runtimeDirectory} 的发布版本已改变，未切换中断前选定的运行时。请恢复原版本后再运行一次同样的命令。`);
 
-  const candidate=await stageRuntime(home,source.directory,sourceManifest);
-  const replacesRuntime=previousRuntime!==undefined&&previousRuntime.buildId!==candidate.buildId;
-  if(pending&&sameDirectory(source.directory,pending.runtimeDirectory))candidate.source=pending.source;
-  const notes:string[]=[...recoveryNotes,...runtimeNotes,...(source.repair?['原来的安装来源已经不在了，这次用私有目录里已安装的版本做修复；要升级，请用 --from 指定新的 publish 目录。']:[])];
-  const entryChanged=(names:string[])=>!!previousRuntime&&runtimeEntriesChanged(previousManifest,candidate,names);
-  const applyPlugins=await pluginInstaller({home,candidate,state,services,config,installationConfig,preflight,inventories,recoveredCaches,entryChanged,notes});
-  let repairedToken=false;
-  if(needsTokenRepair){
-    if(process.platform==='win32')try{await services.backgroundPreflight(home);}catch{throw brokerUpdateError('bootstrap_context_unavailable');}
-    const startup=await reserveBrokerStartup(home,await processIdentity(process.pid));
-    try{repairedToken=await repairIpcToken(home,startup,options.repairLegacy===true);}finally{await startup();}
+  if(controlHome){
+    if(!input.run)services.run=(host,args)=>runCli(host,args,{config:installationConfig,home,timeout:30000,launch:selectedLaunches[host]});
+    if(!input.control)services.control=value=>configClient(value,home,selectedLaunches.codex);
   }
-  state.hostHomes={codex:services.codexDirectory,claude:services.claudeDirectory};
-  shim=planShim(home,{directories:options.binDirectory?[options.binDirectory]:services.binDirectories,pathValue:services.pathValue,entry:candidate.entry,runtime:pointerDetails(home,candidate)});
-  state.pendingSetup={runtimeDirectory:candidate.directory,buildId:candidate.buildId,source:candidate.source,binDirectory:shim.directory,commands:options.commands,hostHomes:state.hostHomes,requestedHomes:options.hostHomes};
+  const install=async()=>{
 
-  if(state.agyInstalled||state.agySync||state.claudeInstalled)await withSetupRecoveryLock(home,async()=>{
+    if(process.platform==='win32'&&!input.run)await windowsHookIdentityHelper(home,30000,true);
+    const candidate=await stageRuntime(home,source.directory,sourceManifest);
 
-    const current=readJson<SetupState>(statePath);
-    if(current.disabled!==state.disabled||current.agyDirectory!==state.agyDirectory||
-      !isDeepStrictEqual(current.pendingSetup,pending))throw pluginChanged();
-    state.agySync=current.agySync;
-    state.agyPluginStatus=current.agyPluginStatus;
-    state.agyPluginVerified=current.agyPluginVerified;
-    atomicJson(statePath,state);
-  });
-  else atomicJson(statePath,state);
-  services.checkpoint?.('plan');
-  if(options.commands||options.hostHomes)writeConfiguration(home,(['codex','claude'] as const).flatMap(host=>[...(options.commands?.[host]!==undefined?[{key:`hosts.${host}.command`,value:options.commands[host]??undefined}]:[]),...(options.hostHomes?.[host]?[{key:`hosts.${host}.home`,value:path.resolve(options.hostHomes[host]!)}]:[])]),'setup');
-  if(repairedToken)notes.push('已重新生成损坏的本地 IPC 令牌。');
-  const {updates,reloadRequired,codexPluginChanged,codexManifestGuidance}=await applyPlugins();
 
-  let hookTrustRequired:boolean|undefined;
-  const hookClient=await services.control(installationConfig).catch(()=>undefined);
-  if(hookClient)try{
-    const result=await hookClient.request('hooks/list',{cwds:[process.cwd()]},{timeout:12000});
-    const hooks=(result.data??[]).flatMap((item:any)=>item.hooks??[]).filter((hook:any)=>hook.pluginId===`nxbridge@${MARKETPLACE}`);
-    if(hooks.some((hook:any)=>['untrusted','modified'].includes(hook.trustStatus)))hookTrustRequired=true;
-    else if(hooks.length&&hooks.every((hook:any)=>['trusted','managed'].includes(hook.trustStatus)))hookTrustRequired=false;
-  }catch{                                     }
-  finally{await hookClient.close();}
-
-  const latest=readCodexConfig();
-  if(direct&&latest.features?.code_mode_only_strict_3p_tools===true){
-    direct=false;notes.push(namespacePolicyNote);
-  }
-  if(direct){
-    const changes=namespaceChanges(latest,state.changes,namespace),edits=[];
-    state.changes=[];
-    for(const change of changes){
-      const value=latest.features?.[change.keyPath.slice('features.'.length)]??null;
-      const write=!equal(value,change.after);
-      if(write)edits.push({keyPath:change.keyPath,value:change.after,mergeStrategy:'replace'});
-      state.changes.push(write&&!equal(value,change.before)?{...change,replacing:value}:change);
+    if(verifiedAgy&&candidate.reused&&!sameDirectory(candidate.directory,source.directory)&&verifyPublish(source.directory).buildId!==candidate.buildId)
+      throw new BridgeError('runtime_drift','Gemini 预检所用的发布来源已变化，未切换当前版本。');
+    const replacesRuntime=previousRuntime!==undefined&&previousRuntime.buildId!==candidate.buildId;
+    if(pending&&sameDirectory(source.directory,pending.runtimeDirectory))candidate.source=pending.source;
+    const notes:string[]=[...recoveryNotes,...runtimeNotes,...(source.repair?['原来的安装来源已经不在了，这次用私有目录里已安装的版本做修复；要升级，请用 --from 指定新的 publish 目录。']:[])];
+    const entryChanged=(names:string[])=>!!previousRuntime&&runtimeEntriesChanged(previousManifest,candidate,names);
+    const applyPlugins=await pluginInstaller({home,candidate,state,services,config,installationConfig,preflight,inventories,recoveredCaches,entryChanged,notes,verifiedAgy});
+    let repairedToken=false;
+    if(needsTokenRepair){
+      if(process.platform==='win32')try{await services.backgroundPreflight(home);}catch{throw brokerUpdateError('bootstrap_context_unavailable');}
+      const startup=await reserveBrokerStartup(home,await processIdentity(process.pid));
+      try{repairedToken=await repairIpcToken(home,startup,options.repairLegacy===true);}finally{await startup();}
     }
-    atomicJson(statePath,state);
-    services.checkpoint?.('namespace-state');
-    if(edits.length){const client=await services.control({...loadConfig(home),codexHome:services.codexDirectory,claudeHome:services.claudeDirectory});try{await client.request('config/batchWrite',{edits,filePath:configFile},{mutation:true});}finally{await client.close();}}
+    const plannedHomes:MarketHomes=Object.fromEntries(hosts.map(host=>[host,services[`${host}Directory`]]));
 
-    if(state.changes.some(change=>change.replacing!==undefined)){
-      state.changes=changes;atomicJson(statePath,state);
-    }
-  }
-  const newFiles=[...shim.launcher,...shim.files],obsolete=(state.managedFiles??[]).filter(file=>!newFiles.some(value=>sameDirectory(value.file,file.file)));
-  const receipt:InstallReceipt={owner:managedMarker(home),buildId:candidate.buildId,roots:[{directory:root,files:fileHashes(root)},
-    ...(state.cacheDirectories??[]).map(cache=>({directory:cache.directory,files:pluginFileHashes(cache.directory,cache.host)}))]};
-  const entryRefreshHomes=entryChanged(['mcp-entry.mjs'])?[...new Set((state.cacheDirectories??[]).filter(value=>value.host==='codex').map(value=>path.resolve(value.directory,'../../../../..')))]:[];
-  const startup=await reserveBrokerStartup(home,await processIdentity(process.pid),performance.now()+setupStartupWaitMs);
-  let brokerUpdate:BrokerUpdate;
-  try{
+    state.hostHomes={...retainedHomes,...plannedHomes};
+    shim=planShim(home,{directories:options.binDirectory?[options.binDirectory]:services.binDirectories,pathValue:services.pathValue,entry:candidate.entry,runtime:pointerDetails(home,candidate)});
+    state.pendingSetup={runtimeDirectory:candidate.directory,buildId:candidate.buildId,source:candidate.source,binDirectory:shim.directory,
+      commands:options.commands,hostHomes:plannedHomes,requestedHomes:options.hostHomes,
+      ...(verifiedAgy?{agyDirectory:verifiedAgy.directory,agyDirectoryPresent:existsSync(verifiedAgy.directory)?true:undefined,agyWriteId:null}:{})};
 
-    const current=readJson<SetupState>(statePath);
-    if(current.disabled!==state.disabled||JSON.stringify(current.pendingSetup)!==JSON.stringify(state.pendingSetup)||!isDeepStrictEqual(activeRuntime(home),previousRuntime))
-      throw new BridgeError('setup_changed','等待协调器期间安装目标已改变，本次未切换运行入口；请重新运行同样的命令。');
-    assertRuntimeLedgerCompatibility(home,candidate.manifest);
-    const hasPriorLedger=!!lstatSync(path.join(home,'nxbridge.db'),{throwIfNoEntry:false});
-    const previous=readBrokerUpgradePending(home),repairLegacy=options.repairLegacy===true||previous?.repairLegacy===true;
-    if(previous||replacesRuntime||hasPriorLedger&&(repairLegacy||!previousRuntime)){
+    if(state.agyInstalled||state.agySync||state.claudeInstalled)await withSetupRecoveryLock(home,async()=>{
 
-      state.brokerUpgradePending={buildId:candidate.buildId,
-        createdAt:pendingBuildSince(candidate.buildId,previous),repairLegacy};
+      const current=readJson<SetupState>(statePath);
+      if(current.disabled!==state.disabled||current.agyDirectory!==state.agyDirectory||
+        !isDeepStrictEqual(current.pendingSetup,pending))throw pluginChanged();
+      state.agySync=current.agySync;
+      state.agyPluginStatus=current.agyPluginStatus;
+      state.agyPluginVerified=current.agyPluginVerified;
       atomicJson(statePath,state);
-    }else delete state.brokerUpgradePending;
-    const upgrading=state.brokerUpgradePending;
+    });
+    else atomicJson(statePath,state);
+    services.checkpoint?.('plan');
+    if(options.commands||options.hostHomes)writeConfiguration(home,(['codex','claude'] as const).flatMap(host=>[...(options.commands?.[host]!==undefined?[{key:`hosts.${host}.command`,value:options.commands[host]??undefined}]:[]),...(options.hostHomes?.[host]?[{key:`hosts.${host}.home`,value:path.resolve(options.hostHomes[host]!)}]:[])]),'setup');
+    if(repairedToken)notes.push('已重新生成损坏的本地 IPC 令牌。');
+    const {updates,reloadRequired,codexPluginChanged,codexManifestGuidance}=await applyPlugins();
 
-    clearUpgradeRetry(home);
-    await commitActivation(home,state,newFiles,receipt,services.checkpoint,entryRefreshHomes);
-    const cleaned=removeManagedFiles(obsolete,home);notes.push(...cleaned.notes);state.managedFiles=[...newFiles,...cleaned.remaining];delete state.pendingSetup;atomicJson(statePath,state);
-    services.checkpoint?.('obsolete-state');
-    if(shim.notice)notes.push(shim.notice);
-    notes.push(...updateInstalledWrappers(home).notes);
-    brokerUpdate=await updateBroker(home,candidate.manifest,services.broker,process.platform==='win32'&&!needsTokenRepair?()=>services.backgroundPreflight(home):undefined,
-      services.progress??(message=>process.stderr.write(message+'\n')),{repairLegacy,shutdown:services.shutdown,startup,
-        ...(upgrading?{pending:upgrading,onLegacyCleared:()=>{
-          if(activeRuntime(home)?.buildId!==upgrading.buildId)throw new BridgeError('broker_changed','已发布的协调器入口发生变化，保留启动限制。');
-          clearBrokerUpgradePending(home,upgrading.buildId,upgrading.createdAt);
-        }}:{})});
-    if(brokerUpdate.restarted){
-      const completed=readJson<SetupState>(statePath);
-      if(completed.pendingReloadGuidance?.buildId===candidate.buildId){delete completed.pendingReloadGuidance;atomicJson(statePath,completed);}
+    let hookTrustRequired:boolean|undefined;
+    const hookClient=codex?await services.control(installationConfig).catch(()=>undefined):undefined;
+    if(hookClient)try{
+      const result=await hookClient.request('hooks/list',{cwds:[process.cwd()]},{timeout:12000});
+      const hooks=(result.data??[]).flatMap((item:any)=>item.hooks??[]).filter((hook:any)=>hook.pluginId===`nxbridge@${MARKETPLACE}`);
+      if(hooks.some((hook:any)=>['untrusted','modified'].includes(hook.trustStatus)))hookTrustRequired=true;
+      else if(hooks.length&&hooks.every((hook:any)=>['trusted','managed'].includes(hook.trustStatus)))hookTrustRequired=false;
+    }catch{                                     }
+    finally{await hookClient.close();}
+
+    const latest=readCodexConfig();
+    if(direct&&latest.features?.code_mode_only_strict_3p_tools===true){
+      direct=false;notes.push(namespacePolicyNote);
     }
-  }finally{await startup();}
-  let waiting:'busy'|'unconfirmed'|'recheck'|undefined;
-  if(brokerUpdate.brokerUpgradePending||brokerUpdate.brokerUpgradeUnconfirmed){
-    const scheduled=brokerUpdate.failure?undefined:(services.resumeUpgrade??scheduleBrokerUpgradeResume)(home,id=>pendingBrokerRuntime(home,id));
-    waiting=state.brokerUpgradePending&&sameBrokerUpgrade(state.brokerUpgradePending,scheduled)
-      ?brokerUpdate.brokerUpgradePending?'busy':'unconfirmed':'recheck';
-  }
-  if(brokerUpdate.legacyStopped?.length)notes.push('已确认退出的旧协调器为 '+brokerUpdate.legacyStopped.map(value=>value.pid).join('、')+'。');
+    if(direct&&configFile){
+      const changes=namespaceChanges(latest,state.changes,namespace),edits=[];
+      state.changes=[];
+      for(const change of changes){
+        const value=latest.features?.[change.keyPath.slice('features.'.length)]??null;
+        const write=!equal(value,change.after);
+        if(write)edits.push({keyPath:change.keyPath,value:change.after,mergeStrategy:'replace'});
+        state.changes.push(write&&!equal(value,change.before)?{...change,replacing:value}:change);
+      }
+      atomicJson(statePath,state);
+      services.checkpoint?.('namespace-state');
+      if(edits.length){const client=await services.control({...loadConfig(home),codexHome:services.codexDirectory,...(claude?{claudeHome:services.claudeDirectory}:{})});try{await client.request('config/batchWrite',{edits,filePath:configFile},{mutation:true});}finally{await client.close();}}
 
-  const runtimes=brokerUpdate.restarted?await pruneRuntimes(home,false,candidate.identityRevision):{removed:[],protected:[],notes:[]};
-  notes.push(...runtimes.notes);
-  if(process.platform==='win32'&&!waiting&&!brokerUpdate.windowsIndependent&&!brokerUpdate.failure&&!readBrokerUpgradePending(home))
-    notes.push('已安装。多组配对所需的独立后台还没启动：请在普通 PowerShell 运行 nxbridge bootstrap。');
-  let codexTargets:CodexUpdateTargets|undefined;
-  if(reloadRequired.codex&&!waiting)try{
-    const status=await services.broker<{peers:{id:string;host:Host;name:string;owner:string;kind:string;enabled?:boolean;sessionId?:string}[];endpoints:{peerId:string;active:boolean;pendingContext?:boolean;configHome?:string}[];capabilities?:{codexHookAutoRefresh?:boolean}}>('status',{}, {home,start:false});
-    const configHomes=(state.cacheDirectories??[]).filter(value=>value.host==='codex').map(value=>path.resolve(value.directory,'../../../../..'));
-    const affected=status.peers.filter(peer=>peer.host==='codex'&&['root','fork'].includes(peer.kind)&&peer.enabled!==false&&status.endpoints.some(endpoint=>endpoint.peerId===peer.id&&endpoint.active&&!endpoint.pendingContext&&(!endpoint.configHome||configHomes.some(configHome=>sameDirectory(configHome,endpoint.configHome!)))));
-    const auto=status.capabilities?.codexHookAutoRefresh,configOf=(id:string)=>{const homes=status.endpoints.filter(endpoint=>endpoint.peerId===id&&endpoint.active).map(endpoint=>endpoint.configHome);return homes[0]&&homes.every(home=>home&&sameDirectory(home,homes[0]!))?homes[0]:undefined;};
-    codexTargets={...(typeof auto==='boolean'?{autoRestartAvailable:auto}:{}),owned:affected.filter(peer=>peer.owner==='nxbridge').map(({id,name})=>({id,name})),user:affected.filter(peer=>peer.owner==='user').map(({id,name,sessionId})=>({name,...(sessionId?{sessionId}:{}),...(configOf(id)?{configHome:configOf(id)}:{})}))};
-  }catch{                                    }
+      if(state.changes.some(change=>change.replacing!==undefined)){
+        state.changes=changes;atomicJson(statePath,state);
+      }
+    }
+    const newFiles=[...shim.launcher,...shim.files],obsolete=(state.managedFiles??[]).filter(file=>!newFiles.some(value=>sameDirectory(value.file,file.file)));
+    const receipt=installationReceipt(home,candidate.buildId,root,hosts,state.cacheDirectories??[],notes);
 
-  const failure=brokerUpdate.failure,serviceFailed=!brokerUpdate.restarted&&failure!==undefined;
-  const servingBuild=brokerUpdate.servingGeneration?.buildId;
+    const entryRefreshHomes=entryChanged(['mcp-entry.mjs'])?[...new Set((state.cacheDirectories??[]).filter(value=>value.host==='codex').map(value=>path.resolve(value.directory,'../../../../..')))]:[];
+    const startup=await reserveBrokerStartup(home,await processIdentity(process.pid),performance.now()+setupStartupWaitMs);
+    let brokerUpdate:BrokerUpdate;
+    try{
 
-  const serviceNotSwitched:ServiceNotSwitched|undefined=serviceFailed?{reason:failure.message,...(failure.nextStep?{nextStep:failure.nextStep}:{}),
-    serving:!servingBuild?'unknown':servingBuild!==candidate.buildId?'old':brokerUpdate.originalServing?'unchanged':'new',
-    ...(brokerUpdate.traceLog&&!brokerUpdate.traceError?{log:brokerUpdate.traceLog}:{})}:undefined;
-  if(brokerUpdate.restarted&&codexManifestGuidance)notes[codexManifestGuidance.index]=codexManifestGuidance.confirmed;
-  const guidance=updateGuidance(reloadRequired,hookTrustRequired,codexTargets,codexPluginChanged,serviceNotSwitched,waiting);
-  const reconnecting=brokerUpdate.handoff.held+(brokerUpdate.handoff.pendingRoutes??0);
-  if(reconnecting&&(brokerUpdate.restarted||serviceNotSwitched?.serving==='new'&&failure?.phase==='wait_ready'))
-    guidance.notice+=`交接时有 ${reconnecting} 个会话还在重新连接，nxbridge 会自动处理。`;
-  if(claudeAutonomy?.message){guidance.next.push(claudeAutonomy.message);guidance.notice+=' 新建后台 Claude 还有以下原生前置条件。';}
-  return{installed:true,marketplace:root,command:shim.command,bin:binPlan,runtime:activeRuntime(home),retainedRuntimes:runtimes,launches,runtimeLaunches,versions:versionViews,preflight,compatibility:preflight.compatibility,updates,reloadRequired,hookTrustRequired:hookTrustRequired??null,brokerRestarted:brokerUpdate.restarted,...(waiting==='busy'?{brokerUpgradePending:true}:waiting?{brokerUpgradeUnconfirmed:true}:{}),...(serviceNotSwitched&&failure&&!waiting?{brokerUpdateFailure:{phase:failure.phase,...(failure.code?{code:failure.code}:{}),message:failure.message,...(brokerUpdate.traceLog?{log:brokerUpdate.traceLog}:{}),...(brokerUpdate.traceError?{logError:brokerUpdate.traceError}:{})}}:{}),servingGeneration:brokerUpdate.servingGeneration,handoff:brokerUpdate.handoff,...(brokerUpdate.legacyStopped?.length?{legacyStopped:brokerUpdate.legacyStopped}:{}),...(brokerUpdate.retryCommand&&!serviceNotSwitched?{retryCommand:brokerUpdate.retryCommand}:{}),toolMode:direct?'direct-namespace':'policy-controlled-mcp',notes,...guidance};
+      const current=readJson<SetupState>(statePath);
+      if(current.disabled!==state.disabled||JSON.stringify(current.pendingSetup)!==JSON.stringify(state.pendingSetup)||!isDeepStrictEqual(activeRuntime(home),previousRuntime))
+        throw new BridgeError('setup_changed','等待协调器期间安装目标已改变，本次未切换运行入口；请重新运行同样的命令。');
+      assertRuntimeLedgerCompatibility(home,candidate.manifest);
+      const hasPriorLedger=!!lstatSync(path.join(home,'nxbridge.db'),{throwIfNoEntry:false});
+      const previous=readBrokerUpgradePending(home),repairLegacy=options.repairLegacy===true||previous?.repairLegacy===true;
+      if(previous||replacesRuntime||hasPriorLedger&&(repairLegacy||!previousRuntime)){
+
+        state.brokerUpgradePending={buildId:candidate.buildId,
+          createdAt:pendingBuildSince(candidate.buildId,previous),repairLegacy};
+        atomicJson(statePath,state);
+      }else delete state.brokerUpgradePending;
+      const upgrading=state.brokerUpgradePending;
+
+      clearUpgradeRetry(home);
+      await commitActivation(home,state,newFiles,receipt,services.checkpoint,entryRefreshHomes);
+      const cleaned=removeManagedFiles(obsolete,home);notes.push(...cleaned.notes);state.managedFiles=[...newFiles,...cleaned.remaining];delete state.pendingSetup;atomicJson(statePath,state);
+      services.checkpoint?.('obsolete-state');
+      if(shim.notice)notes.push(shim.notice);
+      notes.push(...updateInstalledWrappers(home).notes);
+      brokerUpdate=await updateBroker(home,candidate.manifest,services.broker,process.platform==='win32'&&!needsTokenRepair?()=>services.backgroundPreflight(home):undefined,
+        services.progress??(message=>process.stderr.write(message+'\n')),{repairLegacy,shutdown:services.shutdown,startup,
+          ...(upgrading?{pending:upgrading,onLegacyCleared:()=>{
+            if(activeRuntime(home)?.buildId!==upgrading.buildId)throw new BridgeError('broker_changed','已发布的协调器入口发生变化，保留启动限制。');
+            clearBrokerUpgradePending(home,upgrading.buildId,upgrading.createdAt);
+          }}:{})});
+      if(brokerUpdate.restarted){
+        const completed=readJson<SetupState>(statePath);
+        const deferred=completed.pendingReloadGuidance;
+        if(deferred?.buildId===candidate.buildId){
+
+          for(const host of hosts)deferred.reloadRequired[host]=false;
+          if(!deferred.reloadRequired.codex)deferred.codexPluginChanged=false;
+          if(!deferred.reloadRequired.claude&&!deferred.reloadRequired.codex)delete completed.pendingReloadGuidance;
+          atomicJson(statePath,completed);
+        }
+      }
+    }finally{await startup();}
+    let waiting:'busy'|'unconfirmed'|'recheck'|undefined;
+    if(brokerUpdate.brokerUpgradePending||brokerUpdate.brokerUpgradeUnconfirmed){
+      const scheduled=brokerUpdate.failure?undefined:(services.resumeUpgrade??scheduleBrokerUpgradeResume)(home,id=>pendingBrokerRuntime(home,id));
+      waiting=state.brokerUpgradePending&&sameBrokerUpgrade(state.brokerUpgradePending,scheduled)
+        ?brokerUpdate.brokerUpgradePending?'busy':'unconfirmed':'recheck';
+    }
+    if(brokerUpdate.legacyStopped?.length)notes.push('已确认退出的旧协调器为 '+brokerUpdate.legacyStopped.map(value=>value.pid).join('、')+'。');
+
+    const runtimes=brokerUpdate.restarted?await pruneRuntimes(home,false,candidate.identityRevision):{removed:[],protected:[],notes:[]};
+    notes.push(...runtimes.notes);
+    if(process.platform==='win32'&&!waiting&&!brokerUpdate.windowsIndependent&&!brokerUpdate.failure&&!readBrokerUpgradePending(home))
+      notes.push('已安装。多组配对所需的独立后台还没启动：请在普通 PowerShell 运行 nxbridge bootstrap。');
+    let codexTargets:CodexUpdateTargets|undefined;
+    if(reloadRequired.codex&&!waiting)try{
+      const status=await services.broker<{peers:{id:string;host:Host;name:string;owner:string;kind:string;enabled?:boolean;sessionId?:string}[];endpoints:{peerId:string;active:boolean;pendingContext?:boolean;configHome?:string}[];capabilities?:{codexHookAutoRefresh?:boolean}}>('status',{}, {home,start:false});
+      const configHomes=(state.cacheDirectories??[]).filter(value=>value.host==='codex').map(value=>path.resolve(value.directory,'../../../../..'));
+      const affected=status.peers.filter(peer=>peer.host==='codex'&&['root','fork'].includes(peer.kind)&&peer.enabled!==false&&status.endpoints.some(endpoint=>endpoint.peerId===peer.id&&endpoint.active&&!endpoint.pendingContext&&(!endpoint.configHome||configHomes.some(configHome=>sameDirectory(configHome,endpoint.configHome!)))));
+      const auto=status.capabilities?.codexHookAutoRefresh,configOf=(id:string)=>{const homes=status.endpoints.filter(endpoint=>endpoint.peerId===id&&endpoint.active).map(endpoint=>endpoint.configHome);return homes[0]&&homes.every(home=>home&&sameDirectory(home,homes[0]!))?homes[0]:undefined;};
+      codexTargets={...(typeof auto==='boolean'?{autoRestartAvailable:auto}:{}),owned:affected.filter(peer=>peer.owner==='nxbridge').map(({id,name})=>({id,name})),user:affected.filter(peer=>peer.owner==='user').map(({id,name,sessionId})=>({name,...(sessionId?{sessionId}:{}),...(configOf(id)?{configHome:configOf(id)}:{})}))};
+    }catch{                                    }
+
+    const failure=brokerUpdate.failure,serviceFailed=!brokerUpdate.restarted&&failure!==undefined;
+    const servingBuild=brokerUpdate.servingGeneration?.buildId;
+
+    const serviceNotSwitched:ServiceNotSwitched|undefined=serviceFailed?{reason:failure.message,...(failure.nextStep?{nextStep:failure.nextStep}:{}),
+      serving:!servingBuild?'unknown':servingBuild!==candidate.buildId?'old':brokerUpdate.originalServing?'unchanged':'new',
+      ...(brokerUpdate.traceLog&&!brokerUpdate.traceError?{log:brokerUpdate.traceLog}:{})}:undefined;
+    if(brokerUpdate.restarted&&codexManifestGuidance)notes[codexManifestGuidance.index]=codexManifestGuidance.confirmed;
+    const guidance=updateGuidance(reloadRequired,hookTrustRequired,codexTargets,codexPluginChanged,serviceNotSwitched,waiting,hosts);
+    const reconnecting=brokerUpdate.handoff.held+(brokerUpdate.handoff.pendingRoutes??0);
+    if(reconnecting&&(brokerUpdate.restarted||serviceNotSwitched?.serving==='new'&&failure?.phase==='wait_ready'))
+      guidance.notice+=`交接时有 ${reconnecting} 个会话还在重新连接，nxbridge 会自动处理。`;
+    if(claudeAutonomy?.message){guidance.next.push(claudeAutonomy.message);guidance.notice+=' 新建后台 Claude 还有以下原生前置条件。';}
+    return{installed:true,marketplace:root,command:shim.command,bin:binPlan,runtime:activeRuntime(home),retainedRuntimes:runtimes,launches,runtimeLaunches,versions:versionViews,preflight,compatibility:preflight.compatibility,updates,reloadRequired,hookTrustRequired:hookTrustRequired??null,brokerRestarted:brokerUpdate.restarted,...(waiting==='busy'?{brokerUpgradePending:true}:waiting?{brokerUpgradeUnconfirmed:true}:{}),...(serviceNotSwitched&&failure&&!waiting?{brokerUpdateFailure:{phase:failure.phase,...(failure.code?{code:failure.code}:{}),message:failure.message,...(brokerUpdate.traceLog?{log:brokerUpdate.traceLog}:{}),...(brokerUpdate.traceError?{logError:brokerUpdate.traceError}:{})}}:{}),servingGeneration:brokerUpdate.servingGeneration,handoff:brokerUpdate.handoff,...(brokerUpdate.legacyStopped?.length?{legacyStopped:brokerUpdate.legacyStopped}:{}),...(brokerUpdate.retryCommand&&!serviceNotSwitched?{retryCommand:brokerUpdate.retryCommand}:{}),...(codex?{toolMode:direct?'direct-namespace':'policy-controlled-mcp'}:{}),notes,...guidance};
+  };
+  return controlHome?withWindowsIdentityHome(home,install):install();
+}
+
+function requireSubsetSupport(files:RuntimeCandidate['manifest']['files']){
+  if(files[subsetEntry]&&files[pluginSetupEntry]&&files['plugins/agy/plugin.json'])return;
+  const zh='这个发布包需要同时安装 Claude 和 Codex。请进入支持任意两种宿主的新版发布目录，运行 node nxbridge.mjs update --from .';
+  throw Object.assign(new BridgeError('setup_host_subset_unsupported',zh),{status_text:{zh}});
 }
 
 
 
 async function pluginInstaller(plan:PluginSetupPlanV1):ReturnType<typeof planPluginSetupV1>{
-  const {candidate}=plan,entry=pluginSetupEntry;
+  const {candidate}=plan,entry=plan.verifiedAgy?subsetEntry:pluginSetupEntry;
+
+  if(plan.verifiedAgy&&candidate.reused)requireSubsetSupport(candidate.manifest.files);
   if(!candidate.manifest.files[entry])return planPluginSetupV1(plan);
   const {planPluginSetupV1:prepare}=await import(pathToFileURL(path.join(candidate.directory,entry)).href);
   const apply=typeof prepare==='function'?await prepare(plan):undefined;
@@ -682,7 +771,8 @@ interface PluginSetupPlanV1 {
   services:Pick<SetupServices,'run'|'codexDirectory'|'claudeDirectory'|'nativeProcesses'|'checkpoint'|'agy'>;
   config:BridgeConfig;
   installationConfig:BridgeConfig;
-  preflight:{claudeBackground:ClaudeBackgroundCapability};
+  preflight:{claudeBackground?:ClaudeBackgroundCapability;agy?:Awaited<ReturnType<typeof preflightAgyPlugin>>;agyBackground?:{version:string}};
+  verifiedAgy?:{directory:string;plugin:Awaited<ReturnType<typeof planAgyPlugin>>};
   inventories:{host:Host;version:string;marketplace:boolean;installed:boolean;plugins:any[]}[];
   recoveredCaches:string[];
   entryChanged:(names:string[])=>boolean;
@@ -695,30 +785,42 @@ const agySetupDenied=(directory:string,pending?:AgySyncState['agySync'])=>
     '没有权限读取 '+directory.replace(/[\x00-\x1f\x7f]/g,' ')+'，无法核验 Gemini 的 nxbridge 插件，已保留原目录。请恢复读取权限后重新运行 nxbridge setup。';
 
 async function planAgyPlugin(plan:Pick<PluginSetupPlanV1,'home'|'state'|'services'|'installationConfig'|'preflight'|'notes'>,
-  directory:string,files:RuntimeCandidate['manifest']['files'],controlHome=plan.home){
+  directory:string,files:RuntimeCandidate['manifest']['files'],controlHome=plan.home,
+  required?:{hosts:Host[];control:AgyPluginControl}){
   const {home,state,services,installationConfig}=plan;
   if(!files['plugins/agy/plugin.json']||!hostEnabled(installationConfig,'agy'))return;
-  const agy=await (services.agy??nativeAgyPlugin)(installationConfig,controlHome);
+  const agy=required?.control??await (services.agy??nativeAgyPlugin)(installationConfig,controlHome,undefined,home);
   if(!agy)return;
+  const requiredBy=required?.hosts;
   if(state.agyDirectory&&path.relative(state.agyDirectory,agy.directory)!=='')
     throw new BridgeError('launch_home_changed','Gemini 插件目录与原安装记录不同，未更换安装位置。');
   try{
     const control={...agy,previouslyInstalled:!!state.agyInstalled&&!!state.agyDirectory};
     const checked=await preflightAgyPlugin(control,home,directory);
-    Object.assign(plan.preflight,{agy:checked});
-    return {...control,listed:checked.installed,unlisted:checked.unlisted,denied:false as const};
+    if(requiredBy&&checked.enabled===false)throw insufficientHosts(requiredBy,'plugin_disabled');
+    plan.preflight.agy=checked;
+    return {...(agy.forInstall?.()??agy),previouslyInstalled:control.previouslyInstalled,
+      listed:checked.installed,unlisted:checked.unlisted,denied:false as const};
   }catch(error){
-    if(error instanceof BridgeError&&error.code==='agy_plugin_access_denied')return {directory:agy.directory,denied:true as const};
+    if(error instanceof BridgeError&&error.code==='agy_plugin_access_denied'){
+      if(requiredBy)throw insufficientHosts(requiredBy,'unverified');
+      return {directory:agy.directory,denied:true as const};
+    }
 
     if(!(error instanceof BridgeError)||!['agy_plugin_invalid','agy_plugin_unverified'].includes(error.code))throw error;
-    plan.notes.push(error.message+' 本次未改动 Gemini 插件。');
+    if(requiredBy){
+      if('enabled' in error&&error.enabled===false)throw insufficientHosts(requiredBy,'plugin_disabled');
+      if(!agyPluginDirectoryAbsent(agy.directory))throw insufficientHosts(requiredBy,'unverified');
+      plan.preflight.agyBackground={version:agy.version};
+      plan.notes.push(error.message+' 本次不改动 Gemini 插件。后台可通过 ACP 连接，未确认前台窗口能使用插件。');
+    }else plan.notes.push(error.message+' 本次未改动 Gemini 插件。');
   }
 }
 
 
 export async function planPluginSetupV1(plan:PluginSetupPlanV1){
-  const codexInitiallyInstalled=plan.inventories.find(value=>value.host==='codex')!.installed;
-  const agy=await planAgyPlugin(plan,plan.candidate.directory,plan.candidate.manifest.files);
+  const codexInitiallyInstalled=plan.inventories.find(value=>value.host==='codex')?.installed??false;
+  const agy=plan.verifiedAgy?plan.verifiedAgy.plugin:await planAgyPlugin(plan,plan.candidate.directory,plan.candidate.manifest.files);
   return ()=>setupPlugins(plan,codexInitiallyInstalled,agy);
 }
 
@@ -726,11 +828,11 @@ async function setupPlugins(plan:PluginSetupPlanV1,codexInitiallyInstalled:boole
   const {home,candidate,state,services,config,preflight:{claudeBackground:background},inventories,recoveredCaches,entryChanged,notes}=plan;
   const root=path.join(home,'marketplace'),statePath=path.join(home,'setup-state.json'),launcher=path.join(home,'bin','nxbridge.cjs');
   const repairedCodexCaches=new Set<string>();
-  await preparePlugins(home,{packageRoot:candidate.directory,launcher,codexVersion:async payload=>{
-    const inventory=inventories.find(value=>value.host==='codex')!;
+  const inventory=inventories.find(value=>value.host==='codex');
+  await preparePlugins(home,{packageRoot:candidate.directory,launcher,hosts:inventories.map(item=>item.host),codexVersion:inventory?async payload=>{
     inventory.plugins=items(await services.run('codex',pluginInventoryArgs('codex'))).filter(ownedPlugin);inventory.installed=pluginPresent(inventory.plugins);
     return await codexPublicationVersion(home,services.codexDirectory,inventory.plugins,{directory:payload,repaired:repairedCodexCaches,checkpoint:services.checkpoint})??readJson<{version:string}>(codexManifest(payload)).version;
-  }});state.disabled=false;state.marketplace=root;atomicJson(statePath,state);
+  }:undefined});state.disabled=false;state.marketplace=root;atomicJson(statePath,state);
   services.checkpoint?.('prepared');
   const updates:unknown[]=[],reloadRequired={claude:false,codex:false};
 
@@ -874,6 +976,8 @@ async function setupPlugins(plan:PluginSetupPlanV1,codexInitiallyInstalled:boole
       if(current.disabled||JSON.stringify(current.pendingSetup)!==JSON.stringify(state.pendingSetup)||
         !sameAgySetup(current,state))throw pluginChanged();
       deferAgyPlugin(state,agy.directory,candidate.buildId,agy.listed,agy.unlisted);
+
+      if(state.pendingSetup?.agyDirectoryPresent&&state.agySync?.id&&!state.agySync.attempted)state.pendingSetup.agyWriteId=state.agySync.id;
       atomicJson(statePath,state);
       const ticket=new AgyPluginTicket(home,state,()=>hostEnabled(plan.installationConfig,'agy')&&
         state.pendingSetup?.runtimeDirectory===candidate.directory&&state.pendingSetup?.buildId===candidate.buildId);
@@ -891,9 +995,8 @@ async function setupPlugins(plan:PluginSetupPlanV1,codexInitiallyInstalled:boole
 
   const deferred=state.pendingReloadGuidance;
   if(deferred?.buildId===candidate.buildId){
-    reloadRequired.claude||=deferred.reloadRequired.claude;
-    reloadRequired.codex||=deferred.reloadRequired.codex;
-    codexPluginChanged||=deferred.codexPluginChanged;
+    for(const {host} of inventories)reloadRequired[host]||=deferred.reloadRequired[host];
+    if(inventory)codexPluginChanged||=deferred.codexPluginChanged;
   }
   if(repairedCodexCaches.size)notes.push('已补齐并修复本次安装可核验的 Codex 插件缓存：'+[...repairedCodexCaches].join('、')+'。已打开的 Codex 会话请按下方步骤重新加载。');
   return{updates,reloadRequired,codexPluginChanged,codexManifestGuidance};
@@ -912,12 +1015,15 @@ export async function uninstall(home=bridgeHome(),options:{dryRun?:boolean;purge
   const selfInstalled=ownsRuntime(home,PACKAGE_ROOT),sourcePath=existsSync(PACKAGE_ROOT)?realpathSync.native(PACKAGE_ROOT):path.resolve(PACKAGE_ROOT);
   const installedRuntime=activeRuntime(home),recordedSource=installedRuntime?.source;
   const state:SetupState=recorded?readJson(filename):freshState(home),root=path.join(home,'marketplace'),notes:string[]=[...recoveryNotes],failures:string[]=[],actions:string[]=[];
-  const config=loadConfig(home);if(state.hostHomes){config.codexHome=state.hostHomes.codex;config.claudeHome=state.hostHomes.claude;}
+  const config=loadConfig(home);
+  for(const host of MARKETPLACE_HOSTS)if(state.hostHomes?.[host])config[homeKey(host)]=state.hostHomes[host];
   const services=servicesFor(home,{...(state.hostHomes?{codexDirectory:state.hostHomes.codex,claudeDirectory:state.hostHomes.claude}:{}),...input},config);
   const ownedRoot=ownedMarketplace(root,home,recorded?state:undefined);
   if(!recorded)state.managedFiles=recoverManagedFiles(home,services.pathValue);
   if(ownedRoot){
-    for(const host of ['claude','codex'] as const){
+    for(const host of MARKETPLACE_HOSTS){
+
+      if(state.hostHomes&&!state.hostHomes[host]&&!state[`${host}Installed`]&&!state[`${host}Marketplace`])continue;
       try{
         const [marketplaces,plugins]=await Promise.all([services.run(host,['plugin','marketplace','list','--json']),services.run(host,pluginInventoryArgs(host))]);
         const existing=items(marketplaces).find(value=>value.name===MARKETPLACE),source=marketplaceSource(existing);
@@ -1034,7 +1140,7 @@ export async function uninstall(home=bridgeHome(),options:{dryRun?:boolean;purge
         if(typeof restored==='boolean')edits.push({keyPath,value:null,mergeStrategy:'replace'});
         edits.push({keyPath,value:restored,mergeStrategy:'replace'});
       }
-      if(edits.length){const client=await services.control({...loadConfig(home),codexHome:services.codexDirectory,claudeHome:services.claudeDirectory});try{await client.request('config/batchWrite',{edits,filePath:configFile},{mutation:true});}finally{await client.close();}}
+      if(edits.length){const client=await services.control({...loadConfig(home),codexHome:services.codexDirectory});try{await client.request('config/batchWrite',{edits,filePath:configFile},{mutation:true});}finally{await client.close();}}
       state.changes=[];save();
     }catch(error){if(missingHost(error))notes.push('找不到 Codex 命令，保留原有命名空间配置。');else failures.push('恢复命名空间配置失败：'+describeError(error));}
   }

@@ -212,7 +212,10 @@ export function modelToolError(error:unknown,send?:{requestId?:string}):ReturnTy
 
 export function errorLine(error:unknown,withModelMessage=true):string{
   const {code,message,...detail}=modelError(error);
-  return JSON.stringify({code,message:describeError(error),...(withModelMessage?{model_message:message}:{}),...detail})+'\n';
+
+  const setupZh=['setup_hosts_required','setup_host_subset_unsupported','launch_home_changed'].includes(code)?(error as {status_text?:{zh?:unknown}}).status_text?.zh:undefined;
+  return JSON.stringify({code,message:describeError(error),...(withModelMessage?{model_message:message}:{}),...detail,
+    ...(typeof setupZh==='string'?{status_text:{zh:setupZh}}:{})})+'\n';
 }
 const stripCliControl=(value:string)=>value.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
 

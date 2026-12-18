@@ -86,7 +86,13 @@ $acl.SetOwner($user);$acl.SetAccessRuleProtection($true,$false)
 $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($user,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
 $temporary=$env:NXBRIDGE_NATIVE_STAGE
 $socketMode=$env:NXBRIDGE_NATIVE_SOCKET_MODE
-$directory=if($socketMode){$env:NXBRIDGE_NATIVE_CACHE}elseif($temporary){[IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'),$temporary)}else{$env:NXBRIDGE_NATIVE_DIRECTORY}
+$directory=if($socketMode){$env:NXBRIDGE_NATIVE_CACHE}elseif($temporary){
+                                        
+  $base=[Environment]::GetFolderPath('LocalApplicationData')
+  if(!$base){$base=[Environment]::GetFolderPath('UserProfile')}
+  if(!$base -or [IO.Path]::GetFullPath($base) -ne $base){throw 'No absolute Windows profile path for native helper staging.'}
+  [IO.Path]::Combine($base,$temporary)
+}else{$env:NXBRIDGE_NATIVE_DIRECTORY}
 if($temporary -and [IO.Directory]::Exists($directory)){throw 'The private staging directory already exists.'}
 $chain=[Collections.Generic.Stack[IO.DirectoryInfo]]::new()
 for($item=[IO.DirectoryInfo]::new($directory);$null -ne $item;$item=$item.Parent){$chain.Push($item)}

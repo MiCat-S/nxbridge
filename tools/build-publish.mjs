@@ -156,6 +156,8 @@ const notices=thirdPartyNotices(metafiles,root);writeFileSync(path.join(output,'
 writeFileSync(path.join(output,'broker-custody-v1'),'1\n','utf8');
 
 writeFileSync(path.join(output,'runtime-setup.mjs'),"export {planPluginSetupV1} from './runtime-dispatch.mjs';\n",'utf8');
+
+writeFileSync(path.join(output,'runtime-setup-hosts.mjs'),"export {planPluginSetupV1} from './runtime-setup.mjs';\n",'utf8');
 writeFileSync(path.join(output,ROOM_SCHEMA_MANIFEST_ENTRY),ROOM_SCHEMA_VERSION+'\n','utf8');
 const review=notices.packages.filter(item=>item.review);
 if(review.length)throw Error('第三方许可证需要人工审阅，未生成发布清单：\n'+review.map(item=>item.name+'@'+item.version+' '+item.license).join('\n'));

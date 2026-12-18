@@ -98,7 +98,7 @@ nxbridge codex
 
 **安装前检查**
 
-- 检查 Node.js 版本和 `node:sqlite`、Claude Code 和 Codex CLI 的版本与能力，以及已有的同名市场、命名空间配置和 `nxbridge` 命令有没有冲突。
+- 检查 Node.js 版本和 `node:sqlite`，本机装有的 Claude Code、Codex CLI 和 `agy` 的版本与能力，以及已有的同名市场、命名空间配置和 `nxbridge` 命令有没有冲突。
 - 任何一项不通过就不写入，并说明原因。
 - Codex 最低要求 0.164.0：认出版本号低于它时，在安装和更新前拒绝并提示升级；`--version` 输出无法识别（例如自定义包装命令）时，以必需能力预检结果为准。Claude 按必需能力预检判断。
 - 调用各 CLI 的检查命令按程序逐个执行，失败时一定给出退出码和输出片段。

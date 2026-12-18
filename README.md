@@ -17,9 +17,11 @@
 | 需要 | 说明 |
 |---|---|
 | Node.js 24 或更新的版本 | 需要内置的 `node:sqlite`，运行 `node -v` 确认 |
-| Claude Code | 已登录（安装预检必需） |
-| Codex CLI | 已登录，至少 0.164.0（安装预检必需） |
-| Antigravity CLI（`agy`） | 可选；本机装好 `agy` 且配置未关闭时，`setup` 会校验并安装 `agy` 插件，组房间自动包含 Gemini 成员；运行一次 `agy acp --login` 登录（或按 agy 说明配好 API key、Google Cloud 凭据），未登录时后台停在需要登录的状态，登录后自动继续 |
+| Claude Code | 已登录（安装时预检） |
+| Codex CLI | 已登录，至少 0.164.0（安装时预检） |
+| Antigravity CLI（`agy`） | 本机装好 `agy` 且配置未关闭时，`setup` 会校验并安装 `agy` 插件，组房间自动包含 Gemini 成员；运行一次 `agy acp --login` 登录（或按 agy 说明配好 API key、Google Cloud 凭据），未登录时后台停在需要登录的状态，登录后自动继续 |
+
+这三种 CLI 装任意两种就行，三种都装也可以。只装了 Claude Code 和 Codex 其中一个时，`agy` 要能用、配置里没关、也没在 `agy` 里停用 nxbridge 插件，才算第二种；卸载了插件也算，后台 Gemini 照常运行。凑不够两种时，`setup` 在写入任何东西之前停下，写明找到了哪些、还缺什么。
 
 Claude Code 2.1.332 或更新的版本可核验协作规则已送到；版本更早或读不出版本号时，组房间、加成员和收发消息都照常进行，安装、更新、`nxbridge doctor` 和 `nxbridge status --json` 会标明规则尚未确认送到。
 

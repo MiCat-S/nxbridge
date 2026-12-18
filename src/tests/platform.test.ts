@@ -1,7 +1,7 @@
 import {embeddedSource} from "../shared/embedded-source.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmdirSync, rmSync, symlinkSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -43,6 +43,20 @@ test('Windows 临时助手拒绝其他用户可修改的目录，单独创建当
   const junction=path.join(path.dirname(unsafe),'junction');symlinkSync(scratch,junction,'junction');
   await assert.rejects(windowsHookIdentityHelper(path.join(junction,'bridge')),{code:'native_identity_unavailable',message:/reparse point/});
   assert.equal((await readWindowsAncestors(process.pid,1,10000,scratch)).ancestors[0]?.pid,process.pid);
+});
+
+test('Windows 空白用户目录下的预检暂存不依赖当前工作目录',{skip:process.platform!=='win32'},async t=>{
+  const root=temporary(t),profile=path.join(root,'新用户'),cwd=path.join(root,'工作区');
+  mkdirSync(profile);mkdirSync(cwd);
+  const restore=overrideEnvironment({USERPROFILE:profile,HOME:profile}),previous=process.cwd();
+  try{
+    process.chdir(cwd);
+    const scratch=await windowsTemporaryDirectory();
+    try{
+      assert.ok(path.isAbsolute(scratch),scratch);
+      assert.notEqual(path.dirname(realpathSync(scratch)),realpathSync(cwd));
+    }finally{rmdirSync(scratch);}
+  }finally{process.chdir(previous);restore();}
 });
 
 test('Windows 系统工具使用绝对路径，遵循系统目录优先级并保留空格', t => {

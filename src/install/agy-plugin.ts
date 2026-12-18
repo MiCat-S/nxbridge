@@ -2,6 +2,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import path from 'node:path';
 import type {BridgeConfig} from '../types.js';
 import {inspectAgyHost} from '../hosts/agy/launch.js';
+import {executeContainedCommand} from '../process/contained-command.js';
 import {launchEnvironment} from '../hosts/launch-env.js';
 import {agyPluginCommand,agyPluginDirectory,readAgyPlugin,type AgyPluginRun} from '../hosts/agy/plugin.js';
 import {BridgeError} from '../shared/errors.js';
@@ -11,18 +12,24 @@ import {inspectAgyDirectory,inspectAgyListing,removeAgyDirectory,stageAgyPlugin}
 import type {AgyPluginTicket} from './agy-plugin-ticket.js';
 
 type Probe=(paths:readonly string[])=>Promise<boolean>;
-export interface AgyPluginControl {run:AgyPluginRun;directory:string;version:string;previouslyInstalled?:boolean;busy?:Probe}
+export interface AgyPluginControl {run:AgyPluginRun;directory:string;version:string;previouslyInstalled?:boolean;busy?:Probe;forInstall?:()=>AgyPluginControl}
 
 export function configuredAgyDirectory(config:BridgeConfig){
   return agyPluginDirectory(launchEnvironment('agy',config,process.env));
 }
 
-export async function nativeAgyPlugin(config:BridgeConfig,controlHome:string,deadline?:number):Promise<AgyPluginControl|undefined>{
-  const cwd=process.cwd(),host=await inspectAgyHost(config,controlHome,cwd,undefined,'plugin',remainingTime(deadline,5000));
+export async function nativeAgyPlugin(config:BridgeConfig,controlHome:string,deadline?:number,home=controlHome):Promise<AgyPluginControl|undefined>{
+
+  const cwd=process.cwd(),host=await inspectAgyHost(config,home,cwd,
+    (file,args,options)=>executeContainedCommand(file,args,{...options,home:controlHome}),'plugin',remainingTime(deadline,5000));
   if(host.state!=='available')return;
   const env=launchEnvironment('agy',config,process.env),directory=agyPluginDirectory(env);
-  return{run:agyPluginCommand(host.executable,controlHome,cwd,env,undefined,remainingTime(deadline,5000)),directory,version:host.version,
-    busy:nativeProbe(controlHome,directory)};
+
+  const control=(owner:string):AgyPluginControl=>({
+    run:agyPluginCommand(host.executable,owner,cwd,env,undefined,remainingTime(deadline,5000)),
+    directory,version:host.version,busy:nativeProbe(owner,directory),
+  });
+  return controlHome===home?control(home):{...control(controlHome),forInstall:()=>control(home)};
 }
 
 function nativeProbe(home:string,directory:string):Probe|undefined{
@@ -67,7 +74,8 @@ export async function preflightAgyPlugin(control:AgyPluginControl,home:string,so
   try{
     await control.run(['validate','--strict','--json',path.join(source,'plugins','agy')]);
   }catch{
-    throw new BridgeError('agy_plugin_invalid','Gemini 的 nxbridge 插件没有通过 agy plugin validate --strict 校验。');
+
+    throw Object.assign(new BridgeError('agy_plugin_invalid','Gemini 的 nxbridge 插件没有通过 agy plugin validate --strict 校验。'),{enabled:existing?.enabled});
   }
   return{version:control.version,validated:true,installed:!!existing,enabled:existing?.enabled,unlisted};
 }

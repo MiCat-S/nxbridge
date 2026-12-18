@@ -643,9 +643,45 @@ export function buildRepairVerdict(result:any,options:{fromDoctor?:boolean}={}):
 }
 
 
+function optionalAbsentHost(report:Record<string,any>){
+  const gemini=report.geminiHost,entries=report.configuration?.entries,hosts=report.compatibility?.hosts;
+  if(gemini?.enabled!==true||!hosts||report.configError||report.configuration?.problem||!Array.isArray(entries))return;
+  const markets=['claude','codex'] as const;
+  const host=gemini.state==='not_installed'&&gemini.source==='path'&&gemini.installed===false?'agy':
+    markets.find(key=>hosts[key]?.status==='unavailable'&&hosts[key].reason==='cli_missing'&&hosts[key].installed===false);
+  if(!host||entries.some(field=>field.source!=='default'&&!(field.key===`hosts.${host}.enabled`&&field.value===false)&&
+    (field.key.startsWith(`hosts.${host}.`)||field.key.startsWith(`partners.${host}.`))))return;
+
+  for(const market of markets){
+    if(market===host)continue;
+    const check=hosts[market];
+    if(!entries.some(field=>field.key===`hosts.${market}.enabled`&&field.value===true)||
+      !check?.version&&check?.status!=='unrecognized')return;
+  }
+  if(host==='agy'){
+    if(report.geminiInUse)return;
+  }else{
+    const inlineAcp=gemini.plugin==='unverified'&&gemini.pluginDirectoryAbsent===true;
+    if(gemini.state!=='available'||!inlineAcp&&!['enabled','absent'].includes(gemini.plugin))return;
+    const selection=report.launches?.selections?.[host],plugins=host==='claude'?report.claudePlugin:report.codexCapabilities?.plugin;
+    if(selection?.entry||selection?.executable||plugins?.length||
+      Array.isArray(report.pluginCaches)&&report.pluginCaches.some(cache=>cache.host===host))return;
+  }
+
+  const bridge=report.bridge;
+  if(bridge?.rooms?.some((room:any)=>room.members.some((member:any)=>member.host===host))
+    ||bridge?.pairs?.some((pair:any)=>!pair.archived&&pair[host])
+    ||bridge?.peers?.some((peer:any)=>peer.host===host&&!peer.departed&&['ready','busy','needsHuman','starting'].includes(peer.state))
+    ||host==='codex'&&Array.isArray(report.managedRuntimes)&&report.managedRuntimes.some(runtime=>runtime.processState==='alive')
+    ||report.processes?.records?.some((record:any)=>record.state==='alive'&&record.role.startsWith(host+'-')))return;
+  return host;
+}
+
+
 export function buildDoctorVerdict(report:Record<string,any>,options:{current?:boolean}={}):DiagnosticVerdict{
   const issues:DoctorIssue[]=[];
   const unchecked:UncheckedItem[]=[];
+  const optional=options.current?undefined:optionalAbsentHost(report);
   const addUnchecked=(section:string,reason?:string)=>{
     const codexCheck=section.startsWith('codexCapabilities.')?CODEX_CHECK_LABELS[section.slice('codexCapabilities.'.length)]:undefined;
     const zhLabel=codexCheck?`Codex 能力 · ${codexCheck.zh}`:section in SECTION_ZH?SECTION_ZH[section as keyof typeof SECTION_ZH]:section;
@@ -677,6 +713,8 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     ?['hooks']
     :['elevated','installation','runtime','windowsHelper','controlProcesses','outageLedger','launches','configuration','codexRegistration','pluginCaches','processes','managedRuntimes','background','ownedEnvironment','codexVersion','claudeVersion','claudePlugin','bridge','codexCapabilities','claudeBackground','broker'];
   for(const key of keysToAudit){
+    if(optional==='claude'&&['claudeVersion','claudePlugin','claudeBackground'].includes(key)
+      ||optional==='codex'&&['codexVersion','codexCapabilities'].includes(key))continue;
     if(key==='bridge'&&report.broker?.state==='offline')continue;
     if(key==='claudeBackground'&&typeof report.claudeBackground?.available==='boolean')continue;
     const err=sectionError(report[key]);
@@ -689,7 +727,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     }else if(gemini?.state==='unverified'){
       const copy=gemini.reason==='roster_unavailable'?DIAGNOSTIC_EVIDENCE_TEXT.geminiRosterUnavailable:DIAGNOSTIC_EVIDENCE_TEXT.geminiVersionUnverified;
       unchecked.push({section:'gemini',...copy});
-    }else if(gemini?.state==='not_installed'){
+    }else if(gemini?.state==='not_installed'&&optional!=='agy'){
       const text=DIAGNOSTIC_EVIDENCE_TEXT,commandMissing=gemini.source==='command';
       const key=commandMissing?'hosts.agy.command':'hosts.agy.binary';
       const source=report.configuration?.entries?.find((entry:{key:string})=>entry.key===key)?.source;
@@ -819,6 +857,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
   if(report.launches&&!sectionError(report.launches)){
     if(report.launches.selections&&typeof report.launches.selections==='object'){
       for(const [host,sel] of Object.entries<any>(report.launches.selections)){
+        if(host===optional)continue;
         if(sel&&typeof sel.error==='string'&&sel.error.trim()){
           if(sel.entry){
             addIssue({severity:'error',area:'启动入口',code:`launch_selection_${host}`,...launchEntryText(sel.entry,'doctor')});
@@ -1120,7 +1159,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       addIssue({severity:'warning',area:'环境代理',code:'loopback_proxy',zh:`${w.host?hostLabel(w.host as Host):'宿主'}（PID ${w.pid}）使用了本地代理 ${w.variable}：${clipText(w.message,160)}`,en:VERDICT_TEXT_TABLE.loopbackProxy(String(w.host??'host'),Number(w.pid),String(w.variable))});
     }
   }
-  if(report.claudeBackground?.available===false&&report.claudeBackground.mode!=='child'){
+  if(optional!=='claude'&&report.claudeBackground?.available===false&&report.claudeBackground.mode!=='child'){
     addIssue({severity:'warning',area:'Claude 后台',code:'claude_background_unavailable',zh:CLAUDE_BACKGROUND_NOTICE,en:VERDICT_TEXT_TABLE.claudeBackgroundUnavailable()});
   }
   if(report.compatibility){
@@ -1128,6 +1167,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       addIssue({severity:'warning',area:'兼容性',code:'platform_unsupported',zh:clipText(report.compatibility.platform.notice??'当前平台未在支持范围内',160),en:VERDICT_TEXT_TABLE.platformUnsupported(String(report.compatibility.platform.platform))});
     }
     for(const [host,info] of Object.entries<any>(report.compatibility.hosts??{})){
+      if(host===optional)continue;
       if(['unavailable','older-than-tested','unrecognized'].includes(String(info?.status??''))){
         const label=hostLabel(host as Host);
         const sel=report.launches&&!sectionError(report.launches)?report.launches.selections?.[host]:undefined;

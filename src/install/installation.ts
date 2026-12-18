@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {CLI_PATH} from '../shared/package-location.js';
+import {windowsPowerShell} from '../shared/windows-tools.js';
 import {BridgeError} from '../shared/errors.js';
 import { persistentEnvironment, temporaryPath } from '../process/environment.js';
 import { windowsNodeDiscovery } from './node-runtime.js';
@@ -104,7 +105,6 @@ child.on('exit',(code,signal)=>{process.exitCode=code??(signal?1:0);});}
     if(writableParent(candidate.directory)){directory=path.resolve(candidate.directory);reason=candidate.reason;break;}
   }
   const quotePs=(value:string)=>"'"+value.replaceAll("'","''")+"'";
-  const discover=Buffer.from(`& ([scriptblock]::Create([IO.File]::ReadAllText(${quotePs(path.join(bin,'node-discovery.ps1'))})))`,'utf16le').toString('base64');
   const command=platform==='win32'?`& ${quotePs(node)} ${quotePs(launcherPath)}`:`${quoteSh(node)} ${quoteSh(launcherPath)}`;
   if(!directory)return{directory,files:[],launcher,command,reason,notice:'没有找到既在 PATH 中又可写的通用用户目录，未安装 nxbridge 命令，也没有修改 PATH。请用下面的完整命令运行，或用 --bin-dir 指定一个已在 PATH 中的目录。'};
   for(const name of names){
@@ -113,7 +113,14 @@ child.on('exit',(code,signal)=>{process.exitCode=code??(signal?1:0);});}
   }
   const shadow=directories.slice(0,directories.findIndex(value=>key(value)===key(directory))).flatMap(value=>names.map(name=>path.join(value,name))).find(filename=>existsSync(filename)&&!ownsFile(filename,home));
   const notice=shadow?`PATH 中较早的 ${shadow} 会遮住本次安装的命令。请调整 PATH 顺序，或用完整命令 ${command} 运行。`:undefined;
-  const content=platform==='win32'?                          embeddedSource("cmd", `@echo off\r
+  const files:ManagedFile[]=[];
+
+  const shellPath=(value:string)=>quoteSh(platform==='win32'?value.replaceAll('\\','/'):value);
+  let fallback='node=node';
+  if(platform==='win32'){
+    const discovery=`& ([scriptblock]::Create([IO.File]::ReadAllText(${quotePs(path.join(bin,'node-discovery.ps1'))})))`;
+    const discover=Buffer.from(discovery,'utf16le').toString('base64');
+    files.push({file:path.join(directory,'nxbridge.cmd'),content:                          embeddedSource("cmd", `@echo off\r
 :: ${managedMarker(home)}\r
 setlocal\r
 set "NXBRIDGE_NODE=${node}"\r
@@ -124,16 +131,24 @@ if not defined NXBRIDGE_NODE exit /b 1\r
 :launch\r
 "%NXBRIDGE_NODE%" "%~dp0nxbridge.cjs" %*\r
 exit /b %errorlevel%\r
-`)
-    :                         embeddedSource("sh", `#!/bin/sh
-# ${managedMarker(home)}
-node=${quoteSh(node)}
-[ -x "$node" ] || node=node
-exec "$node" ${quoteSh(launcherPath)} "$@"
-`);
-  return{directory,files:[{file:path.join(directory,platform==='win32'?'nxbridge.cmd':'nxbridge'),content},...(platform==='win32'&&!sameDirectory(path.join(directory,'nxbridge.cjs'),launcherPath)?[{file:path.join(directory,'nxbridge.cjs'),content:                                 embeddedSource("javascript", `// ${managedMarker(home)}
+`)});
+    const wrapper=path.join(directory,'nxbridge.cjs');
+    if(!sameDirectory(wrapper,launcherPath))files.push({file:wrapper,content:                                 embeddedSource("javascript", `// ${managedMarker(home)}
 require(${JSON.stringify(launcherPath)});
-`)}]:[])],launcher,command:'nxbridge',reason,...(notice?{notice}:{})};
+`)});
+
+    const discoverSh=Buffer.from(`[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);[Console]::Out.NewLine='';${discovery} -ShellPath`,'utf16le').toString('base64');
+    fallback=                         embeddedSource("sh", `{
+  node=$(${shellPath(windowsPowerShell())} -NoLogo -NoProfile -NonInteractive -EncodedCommand ${discoverSh}) || exit 1
+}`);
+  }
+  files.push({file:path.join(directory,'nxbridge'),content:                         embeddedSource("sh", `#!/bin/sh
+# ${managedMarker(home)}
+node=${shellPath(node)}
+[ -x "$node" ] || ${fallback}
+exec "$node" ${shellPath(launcherPath)} "$@"
+`)});
+  return{directory,files,launcher,command:'nxbridge',reason,...(notice?{notice}:{})};
 }
 
 export function installShim(plan:ShimPlan):ManagedFile[]{

@@ -17,6 +17,12 @@ export function agyPluginDirectory(env:NodeJS.ProcessEnv):string{
 }
 
 
+export function agyPluginDirectoryAbsent(directory:string):boolean{
+  try{lstatSync(directory);return false;}
+  catch(error){return (error as NodeJS.ErrnoException).code==='ENOENT';}
+}
+
+
 export function agyPluginRevision(env:NodeJS.ProcessEnv):string|undefined{
   const directory=agyPluginDirectory(env);
   try{
@@ -68,7 +74,7 @@ export async function assertAgyPluginEnabled(launch:Pick<AgyLaunch,'expectedNati
   try{({plugin:state,listing}=await inspectAgyPlugin(executable,home,cwd,env,execute,listTimeout));}
   catch(error){
 
-    if(!requireInstalled&&!lstatSync(agyPluginDirectory(env),{throwIfNoEntry:false}))return;
+    if(!requireInstalled&&agyPluginDirectoryAbsent(agyPluginDirectory(env)))return;
     throw error;
   }
   if(state==='disabled')throw new BridgeError('agy_plugin_disabled','Gemini 的 nxbridge 插件已停用。要恢复连接，请在终端运行 agy plugin enable nxbridge。');

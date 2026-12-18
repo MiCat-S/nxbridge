@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { existsSync, mkdirSync, writeFileSync, readFileSync, cpSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { installShim, planShim, preferredBinDirectories, toolSpecificBin, installedCacheStatus } from '../install/installation.js';
+import { installShim, planShim, recoverManagedFiles, removeManagedFiles, preferredBinDirectories, toolSpecificBin, installedCacheStatus } from '../install/installation.js';
 import {windowsPowerShell} from '../shared/windows-tools.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import { readOnlyNodeFixture, temporary, temporaryDirectory } from './support/temporary.js';
@@ -49,6 +49,33 @@ test('只保护选中目录的命令，其他 PATH 目录的同名命令仅在�
   installShim(shadowed);assert.equal(readFileSync(filename,'utf8'),'其他安装的命令');
   assert.equal(planShim(home,{...options,pathValue:[bin,foreign].join(path.delimiter)}).notice,undefined);
   assert.throws(()=>planShim(home,{directories:[foreign],pathValue:options.pathValue}),{code:'shim_conflict'});
+});
+
+test('Windows 保留 cmd 主入口并给 Git Bash 安装可回收的无扩展名命令',async t=>{
+  const root=temporary(t),home=path.join(root,"私有 O'Neil"),bin=path.join(root,'命令 目录'),entry=path.join(root,'入口.mjs'),shim=path.join(bin,'nxbridge');
+  const options={platform:'win32' as const,directories:[bin],pathValue:bin,entry};
+  const plan=planShim(home,{...options,node:"C:\\Program Files\\O'Neil\\node.exe"});
+  assert.deepEqual(plan.files.map(item=>path.basename(item.file)),['nxbridge.cmd','nxbridge.cjs','nxbridge']);
+  installShim(plan);
+  const script=readFileSync(shim,'utf8');
+  assert.ok(script.startsWith('#!/bin/sh\n'));assert.ok(!script.includes('\r'));
+  assert.ok(script.includes("node='C:/Program Files/O'\\''Neil/node.exe'\n"));
+  assert.match(script,/\/powershell\.exe' .* -EncodedCommand /i);
+  assert.doesNotMatch(script,/\$\{node\/\//);
+  assert.match(Buffer.from(script.match(/-EncodedCommand ([\w+/=]+)/)![1]!,'base64').toString('utf16le'),/ -ShellPath$/);
+  assert.ok(script.endsWith("私有 O'\\''Neil/bin/nxbridge.cjs' \"$@\"\n"));
+  if(process.platform!=='win32'){
+    writeFileSync(entry,'console.log(JSON.stringify(process.argv.slice(2)));process.exitCode=7;','utf8');
+    installShim(planShim(home,options));
+    const args=['中文 参数','',"a'b",'x"$&*'];
+    await assert.rejects(promisify(execFile)(shim,args,{timeout:10000}),error=>{
+      const result=error as Error&{code:number;stdout:string};
+      assert.equal(result.code,7);assert.deepEqual(JSON.parse(result.stdout),args);return true;
+    });
+  }
+  assert.ok(removeManagedFiles(recoverManagedFiles(home,bin),home).removed.includes(shim));
+  writeFileSync(shim,'用户自己的命令','utf8');
+  assert.throws(()=>planShim(home,options),{code:'shim_conflict'});
 });
 
 test('生成的命令入口支持中文路径并转发参数、标准输入和退出码',async t=>{

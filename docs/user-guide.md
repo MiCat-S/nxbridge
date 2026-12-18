@@ -40,9 +40,9 @@ nxbridge 不调用其他模型，不会替你回答审批，也不会把一个�
 ## 需要什么
 
 - Node.js 24 或更新的版本（需要内置的 `node:sqlite`）。
-- 已登录的 Claude Code、Codex CLI 和 Antigravity CLI（`agy`，见下面一条）。已测试的版本是 Claude Code 2.1.308、2.1.316、2.1.317、2.1.332 和 2.1.337，Codex 0.164.0 和 0.166.0。版本号带 `-dev` 的 Claude Code 构建按未测试处理，即使数字已达到确认成员规则送达需要的 2.1.332。这个版本要求见下。
+- 已登录的 Claude Code、Codex CLI 和 Antigravity CLI（`agy`，见下面一条）三者中的任意两个，三个都装也可以。只装了 Claude Code 和 Codex 其中一个时，`agy` 要能用、配置里没关、也没在 `agy` 里停用 nxbridge 插件，才算第二个；卸载了插件也算，后台 Gemini 照常运行。凑不够两个时，`setup` 在写入任何东西之前停下，写明找到了哪些、还缺什么。已测试的版本是 Claude Code 2.1.308、2.1.316、2.1.317、2.1.332 和 2.1.337，Codex 0.164.0 和 0.166.0。版本号带 `-dev` 的 Claude Code 构建按未测试处理，即使数字已达到确认成员规则送达需要的 2.1.332。这个版本要求见下。
 - Codex 至少需要 0.164.0：安装和更新认出的版本号低于它时会拒绝，写明原因并提示升级；`--version` 的输出认不出（比如自定义的包装命令）时，以安装时的必需能力检查结果为准。Claude 比已测版本旧时，也以必需能力检查为准。
-- Antigravity CLI（`agy`，可选）：本机装好 `agy`、配置里未关闭时，`setup` 会校验并安装 Gemini 的 nxbridge 插件（保留你已有的启用或停用状态），组房间自动包含 Gemini 成员；在终端运行一次 `agy acp --login` 登录（也可以按 `agy` 的说明改用 API key，即环境变量 `GEMINI_API_KEY`，或 Google Cloud 凭据），未登录时后台 Gemini 停在需要登录的状态，登录后自动继续。如果你在 `agy` 里手动停用了 nxbridge 插件（`agy plugin disable nxbridge`），nxbridge 会尊重这一设置，不再私下在后台启动 Gemini；运行 `agy plugin enable nxbridge` 重新启用即可恢复。如果你卸载了这个插件，之后的安装和更新都不会自动装回。后台 Gemini 照常能用，但你自己打开的 Gemini 窗口用不了 nxbridge，后台 Gemini 也转不到前台窗口。想装回时，运行 `nxbridge doctor`（房间里有已启用的 Gemini 成员时也可以看 `nxbridge status`）给出的 `agy plugin install` 命令。命令注明要在 PowerShell 里执行时请照做。如果 `nxbridge doctor` 提示先运行 `nxbridge setup`，运行后它会准备好插件副本，再按提示操作。确认首次安装失败或已登记的插件缺少文件时，nxbridge 会自动补装，最多试 3 次，期间不用你操作。3 次都没成功时，运行 `nxbridge doctor` 查看原因和手动安装方法。运行一次 `nxbridge setup` 会重新开始自动尝试。如果提示没有权限改动插件文件夹，解除只读或权限限制后会自动重试。上次安装结果不明、无法判断你是否卸载过时，nxbridge 不会自动重装，只在状态里提醒你核对。nxbridge 沿用 `agy` 自己的登录和计费设置，不改动它们；在 Windows 上新设的环境变量，下一次启动 Gemini 时就会用上。Gemini 登录或打开会话失败时（包括 `agy` 自己报告需要登录），nxbridge 会在后台自动重试；同一个登录问题持续 5 分钟，状态里才提示怎么登录，之后仍在后台继续重试，你登录好后自动继续，不用关掉再打开。模型服务临时出错（服务繁忙、内部错误、超时这类）时，不管这一轮做到哪一步，都在 1、5、15 分钟后自动再试，之后每 15 分钟一次，不用你操作；这一轮已经开始做的，到时 Gemini 会在原会话里先核对已经做完的部分（对话、文件、已发出的回复），只接着做确实没做完的，不会重复已做完或结果不明的操作。以下情况先暂停送信，并在状态里写明原因：服务明确拒绝了请求、账号权限被拒、额度或花费上限在这一轮中途用完。修好后输入 `/nxbridge on agy`（终端里是 `nxbridge on agy`），或者告诉 AI 一声让它替你打开，AI 不会自己放行；模型不可用时换成能用的模型就会继续。额度用完、这一轮还没开始做时，按服务给的恢复时间自动再试，可能要等几小时；打开会话时花费上限已满，每 15 分钟重查一次。之前送没送到不清楚的消息不会重发。nxbridge 先在 PATH 里找 `agy`，再找默认安装位置（Windows 是 `%LOCALAPPDATA%\agy\bin\agy.exe`，其他系统是 `~/.local/bin/agy`）；装在别处时，用配置项 `hosts.agy.binary` 写明完整路径。找不到某个宿主的程序时，组房间不算它，比如找不到 `agy` 就不算 Gemini。
+- Antigravity CLI（`agy`）：本机装好 `agy`、配置里未关闭时，`setup` 会校验并安装 Gemini 的 nxbridge 插件（保留你已有的启用或停用状态），组房间自动包含 Gemini 成员；在终端运行一次 `agy acp --login` 登录（也可以按 `agy` 的说明改用 API key，即环境变量 `GEMINI_API_KEY`，或 Google Cloud 凭据），未登录时后台 Gemini 停在需要登录的状态，登录后自动继续。如果你在 `agy` 里手动停用了 nxbridge 插件（`agy plugin disable nxbridge`），nxbridge 会尊重这一设置，不再私下在后台启动 Gemini；运行 `agy plugin enable nxbridge` 重新启用即可恢复。如果你卸载了这个插件，之后的安装和更新都不会自动装回。后台 Gemini 照常能用，但你自己打开的 Gemini 窗口用不了 nxbridge，后台 Gemini 也转不到前台窗口。想装回时，运行 `nxbridge doctor`（房间里有已启用的 Gemini 成员时也可以看 `nxbridge status`）给出的 `agy plugin install` 命令。命令注明要在 PowerShell 里执行时请照做。如果 `nxbridge doctor` 提示先运行 `nxbridge setup`，运行后它会准备好插件副本，再按提示操作。确认首次安装失败或已登记的插件缺少文件时，nxbridge 会自动补装，最多试 3 次，期间不用你操作。3 次都没成功时，运行 `nxbridge doctor` 查看原因和手动安装方法。运行一次 `nxbridge setup` 会重新开始自动尝试。如果提示没有权限改动插件文件夹，解除只读或权限限制后会自动重试。上次安装结果不明、无法判断你是否卸载过时，nxbridge 不会自动重装，只在状态里提醒你核对。nxbridge 沿用 `agy` 自己的登录和计费设置，不改动它们；在 Windows 上新设的环境变量，下一次启动 Gemini 时就会用上。Gemini 登录或打开会话失败时（包括 `agy` 自己报告需要登录），nxbridge 会在后台自动重试；同一个登录问题持续 5 分钟，状态里才提示怎么登录，之后仍在后台继续重试，你登录好后自动继续，不用关掉再打开。模型服务临时出错（服务繁忙、内部错误、超时这类）时，不管这一轮做到哪一步，都在 1、5、15 分钟后自动再试，之后每 15 分钟一次，不用你操作；这一轮已经开始做的，到时 Gemini 会在原会话里先核对已经做完的部分（对话、文件、已发出的回复），只接着做确实没做完的，不会重复已做完或结果不明的操作。以下情况先暂停送信，并在状态里写明原因：服务明确拒绝了请求、账号权限被拒、额度或花费上限在这一轮中途用完。修好后输入 `/nxbridge on agy`（终端里是 `nxbridge on agy`），或者告诉 AI 一声让它替你打开，AI 不会自己放行；模型不可用时换成能用的模型就会继续。额度用完、这一轮还没开始做时，按服务给的恢复时间自动再试，可能要等几小时；打开会话时花费上限已满，每 15 分钟重查一次。之前送没送到不清楚的消息不会重发。nxbridge 先在 PATH 里找 `agy`，再找默认安装位置（Windows 是 `%LOCALAPPDATA%\agy\bin\agy.exe`，其他系统是 `~/.local/bin/agy`）；装在别处时，用配置项 `hosts.agy.binary` 写明完整路径。找不到某个宿主的程序时，组房间不算它，比如找不到 `agy` 就不算 Gemini。
 - Claude Code 2.1.332 或更新的版本，nxbridge 才能确认 Claude 收到了成员规则。版本更早或读不出版本号时，配对、组房间、加成员和收发消息都照常进行，只是确认不了这个 Claude 收没收到规则：安装、更新、`nxbridge doctor` 和 `nxbridge status --json`（以及组房间或相关状态提示）会写明规则还没确认送到和原因。升级 Claude Code 后就能确认。
 - Codex 不管通过 WebSocket 还是 HTTP 连接模型服务（包括自定义中转），都能正常收到消息。
 - 已在 Windows 和 WSL（Ubuntu-22.04）上验证过。其他 Linux 发行版应该可以用，但没有单独测过。
@@ -72,8 +72,8 @@ node nxbridge.mjs setup
 安装会做这些事：
 
 - 把运行文件复制到 `~/.nxbridge`。装好后，这个文件夹就可以删掉了。
-- 用 Claude Code、Codex 以及（本机装有 `agy` 且未在配置里关闭时）Antigravity CLI 官方的插件命令安装 nxbridge 插件（`agy` 缺少插件命令时不阻塞安装，后台仍由协调器直接调用 `agy`）。
-- 在 PATH 里找一个你自己可写的目录（优先 `~/.local/bin`、`~/bin`），放一个 `nxbridge` 命令，不需要管理员权限，也不改 PATH。找不到合适目录时，会给出可以直接运行的完整命令，后面文档里的 `nxbridge` 都换成那条命令即可。
+- 用本机装有的 Claude Code、Codex 和 Antigravity CLI（`agy` 还要求未在配置里关闭）各自官方的插件命令安装 nxbridge 插件（`agy` 缺少插件命令时不阻塞安装，后台仍由协调器直接调用 `agy`）。没装的那一个直接跳过，不写它的配置；之后装上了，再运行一次 `nxbridge setup` 就会补上，已装的不受影响。以前装过、现在暂时找不到的，它的设置和缓存都留着，状态里会提一句，装回来后再运行一次 `nxbridge setup` 即可。
+- 在 PATH 里找一个你自己可写的目录（优先 `~/.local/bin`、`~/bin`），放一个 `nxbridge` 命令，不需要管理员权限，也不改 PATH。Windows 上还会在同一个目录放一个不带扩展名的启动脚本，所以在 Git Bash 里（包括在 Claude Code 里用 `!` 运行命令）也能直接用 `nxbridge`。找不到合适目录时，会给出可以直接运行的完整命令，后面文档里的 `nxbridge` 都换成那条命令即可。
 
 它不会改你的模型、审批、沙箱设置，不装系统服务，也不改 shell 配置文件。nxbridge 在后台启动的成员用什么权限，只通过那一次启动的参数决定，不写进你的配置，见“后台成员全自动运行”。
 
@@ -882,7 +882,7 @@ Claude 插件通过本机 `127.0.0.1` 读取状态栏和提醒信息（只有状
 node nxbridge.mjs update --from .
 ```
 
-这样总是由新版本自己的安装程序完成更新。直接运行 `nxbridge update --from <新版本文件夹>` 也能更新，但用的是当前已装版本的安装程序，新版本对更新过程本身的修正要到再下一次更新才生效。
+这样总是由新版本自己的安装程序完成更新。如果你现在装的版本里已经少了 Claude Code 或 Codex 其中一个，必须用这种方式更新：旧版的安装程序要求两个都在，直接运行 `nxbridge update` 会停下。直接运行 `nxbridge update --from <新版本文件夹>` 也能更新，但用的是当前已装版本的安装程序，新版本对更新过程本身的修正要到再下一次更新才生效。
 
 ### 更新后要做的事
 

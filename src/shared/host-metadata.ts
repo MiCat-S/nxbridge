@@ -2,7 +2,13 @@
 export const HOSTS=['claude','codex','agy'] as const;
 export type Host=(typeof HOSTS)[number];
 
-export type PluginHost=Exclude<Host,'agy'>;
+export const HOST_INSTALLATION={
+  claude:{kind:'marketplace',checks:['plugin marketplace list','plugin list']},
+  codex:{kind:'marketplace',checks:['App Server initialize','config/read','configRequirements/read','plugin marketplace list','plugin list','命名空间策略']},
+  agy:{kind:'native',checks:['plugin list','plugin validate --strict']},
+} as const satisfies Record<Host,{kind:'marketplace'|'native';checks:readonly string[]}>;
+export type PluginHost={[H in Host]:(typeof HOST_INSTALLATION)[H]['kind'] extends 'marketplace'?H:never}[Host];
+export const MARKETPLACE_HOSTS=HOSTS.filter((host):host is PluginHost=>HOST_INSTALLATION[host].kind==='marketplace');
 
 
 export const legacyManagedPeerName=(host:Host)=>`nxbridge · ${host} 搭档`;

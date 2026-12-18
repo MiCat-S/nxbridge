@@ -9,7 +9,7 @@ import {runCli} from '../../process/host-command.js';
 import {launchEnvironment} from '../../hosts/launch-env.js';
 import { brokerCall } from '../../ipc/ipc.js';
 import { configClient } from '../../hosts/codex/stdio-codex.js';
-import {describeError} from '../../shared/errors.js';
+import {BridgeError,describeError} from '../../shared/errors.js';
 import {degradedStages} from '../../shared/stage-diagnosis.js';
 import {retryClock} from '../../integration/mcp/model-output.js';
 import { inspectInstallation } from '../../install/installation.js';
@@ -37,7 +37,7 @@ import { configHomeKey, configHookTrustMessage, hookRefreshIssueMessage, hookRef
 import type { TargetSelector } from '../../broker/pairing/admin-target.js';
 import { inspectBrokerOutageLedger,outageLedgerDiagnosticText } from '../../broker/broker-outage.js';
 import {inspectAgyHost,type AgyHostDiagnostic} from '../../hosts/agy/launch.js';
-import {agyPluginDirectory,inspectAgyPlugin,type AgyPluginState} from '../../hosts/agy/plugin.js';
+import {agyPluginDirectory,agyPluginDirectoryAbsent,inspectAgyPlugin,type AgyPluginState} from '../../hosts/agy/plugin.js';
 import {agyPluginInstallCommand} from '../../install/agy-plugin-files.js';
 import {agyPluginIssue,type AgySyncState} from '../../install/agy-plugin-ticket.js';
 import {diagnosedAgySync} from '../../install/agy-plugin-sync.js';
@@ -46,7 +46,7 @@ import {prependWindowsSystem32} from '../../hosts/agy/hook-bundle.js';
 import { windowsHelperStatus } from '../../process/windows/windows-hook-identity.js';
 import { containedCommandStatus, executeContainedCommand } from '../../process/contained-command.js';
 import { redactDiagnosticView } from '../../shared/diagnostic-redaction.js';
-import { hostLabel, type Host } from '../../types.js';
+import { hostLabel, type PluginHost } from '../../types.js';
 import type {Room,RoomMemberView} from '../../shared/room-model.js';
 import { inspectLegacyBrokers, legacyBrokerView } from '../../broker/broker-legacy.js';
 import { observe, previewBrokerOwner } from './broker-command.js';
@@ -70,7 +70,7 @@ export function doctorGeminiInUse(config:ReturnType<typeof loadConfig>,rooms:Doc
   if(config.enabledHosts?.agy===true||config.agyBinary||config.agyCommand?.length||config.agyArgs?.length||Object.keys(config.agyEnv??{}).length||source&&source!=='recommended')return true;
   return rooms?.some(room=>room.members.some(member=>member.host==='agy'&&member.enabled!==false));
 }
-type GeminiDiagnostic=AgyHostDiagnostic&{enabled:boolean;plugin?:AgyPluginState|'unverified';
+type GeminiDiagnostic=AgyHostDiagnostic&{enabled:boolean;installed?:false;plugin?:AgyPluginState|'unverified';pluginDirectoryAbsent?:true;
   pluginIssue?:ReturnType<typeof agyPluginIssue>;pluginInstall?:string;pluginVerified?:boolean;pluginSync?:AgySyncStatus;
   login?:'signed_in'|'signed_out'|'unverified';cmdPathUnsafe?:boolean};
 export async function diagnoseGeminiHost(config:ReturnType<typeof loadConfig>,home:string,cwd:string,rooms:DoctorRoomRoster[]|undefined,
@@ -79,6 +79,16 @@ export async function diagnoseGeminiHost(config:ReturnType<typeof loadConfig>,ho
   if(!enabled&&!rooms)return{state:'unverified',reason:'roster_unavailable',enabled};
   const member=rooms?.some(room=>room.members.some(value=>value.host==='agy'))===true;
   const host=enabled||member?await inspect(config,home,cwd,execute):{state:'disabled' as const};
+
+  if(host.state==='not_installed'&&host.source==='path'){
+    try{
+      const setup=readJson<AgySyncState&{version:number;hostHomes?:Partial<Record<PluginHost,string>>;
+        claudeInstalled?:boolean;codexInstalled?:boolean}>(path.join(home,'setup-state.json'));
+      if(setup.version===1&&!setup.disabled&&!setup.pendingSetup&&setup.claudeInstalled===true&&setup.codexInstalled===true&&
+        setup.hostHomes?.claude&&setup.hostHomes.codex&&!setup.agyInstalled&&!setup.agyDirectory&&!setup.agySync&&
+        !setup.agyPluginVerified&&!setup.agyPluginStatus)return {...host,enabled,installed:false};
+    }catch{                          }
+  }
   if(host.state!=='available')return {...host,enabled};
   const base=launchEnvironment('agy',config,process.env),env=prependWindowsSystem32(base);
 
@@ -90,6 +100,8 @@ export async function diagnoseGeminiHost(config:ReturnType<typeof loadConfig>,ho
   ]);
   const result:GeminiDiagnostic={...host,enabled,plugin,login,...(process.platform==='win32'?{cmdPathUnsafe:env!==base}:{})};
   const directory=agyPluginDirectory(env);
+
+  if(plugin==='unverified'&&agyPluginDirectoryAbsent(directory))result.pluginDirectoryAbsent=true;
   if(enabled&&listing&&listing!=='foreign'){
     try{
       const file=path.join(home,'setup-state.json'),setup=existsSync(file)?readJson<AgySyncState>(file):{};
@@ -195,6 +207,21 @@ export async function probeDoctorBroker(
   return{...observed,ownerRecovery,legacy:{verified:legacy.verified.map(legacyBrokerView),unverified:legacy.unverified}};
 }
 
+
+export function doctorLaunchFailure(home:string,host:PluginHost,error:unknown){
+  const unavailable={status:'unavailable' as const};
+  if(!(error instanceof BridgeError&&error.code==='cli_missing'))return unavailable;
+  try{
+    const setup=readJson<{version:number;disabled?:boolean;pendingSetup?:unknown;hostHomes?:Partial<Record<PluginHost,string>>;
+      claudeInstalled?:boolean;codexInstalled?:boolean;claudeMarketplace?:boolean;codexMarketplace?:boolean}>(path.join(home,'setup-state.json'));
+    if(setup.version!==1||setup.disabled||setup.pendingSetup||!setup.hostHomes||host in setup.hostHomes
+      ||setup[`${host}Installed`]||setup[`${host}Marketplace`])return unavailable;
+    const otherHome=setup.hostHomes[host==='claude'?'codex':'claude'];
+    if(typeof otherHome==='string'&&otherHome)return{...unavailable,reason:'cli_missing',installed:false};
+  }catch{                         }
+  return unavailable;
+}
+
 export async function diagnose(
   home=bridgeHome(),
   deps:{observe?:typeof observe;inspectLegacy?:typeof inspectLegacyBrokers}={},
@@ -242,9 +269,15 @@ export async function diagnose(
     catch(error){return (error as NodeJS.ErrnoException).code==='ENOENT'?[]:[{role,error:'启动诊断记录无法读取：'+describeError(error)}];}
   });
   result.ownedEnvironment=await section(()=>{const persistent=persistentEnvironment();return{receipts,warnings:latestLaunchObservations(profileState(home)).filter(value=>native.some(runtime=>runtime.pid===value.sourcePid&&runtime.procStart===value.sourceGeneration)).flatMap(value=>loopbackProxyNames(value.env).filter(key=>value.env[key]!==persistent[key]).map(key=>({host:value.host,pid:value.sourcePid,variable:key,message:'检测到窗口使用了一个系统环境里没有设置的本地代理（来自窗口登记时的记录，不是实时读取）。如果后台会话连不上模型服务，先检查这个代理。'})))};});
-  const compatibility:Partial<Record<Host,ReturnType<typeof versionCompatibility>>>={};
-  const probeVersion=async(host:import('../../types.js').PluginHost)=>{
-    const launch=selectHostLaunch(host,config,{home}),version=(await runCli(host,['--version'],{launch,home})).trim(),reported=launchDiagnostics(launch).text(version);
+  const compatibility:Partial<Record<PluginHost,ReturnType<typeof versionCompatibility>|ReturnType<typeof doctorLaunchFailure>>>={};
+  const probeVersion=async(host:PluginHost)=>{
+    let launch;
+    try{launch=selectHostLaunch(host,config,{home});}
+    catch(error){
+      compatibility[host]=doctorLaunchFailure(home,host,error);
+      throw error;
+    }
+    const version=(await runCli(host,['--version'],{launch,home})).trim(),reported=launchDiagnostics(launch).text(version);
     compatibility[host]={...versionCompatibility(host,version),reported};
     return reported;
   };

@@ -4,6 +4,8 @@ import fs,{cpSync,existsSync,mkdirSync,readFileSync,rmSync,writeFileSync} from '
 import {syncBuiltinESMExports} from 'node:module';
 import {execFileSync,spawnSync} from 'node:child_process';
 import path from 'node:path';
+import {parse} from 'smol-toml';
+import type {PluginHost} from '../types.js';
 import {fixture,publishRevision} from './setup-fixture.js';
 import {setup,uninstall} from '../install/setup.js';
 import {installAgyPlugin,preflightAgyPlugin,uninstallAgyPlugin} from '../install/agy-plugin.js';
@@ -20,17 +22,28 @@ import {PACKAGE_ROOT} from '../shared/package-location.js';
 import {atomicJson,readJson} from '../shared/files.js';
 import {BridgeError} from '../shared/errors.js';
 
+type FixtureSetupState=AgySyncState&{
+  hostHomes:Partial<Record<PluginHost,string>>;
+  claudeInstalled:boolean;codexInstalled:boolean;claudeMarketplace?:boolean;codexMarketplace?:boolean;
+  cacheDirectories:{host:PluginHost;directory:string}[];
+  changes:unknown[];
+};
+
 function geminiSetup(t:TestContext){
   const f=fixture(t),directory=path.join(f.directory,'gemini','nxbridge'),file=path.join(f.home,'setup-state.json');
-  const actual={busy:false,denied:false,installs:0,validations:0};
+  const actual={busy:false,denied:false,enabled:true,invalid:false,installs:0,validations:0};
   const target={directory,version:'隔离',busy:async()=>{
     if(actual.denied)throw new BridgeError('agy_plugin_access_denied','原生私有信息');
     return actual.busy;
   },run:async(args:string[],beforeSpawn?:()=>void)=>{
     beforeSpawn?.();
-    if(args[0]==='list')return JSON.stringify(existsSync(path.join(directory,'plugin.json'))?[{name:'nxbridge',path:directory,enabled:true}]:[]);
-    if(args[0]==='validate')actual.validations++;
+    if(args[0]==='list'){
+      const manifest=path.join(directory,'plugin.json');
+      return JSON.stringify(existsSync(manifest)?[{name:readJson<{name:string}>(manifest).name,path:directory,enabled:actual.enabled}]:[]);
+    }
+    if(args[0]==='validate'){actual.validations++;if(actual.invalid)throw Error('原生校验失败');}
     if(args[0]==='install'){assert.ok(!actual.busy&&!actual.denied);actual.installs++;cpSync(args[1]!,directory,{recursive:true});}
+    if(args[0]==='uninstall')rmSync(directory,{recursive:true});
     return '';
   }};
   const native=f.services.agy=async()=>target;
@@ -38,8 +51,245 @@ function geminiSetup(t:TestContext){
   const install=(from?:string)=>setup({home:f.home,from},f.services) as Promise<{
     brokerRestarted:boolean;runtime:{buildId:string};notes:string[];updates:{host:string;mode:string;reason?:string}[];
   }>;
-  return{f,directory,actual,start,install,state:()=>readJson<AgySyncState>(file)};
+  return{f,directory,actual,target,start,install,state:()=>readJson<FixtureSetupState>(file)};
 }
+
+
+function hideCli(f:ReturnType<typeof fixture>,missing:PluginHost,code='cli_missing'){
+  const run=f.services.run!,control=f.services.control!,start=f.calls.length;
+  let connected=false;
+  f.services.run=async(host,args)=>{
+    if(host===missing&&args.length===1&&args[0]==='--version')throw new BridgeError(code,'找不到 '+host);
+    return run(host,args);
+  };
+  if(missing==='codex')f.services.control=async(...args)=>{connected=true;return control(...args);};
+  return ()=>{
+    assert.deepEqual(f.calls.slice(start).filter(call=>call.host===missing),[]);
+    assert.equal(connected,false);
+    Object.assign(f.services,{run,control});
+  };
+}
+
+for(const missing of ['claude','codex'] as const){
+  const present=missing==='claude'?'codex':'claude';
+  test(`仅有 ${present} 和 Gemini 时可预演、安装和卸载，不访问缺席的 ${missing}`,async t=>{
+    const {f,actual,install,state}=geminiSetup(t),restore=hideCli(f,missing);
+    if(missing==='claude')delete f.services.claudeDirectory;
+    const file=path.join(f.codex,'config.toml');
+    const original=missing==='codex'?'[mcp_servers.nxbridge]\ncommand="保留用户服务"\n':'[features]\ncode_mode=false\n';
+    writeFileSync(file,original,'utf8');
+    const preview=await setup({home:f.home,dryRun:true},f.services) as {preflight:{agy?:{validated:boolean};requiredCapabilities:{agy:string[]}}};
+    assert.equal(preview.preflight.agy?.validated,true);
+    assert.deepEqual(preview.preflight.requiredCapabilities.agy,['plugin list','plugin validate --strict']);
+    assert.equal(existsSync(f.home),false);assert.equal(f.registry[present].market,false);assert.equal(actual.installs,0);
+    assert.equal(readFileSync(file,'utf8'),original);
+
+    const result=await install(),record=state();
+    assert.deepEqual(new Set(result.updates.map(item=>item.host)),new Set([present,'agy']));
+    assert.equal(record.hostHomes[missing],undefined);assert.equal(record.hostHomes[present],f[present]);
+    assert.equal(f.registry[present].installed,true);assert.equal(record.agyPluginVerified,true);
+    if(missing==='codex')assert.equal(readFileSync(file,'utf8'),original);
+    else assert.match(readFileSync(file,'utf8'),/nxbridge/);
+    const removed=await uninstall(f.home,{},f.services) as {removed:boolean};
+    assert.equal(removed.removed,true);
+    assert.deepEqual(parse(readFileSync(file,'utf8')),parse(original));
+    restore();
+  });
+
+  test(`更新补装新增的 ${missing}，临时缺席时保留原归属，恢复后补齐缓存`,async t=>{
+    const {f,install,state}=geminiSetup(t),addHost=hideCli(f,missing);
+    await install();
+    addHost();
+    const update=()=>setup({home:f.home,repairLegacy:true},f.services) as Promise<{notes:string[]}>;
+    await update();
+    const before=state(),skill=path.join(f.cache(missing),'skills','partner','SKILL.md'),original=readFileSync(skill);
+    writeFileSync(skill,'待更新的旧内容','utf8');
+    const restore=hideCli(f,missing);
+    const {notes}=await update(),held=state();
+    assert.ok(notes.some(note=>note.toLowerCase().includes(missing)));
+    assert.equal(held[`${missing}Installed` as const],true);
+    assert.equal(held[`${missing}Marketplace` as const],true);
+    assert.equal(held.hostHomes[missing],f[missing]);
+    assert.ok(held.cacheDirectories.some(cache=>cache.host===missing&&cache.directory===f.cache(missing)));
+    if(missing==='codex'){assert.ok(before.changes.length>0);assert.deepEqual(held.changes,before.changes);}
+    assert.equal(readFileSync(skill,'utf8'),'待更新的旧内容');
+    restore();
+    await update();
+    assert.deepEqual(readFileSync(skill),original);
+  });
+}
+
+for(const explicit of [false,true])test(explicit?'已有两端也不能跳过显式指定的错误命令':'自动查找只有一端时预演和安装都在写入前拒绝',async t=>{
+  const {f,actual}=geminiSetup(t);
+  if(!explicit)f.services.agy=async()=>undefined;
+  const restore=hideCli(f,'codex',explicit?'launch_command_missing':'cli_missing');
+  const commands=explicit?{codex:[path.join(f.directory,'不存在的程序')]}:undefined;
+  for(const dryRun of [true,false]){
+    await assert.rejects(setup({home:f.home,dryRun,commands},f.services),{code:explicit?'launch_command_missing':'setup_hosts_required'});
+    assert.equal(existsSync(f.home),false);assert.equal(f.registry.claude.market,false);assert.equal(actual.installs,0);
+  }
+  restore();
+});
+
+test('单市场复用已有构建时，预演和安装都拒绝 Gemini 发布源漂移',async t=>{
+  const {f,install,state}=geminiSetup(t),restore=hideCli(f,'codex');
+  const from=await publishRevision(f.directory,'release');
+  await install(from);
+  const before=state();
+
+  writeFileSync(path.join(from,'plugins','agy','bridge.cjs'),'// 改动过的入口\n','utf8');
+  for(const dryRun of [true,false]){
+    await assert.rejects(setup({home:f.home,from,dryRun},f.services),{code:'runtime_drift'});
+    assert.deepEqual(state(),before);
+  }
+  restore();
+});
+
+test('单市场首装保存计划后中断，恢复时仍绑定原 Gemini 插件目录',async t=>{
+  const {f,directory,actual,install,state}=geminiSetup(t),restore=hideCli(f,'claude');
+  const from=await publishRevision(f.directory,'release');
+  mkdirSync(directory,{recursive:true});
+  await assert.rejects(setup({home:f.home,from},{...f.services,checkpoint:step=>{
+    if(step==='plan')throw Error('保存安装计划后中断');
+  }}),/保存安装计划后中断/);
+  const pending=state(),other=geminiSetup(t);
+  assert.ok(pending.pendingSetup);
+  await assert.rejects(setup({home:f.home},{...f.services,agy:other.f.services.agy}),error=>{
+    const {code,status_text}=error as {code:string;status_text:{zh:string}};
+    assert.equal(code,'launch_home_changed');assert.ok(status_text.zh.includes(directory)&&status_text.zh.includes(other.directory));
+    return true;
+  });
+  fs.rmdirSync(directory);
+  await assert.rejects(install(),{code:'launch_home_changed',message:/已不存在/});
+  assert.deepEqual(state(),pending);assert.equal(other.actual.installs,0);assert.equal(f.registry.codex.market,false);
+  mkdirSync(directory);
+  fs.renameSync(from,from+'-moved');
+  await install();
+  const resumed=state();
+  assert.equal(resumed.pendingSetup,undefined);assert.equal(resumed.agyDirectory,directory);assert.equal(actual.installs,1);
+  restore();
+});
+
+for(const listed of [false,true])test(`单市场 Gemini ${listed?'更新':'首装'}移走原目录后中断，续装核对未决写入且不擅自装回`,async t=>{
+  const {f,directory,actual,target,install,state}=geminiSetup(t),restore=hideCli(f,'claude');
+  if(listed){
+    await install();
+    writeFileSync(path.join(directory,'bridge.cjs'),'// 待更新的入口\n','utf8');
+  }else mkdirSync(directory,{recursive:true});
+  const run=target.run;
+  target.run=async(args,guard)=>{
+    if(args[0]!=='install')return run(args,guard);
+    guard?.();
+    fs.renameSync(directory,directory+'-old');
+    throw Error('原生安装移走旧目录后中断');
+  };
+  await assert.rejects(install(),/原生安装移走旧目录后中断/);
+  target.run=run;
+  const pending=state();
+  assert.equal(pending.agySync?.attempted,true);
+  assert.equal(pending.agySync?.installed,listed);
+  const other=geminiSetup(t);
+  await assert.rejects(setup({home:f.home},{...f.services,agy:other.f.services.agy}),{code:'launch_home_changed'});
+  assert.deepEqual(state(),pending);
+  const result=await install();
+  assert.equal(result.updates.find(update=>update.host==='agy')?.reason,listed?'removed':'checkPlugin');
+  assert.equal(state().pendingSetup,undefined);
+  assert.equal(state().agyPluginStatus,listed?'removed':undefined);
+  assert.equal(actual.installs,listed?1:0);assert.equal(existsSync(directory),false);
+  if(!listed){
+
+    mkdirSync(directory);
+    await assert.rejects(setup({home:f.home},{...f.services,checkpoint:step=>{
+      if(step==='plan')throw Error('新计划保存后中断');
+    }}),/新计划保存后中断/);
+    const next=state();
+    assert.equal(next.agySync?.attempted,true);
+    fs.rmdirSync(directory);
+    await assert.rejects(install(),{code:'launch_home_changed'});
+    assert.deepEqual(state(),next);
+  }
+  restore();
+});
+
+test('只有 Gemini 时明确告知至少需要两种宿主，预演和安装都不写入',async t=>{
+  const {f,actual}=geminiSetup(t),claude=hideCli(f,'claude'),codex=hideCli(f,'codex');
+  for(const dryRun of [true,false]){
+    await assert.rejects(setup({home:f.home,dryRun},f.services),{code:'setup_hosts_required',message:/至少.*两.*Gemini/});
+    assert.equal(existsSync(f.home),false);assert.equal(actual.installs,0);
+  }
+  codex();claude();
+});
+
+test('单市场时已在配置关闭的 Gemini 不参与探测，也不能凑足两端',async t=>{
+  const f=fixture(t),restore=hideCli(f,'codex'),config=path.join(f.home,'config.toml');
+  mkdirSync(f.home);writeFileSync(config,'[hosts.agy]\nenabled=false\n','utf8');
+  f.services.agy=async()=>assert.fail('不应探测已关闭的宿主');
+  await assert.rejects(setup({home:f.home},f.services),{code:'setup_hosts_required',message:/配置已关闭/});
+  assert.deepEqual(fs.readdirSync(f.home),['config.toml']);assert.equal(f.registry.claude.market,false);
+  restore();
+});
+
+test('单市场尊重 Gemini 清单停用，即使校验失败也不放行，用户卸载后允许 ACP 且不装回',async t=>{
+  const {f,directory,actual,install,state}=geminiSetup(t),restore=hideCli(f,'claude');
+  await install();
+  const before=state();
+  actual.enabled=false;
+  for(const invalid of [false,true]){
+    actual.invalid=invalid;
+    await assert.rejects(setup({home:f.home,dryRun:!invalid},f.services),{code:'setup_hosts_required',message:/插件已停用/});
+    assert.deepEqual(state(),before);
+  }
+  rmSync(directory,{recursive:true});actual.invalid=false;
+  const result=await install();
+  assert.equal(result.updates.find(update=>update.host==='agy')?.reason,'removed');
+  assert.equal(state().agyPluginStatus,'removed');assert.equal(actual.installs,1);assert.equal(existsSync(directory),false);
+  restore();
+});
+
+test('单市场 Gemini 校验失败时，清单已启用或目录为空也不能直接改用内联 ACP',async t=>{
+  const {f,directory,actual}=geminiSetup(t),restore=hideCli(f,'codex');
+  actual.invalid=true;
+  mkdirSync(directory,{recursive:true});
+  for(const listed of [false,true]){
+    if(listed)stageAgyPlugin(directory,f.home,path.join(PACKAGE_ROOT,'publish'));
+    for(const dryRun of [true,false]){
+      await assert.rejects(setup({home:f.home,dryRun},f.services),{code:'setup_hosts_required',message:/插件状态未能核实/});
+      assert.equal(existsSync(f.home),false);assert.equal(f.registry.claude.market,false);
+    }
+  }
+  rmSync(directory,{recursive:true});
+  const preview=await setup({home:f.home,dryRun:true},f.services) as {preflight:{agyBackground?:{version:string}}};
+  assert.equal(preview.preflight.agyBackground?.version,'隔离');
+  assert.equal(actual.installs,0);
+  restore();
+});
+
+test('单市场无法读取 Gemini 清单时，必须确认全局目录不存在才能使用内联 ACP',async t=>{
+  const f=fixture(t),directory=path.join(f.directory,'gemini','nxbridge'),restore=hideCli(f,'codex');
+  const calls:string[][]=[];
+  let malformed=false;
+  f.services.agy=async()=>({directory,version:'仅后台 ACP',run:async args=>{
+    calls.push(args);
+    if(malformed)return '[{"name":"nxbridge",';
+    throw Error('不支持插件清单');
+  }});
+  const reject=async()=>{
+    await assert.rejects(setup({home:f.home},f.services),{code:'setup_hosts_required',message:/插件状态未能核实/});
+    assert.equal(existsSync(f.home),false);
+  };
+  mkdirSync(directory,{recursive:true});
+  await reject();
+  malformed=true;
+  rmSync(directory,{recursive:true});
+  const allow=denyPluginRead(t,'lstatSync',directory);
+  try{await reject();}finally{allow();}
+  const preview=await setup({home:f.home,dryRun:true},f.services) as {preflight:{agy?:unknown;agyBackground?:{version:string};requiredCapabilities:{agy:string[]}};actions:string[]};
+  assert.equal(preview.preflight.agy,undefined);assert.equal(preview.preflight.agyBackground?.version,'仅后台 ACP');
+  assert.deepEqual(preview.preflight.requiredCapabilities.agy,['--version']);
+  assert.doesNotMatch(preview.actions.join(' '),/同步 Gemini/);
+  assert.deepEqual(calls,Array.from({length:3},()=>['list','--json']));
+  restore();
+});
 
 test('首次安装空目录被占用时继续切换协调器，原生目录释放后仅当前构建补装一次',async t=>{
   const {directory,actual,state,start,install}=geminiSetup(t);
@@ -114,7 +364,7 @@ test('Gemini 插件卸载后留下占用中的空目录，协调器仍升级，�
   const prior=await install();
   assert.equal(actual.installs,1);
   rmSync(directory,{recursive:true});mkdirSync(directory);actual.busy=true;
-  const from=publishRevision(f.directory,'next');
+  const from=await publishRevision(f.directory,'next');
   const upgraded=await install(from);
   assert.equal(upgraded.brokerRestarted,true);
   assert.notEqual(upgraded.runtime.buildId,prior.runtime.buildId);
@@ -182,7 +432,7 @@ test('已核验的 Gemini 目录无法枚举时交给新构建，恢复后重新
   writeFileSync(entry,'旧入口');
   const restore=denyPluginRead(t,'readdirSync',path.join(directory,'skills'));
   try{
-    const result=await install(publishRevision(f.directory,'next'));
+    const result=await install(await publishRevision(f.directory,'next'));
     assert.equal(result.brokerRestarted,true);
     assert.equal(result.updates.find(u=>u.host==='agy')?.reason,'denied');
     assert.match(result.notes.join(' '),/没有权限改动.*自动重试/);
@@ -206,7 +456,7 @@ test('Gemini 写入后读不到归属标记，换构建和恢复权限后也不�
     await install();
     const first=state().agySync!;
     assert.equal(first.attempted,true);
-    const result=await install(publishRevision(f.directory,'next'));
+    const result=await install(await publishRevision(f.directory,'next'));
     assert.equal(state().agySync?.buildId,result.runtime.buildId);
     assert.equal(state().agySync?.attempted,true);assert.equal(state().agySync?.since,first.since);
     assert.match(result.notes.join(' '),/没有权限读取.*nxbridge setup/);
@@ -224,7 +474,7 @@ test('未完成 Gemini 预检的交接不重置已经用完的自动重试次数
   const saved=state();saved.agySync!.failures=3;
   atomicJson(path.join(f.home,'setup-state.json'),saved);
   const restore=denyPluginRead(t,'readdirSync',directory);
-  try{await install(publishRevision(f.directory,'next'));}finally{restore();}
+  try{await install(await publishRevision(f.directory,'next'));}finally{restore();}
   const pending=state().agySync!;
   assert.notEqual(pending.id,saved.agySync!.id);assert.equal(pending.failures,3);
   await start(pending.buildId).poll();

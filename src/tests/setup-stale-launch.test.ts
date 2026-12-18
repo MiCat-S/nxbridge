@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import fs,{ existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { cp } from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import path from 'node:path';
 import { stringify } from 'smol-toml';
 import { preparePlugins, setup } from '../install/setup.js';
@@ -40,6 +41,35 @@ function successor(f:ReturnType<typeof staleDesktop>){
   const image=Buffer.alloc(32);image.writeUInt32LE(0xfeedfacf,0);image.writeUInt32LE(0x0100000c,4);image.writeUInt32LE(2,12);
   writeFileSync(executable,image,{mode:0o755});return executable;
 }
+
+test('安装记录和窗口记录中的目录都已移除时，只有自动查找也缺少程序才可跳过',async t=>{
+  const f=staleDesktop(t),services={...f.services};delete services.run;
+
+  atomicJson(f.stateFile,{...f.state,disabled:false,codexInstalled:true});
+  const original=readFileSync(f.stateFile);
+  for(const directory of [f.codex,f.claude])renameSync(directory,directory+'-已移除');
+  const configure=(home?:string)=>writeFileSync(f.configFile,stringify({hosts:{codex:{env:{PATH:f.bin},...(home?{home}:{})}}}),'utf8');
+  configure();
+
+  const stat=fs.statSync,commands=new Set(['codex','claude','codex.exe','claude.exe','codex.js','cli.js']);
+  t.mock.method(fs,'statSync',(...args:any[])=>{
+    const file=args[0];
+    if(args[1]?.throwIfNoEntry===false&&typeof file==='string'&&commands.has(path.basename(file))&&!file.startsWith(f.directory+path.sep))return;
+    return Reflect.apply(stat,fs,args);
+  });
+  syncBuiltinESMExports();t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+  const preview=()=>setup({home:f.home,dryRun:true},services);
+  await assert.rejects(preview(),{code:'setup_hosts_required'});
+  configure(f.codex);
+  await assert.rejects(preview(),{code:'launch_profile_missing',message:/codex/});
+  configure();
+  writeFileSync(path.join(f.bin,process.platform==='win32'?'codex.exe':'codex'),'仅核验存在性',{mode:0o700});
+  await assert.rejects(preview(),{code:'launch_profile_missing',message:/codex/});
+  successor(f);
+  await assert.rejects(preview(),{code:'launch_profile_missing',message:/claude/});
+  assert.deepEqual(readFileSync(f.stateFile),original);
+  assert.equal(existsSync(f.claude)||existsSync(f.codex),false);
+});
 
 function assertCompleted(f:ReturnType<typeof staleDesktop>,result:any){
   assert.equal(result.installed,true);assert.equal(f.registry.claude.installed,true);assert.equal(f.registry.codex.installed,true);

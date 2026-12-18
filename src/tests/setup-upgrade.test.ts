@@ -28,7 +28,7 @@ for(const scenario of ['暂缓','未确认','释放预约后换代'])test('升�
   const busy=scenario==='暂缓',replaced=scenario==='释放预约后换代';
   const f=fixture(t),ticket='9'.repeat(64),updateId='eeeef00012345678';
   await setup({home:f.home},f.services);
-  const from=publishRevision(f.directory,'deferred'),before=activeRuntime(f.home)!;
+  const from=await publishRevision(f.directory,'deferred'),before=activeRuntime(f.home)!;
   const server=localRpcServer(ticket,async method=>{
     if(method==='status')return{phase:'draining'};
     assert.equal(method,'seal');throw new BridgeError(busy?'handoff_busy':'timeout','仍有原生操作');
@@ -266,7 +266,7 @@ test('安装等待协调器启动超时后保留目标，释放原预约后可�
   const f=fixture(t);
   await setup({home:f.home},f.services);
   f.trust('modified');
-  const from=publishRevision(f.directory,'timeout-candidate');
+  const from=await publishRevision(f.directory,'timeout-candidate');
   const previous=activeRuntime(f.home),owner=await processIdentity(process.pid),starting=await reserveBrokerStartup(f.home,owner);
   assert.ok(previous);
   t.after(starting);
@@ -310,7 +310,7 @@ test('安装等待协调器启动超时后保留目标，释放原预约后可�
 test('安装等待期间另一安装改变待办时，不激活旧目标并允许按新待办重试',async t=>{
   const f=fixture(t);await setup({home:f.home},f.services);
   f.trust('modified');
-  const previous=activeRuntime(f.home),from=publishRevision(f.directory,'changed-candidate'),anotherFrom=publishRevision(f.directory,'another-candidate');
+  const previous=activeRuntime(f.home),from=await publishRevision(f.directory,'changed-candidate'),anotherFrom=await publishRevision(f.directory,'another-candidate');
   const starting=await reserveBrokerStartup(f.home,await processIdentity(process.pid));t.after(starting);
   const stateFile=path.join(f.home,'setup-state.json');let staged!:()=>void;
   const staging=new Promise<void>(resolve=>staged=resolve);

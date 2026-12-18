@@ -290,7 +290,18 @@ for(const [name,trace] of Object.entries(openingTraces))test('Gemini 创建轨�
         if(event!=='create')f.due();
         if(event==='resume')resumes++;else creates++;
         runtime.poll();
-        await until(()=>calls('session/new').length===creates&&calls('session/resume').length===resumes);
+        try{
+          await until(()=>calls('session/new').length===creates&&calls('session/resume').length===resumes);
+        }catch(error){
+          const context={step:why,phase:state.phase,expected:{creates,resumes},wires:f.wires.length,closed:wire()?.closed};
+          try{
+            const frames=f.messages(),count=(method:string)=>frames.filter(row=>row.method===method).length;
+            const status=runtime.status(room.id);
+            t.diagnostic(JSON.stringify({...context,actual:{initialize:count('initialize'),creates:count('session/new'),resumes:count('session/resume')},
+              recordPhase:record()?.phase,state:status?.state,code:status?.code,failure:status?.turnFailure?.code,handoffReady:runtime.handoffReady()}));
+          }catch{t.diagnostic(JSON.stringify(context));}
+          throw error;
+        }
 
         if(trace.some(step=>step.event==='live'||step.event==='retire'&&step.state.sid!=='?')&&index===1){
           finish=wire().close.bind(wire());
