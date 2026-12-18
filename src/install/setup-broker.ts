@@ -21,7 +21,7 @@ import {brokerUpdateDiagnostics,brokerUpdateError,brokerUpdateFailure,type Broke
 
 type Ping={pid:number;runtime?:{generation?:string;buildId?:string;windowsIndependent?:boolean};handoff?:{protocol:number;pending?:boolean;busyPreflight?:boolean;upgradeHold?:BrokerUpgradePending}&CustodyResult};
 type ServingGeneration={pid:number;generation?:string;buildId?:string};
-export type BrokerUpdate={restarted:boolean;brokerUpgradePending?:true;brokerUpgradeUnconfirmed?:true;legacySeal?:true;upgradeHeld?:true;servingGeneration:ServingGeneration|null;handoff:{supported:boolean|null}&CustodyResult;legacyStopped?:ServingGeneration[];windowsIndependent?:boolean;error?:unknown;failure?:BrokerUpdateFailure;traceLog?:string;traceError?:string;retryCommand?:string};
+export type BrokerUpdate={restarted:boolean;originalServing?:true;brokerUpgradePending?:true;brokerUpgradeUnconfirmed?:true;legacySeal?:true;upgradeHeld?:true;servingGeneration:ServingGeneration|null;handoff:{supported:boolean|null}&CustodyResult;legacyStopped?:ServingGeneration[];windowsIndependent?:boolean;error?:unknown;failure?:BrokerUpdateFailure;traceLog?:string;traceError?:string;retryCommand?:string};
 type UpdateOptions={
   repairLegacy?:boolean;shutdown?:typeof shutdownResponsiveBroker;
   startup?:StartupReservation;pending?:BrokerUpgradePending;onLegacyCleared?:()=>void|Promise<void>;
@@ -63,7 +63,7 @@ export async function updateBroker(home:string,{buildId,files}:RuntimeManifest,b
     progress?.('协调器更新进度 '+JSON.stringify(value));
   };
   let reservation:StartupReservation|undefined,descriptor:CustodyDescriptor|undefined;
-  let started=false;
+  let started=false,old:CustodyGeneration|undefined;
   const read=()=>broker<Ping>('ping',{}, {home,start:false});
   const recordServing=(value:Ping)=>{result.servingGeneration=generation(value);result.windowsIndependent=value.runtime?.windowsIndependent;};
   try{
@@ -76,7 +76,7 @@ export async function updateBroker(home:string,{buildId,files}:RuntimeManifest,b
     checkpoint('reserved',{updaterPid:updater.pid,updaterGeneration:updater.startedAt});
     let oldError:unknown;
     const before=await trace.measure(phase,'old_ping',read).catch(error=>{if(!unconfirmed(error))throw error;oldError=error;});
-    const old=before?{pid:before.pid,startedAt:before.runtime?.generation??''}:undefined;
+    old=before?{pid:before.pid,startedAt:before.runtime?.generation??''}:undefined;
     if(before)recordServing(before);
     if(old&&(!Number.isSafeInteger(old.pid)||old.pid<=0||!old.startedAt))throw brokerUpdateError('broker_generation_unknown');
     if(before?.handoff!==undefined&&before.handoff?.protocol!==CUSTODY_PROTOCOL)throw brokerUpdateError('handoff_unsupported');
@@ -183,16 +183,35 @@ export async function updateBroker(home:string,{buildId,files}:RuntimeManifest,b
     await options.onLegacyCleared?.();
     started=true;
     checkpoint('wait_ready',{old:result.servingGeneration,offered:result.handoff.held,withCustody:!!launch});
-    let after=await broker<Ping>('ping',{}, {home,reserved:true,custody:launch,deadline});
-    const serving=generation(after),settledBy=deadline??performance.now()+30000;
+    let after:Ping|undefined,serving:ServingGeneration;
+    try{
+      after=await broker<Ping>('ping',{}, {home,reserved:true,custody:launch,deadline});
+      serving=generation(after);
+    }catch(error){
 
-    while(after.handoff?.pending){
+
+      if(!launch||deadline===undefined||!(error instanceof BridgeError&&error.code==='broker_start_failed'))throw error;
+      const writer=probeBrokerOwner(home),current=writer.owner;
+      if(writer.state!=='held'||!current||current.buildId!==buildId||sameGeneration(current,launch.descriptor.expected)||
+        current.state!=='starting'&&current.state!=='serving')throw error;
+      serving={pid:current.pid,generation:current.startedAt,buildId};
+    }
+    const settledBy=deadline??performance.now()+30000;
+
+    while(!after||after.handoff?.pending){
+
+      if(!launch&&after?.handoff?.protocol===CUSTODY_PROTOCOL&&after.runtime?.buildId===buildId)
+        result.handoff.held=after.handoff.held+(after.handoff.pendingRoutes??0);
       await delay(remainingTime(settledBy,100));
-      try{const options={home,start:false,timeout:remainingTime(settledBy,1500)};after=await broker<Ping>('ping',{},options);}
+      try{after=await broker<Ping>('ping',{}, {home,start:false,deadline:settledBy,timeout:remainingTime(settledBy,1500)});}
       catch(error){
 
         const code=(error as {code?:string}|null)?.code;
-        if(code==='timeout'||code==='broker_timeout')continue;
+        if(code==='timeout'||code==='broker_timeout'||code==='starting')continue;
+        if(!after&&(code==='ENOENT'||code==='ECONNREFUSED')){
+          const writer=probeBrokerOwner(home);
+          if(writer.state==='held'&&writer.owner?.state==='starting'&&writer.owner.pid===serving.pid&&writer.owner.startedAt===serving.generation)continue;
+        }
         throw error;
       }
       if(after.pid!==serving.pid||after.runtime?.generation!==serving.generation)
@@ -221,7 +240,11 @@ export async function updateBroker(home:string,{buildId,files}:RuntimeManifest,b
       const {deadline}=custodyDeadlines(descriptor.expiresAt);
       await custodyCall(home,descriptor,'abort',deadline).catch(()=>{});
     }
-    await read().then(recordServing,()=>{result.servingGeneration=null;result.windowsIndependent=undefined;});
+
+    await read().then(value=>{
+      recordServing(value);
+      if(old&&value.pid===old.pid&&value.runtime?.generation===old.startedAt)result.originalServing=true;
+    },()=>{result.servingGeneration=null;result.windowsIndependent=undefined;});
     trace.mark('observed',{serving:result.servingGeneration});
   }finally{
 

@@ -66,6 +66,8 @@ type Member=OpenCandidateMember&Parameters<typeof memberRecoveryHostingLines>[0]
   health?:Pick<TurnHealth,'state'|'modelRequest'|'loginRejection'|'error'|'progressEvidence'|'retry'|'lastProgressAt'|'toolWait'|'imageRejection'|'bridgeImagesPaused'>&{turnId?:string};
   provider_pause?:Parameters<typeof providerPauseStatusText>[0];
   codex_turn_recovery?:readonly CodexTurnStatus[];
+
+  codex_resume_mismatch?:{kind:'pair'|'room'|'past';at:number};
   delivery_wait?:DeliveryWait;
   launchFailure?:Partial<NonNullable<Peer['launchFailure']>>;
   claude_context_hold?:Copy;
@@ -267,6 +269,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
   for(const member of members){
     const id=member.member_id;
     const detached=(!member.enabled||room===null)&&member.permission_hold?.detached?permissionProjection(member,now,true):undefined;
+    if(member.enabled&&member.codex_resume_mismatch)named('codex_resume_mismatch','user',60,codexResumeMismatchText(member.codex_resume_mismatch.kind),id);
 
     if(room===null||member.host_enabled===false){
       if(detached)ranked.push(detached);
@@ -640,6 +643,17 @@ export function roomStatusLines(room:NonNullable<Projection['room']>,selfId:stri
       memberOpenCommand(member,{paused:room.paused}),member.model,member.effort)),
     ...visibleStatusProblems(problems).map(problem=>problem.member_id?`nxbridge:${names.get(problem.member_id)??problem.member_id}: ${statusProblemModelText(problem)}`:statusProblemModelText(problem)),
   ];
+}
+
+
+export function codexResumeMismatchText(kind:'pair'|'room'|'past'):{zh:string;en:string}{
+  const head='这个 Codex 窗口打开的会话和你选择的不同，nxbridge 将两者作为独立成员处理，原会话的记录不会带过来';
+  const headEn='This Codex window opened a different session than the one picked. It is a separate member without the original session history';
+  if(kind==='pair')return{zh:head+'。原会话的配对已归档，发给它的消息先保留着，以后打开原会话时可以接回。',
+    en:headEn+'. Original pair archived, its incoming msgs held; restorable from the original session.'};
+  if(kind==='room')return{zh:head+'。原会话已离开房间，还没发出的消息已取消，房间里已有的记录保留但它看不到。',
+    en:headEn+'. Original session left the room; its unsent copies cancelled; room history kept, not visible to this one.'};
+  return{zh:head+'。原会话以前的记录仍归原会话。',en:headEn+'. Earlier history stays with the original session.'};
 }
 
 

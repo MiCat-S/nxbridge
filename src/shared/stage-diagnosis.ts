@@ -1,5 +1,10 @@
 import {displayTimestamp} from './time.js';
 
+
+export function degradedStages(rows:unknown){
+  return Array.isArray(rows)?rows.filter(row=>row.degraded!==false):[];
+}
+
 const labels:Record<string,[string,string,string,string]>={
   pump:['message pump','消息投递','new messages may be delayed','新消息可能晚到'],
   room_receipts:['delivery receipts','送达确认','delivery evidence may lag','已送达的消息可能暂时显示未确认'],

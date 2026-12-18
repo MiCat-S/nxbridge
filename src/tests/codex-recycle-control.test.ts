@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { CodexAdapter } from '../hosts/codex/adapter.js';
+import { CodexNativeRpc } from '../hosts/codex/codex-native-rpc.js';
+import type { RpcMessage } from '../ipc/rpc.js';
 import { saveManagedRuntime, type ManagedRuntime } from '../hosts/managed-runtimes.js';
 import { managedMarker } from '../install/installation.js';
 import { Store } from '../storage/store.js';
@@ -15,11 +17,12 @@ import { CodexRecycleControl } from '../broker/recovery/codex-recycle-control.js
 import {codexInputScope} from '../broker/health/codex-input.js';
 import { ManagedRecovery } from '../broker/recovery/managed-recovery.js';
 import { recycleCleanupUserStep } from '../broker/stuck-session-text.js';
-import type { CodexRecycle, CodexRecycleWork } from '../broker/recovery/codex-recycle.js';
+import { codexRecycleCompleted, type CodexRecycle, type CodexRecycleWork } from '../broker/recovery/codex-recycle.js';
+import { modelTraces } from './support/model-traces.js';
 import { registration } from './support/registration.js';
 import { temporary } from './support/temporary.js';
 
-function recycleFixture(t:TestContext,initialWork:CodexRecycleWork,loadedUnleased:boolean|'busy_unleased'=false,roomMode=false){
+function recycleFixture(t:TestContext,initialWork:CodexRecycleWork,initialHold:boolean|'busy_unleased'|'rpc'=false,roomMode=false){
   const home=temporary(t),store=new Store(':memory:');
   const rollout=path.join(home,'rollout.jsonl');
   t.after(()=>store.close());
@@ -80,9 +83,10 @@ function recycleFixture(t:TestContext,initialWork:CodexRecycleWork,loadedUnlease
     incident:target=>recovery.observe(target,agy?store.cooperationFor(target.id)!:pair,endpoint),noExternalHolder:async()=>{checkingHolders?.();},
     fold:(_target,receipt)=>{store.transition(receipt.messageId,'contextObserved');}});
   let control=makeControl();
-  const hold=loadedUnleased?Object.assign(new RuntimeRecoveryHold('owned_subscription_waiting','等待原生订阅'),{recycleEvidence:loadedUnleased===true?'loaded_unleased':loadedUnleased}):
+  const hold=initialHold==='rpc'?undefined:initialHold?
+    Object.assign(new RuntimeRecoveryHold('owned_subscription_waiting','等待原生订阅'),{recycleEvidence:initialHold===true?'loaded_unleased':initialHold}):
     new RuntimeRecoveryHold('native_thread_wedged','原生工作不可用');
-  assert.equal(control.noteHold(peer,hold),true);
+  if(hold)assert.equal(control.noteHold(peer,hold),true);
   return {store,peer,sender,agy,pair,old,fresh,hold,get recovery(){return recovery;},delivery,get control(){return control;},effects,rollout,finalized,
     installReplacement:(reuseAddress=false)=>{
       const address=reuseAddress?endpoint.address:fresh.endpoint;
@@ -115,6 +119,136 @@ function recycleFixture(t:TestContext,initialWork:CodexRecycleWork,loadedUnlease
     exitBeforeObserve:()=>{oldAlive=false;observeFailed=true;},
     notices:(part:'decision'|'result')=>delivery.peek(pair.id,sender.id).filter(notice=>notice.kind?.startsWith('codex_recycle_'+part+':'))};
 }
+
+type WedgeView={pending:boolean;stops:number};
+function wedgeFixture(t:TestContext){
+  t.mock.timers.enable({apis:['setTimeout']});
+  const f=recycleFixture(t,{activeTurnIds:[],progress:'idle',roles:[],unresolved:[]},'rpc');
+  const thread={threadId:f.peer.sessionId!},sent:RpcMessage[]=[];
+  const rpc=new CodexNativeRpc(call=>{
+    if(call.method==='thread/loaded/list'||call.method==='thread/turns/list'){
+      const data=call.method==='thread/loaded/list'?[thread.threadId]:[];
+      queueMicrotask(()=>rpc.receive({id:call.id,result:{data}}));
+    }else sent.push(call);
+  },()=>{},f.old.endpoint);
+  rpc.dedicatedOwner=id=>id===thread.threadId;
+  rpc.threadGuard=()=>true;
+  t.after(()=>rpc.close());
+  const requestId=(method:string)=>sent.findLast(call=>call.method===method)!.id!;
+  const replyRead=(id=thread.threadId)=>rpc.receive({id:requestId('thread/read'),result:{thread:{id}}});
+  const wedge=async(writeTimeout?:number)=>{
+    const read=assert.rejects(rpc.request('thread/read',thread,{timeout:10}),{code:'native_thread_unconfirmed'});
+    const write=writeTimeout?rpc.request('turn/start',thread,{mutation:true,timeout:writeTimeout}):undefined;
+    const expired=write&&assert.rejects(write,{code:'timeout',uncertain:true});
+    t.mock.timers.tick(10);
+    await read;
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    const hold=await rpc.request<never>('thread/read',thread,{beforeSend:()=>assert.fail('不得追加线程探针')}).catch((error:unknown)=>error);
+    assert.ok(hold instanceof RuntimeRecoveryHold&&hold.code==='native_thread_wedged');
+    assert.equal(f.control.noteHold(f.peer,hold),true);
+
+    if(writeTimeout&&writeTimeout>10)t.mock.timers.tick(writeTimeout-10);
+    await expired;
+    return {hold,write};
+  };
+  const view=():WedgeView=>{
+    const incident=f.recovery.get(f.peer.id);
+    const open=!!incident?.recycle&&incident.state!=='closed'&&!codexRecycleCompleted(incident);
+    return {pending:open||!!f.store.setting('codexRecycleCandidate:'+f.peer.id),stops:f.effects.stops};
+  };
+  return {...f,rpc,thread,sent,requestId,replyRead,wedge,view};
+}
+
+for(const [name,frames] of modelTraces<WedgeView>('codexWedge'))test('Quint 专用 Codex 迟到回执与回收 '+name,async t=>{
+  const f=wedgeFixture(t);
+  let unknown:{id:string;write:Promise<unknown>}|undefined;
+  for(const {event,state} of frames){
+    if(event==='wedge')await f.wedge();
+    else if(event==='mixed'){
+      const {id}=f.store.accept(f.pair,f.sender,'原写入未确认','mixed');
+      f.store.claim(id);
+      const {write}=await f.wedge(10);
+      assert.ok(write);
+      f.store.transition(id,'unknown');
+      unknown={id,write};
+    }else if(event==='active')f.rpc.receive({method:'turn/started',params:f.thread});
+    else if(event==='lateRead')f.replyRead();
+    else if(event==='lateWrite')f.rpc.receive({id:f.requestId('turn/start'),result:{turn:{id:'original'}}});
+    else if(event==='idle')await f.control.advance(f.peer);
+    else if(event!=='init'){
+      let at:string|undefined;
+      const reply=()=>{
+        const stage=f.recovery.get(f.peer.id)?.recycle;
+        at=stage?.phase==='stop_requested'?stage.signal:stage?.phase;
+        f.replyRead();
+      };
+      if(event==='observeReply')f.observeHook(reply);
+      else if(event==='beforeSignal')f.holderHook(reply);
+      else if(event==='afterSignal')f.signalHook(reply);
+      else assert.fail(event);
+      await f.control.advance(f.peer);
+      assert.equal(at,event==='observeReply'?'observing':event==='beforeSignal'?'unsubmitted':'possibly_submitted');
+      if(event==='afterSignal')assert.ok(codexRecycleCompleted(f.recovery.get(f.peer.id)),'已经提交停止须完成原回收');
+    }
+    assert.deepEqual(f.view(),state,event);
+  }
+  if(unknown){
+    await assert.rejects(unknown.write,{code:'timeout',uncertain:true});
+    assert.equal(f.store.message(unknown.id).state,'unknown');
+    assert.equal(f.sent.filter(call=>call.method==='turn/start').length,1);
+  }
+});
+
+test('回收已排队但尚未取证，原请求结清后旧任务和旧异常不能重建候选',async t=>{
+  const f=wedgeFixture(t),{hold}=await f.wedge();
+  const queued=f.control.advance(f.peer);
+  f.replyRead();
+  await queued;
+  f.control.noteHold(f.peer,hold);
+  assert.deepEqual(f.view(),{pending:false,stops:0});
+  assert.equal(f.recovery.lastRecycle(f.peer.id),undefined);
+});
+
+test('等待搭档期间原请求结清即撤销提醒，同一会话再次卡住也不能沿用原批准',async t=>{
+  const now=Date.now();t.mock.method(Date,'now',()=>now);
+  const f=wedgeFixture(t);
+  f.setWork({activeTurnIds:['work'],progress:'stalled',roles:[],unresolved:[]});
+  const offer=async()=>{
+    await f.wedge();await f.advanceStable();
+    const incident=f.recovery.get(f.peer.id)!;
+    assert.ok(incident.recycle?.phase==='awaiting_partner');
+    assert.equal(f.notices('decision').length,1);
+    return {incidentId:incident.id,evidenceRevision:incident.recycle.basis.decision.revision,reason:'已核对正在运行的任务。'};
+  };
+  const stale=await offer();
+  f.replyRead();
+  assert.equal(f.notices('decision').length,0);
+  assert.deepEqual(f.view(),{pending:false,stops:0});
+  const current=await offer();
+  await f.control.advance(f.peer,stale);
+  assert.deepEqual(f.view(),{pending:true,stops:0});
+  await f.control.advance(f.peer,current);
+  assert.deepEqual(f.view(),{pending:false,stops:1});
+});
+
+test('错请求号、残缺响应和其他会话的读取结果都不能撤销当前回收资格',async t=>{
+  const f=wedgeFixture(t);await f.wedge();
+  f.rpc.receive({id:'other',result:{thread:{id:f.thread.threadId}}});
+  f.rpc.receive({id:f.requestId('thread/read')});
+  f.replyRead('other');
+  assert.equal(f.view().pending,true);
+  await f.control.advance(f.peer);
+  assert.deepEqual(f.view(),{pending:false,stops:1});
+});
+
+test('候选登记后才超时的并发写入也须等到本请求回包，重复读回执不能代替',async t=>{
+  const f=wedgeFixture(t);await f.wedge(20);
+  f.replyRead();f.replyRead();
+  assert.equal(f.view().pending,true);
+  f.rpc.receive({id:f.requestId('turn/start'),error:{code:-32602,message:'参数无效'}});
+  await f.control.advance(f.peer);
+  assert.deepEqual(f.view(),{pending:false,stops:0});
+});
 
 for(const rejoin of [false,true])test('房间按实际投递账本回收并核对同意方成员代次：'+rejoin,async t=>{
   const work={activeTurnIds:['active'],progress:'stalled',roles:[],unresolved:[]} as const;

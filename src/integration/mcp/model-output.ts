@@ -244,7 +244,7 @@ export function modelStatus(status:any):Record<string,unknown>{
   const fallbackText=fallback&&!fallback.quiet?statusProblemModelText(fallback):undefined;
   const formation=plan?{formation_plan:{...plan,...(projected||enrollment?{}:{message:fallbackText??formationStateText(plan,'en')})}}:{};
   const rawRetirements:any[]=Array.isArray(status.retirements)?status.retirements:Array.isArray(status.capabilities?.retirements)?status.capabilities.retirements:[];
-  const retirements=rawRetirements.filter((r:any)=>r&&!r.replacement&&typeof r.peerId==='string').map((r:any)=>({member_id:r.peerId,exhausted:Boolean(r.exhausted),...(typeof r.action==='string'?{retire_command:r.action}:{})}));
+  const retirements=rawRetirements.filter((r:any)=>r&&!r.replacement&&typeof r.peerId==='string').map((r:any)=>({member_id:r.peerId,exhausted:Boolean(r.exhausted),...(r.exhausted&&typeof r.action==='string'?{retire_command:r.action}:{})}));
   const agy=status.agy?{...status.agy,...(status.agy.status_text?{status_text:{en:status.agy.status_text.en}}:{})}:undefined;
   const agyEnrollment=enrollment?{...enrollment,
     ...(enrollment.status_text?{status_text:{en:fallbackText??enrollment.status_text.en}}:{})}:undefined;

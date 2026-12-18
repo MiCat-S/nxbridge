@@ -102,13 +102,19 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   if((!runtime.appServer||runtime.managedDaemon)&&['SessionStart','UserPromptSubmit','PostToolUse'].includes(input.hook_event_name)&&!input.agent_id&&!input.agent_transcript_path){
     const approval=input.permission_mode?{approval:codexHookApproval(input.permission_mode)}:{};
     const nativeSession=typeof input.transcript_path==='string'&&input.transcript_path?{transcriptPath:input.transcript_path}:undefined;
-    const registered=await brokerCall<{binding?:Actor['binding']}>('mcp.register',{host:'codex',sessionId:input.session_id,context_key:input.context_key,cwd:input.cwd??process.cwd(),name:'Codex',kind:'root',boundaryStartedAt:startedAt,contextStart:input.hook_event_name==='SessionStart',contextReason:input.source==='resume'?'switch':input.source==='fork'?'fork':input.hook_event_name==='SessionStart'&&input.source==='startup'?'reset':'unknown',permission:'unknown',endpoint:{mode:'embedded',address:'',epoch:`embedded:${runtime.pid}:${runtime.procStart}:${input.session_id}`,pid:runtime.pid,procStart:runtime.procStart,configHome,configHomeExplicit:execution.configHome===undefined?!!process.env.CODEX_HOME:execution.configHomeExplicit,nativeSession,codexPermission:approval,mcpNamespace:execution.mcpNamespace,...(execution.mcpForm===undefined?{}:{mcpForm:execution.mcpForm}),...(runtime.managedDaemon?{daemon:{address:'',...approval},processKind:'app-server'}:{})}},{start:input.hook_event_name==='SessionStart',timeout:input.hook_event_name==='SessionStart'?8000:2000});
+    const registered=await brokerCall<{binding?:Actor['binding']}>('mcp.register',{host:'codex',sessionId:input.session_id,context_key:input.context_key,cwd:input.cwd??process.cwd(),name:'Codex',kind:'root',boundaryStartedAt:startedAt,contextStart:input.hook_event_name==='SessionStart',contextReason:input.source==='resume'?'switch':input.source==='fork'?'fork':input.hook_event_name==='SessionStart'&&input.source==='startup'?'reset':'unknown',permission:'unknown',endpoint:{mode:'embedded',address:'',epoch:`embedded:${runtime.pid}:${runtime.procStart}:${input.session_id}`,pid:runtime.pid,procStart:runtime.procStart,configHome,configHomeExplicit:execution.configHome===undefined?!!process.env.CODEX_HOME:execution.configHomeExplicit,nativeSession,codexPermission:approval,mcpNamespace:execution.mcpNamespace,...(execution.mcpForm===undefined?{}:{mcpForm:execution.mcpForm}),...(runtime.managedDaemon?{daemon:{address:'',...approval},processKind:'app-server'}:{})}},{start:input.hook_event_name==='SessionStart',timeout:input.hook_event_name==='SessionStart'||runtime.managedDaemon?8000:2000});
     input.actor={host:'codex',sessionId:input.session_id,callId:randomUUID(),...(registered.binding?{binding:registered.binding}:{})};
   }
   }catch(error){
     const skipped=staleRegistration(error);if(skipped)return skipped;
     if((error as {uncertain?:boolean}).uncertain)throw error;
-    if(!['ENOENT','ECONNREFUSED','EPIPE','disconnected','broker_timeout','timeout','starting','handoff_retry','stopping','storage_busy','rpc_backpressure','broker_busy','daemon_thread_ended','daemon_unavailable','daemon_identity_changed','unverified_parent'].includes((error as {code?:string}).code??''))throw error;
+    const code=(error as {code?:string}).code??'';
+
+    if(runtime.managedDaemon){
+      if(['daemon_thread_ended','daemon_identity_changed','unverified_parent'].includes(code))return unverified(true);
+      if(['daemon_pid_unverified','daemon_unavailable','timeout','broker_timeout'].includes(code))return unverified();
+    }
+    if(!['ENOENT','ECONNREFUSED','EPIPE','disconnected','broker_timeout','timeout','starting','handoff_retry','stopping','storage_busy','rpc_backpressure','broker_busy'].includes(code))throw error;
     if(!brokerStartBlocked(error))process.stderr.write('nxbridge hook 登记：'+describeError(error)+'\n');
   }
   try{

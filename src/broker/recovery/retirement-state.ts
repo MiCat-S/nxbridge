@@ -5,6 +5,8 @@ import {claudeChild} from '../../hosts/claude/claude-child.js';
 import type {Peer,Endpoint} from '../../types.js';
 import {ownedProcessState,type OwnedIdentity,type ProcessState} from '../../process/process-stop.js';
 import type {RetirementRecord} from '../../storage/process-retirements.js';
+import type {StatusProblem} from '../../integration/room-copy.js';
+import {liveRetirementPids,type RetirementObservation} from '../../shared/status-visibility.js';
 import type {Store} from '../../storage/store.js';
 import type {Takeover} from './takeover.js';
 import {originalHolders} from './takeover-custody.js';
@@ -46,9 +48,21 @@ export async function retirementExited(home:string,peer:Peer,endpoint?:Endpoint)
 }
 
 export function retirementStatus(peerId:string,value:RetirementRecord){
-  const {claudeNative,takeoverSessionId,...status}=value;
-  return{peerId,...status,exhausted:value.nextAt===Number.MAX_SAFE_INTEGER,
-    ...(value.code==='creation_evidence_missing'?{}:{action:'nxbridge retire --member '+peerId})};
+  const {claudeNative,takeoverSessionId,...status}=value,exhausted=value.nextAt===Number.MAX_SAFE_INTEGER;
+  return{peerId,...status,exhausted,
+    ...(exhausted&&value.code!=='creation_evidence_missing'?{action:'nxbridge retire --member '+peerId}:{})};
+}
+
+export function retirementProblem(row:ReturnType<typeof retirementStatus>&RetirementObservation):StatusProblem{
+  const base={member_id:row.peerId,owner:'auto' as const,code:'retirements'};
+  if(!row.exhausted||row.state!=='alive'&&row.state!=='unknown')return{...base,quiet:true,
+    zh:'后台回收仍待核验，已保留记录，无需操作。',en:'Background cleanup is pending verification. Records kept. No action needed.'};
+  const pids=liveRetirementPids(row);
+  return{...base,
+    zh:(pids.length?'后台进程仍在运行（PID '+pids.join('、')+'）。':'后台进程或启动结果仍无法核验。')+
+      '已保留记录，继续自动核验。'+(row.action?'需要立即复核时，可运行 '+row.action+'。':''),
+    en:(pids.length?'Background process still running (PID '+pids.join(', ')+'). ':'Process or launch outcome unverified. ')+
+      'Records kept for automatic rechecks.'+(row.action?' For an immediate recheck, optionally run '+row.action+'.':'')};
 }
 
 export async function retirementViews(home:string,pending:Record<string,RetirementRecord>,inspect:(identity:OwnedIdentity)=>Promise<ProcessState>=ownedProcessState){
@@ -71,7 +85,7 @@ export async function retirementViews(home:string,pending:Record<string,Retireme
     const note=nativeNotes.get(peerId),state=processes.some(process=>process.state==='alive')?'alive':note||owned.notes.length||processes.some(process=>process.state==='unknown')?'unknown':!processes.length?'record-only':unsettled?'unknown':'dead';
     const currentReason=value.claudeNative&&!value.claudeNative.settled?
       '仍需核对 Claude 原生后台预约；已登记的进程退出不代表该预约已停止。':
-      {alive:'记录的进程代次仍存活；回收时会重新核验独占归属。',dead:'记录的进程代次均已退出；回收仅需结算残留资源和记录。','record-only':'仅剩未结算记录；没有已登记的可核验进程，不代表未知启动已经退出。',unknown:'当前进程或启动结果无法核验；保留记录，未执行停止。'}[state];
+      {alive:'记录的进程代次仍存活；回收时会重新核验独占归属。',dead:'记录的进程代次均已退出，仍需核验关联容器和启动记录。','record-only':'仅剩未结算记录；没有已登记的可核验进程，不代表未知启动已经退出。',unknown:'当前进程或启动结果无法核验；保留记录，未执行停止。'}[state];
     return{...retirementStatus(peerId,value),state,currentReason,processes,...(note?{notes:[note]}:{}),...(error?{lastFailure:error}:{})};
   }));
 }

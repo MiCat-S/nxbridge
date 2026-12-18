@@ -23,7 +23,10 @@ test('后台尾部巡检只更新遥测，权限和前台结算必须经过完�
     row('turn_context',{model:'m',effort:'high',approval_policy:'never',approvals_reviewer:'user',permission_profile:{type:'disabled'}})+
     row('event_msg',{type:'turn_aborted',turn_id:'interrupted'}));
   const reconcile=t.mock.method(health.services.foregroundHealth,'reconcile',()=>undefined);
+
+  const now=performance.now(),clock=t.mock.method(performance,'now',()=>now);
   await health.refreshCodexPermission(peer,file,'patrol');
+  clock.mock.restore();
   assert.equal(f.store.peer(peer.id).model,'m');
   assert.equal(f.store.endpoint(peer.id)?.codexPermissionObservation,undefined);
   assert.equal(reconcile.mock.callCount(),0);

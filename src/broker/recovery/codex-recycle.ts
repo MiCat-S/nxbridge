@@ -420,7 +420,8 @@ export class CodexRecycle {
         const queued=approved&&awaiting?{...awaiting,acceptance:approved}:undefined;
 
         if(lapseIfOverdue(queued))return result(acceptance?'stale':'current');
-        if(!operation)commit({phase:'observing'});
+
+        if(!operation){guard();commit({phase:'observing'});}
         const observed=await reobserve();
         const evidence=observed.kind==='available'?withProgress(observed,awaiting,this.now()):observed;
         const gate=!stopFailed&&progressGate();

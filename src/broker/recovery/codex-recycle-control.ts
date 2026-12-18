@@ -8,6 +8,7 @@ import {currentMemberEndpoint} from '../rooms/member-facts.js';
 import type {CooperationMembership} from '../../shared/room-model.js';
 import type {RuntimeNotice} from '../health/contracts.js';
 import type { CodexAdapter, CodexContextReceipt } from '../../hosts/codex/adapter.js';
+import { CodexWedgeHold } from '../../hosts/codex/codex-native-rpc.js';
 import { catchUpCodexHistory } from '../../hosts/codex/codex-history.js';
 import {codexRestartSourceId} from '../../hosts/codex/codex-restart-profile.js';
 import {checkCodexRecycleHolders} from '../../hosts/codex/codex-recycle.js';
@@ -24,7 +25,7 @@ import { currentRecoveryScope, recoveryMemberReachable, recoveryUserStep, recycl
 import { recycleAcceptanceLapsedNotice, recycleAcceptanceQueuedResult, recycleAuthorityLostNotice, recycleCleanupBlockedNotice, recycleCleanupUserStep, recycleDoneNotice, recycleHeldNotice, recycleOldUnknownNotice, recycleOldUnknownUserStep, recycleStopFailedNotice, recycleStopFailedPendingNotice, recycleRefusedResult, staleRevisionResult, stuckNotice, stuckStatusText, stuckUserLine, type AuthorityLoss, type OldOutcome, type RecycleStage, type StaleChange, type StuckProgress, type StuckTrigger, type SuspendReason } from '../stuck-session-text.js';
 
 type RecycleScope=Pick<ManagedIncident,'pairId'|'groupKind'|'membershipId'|'sessionId'|'detached'>;
-interface Candidate extends RecycleScope {runtimeId:string; pid:number; procStart:string; trigger:CodexRecycleTrigger; at:number; idleSince?:number }
+interface Candidate extends RecycleScope {runtimeId:string; pid:number; procStart:string; trigger:CodexRecycleTrigger; at:number; idleSince?:number; waitId?:string }
 interface DeliveryProgress extends RecycleScope {turns:Record<string,{received?:true;completedAt?:number}>;lastCompleted?:number}
 const sameScope=(value:RecycleScope,room:CooperationMembership|undefined)=>
   currentRecoveryScope(value,room)&&(value.groupKind??'pair')===room?.kind;
@@ -190,6 +191,28 @@ export class CodexRecycleControl {
     }
   }
 
+
+  private queueSettled(id:string,candidate:Candidate):void{
+    const {store,recovery,delivery}=this.services;
+    store.transaction(()=>{
+      if(!sameCandidateRecord(store.setting<Candidate>(marker(id)),candidate))return;
+      const peer=store.peer(id),room=store.cooperationFor(id),endpoint=store.endpoint(id),native=endpoint?.native??endpoint;
+      if(!room||this.authorityLoss(peer,candidate)||endpoint?.runtimeId!==candidate.runtimeId||
+        native?.pid!==candidate.pid||native.procStart!==candidate.procStart)return;
+      const incident=recovery.get(id),stage=openRecycle(incident);
+      if(incident&&stage){
+        if(incident.detached||!sameScope(incident,room)||incident.sessionId!==candidate.sessionId||
+          stage.trigger!=='native_thread_wedged'||terminalStop(stage))return;
+        if(!(stage.phase==='observing'||stage.phase==='awaiting_partner'||stage.phase==='held'&&!stage.paused||
+          stage.phase==='preflight'&&!stage.stopRetry||stage.phase==='stop_requested'&&stage.signal==='unsubmitted'&&!stage.stopRetry))return;
+        recovery.updateRecycle(incident,stage,undefined);
+        for(const owner of this.recipients(room,peer))for(const kind of ['codex_recycle_decision','codex_recycle_held'])
+          delivery.cancelKind(room.id,owner.id,(room.kind==='room'?'room:':'')+kind+':'+id);
+      }
+      this.clearCandidate(id);
+    });
+  }
+
   noteHold(peer:Peer,error:unknown):boolean {
     const {store,home}=this.services,pair=store.cooperationFor(peer.id),endpoint=store.endpoint(peer.id);
     peer=store.getPeer(peer.id)??peer;
@@ -204,10 +227,14 @@ export class CodexRecycleControl {
       wait.recycleEvidence==='cold_exhausted'&&cold?.attempts===2&&cold.transportClosed?'cold_exhausted':
       wait.recycleEvidence==='loaded_unleased'||wait.recycleEvidence==='busy_unleased'?'loaded_unleased':undefined;
     if(!trigger)return false;
+    const batch=error instanceof CodexWedgeHold?error.batch:undefined;
+    if(batch&&!batch.current(peer.sessionId,endpoint.address))return false;
     const prior=store.setting<Candidate>(marker(peer.id));
     if(prior?.runtimeId===runtime.id&&prior.procStart===runtime.procStart&&sameScope(prior,pair)&&prior.sessionId===peer.sessionId
-      &&(prior.trigger===trigger||prior.trigger!=='loaded_unleased'&&trigger==='loaded_unleased'))return true;
-    store.setSetting(marker(peer.id),{...scope,runtimeId:runtime.id,pid:runtime.pid,procStart:runtime.procStart,trigger,at:Date.now()} satisfies Candidate);
+      &&(prior.trigger===trigger&&(!batch||prior.waitId===batch.id)||prior.trigger!=='loaded_unleased'&&trigger==='loaded_unleased'))return true;
+    const candidate:Candidate={...scope,runtimeId:runtime.id,pid:runtime.pid,procStart:runtime.procStart,trigger,at:Date.now(),waitId:batch?.id};
+    store.setSetting(marker(peer.id),candidate);
+    if(batch)batch.onSettled=()=>this.queueSettled(peer.id,candidate);
     this.due.delete(peer.id);this.observationBackoff.delete(peer.id);return true;
   }
 
@@ -306,6 +333,7 @@ export class CodexRecycleControl {
       const source=legacyOwner&&store.getPeer(legacyOwner.id);
       const beforeStop=!stage||!('attempt' in stage)&&!(stage.phase==='held'&&stage.paused)||
         stage.phase==='stop_requested'&&stage.signal==='unsubmitted';
+      if(beforeStop&&candidate?.waitId&&!currentCandidate())throw new BridgeError('incident_changed','原队列等待已经结束，已撤销本轮回收。');
       const approval=beforeStop?basisOf(stage)?.acceptance??acceptance:undefined;
       const requester=approval?.requester;
       const explicitSource=requester&&store.getPeer(requester.memberId);
@@ -518,7 +546,7 @@ export class CodexRecycleControl {
     },acceptance);
 
     const saved=recovery.get(peer.id);
-    if(saved?.id!==initialIncident.id||!sameScope(saved,store.cooperationFor(peer.id)))return codexRecycleFenced(saved);
+    if(saved?.id!==initialIncident.id||saved.recycle?.step!==result.incident.recycle?.step||!sameScope(saved,store.cooperationFor(peer.id)))return codexRecycleFenced(saved);
     timeCodexRestart('broker_post_ack',()=>this.finalizeProfile(result.incident));
     const stage=openRecycle(result.incident);
     if(stage?.phase==='held')traceCodexRestartHeld(stage.code);

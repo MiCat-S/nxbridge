@@ -325,7 +325,7 @@ function codexReloadSteps(targets?:CodexUpdateTargets,trustPending=true,pluginCh
   ];
 }
 
-export type ServiceNotSwitched={reason:string;log?:string;serving:'old'|'new'|'unknown';nextStep?:string};
+export type ServiceNotSwitched={reason:string;log?:string;serving:'old'|'new'|'unchanged'|'unknown';nextStep?:string};
 export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequired?:boolean,codexTargets?:CodexUpdateTargets,codexPluginChanged=true,serviceNotSwitched?:ServiceNotSwitched,waiting?:'busy'|'unconfirmed'|'recheck'):{next:string[];notice:string}{
   const trust=hookTrustRequired===true?(serviceNotSwitched
     ?'另外，Codex 里 nxbridge 的 hook 需要重新信任才会生效：在使用同一配置目录的任意一个 Codex 窗口里打开 /hooks 确认一次即可；用了别的配置目录的 Codex 要分别确认。'
@@ -336,6 +336,10 @@ export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequ
       waiting==='recheck'?'新版文件已安装，切换结果还没确认。下次使用 nxbridge 时会自动核对当前服务。':'新版本已安装，切换结果还没确认，会自动继续，不需要你操作。',
     next:hookTrustRequired===true&&trust?[trust]:[],
   };
+  if(serviceNotSwitched?.serving==='new')return{
+    notice:'新版协调器已经在运行，会话和消息记录都保留着。'+(serviceNotSwitched.nextStep?serviceNotSwitched.reason.replace(/[。.]+$/,'')+'。':''),
+    next:[...(serviceNotSwitched.nextStep?[serviceNotSwitched.nextStep]:[]),...(hookTrustRequired===true&&trust?[trust]:[])],
+  };
   const next=serviceNotSwitched
     ?[serviceNotSwitched.nextStep??'协调器切换结果还没确认，请重新运行 nxbridge update 完成切换；会话和消息记录都保留着。',...(hookTrustRequired===true&&trust?[trust]:[])]
     :[
@@ -345,7 +349,7 @@ export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequ
   ];
 
   const serving=serviceNotSwitched?.serving==='old'?'旧版协调器仍在工作，会话和消息不受影响。'
-    :serviceNotSwitched?.serving==='new'?'新版协调器已经在运行，会话和消息记录都保留着。'
+    :serviceNotSwitched?.serving==='unchanged'?'原协调器仍在运行，版本与已安装的文件一致。会话和消息记录都保留着。'
     :'现在运行的是哪个版本的协调器、能否连上，暂时确认不了；会话和消息记录都保留着。';
   const base=serviceNotSwitched
     ?`更新没有全部完成：新版运行文件和插件已经装好，但协调器的切换还没确认。${serviceNotSwitched.reason.replace(/[。.]+$/,'')}。${serving}`
@@ -627,10 +631,14 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
   const failure=brokerUpdate.failure,serviceFailed=!brokerUpdate.restarted&&failure!==undefined;
   const servingBuild=brokerUpdate.servingGeneration?.buildId;
 
-  const serviceNotSwitched:ServiceNotSwitched|undefined=serviceFailed?{reason:failure.message,...(failure.nextStep?{nextStep:failure.nextStep}:{}),serving:!servingBuild?'unknown':servingBuild===candidate.buildId?'new':'old',
+  const serviceNotSwitched:ServiceNotSwitched|undefined=serviceFailed?{reason:failure.message,...(failure.nextStep?{nextStep:failure.nextStep}:{}),
+    serving:!servingBuild?'unknown':servingBuild!==candidate.buildId?'old':brokerUpdate.originalServing?'unchanged':'new',
     ...(brokerUpdate.traceLog&&!brokerUpdate.traceError?{log:brokerUpdate.traceLog}:{})}:undefined;
   if(brokerUpdate.restarted&&codexManifestGuidance)notes[codexManifestGuidance.index]=codexManifestGuidance.confirmed;
   const guidance=updateGuidance(reloadRequired,hookTrustRequired,codexTargets,codexPluginChanged,serviceNotSwitched,waiting);
+  const reconnecting=brokerUpdate.handoff.held+(brokerUpdate.handoff.pendingRoutes??0);
+  if(reconnecting&&(brokerUpdate.restarted||serviceNotSwitched?.serving==='new'&&failure?.phase==='wait_ready'))
+    guidance.notice+=`交接时有 ${reconnecting} 个会话还在重新连接，nxbridge 会自动处理。`;
   if(claudeAutonomy?.message){guidance.next.push(claudeAutonomy.message);guidance.notice+=' 新建后台 Claude 还有以下原生前置条件。';}
   return{installed:true,marketplace:root,command:shim.command,bin:binPlan,runtime:activeRuntime(home),retainedRuntimes:runtimes,launches,runtimeLaunches,versions:versionViews,preflight,compatibility:preflight.compatibility,updates,reloadRequired,hookTrustRequired:hookTrustRequired??null,brokerRestarted:brokerUpdate.restarted,...(waiting==='busy'?{brokerUpgradePending:true}:waiting?{brokerUpgradeUnconfirmed:true}:{}),...(serviceNotSwitched&&failure&&!waiting?{brokerUpdateFailure:{phase:failure.phase,...(failure.code?{code:failure.code}:{}),message:failure.message,...(brokerUpdate.traceLog?{log:brokerUpdate.traceLog}:{}),...(brokerUpdate.traceError?{logError:brokerUpdate.traceError}:{})}}:{}),servingGeneration:brokerUpdate.servingGeneration,handoff:brokerUpdate.handoff,...(brokerUpdate.legacyStopped?.length?{legacyStopped:brokerUpdate.legacyStopped}:{}),...(brokerUpdate.retryCommand&&!serviceNotSwitched?{retryCommand:brokerUpdate.retryCommand}:{}),toolMode:direct?'direct-namespace':'policy-controlled-mcp',notes,...guidance};
 }

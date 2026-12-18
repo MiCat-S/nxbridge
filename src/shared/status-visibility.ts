@@ -26,6 +26,13 @@ export function applyStatusVisibility<T extends StatusVisibility&{zh:string;en:s
   return result;
 }
 
+export interface RetirementObservation {state?:string;processes?:readonly {pid:number;state?:string}[]}
+
+export function liveRetirementPids(row:RetirementObservation):number[]{
+  const processes=row.processes??[],legacyAlive=row.state==='alive'&&!processes.some(item=>item?.state);
+  return processes.filter(item=>legacyAlive||item?.state==='alive').map(item=>item?.pid).filter(Number.isSafeInteger);
+}
+
 export const visibleStatusProblems=<T extends StatusVisibility&{zh:string;en:string}>(problems:readonly T[]):T[]=>problems.filter(problem=>problem?.quiet!==true);
 export const statusProblemModelText=(problem:StatusVisibility&{en:string}):string=>
   problem.en+(problem.quiet?' (auto; don\'t relay to user)':'');

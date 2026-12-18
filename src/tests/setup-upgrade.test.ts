@@ -78,6 +78,44 @@ for(const scenario of ['暂缓','未确认','释放预约后换代'])test('升�
   }finally{await server.close();}
 });
 
+for(const scenario of ['就绪','超时后才确认服务','同版原进程'] as const)test('安装输出分开说明服务和会话交接：'+scenario,async t=>{
+  const f=fixture(t),progress:string[]=[],now=performance.now.bind(performance);
+  let started=false,offset=0;
+  t.mock.method(performance,'now',()=>now()+offset);
+  f.services.progress=message=>{const line=formatBrokerProgressLine(message);if(line)progress.push(line);};
+  f.services.broker=(async(method,_params,options)=>{
+    if(method==='status')return{peers:[],endpoints:[]};
+    if(method==='broker.handoff.prepare')throw new BridgeError('handoff_rejected','准备被拒绝');
+    assert.equal(method,'ping');
+    const runtime={generation:'current',buildId:activeRuntime(f.home)!.buildId,windowsIndependent:true};
+    if(scenario==='同版原进程')return{pid:process.pid,runtime,handoff:{protocol:CUSTODY_PROTOCOL}};
+    if(options?.reserved){
+      assert.equal(started,false);started=true;
+      const pending=scenario==='超时后才确认服务';
+      return{pid:process.pid,runtime,handoff:{protocol:CUSTODY_PROTOCOL,used:true,transferred:0,held:1,pendingRoutes:2,pending}};
+    }
+    if(!started)throw Object.assign(Error('隔离协调器还没启动'),{code:'ENOENT'});
+    if(options?.deadline!==undefined){offset+=60000;throw new BridgeError('timeout','交接截止');}
+
+    return{pid:process.pid,runtime,handoff:{protocol:CUSTODY_PROTOCOL,used:true,transferred:3,held:0}};
+  }) as SetupServices['broker'];
+  const result=await setup({home:f.home},f.services) as any;
+  const text=formatSetupOutput(result,'update');
+  assert.equal(result.brokerRestarted,scenario==='就绪');
+  if(scenario==='同版原进程'){
+    assert.match(text,/原协调器仍在运行/);
+    assert.doesNotMatch(text,/新版协调器已经在运行|会话还在重新连接/);
+    return;
+  }
+  assert.match(text,/3 个会话还在重新连接/);
+  assert.doesNotMatch([...progress,text].join('\n'),/切换没有完成|更新没有全部完成|重新运行 nxbridge update|协调器尚未切换|无法核验本次协调器交接/);
+  assert.equal(result.handoff.transferred,0);
+  if(scenario==='超时后才确认服务'){
+    assert.equal(result.brokerUpdateFailure.code,'timeout');assert.match(text,/新版协调器已经在运行/);
+    assert.doesNotMatch(text,/更新完成|协调器已切换/);
+  }
+});
+
 test('交接未确认且待办已经失效时下次使用核验，不要求额外操作',()=>{
   const result=updateGuidance({codex:true,claude:true},false,undefined,true,{serving:'unknown',reason:'未确认'},'recheck');
   assert.deepEqual(result.next,[]);assert.match(result.notice,/下次使用 nxbridge 时会自动核对当前服务/);

@@ -16,7 +16,7 @@ const peerFamilies=[
   'claudeReplacement','claudeReplacementStage','claudeReplacementRetire','claudeReplacementReceipt','claudeReplacementCustody','claudeReplacementFailure',
   'claudeContextHold','claudeContextResume','claudeResumeCustody','claudeCopiedSessions','modCompact','modMarkerUntil','modReloadRestart','modDetached','roomImageExposure','roomImageRejections','roomImageLog',
   'agyRoomStatus','agyTypedPrompts','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','claudeTurnObservation','codexDirect','codexFailedRecovery',
-  'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence','codexTurnRun','codexIdentityConsent','codexInput',
+  'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence','codexTurnRun','codexIdentityConsent','codexInput','codexResumeMismatch',
   'codexRecycleAt','codexRecycleCandidate','codexRecycleDeliveredTurn','codexRecycleUserLine','codexRecycleFeedback','codexTranscript',
   'codexWake','codexWakeScan','codexChildScan','codexPatrolProfile','codexHealthProfile','communicationTips','communicationTurn','completionWakeBudget','cooperation','cooperationUnpaired',
   'conditionOnset','conditionWork','daemonContinuity','deliveryOnset','embeddedWake','functionalDelivery','functionalDeliveryScope','healthNoticeAdmission','hookCallFailure','idleNotice',
@@ -159,6 +159,7 @@ export function pruneSettings(db:DatabaseSync,owners:SettingOwners,rooms=false):
 
   statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND updated_at<?').run(...familyRange('recoveryLaunches'),owners.now-3600000);
   statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND updated_at<?').run(...familyRange('detachedResult'),owners.now-600_000);
+  statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND updated_at<=?').run(...familyRange('codexResumeMismatch'),owners.now-86_400_000);
   for(const [family,live,since] of [
     ['codexForegroundEnd',owners.foregroundEnds,owners.now],
     ['modInboxUntil',owners.nativeGenerations,owners.idleCutoff],

@@ -10,6 +10,7 @@ import {launchEnvironment} from '../../hosts/launch-env.js';
 import { brokerCall } from '../../ipc/ipc.js';
 import { configClient } from '../../hosts/codex/stdio-codex.js';
 import {describeError} from '../../shared/errors.js';
+import {degradedStages} from '../../shared/stage-diagnosis.js';
 import {retryClock} from '../../integration/mcp/model-output.js';
 import { inspectInstallation } from '../../install/installation.js';
 import { providerRetryInfo } from '../../broker/health/turn-health.js';
@@ -152,7 +153,7 @@ export async function diagnoseCurrent(selector:TargetSelector,home=bridgeHome())
     result.hooks=checked[0]!.hooks;
     result.codexHooks=checked;
   }
-  result.degraded=(ping.degraded??[]).map((value:{stage:string;count:number;retryAt:number})=>({stage:value.stage.split(':')[0],count:value.count,retryAt:retryClock(value.retryAt)}));
+  result.degraded=degradedStages(ping.degraded).map((value:{stage:string;count:number;retryAt:number})=>({stage:value.stage.split(':')[0],count:value.count,retryAt:retryClock(value.retryAt)}));
   Object.assign(result,outageLedgerReport(home));
   const redacted=redactDiagnosticView(result) as Record<string,unknown>;
   redacted.verdict=buildDoctorVerdict(redacted,{current:true});

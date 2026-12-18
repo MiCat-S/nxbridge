@@ -366,7 +366,8 @@ export class ManagedRecovery {
 
       else if(expected?.phase==='awaiting_partner'&&expected.basis.decision.noticePosted)current.recyclePublication=expected.basis.decision;
 
-      if(next?.observationGap?.lapsedRevision||expected&&next?.phase==='observing'&&!next.basis)
+      if(next?.observationGap?.lapsedRevision||expected&&next?.phase==='observing'&&!next.basis||
+        !next&&expected?.trigger==='native_thread_wedged')
         delete current.recyclePublication;
       if(next?.phase==='held'||next?.phase==='awaiting_partner'){
         current.state='blocked';current.preconditionCode=next.phase==='held'?next.code:'codex_recycle_confirmation';current.precondition=next.phase==='held'?next.reason:undefined;

@@ -252,10 +252,11 @@ test('只是程序入口变了时，不要求信任也不承诺不报错；已�
 test('后台服务切换未确认时按正在运行的版本说明结果、原因和下一步',()=>{
   const partial=updateGuidance({claude:false,codex:false},false,undefined,false,{reason:'原协调器拒绝了交接准备。',log:'/h/run/broker-update.log',serving:'old'});
   const unknown=updateGuidance({claude:false,codex:false},false,undefined,false,{reason:'等待新服务就绪超时',serving:'unknown'}).notice;
-  const next=updateGuidance({claude:false,codex:false},false,undefined,false,{reason:'交接结果未结算',serving:'new'}).notice;
+  const next=updateGuidance({claude:false,codex:false},false,undefined,false,{reason:'交接结果未结算',serving:'new'});
   const prefix='更新没有全部完成：新版运行文件和插件已经装好，但协调器的切换还没确认。';
   assert.equal(partial.notice,prefix+'原协调器拒绝了交接准备。旧版协调器仍在工作，会话和消息不受影响。');
-  assert.equal(next,prefix+'交接结果未结算。新版协调器已经在运行，会话和消息记录都保留着。');
+  assert.equal(next.notice,'新版协调器已经在运行，会话和消息记录都保留着。');
+  assert.deepEqual(next.next,[]);
   assert.equal(unknown,prefix+'等待新服务就绪超时。现在运行的是哪个版本的协调器、能否连上，暂时确认不了；会话和消息记录都保留着。');
   assert.deepEqual(partial.next,['协调器切换结果还没确认，请重新运行 nxbridge update 完成切换；会话和消息记录都保留着。']);
   assert.match(updateGuidance({claude:false,codex:false},false,undefined,false).notice,/^更新完成/);

@@ -469,7 +469,20 @@ export class CodexDaemons {
   async registration(configHome:string,runtime:{pid:number;procStart:string},sessionId:string,contextStart=false,configHomeExplicit?:boolean,guard?:()=>void,deadline?:number):Promise<RegisterInput>{
     if(this.store.peersForSession('codex',sessionId).some(peer=>peer.enabled===false))throw new BridgeError('member_disabled','该 Codex 成员的 nxbridge 已关闭。');
 
-    const connection=await this.connection(configHome,runtime,configHomeExplicit);if(!connection)throw new BridgeError('daemon_unavailable','未找到当前配置目录的共享 daemon。');
+
+    const remaining=()=>{
+      const ms=deadline===undefined?Infinity:Math.floor(deadline-performance.now()-150);
+      if(ms<=0)throw new RuntimeRecoveryHold('native_thread_unconfirmed',codexRequestWaiting);
+      return ms;
+    };
+    const budget=remaining(),opening=this.connection(configHome,runtime,configHomeExplicit);
+    let timer:NodeJS.Timeout|undefined,connection:Connection|undefined;
+    try{
+      connection=deadline===undefined?await opening:await Promise.race([opening,new Promise<never>((_,reject)=>{
+        timer=setTimeout(()=>reject(new RuntimeRecoveryHold('native_thread_unconfirmed',codexRequestWaiting)),budget);
+      })]);
+    }finally{clearTimeout(timer);}
+    if(!connection)throw new BridgeError('daemon_unavailable','未找到当前配置目录的共享 daemon。');
     guard?.();
     const domain:DaemonDomain={address:connection.address,pid:connection.pid,procStart:connection.procStart,configHome:path.resolve(configHome),
       configHomeExplicit:configHomeExplicit??(sameLiteralPath(connection.configHome,configHome)?connection.configHomeExplicit:undefined)};
@@ -481,8 +494,7 @@ export class CodexDaemons {
         const key=this.threadKey(connection,id);
         if(check.keys.has(key))throw new BridgeError('unverified_parent','原生子线程父链存在循环。');
         check.keys.add(key);
-        const timeout=deadline===undefined?2000:Math.min(2000,Math.floor(deadline-performance.now()-150));
-        if(timeout<=0)throw new RuntimeRecoveryHold('native_thread_unconfirmed',codexRequestWaiting);
+        const timeout=Math.min(2000,remaining());
 
         if(id===sessionId&&connection.rpc instanceof CodexNativeRpc)connection.rpc.daemonActivity(sessionId);
 

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { RpcClient, type RpcMessage, type RpcRequestOptions } from '../../ipc/rpc.js';
 import { BridgeError, DeliveryError, RuntimeRecoveryHold, describeError } from '../../shared/errors.js';
 import { preSubmitError } from '../../storage/storage-errors.js';
@@ -25,10 +26,20 @@ export async function injectCodexPickup(rpc:RpcClient,peer:Peer,endpoint:Endpoin
 
 interface Waiting {
   since:number;nextAt:number;checking:boolean;wedged:boolean;revision:number;
+  batch?:QueueBatch;
   pending:Set<{onWaitSuperseded?:()=>void}>;
 
   reads?:{count:number};
   daemon?:'waiting'|'active'|'checking'|'cooling';
+}
+
+interface QueueBatch {
+  id:string;
+  current:(sessionId:string,address:string)=>boolean;
+  onSettled?:()=>void;
+}
+export class CodexWedgeHold extends RuntimeRecoveryHold {
+  constructor(message:string,readonly batch:QueueBatch){super('native_thread_wedged',message);}
 }
 export const codexRequestWaiting='Codex 还没回应 nxbridge 对这个会话的请求。消息已保留，nxbridge 会自动重新确认。';
 
@@ -98,7 +109,9 @@ export class CodexNativeRpc extends RpcClient {
     };
   }
   private releaseIfSettled(id:string,state:Waiting){
-    if(!state.pending.size&&!state.reads?.count&&state.daemon!=='checking')this.waiting.delete(id);
+    if(state.pending.size||state.reads?.count||state.daemon==='checking')return;
+    this.waiting.delete(id);
+    if(state.batch?.onSettled&&this.dedicatedOwner?.(id))state.batch.onSettled();
   }
 
 
@@ -140,7 +153,11 @@ export class CodexNativeRpc extends RpcClient {
     const message=state.wedged&&this.dedicatedOwner?.(id)
       ?'后台 Codex 的这个会话卡住了：进程还在，但不再响应这个会话的请求。消息已保留；nxbridge 正在核对它是不是还在干活：没在干活就自动结束并按原会话恢复，可能还在干活就交给搭档决定。'
       :codexRequestWaiting;
-    return new RuntimeRecoveryHold(state.wedged?'native_thread_wedged':'native_thread_unconfirmed',message);
+    if(!state.wedged)return new RuntimeRecoveryHold('native_thread_unconfirmed',message);
+    return new CodexWedgeHold(message,state.batch??={
+      id:randomUUID(),
+      current:(sessionId,address)=>id===sessionId&&address===this.endpoint&&this.waiting.get(id)===state&&!!this.dedicatedOwner?.(id),
+    });
   }
 
   private async independentEvidence(id:string,state:Waiting,timeout=5000):Promise<void>{
@@ -199,7 +216,7 @@ export class CodexNativeRpc extends RpcClient {
     const tracked=permit||repair||this.daemonCurrent;
     const matches=(result:unknown)=>(result as {thread?:{id?:string}})?.thread?.id===id;
     const onLateSuccess=tracked?(result:unknown)=>{
-      if(reads&&!matches(result))return;
+      if(read&&!matches(result))return;
       if(settleWaiting())late?.(result);
     }:undefined;
     const onLateError:RpcRequestOptions['onLateError']=tracked?error=>{if(settleWaiting())options.onLateError?.(error);}:undefined;

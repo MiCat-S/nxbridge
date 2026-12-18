@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {applyStatusVisibility,QUIET_MS,statusProblemModelText,visibleStatusProblems} from '../shared/status-visibility.js';
 import {conditionFixture} from './support/condition-clock.js';
+import {fixture} from './support/broker-fixture.js';
 import {projectStatus,roomStatusLines} from '../broker/health/status-projection.js';
 import {buildDoctorVerdict} from '../app/commands/doctor-verdict.js';
 import {formatGlobalStatus,formatStatus} from '../integration/mcp/presentation.js';
@@ -54,6 +55,22 @@ test('重连计时按配置根隔离，解除后重新计时，重启保留同�
   assert.equal(b.observe(now+600,health).network,now+100);
 });
 
+test('单次交接失败保留在全局原始状态，诊断只报告真正降级和旧版降级记录',t=>{
+  const {broker,store,x}=fixture(t),stage='handoff_route_verify:'+x.id;
+  const failed=()=>store.faults.failed(stage,new Error('handoff_native_unverified'));
+  failed();
+  const bridge=broker.status() as any;
+  assert.equal(bridge.degraded.find((row:any)=>row.stage===stage)?.degraded,false);
+  assert.ok(!bridge.capabilities.degraded.some((row:any)=>row.stage===stage));
+  const warnings=(status:unknown)=>buildDoctorVerdict({bridge:status}).issues.filter(row=>row.code==='broker_degraded');
+  assert.deepEqual(warnings(bridge),[]);
+  const mixed=warnings({degraded:[...bridge.degraded,{stage:'pump',degraded:true},{stage:'room_receipts'}]});
+  assert.equal(mixed.length,1);
+  assert.match(mixed[0]!.zh,/消息投递.*送达确认/);assert.doesNotMatch(mixed[0]!.zh,/内部处理/);
+  failed();failed();
+  assert.equal(warnings(broker.status()).length,1,'同一阶段持续失败达到降级条件后仍须报告');
+});
+
 test('自动处理共用静默门槛，保留原始事实，所有展示面只输出可见问题',()=>{
   type Input=Parameters<typeof projectStatus>[0];
   const since=now-60000,room={kind:'room' as const,id:'quiet-room',paused:false};
@@ -64,6 +81,9 @@ test('自动处理共用静默门槛，保留原始事实，所有展示面只�
     {name:'忙碌投递',patch:{delivery_wait:{state:'waiting_native_interaction',host:'codex',member_id:'x',session_id:'s',name:'Codex',pending:1,message:copy.zh,since}}},
     {name:'插件刷新',patch:{mod_reload_restart:{state:'waiting',since,status_text:copy}}},
     {name:'启动权限重试',patch:{launch_failure:{code:'formation_permission_changed',at:since}}},
+    {name:'后台成员离线',patch:{state:'offline',stateSince:since}},
+    {name:'升级后认领线路',extra:{startupRoutes:[{memberId:'x',phase:'claiming',since,status_text:copy}]}},
+    {name:'后台订阅重连',patch:{state:'offline',stateSince:since,recovery:{state:'blocked',precondition:'owned_subscription_waiting',since}}},
     {name:'自动恢复',patch:{recovery:{state:'recovering',since}}},
     ...['claude_start_pending','process_identity_unknown','launch_probe_unavailable'].map(code=>({name:code,
       patch:{recovery:{state:'blocked',precondition:code,since,next_at:now+30000,user_step:'要结束等待，运行 nxbridge room leave --room quiet-room --member x。'}}})),

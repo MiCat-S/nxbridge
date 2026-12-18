@@ -124,11 +124,20 @@ async function ensureBrokerNow(home:string,options:BrokerStartOptions):Promise<R
   await ensureHome(home);
   const logfile=path.join(home,'run','broker.log');
 
+  let last:unknown;
+  const probeReady=async()=>{
+    try{return await pingBroker(home,500,options.deadline);}
+    catch(error){
+      if((error as NodeJS.ErrnoException).code==='ipc_token_invalid')throw error;
+      last=error;
+    }
+  };
+
   const awaitOwner=async()=>{
     for(let attempt=0;probeBrokerOwner(home).state==='held';attempt++){
       if(attempt===20)throw new DeliveryError('broker_busy','原协调器仍持有写入权，但当前没有完成响应；本次未重复启动。请运行 nxbridge repair 查看状态。');
       await delay(budget(BROKER_READY_POLL_MS));
-      try{return await pingBroker(home,500,options.deadline);}catch(error){if((error as {code?:string}).code==='ipc_token_invalid')throw error;}
+      const ready=await probeReady();if(ready)return ready;
     }
   };
   const responsive=await awaitOwner();if(responsive)return responsive;
@@ -143,7 +152,7 @@ async function ensureBrokerNow(home:string,options:BrokerStartOptions):Promise<R
       await delay(budget(BROKER_READY_POLL_MS));
       if(!installationEnabled(home))throw new BridgeError('uninstalled','nxbridge 已卸载；运行 setup 后重新启用。');
       requireBackgroundRetry(home);
-      try{return await pingBroker(home,500,options.deadline);}catch{}
+      const ready=await probeReady();if(ready)return ready;
 
       if(poll%7===0&&!await startupHeldElsewhere(home,budget(1500)))return;
     }
@@ -171,7 +180,7 @@ async function ensureBrokerNow(home:string,options:BrokerStartOptions):Promise<R
   }
   try{
 
-  try{return await pingBroker(home,500,options.deadline);}catch{}
+  const running=await probeReady();if(running)return running;
 
   const owner=probeBrokerOwner(home);
   if(owner.state==='held')throw new DeliveryError('broker_busy','另一协调器已取得写入权；本次未重复启动，请稍后重试。');
@@ -208,12 +217,11 @@ async function ensureBrokerNow(home:string,options:BrokerStartOptions):Promise<R
   child.on('error',error=>{launchError=error;});
 
   }
-  let last:unknown;
   for(let attempt=0;attempt<BROKER_READY_ATTEMPTS;attempt++){
     await delay(budget(BROKER_READY_POLL_MS));
     if(launchError){last=launchError;break;}
     if(!installationEnabled(home))throw new BridgeError('uninstalled','nxbridge 已卸载；运行 setup 后重新启用。');
-    try{return await pingBroker(home,500,options.deadline);}catch(e){last=e;}
+    const ready=await probeReady();if(ready)return ready;
   }
   const failedOwner=probeBrokerOwner(home);
   if(failedOwner.state==='available'&&failedOwner.owner?.generation!==owner.owner?.generation&&

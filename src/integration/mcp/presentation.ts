@@ -2,7 +2,7 @@ import path from 'node:path';
 import { brokerCall } from '../../ipc/ipc.js';
 import {delay,displayTimestamp} from '../../shared/time.js';
 import {describeError} from '../../shared/errors.js';
-import {QUIET_MS} from '../../shared/status-visibility.js';
+import {liveRetirementPids,QUIET_MS} from '../../shared/status-visibility.js';
 import {isClaudeCreationDiagnostic} from '../../shared/claude-launch-text.js';
 import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
 import {memberDisplayName} from '../../shared/host-metadata.js';
@@ -205,13 +205,14 @@ function retirementNotices(status:any):string[]{
     const peer=status.peers.find((p:Peer)=>p.id===value.peerId),label=globalMemberTag(status.peers,value.peerId),host=peer?hostLabel(peer.host):undefined;
 
     const who=host&&!label.startsWith(host)?`已不在协作里的后台 ${host}「${label}」`:`已不在协作里的后台成员「${label}」`;
-    const pids=(value.processes??[]).map((process:any)=>process?.pid).filter(Number.isSafeInteger);
+    const pids=liveRetirementPids(value);
     const retry=value.action?`运行 ${value.action} 可以让 nxbridge 重新核验后回收，核验不通过仍会保留，不会强行结束`:'';
 
     const tail=retry?'':'它缺少能核验的启动证据，nxbridge 不会强行处理；原会话重新出现或确认已经退出后，这条记录会自动清掉。';
     return terminalText(pids.length
       ?`${who}还在运行（进程 ${pids.join('、')}），nxbridge 没能确认可以安全结束它，所以保留着没动。${retry?`不再需要它的话，${retry}。`:''}${tail}`
-      :`${who}的回收还没核实完，nxbridge 保留着记录、没有结束任何进程。${retry?`${retry}。`:''}${tail}`);
+      :(value.state==='dead'?`为${who}登记的进程均已退出，关联容器和启动记录仍待核验。`:`${who}的回收还没核实完，nxbridge 保留着记录、没有结束任何进程。`)+
+        (retry?retry+'。':'')+tail);
   });
 }
 

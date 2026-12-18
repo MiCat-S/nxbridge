@@ -38,6 +38,8 @@ for(const gate of ['profile','restarting','busy'] as const)test('启动身份冲
   const held=identityHold(store,peer);
   assert.equal(held?.code,conflict.code);
   assert.equal(member.retryPending(id),true);
+  assert.ok(!(broker.status() as any).capabilities.startupRoutes.some((row:any)=>row.memberId===id&&row.phase==='subscription_pending'),
+    '身份冲突按原握手核对，不计为启动订阅重连');
   assert.deepEqual(store.faults.status(),[]);
   assert.ok(store.claim(mail.id));store.transition(mail.id,'unknown');
   codex.connect=async()=>{if(++reads===1)throw conflict;return{request:async()=>({})};};

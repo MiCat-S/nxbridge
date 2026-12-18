@@ -35,6 +35,9 @@ test('命令式 hook 在恢复等待时停止处理，不能借旧身份执行�
   };
   const wire=Object.assign(new DeliveryError('native_thread_wedged','等待核验'),{phase:'prepare'});
   assert.deepEqual(await invoke('PostToolUse',wire,'mcp.register'),{});
+  for(const code of ['daemon_identity_changed','unverified_parent','daemon_pid_unverified','timeout'])
+    assert.deepEqual(await invoke('PostToolUse',new DeliveryError(code,'本次登记未能核验'),'mcp.register'),{});
+  await assert.rejects(invoke('PostToolUse',new DeliveryError('timeout','写入结果未知',true),'mcp.register'),{uncertain:true});
   assert.deepEqual(await invoke('UserPromptSubmit',wire,'mcp.register',{prompt:WAKE_NOTICE}),{continue:false});
   const command=await invoke('UserPromptSubmit',wire,'mcp.register',{prompt:'nxbridge off'});
   assert.equal((command as {decision?:string}).decision,'block');

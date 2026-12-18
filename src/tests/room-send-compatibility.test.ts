@@ -243,6 +243,19 @@ test('旧配对 Claude 直接用原生消息头上的地址答复，明确关联
   assert.deepEqual(f.store.expectedReplyFacts(pair.id,f.c.id),[]);
 });
 
+for(const change of ['替换','解除','升房'] as const)test('同步窗口期间'+change+'原配对，普通发送不能改投或另建草稿',async t=>{
+  const f=setup(t),pair=f.store.pair(f.c.id,f.x.id),actor=f.actor(f.x,'pending-send');
+  t.mock.method(f.broker,'pump',async()=>{});
+  t.mock.method(f.broker as any,'syncPendingWindows',async()=>{
+    if(change==='替换')f.store.pair(f.store.register(registration('claude','other')).id,f.x.id,true);
+    else if(change==='解除')f.store.unpair(pair.id);
+    else f.store.rooms.promotePair(pair.id,f.g.id,f.store.rooms.room(pair.id)!.revision);
+  });
+  await assert.rejects(f.broker.dispatch('send',{actor,to:f.c.id,message:'只给原搭档'}),{code:'room_membership_changed'});
+  assert.equal(f.store.messageByCall(f.x.id,actor.sessionId+':'+actor.callId),undefined);
+  assert.equal(f.store.selections.hasDraft(f.x,actor),false);
+});
+
 test('Mod 快速发送在慢探测期间返回原编号，切换配对后不能代投给新成员',async t=>{
   const f=setup(t),pair=f.store.pair(f.c.id,f.x.id);
   const modSend={membership:f.store.cooperationFor(f.c.id),feedbackUntil:performance.now()};

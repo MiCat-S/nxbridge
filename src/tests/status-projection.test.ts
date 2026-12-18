@@ -5,6 +5,7 @@ import {buildDoctorVerdict} from '../app/commands/doctor-verdict.js';
 import {projectStatus} from '../broker/health/status-projection.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {providerStatusCause} from '../hosts/codex/codex-model-request.js';
+import {modelStatus} from '../integration/mcp/model-output.js';
 import {formatGlobalStatus,formatStatus} from '../integration/mcp/presentation.js';
 import {agyStatusText,providerPauseStatusText,roomMemberWindow} from '../integration/room-copy.js';
 import {BridgeError} from '../shared/errors.js';
@@ -568,6 +569,49 @@ test('诊断保留未映射错误和桌面版本检查的具体原因',()=>{
   }
 });
 
+test('真实协调器静默保留未结算回收，只在自动停止耗尽后提供可选命令',async t=>{
+  const {broker,store,c}=fixture(t);
+  const old=store.placeholder('claude',broker.home),retry=store.placeholder('codex',broker.home);
+  const pending={
+    [old.id]:{attempts:3,nextAt:Number.MAX_SAFE_INTEGER,code:'claude_release_pending',error:'启动结果尚未确认'},
+    [retry.id]:{attempts:1,nextAt:Date.now()+30000},
+  };
+  store.setSetting('processRetirements',pending);
+  const status=await broker.dispatch('status',{}) as any;
+  const problems=status.problems.filter((row:any)=>row.code==='retirements');
+  assert.equal(problems.length,2);
+  assert.ok(problems.every((row:any)=>row.owner==='auto'&&row.quiet&&!row.zh.includes('nxbridge retire')));
+  assert.doesNotMatch(JSON.stringify(status.status_bar)+formatGlobalStatus(status),/后台回收|nxbridge retire/);
+  const details=status.capabilities.retirements,command='nxbridge retire --member '+old.id;
+  assert.equal(details.find((row:any)=>row.peerId===old.id).action,command);
+  assert.equal(details.find((row:any)=>row.peerId===retry.id).action,undefined);
+  assert.deepEqual(store.setting('processRetirements'),pending);
+  const model=modelStatus({self:c,problems,retirements:details.map((row:any)=>({...row,action:'nxbridge retire --member '+row.peerId}))});
+  assert.deepEqual(model.problems,[]);
+  assert.deepEqual(model.retirements,[{member_id:old.id,exhausted:true,retire_command:command},{member_id:retry.id,exhausted:false}]);
+
+
+  const bridge={problems:problems.map((row:any)=>({...row,owner:'user',quiet:false}))};
+  const verdict=buildDoctorVerdict({bridge,retirements:details,processes:{native:[{peerId:old.id,phase:'intent'}]}});
+  assert.equal(verdict.issues.length,1);
+  assert.equal(verdict.issues[0]!.severity,'info');assert.equal(verdict.issues[0]!.command,command);
+  assert.match(verdict.issues[0]!.zh,/启动结果仍待确认/);
+});
+
+test('诊断按实际进程状态区分回收风险，保留替换提示和独立的原生预约',()=>{
+  const row=(peerId:string,state:string)=>({peerId,state,exhausted:true,action:'nxbridge retire --member '+peerId});
+  const report=buildDoctorVerdict({
+    bridge:{problems:[{member_id:'stage',code:'claude_replacement_retirement',owner:'auto',zh:'仍在核实更换。',en:'Checking replacement.'}]},
+    retirements:[row('gone','dead'),{...row('running','alive'),processes:[{pid:41,state:'dead'},{pid:42,state:'alive'}]},
+      row('unverified','unknown'),{...row('stage','unknown'),replacement:true}],
+    processes:{native:[{peerId:'other',phase:'intent'}]},
+  });
+  assert.deepEqual(report.issues.map(issue=>[issue.code,issue.severity]),[
+    ['member_problem','info'],['retirement_pending','info'],['retirement_pending','warning'],['retirement_pending','warning'],['native_launch_intent','warning'],
+  ]);
+  assert.match(report.issues[1]!.zh,/均已退出/);assert.match(report.issues[2]!.zh,/（PID 42）/);
+});
+
 test('诊断区分自动回收、未提供回收动作、可用子进程模式和协调器空闲',()=>{
   const report={broker:{state:'offline'},bridge:{error:'no live service'},claudeBackground:{available:false,mode:'child',error:'native agents not available'},geminiInUse:false};
   assert.equal(buildDoctorVerdict(report).status,'ok');
@@ -592,6 +636,20 @@ test('诊断区分自动回收、未提供回收动作、可用子进程模式�
   assert.equal(geminiInUse,undefined);
   const unavailable=buildDoctorVerdict({...report,geminiInUse,compatibility:{hosts:{}}});
   assert.deepEqual(unavailable.unchecked.map(item=>item.section),['gemini']);
+});
+
+test('恢复打开的 Codex 会话不是所选的那个：立刻提示按新成员接入，按配对、房间、历史说明原会话怎么处理',()=>{
+  const now=Date.parse('2026-12-18T10:00:00Z');
+  const member={member_id:'b',name:'Codex',address:'codex',host:'codex',state:'busy',enabled:true,owner:'user'} as const;
+  const rows=(kind:'pair'|'room'|'past')=>projectStatus({members:[{...member,codex_resume_mismatch:{kind,at:now-1000}}]},now).problems.filter(p=>p.code==='codex_resume_mismatch');
+  for(const kind of ['pair','room','past'] as const){
+    const [row]=rows(kind);assert.ok(row);assert.equal(row.owner,'user');assert.ok(!row.quiet,'shown at once');
+    assert.match(row.zh,/^这个 Codex 窗口打开的会话和你选择的不同，nxbridge 将两者作为独立成员处理/);assert.doesNotMatch(row.en,/\p{Script=Han}/u);
+  }
+  assert.match(rows('pair')[0]!.zh,/配对已归档，发给它的消息先保留着/);
+  assert.match(rows('room')[0]!.zh,/已离开房间，还没发出的消息已取消/);
+  assert.match(rows('past')[0]!.zh,/以前的记录仍归原会话/);
+  assert.equal(projectStatus({members:[member]},now).problems.filter(p=>p.code==='codex_resume_mismatch').length,0);
 });
 
 test('Codex 轮次恢复：五分钟内不显示，之后按状态说明 nxbridge 在做什么，子代理单独点明',()=>{

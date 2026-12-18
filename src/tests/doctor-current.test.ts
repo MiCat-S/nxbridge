@@ -69,7 +69,10 @@ test('只读诊断仅向本配对配置查询原生 hooks，不写信任、不�
   writeFileSync(script,"import{createInterface}from'node:readline';createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);if(m.id)console.log(JSON.stringify({id:m.id,result:m.method==='initialize'?"+JSON.stringify(codexInitializeResult)+":m.method==='hooks/list'?{data:[{hooks:[{pluginId:'nxbridge@nxbridge-local',eventName:'userPromptSubmit',enabled:true,trustStatus:'trusted'},{pluginId:'other',eventName:'SECRET'}]}]}:{}}));});",'utf8');
   writeFileSync(path.join(home,'config.json'),JSON.stringify({codexBinary:script}),'utf8');
   const retryAt=Date.parse('2026-12-07T08:00:00.982Z');
-  const server=await listenBroker(home,async method=>{if(method==='ping')return{runtime:{buildId:'test'},degraded:[{stage:'retry:internal',count:1,retryAt},{stage:'paused',count:2,retryAt:0}]};if(method==='shutdown')return{stopped:true};assert.equal(method,'doctor.current');return{status:{paired:true,pair_id:'only-pair'},codex:{cwd:configHome,configHome}};});t.after(()=>server.close());
+  const server=await listenBroker(home,async method=>{if(method==='ping')return{runtime:{buildId:'test'},degraded:[
+    {stage:'handoff_route_verify:internal',count:1,retryAt:0,degraded:false},
+    {stage:'retry:internal',count:1,retryAt},{stage:'paused',count:2,retryAt:0},
+  ]};if(method==='shutdown')return{stopped:true};assert.equal(method,'doctor.current');return{status:{paired:true,pair_id:'only-pair'},codex:{cwd:configHome,configHome}};});t.after(()=>server.close());
   const result:any=await diagnoseCurrent({native:{host:'claude',pid:1,procStart:'verified'}},home);
   assert.equal(result.status.pair_id,'only-pair');assert.deepEqual(result.hooks,[{event:'userPromptSubmit',enabled:true,trust:'trusted'}]);assert.doesNotMatch(JSON.stringify(result),/SECRET/);
   assert.deepEqual(result.degraded,[{stage:'retry',count:1,retryAt:'2026-12-07T08:00:00Z'},{stage:'paused',count:2,retryAt:0}]);
@@ -208,6 +211,22 @@ test('Phase 3: doctor --current 覆盖多 Codex 房间且不运行旧协调器�
 
   for(const text of [VERDICT_TEXT_TABLE.doctorOk,VERDICT_TEXT_TABLE.doctorPartial(1),VERDICT_TEXT_TABLE.doctorIssues(1,2,1),VERDICT_TEXT_TABLE.repairOffline,VERDICT_TEXT_TABLE.repairStarting,VERDICT_TEXT_TABLE.doctorBrokerInspectFirst,VERDICT_TEXT_TABLE.repairFixable,VERDICT_TEXT_TABLE.geminiUnprobed,VERDICT_TEXT_TABLE.stepClaudeBypassConsent,VERDICT_TEXT_TABLE.stepRunRepairPreview,VERDICT_TEXT_TABLE.stepRecheckBroker,...Object.values(VERDICT_TEXT_TABLE.sections)]){
     assert.doesNotMatch(text,/[\u4e00-\u9fff]/);
+  }
+});
+
+test('升级接续与版本差异同时存在时，诊断沿用升级说明，不重复要求更新',async()=>{
+  const {buildDoctorVerdict}=await import('../app/commands/doctor-verdict.js');
+  for(const current of [false,true]){
+    const check=(problems:unknown[])=>buildDoctorVerdict(current?{runtime:{matchesDisk:false},problems}:{bridge:{runtimeMatchesDisk:false,problems}},{current});
+    const automatic={code:'broker_upgrade_pending',owner:'auto',zh:'空闲后继续',en:'Resumes automatically'};
+    const blocked={code:'upgrade_blocked',owner:'user',zh:'请运行 nxbridge repair',en:'Run nxbridge repair'};
+    assert.ok(check([]).issues.some(issue=>issue.code==='runtime_mismatch'));
+    assert.deepEqual(check([{...automatic,quiet:true}]).issues,[]);
+    for(const problem of [automatic,blocked]){
+      const result=check([problem]);
+      assert.ok(result.issues.some(issue=>issue.zh===problem.zh));
+      assert.ok(!result.issues.some(issue=>issue.command==='nxbridge update'));
+    }
   }
 });
 

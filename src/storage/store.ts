@@ -65,6 +65,9 @@ export function claudeTurnWindow(sessionId:string,endpoint:Endpoint){
 export type PairClaim=Pick<RoomDelivery,'attempts'|'epoch'>&{nativeUuid?:string};
 interface AcceptedRefresh {sessionId:string;membershipId:string;copies:Record<string,PairClaim&{updatedAt:number}>}
 interface StoredRotation extends ContextRotation {subjectMembershipId?:string;recipientSession?:string|null;recipientEpoch?:string|null}
+interface CodexResumeMismatch {sessionId:string;at:number;kind:'pair'|'room'|'past'}
+interface PendingCodex {peerId:string;proposedSessionId?:string;confirmed?:boolean}
+const differentProposal=(pending:PendingCodex,sessionId:string)=>!pending.confirmed&&!!pending.proposedSessionId&&pending.proposedSessionId!==sessionId;
 export type PairAttempt=PairClaim&Pick<Message,'id'|'pairId'|'from'|'to'|'state'|'createdAt'|'updatedAt'>;
 const attemptFields='id,pair_id AS pairId,sender AS "from",recipient AS "to",attempts,delivery_epoch AS epoch,state,created_at AS createdAt,updated_at AS updatedAt';
 const factsFrom=(row:Row):MessageFacts=>({id:row.id as string,pairId:row.pair_id as string,from:row.sender as string,to:row.recipient as string,state:row.state as Message['state'],createdAt:row.created_at as number,updatedAt:row.updated_at as number,inReplyTo:(row.original_reply_to??row.in_reply_to) as string|null,replyExpected:row.reply_expected===1});
@@ -126,6 +129,7 @@ export class Store {
   archivedWindowConflict?:(peerId:string,sessionId:string,configHome?:string)=>boolean;
   onPeerReady?: (peer:Peer) => void;
   prepareDaemonChildRebind?:(previous:Peer,input:RegisterInput,root:SessionBinding)=>void;
+  onPendingRoomExit?:(peer:Peer,roomId:string,membershipId:string)=>void;
   onDeliveryObserved?: (message:Message,effect:DeliveryScope) => void;
 
   static openBroker(filename:string):Store{
@@ -601,6 +605,8 @@ export class Store {
     const previous=this.getPeer(peer.id);
 
     const changed=previous&&(previous.owner!==peer.owner||previous.sessionId!==peer.sessionId);
+    if(peer.host==='codex'&&(changed||peer.state==='offline'&&previous?.state!=='offline'))
+      this.deleteSetting('codexResumeMismatch:'+peer.id);
     if(changed||previous&&previous.enabled!==false&&peer.enabled===false){
       if(!this.db.isTransaction)return this.transaction(()=>this.savePeer(peer));
       if(changed){
@@ -672,6 +678,29 @@ export class Store {
   register(input: RegisterInput, reopen?: {peerId:string;previousKey:string}): Peer {
     return this.transaction(()=>this.registerContext(input,reopen));
   }
+  codexResumeMismatch(id:string,now:number){
+    const saved=this.setting<CodexResumeMismatch>('codexResumeMismatch:'+id);
+    if(saved&&now-saved.at<86_400_000&&this.getPeer(id)?.sessionId===saved.sessionId)
+      return {kind:saved.kind,at:saved.at};
+  }
+
+  private retirePendingCodex(peer:Peer,endpoint:Endpoint):CodexResumeMismatch['kind']{
+    if(peer.enabled===false)throw new BridgeError('member_disabled','该 Codex 窗口的 nxbridge 已关闭。');
+    const group=this.cooperationFor(peer.id);
+    if(group?.kind==='pair'){
+
+      for(const message of this.recycleDeliveryFacts(group.id,peer.id))if(message.state==='accepted')
+        this.transition(message.id,'held','启动参数中的对话与原生实际对话不同，原配对已解除，消息保留待人工选择。');
+      this.unpair(group.id,{reason:'identity_mismatch',actor:'native registration'});
+    }else if(group){
+      const left=this.rooms.leave(group.id,peer.id);
+      if(left)this.onPendingRoomExit?.(peer,group.id,left.id);
+    }
+    this.selections.invalidate(peer.id);
+    this.deactivate(peer.id,endpoint.epoch);
+    this.updatePeer(peer.id,{state:'offline'});
+    return group?.kind??'past';
+  }
   private registerContext(input:RegisterInput,reopen?:{peerId:string;previousKey:string},adoption?:{id:string;merged?:Peer}):Peer {
     const window=registrationWindow(input),binding=window?this.bindings.get(windowKey(window)):undefined;
     const expected=input.expectedBinding&&this.bindings.get(input.expectedBinding.key);
@@ -706,16 +735,18 @@ export class Store {
       if(previous.sessionId===input.sessionId&&previous.owner==='user')return previous;
     }
     let pendingCapabilities:Pick<Endpoint,'mcpForm'|'roomCapability'|'mcpNamespace'>|undefined;
-    const pending=window?this.setting<{peerId:string;proposedSessionId?:string}>('pendingCodex:'+windowKey(window)):undefined;
+    let mismatch:CodexResumeMismatch|undefined;
+    const pending=window?this.setting<PendingCodex>('pendingCodex:'+windowKey(window)):undefined;
     if(pending&&input.host==='codex'){
       const candidate=this.peer(pending.peerId);
       const pendingEndpoint=this.endpoints(candidate.id).find(e=>e.active&&e.pendingContext&&e.pid===window!.pid&&e.procStart===window!.procStart);
       if(pendingEndpoint){
         pendingCapabilities=pendingEndpoint;
-        if(pending.proposedSessionId&&pending.proposedSessionId!==input.sessionId){
-          const pair=this.pairFor(candidate.id);if(pair){for(const m of this.pending(candidate.id))this.transition(m.id,'held','启动参数中的对话与原生实际对话不同，原配对已解除，消息保留待人工选择。');this.unpair(pair.id,{reason:'identity_mismatch',actor:'native registration'});}
-        }
-        previous=candidate;this.setSetting('pendingCodex:'+windowKey(window!),{...pending,confirmed:true});
+        if(differentProposal(pending,input.sessionId)){
+          if(previous?.id===candidate.id)throw new RegistrationRace('context_changed','原生会话与待接续成员的身份不一致。');
+          const kind=this.retirePendingCodex(candidate,pendingEndpoint);
+          mismatch={sessionId:input.sessionId,at:Date.now(),kind};
+        }else previous=candidate;
       }
     }
     if(!previous&&reopen){
@@ -787,6 +818,10 @@ export class Store {
     const verifying=launch?.sessionId===input.sessionId&&!launch.verified;
     if(!verifying||!launch.failure)delete peer.launchFailure;
     this.writePeer(peer,adoption?.merged);
+    if(pendingCapabilities){
+      this.setSetting('pendingCodex:'+windowKey(window!),{peerId:peer.id,confirmed:true});
+      if(mismatch)this.setSetting('codexResumeMismatch:'+peer.id,mismatch);
+    }
     let current=binding;
     if(window){
       if(!binding?.active||binding.sessionId!==input.sessionId){
@@ -1094,9 +1129,11 @@ export class Store {
       checkPermissionRegistration(this,target,input,binding);
 
       if(window&&input.host==='codex'&&!binding?.active){
-        const pending=this.setting<{peerId:string;confirmed?:boolean}>('pendingCodex:'+windowKey(window));
+        const pending=this.setting<PendingCodex>('pendingCodex:'+windowKey(window));
         if(pending&&!pending.confirmed){
           if(provisionalId&&pending.peerId!==provisionalId)throw new RegistrationRace('context_changed','核验期间临时窗口已改变。');
+
+          if(differentProposal(pending,input.sessionId))return this.registerContext(input,undefined,{id});
           provisionalId=pending.peerId;
         }
       }
@@ -1196,7 +1233,16 @@ export class Store {
     for(const pair of this.pairs())this.unpair(pair.id);
     if(this.roomLedger)for(const room of this.roomLedger.list())this.roomLedger.archive(room.id);
   }
-  unpair(selector?:string,cause?:PairLossCause): Pair | undefined { return this.transaction(()=>{const pair=this.currentPair(selector);if(pair&&cause&&pairMemberIds(pair).some(id=>this.peer(id).enabled===false))return pair;if(pair){this.archivePair(pair);if(cause)recordPairLoss(this,pair,cause);else for(const id of pairMemberIds(pair)){this.setSetting(pairLossKey(id),null);this.setSetting('cooperationUnpaired:'+id,true);}this.event('pair.archived',{pairId:pair.id,...(cause?{cause}:{})},pairMemberIds(pair));}return pair;}); }
+  unpair(selector?:string,cause?:PairLossCause): Pair | undefined { return this.transaction(()=>{
+    const pair=this.currentPair(selector);if(!pair)return;
+
+    if(cause&&cause.reason!=='identity_mismatch'&&pairMemberIds(pair).some(id=>this.peer(id).enabled===false))return pair;
+    this.archivePair(pair);
+    if(cause)recordPairLoss(this,pair,cause);
+    else for(const id of pairMemberIds(pair)){this.setSetting(pairLossKey(id),null);this.setSetting('cooperationUnpaired:'+id,true);}
+    this.event('pair.archived',{pairId:pair.id,...(cause?{cause}:{})},pairMemberIds(pair));
+    return pair;
+  }); }
   restorePair(id:string):Pair{
     return this.transaction(()=>{
       const pair=this.pairById(id);if(!pair)throw new BridgeError('pair_restore_unavailable','原配对不存在。');

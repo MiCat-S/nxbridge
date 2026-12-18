@@ -1,4 +1,4 @@
-import {stageDiagnosis} from '../../shared/stage-diagnosis.js';
+import {degradedStages,stageDiagnosis} from '../../shared/stage-diagnosis.js';
 import {launchEntryText} from '../../shared/launch-entry.js';
 import {upgradePendingNotice} from '../../ipc/broker-upgrade-retry.js';
 
@@ -13,7 +13,7 @@ import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
 import {CLAUDE_BACKGROUND_NOTICE} from '../../hosts/claude/claude-capability.js';
 import {isClaudeCreationDiagnostic} from '../../shared/claude-launch-text.js';
 import type {OutageLedgerIssue} from '../../broker/broker-outage.js';
-import {QUIET_MS,visibleStatusProblems} from '../../shared/status-visibility.js';
+import {liveRetirementPids,QUIET_MS,visibleStatusProblems} from '../../shared/status-visibility.js';
 
 const DIAGNOSTIC_EVIDENCE_TEXT={
   runtimeDriftStep:(buildId?:string)=>({
@@ -288,9 +288,10 @@ export const VERDICT_TEXT_TABLE={
 
   memberRecoveryHosting:(memberId:string,msg:string)=>`member ${memberId} recovery/hosting: ${msg}`,
 
-  retirementPending:(peerId:string,pids:readonly number[])=>`retired member ${peerId} pending cleanup${pids.length?` (PID ${pids.join(', ')})`:''}.`,
+  retirementPending:(peerId:string,pids:readonly number[],state?:string)=>`Cleanup pending for retired member ${peerId}.`+
+    (pids.length?` Running PID(s) ${pids.join(', ')}.`:state==='dead'?' Recorded processes exited. Other cleanup checks are pending.':''),
 
-  stepRetire:(cmd:string)=>`Run \`${cmd}\` to re-verify cleanup.`,
+  stepRetire:(cmd:string)=>`For an immediate recheck, optionally run \`${cmd}\`.`,
 
   nativeLaunchIntent:(peerId:string)=>`Launch unverified for member ${peerId}. Wait for native registration or verified exit. Do not start another copy or stop sessions by name.`,
 
@@ -722,6 +723,10 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
   }
 
 
+  const upgradeReported=(rows:unknown)=>Array.isArray(rows)&&rows.some(row=>
+    (row?.code==='broker_upgrade_pending'||row?.code==='upgrade_blocked')&&row.zh&&row.en);
+  const currentProblems=report.problems??report.status?.problems;
+
   if(report.installation&&!sectionError(report.installation)){
     if(report.installation.recorded===false){
       addIssue({severity:'error',area:'安装',code:'not_installed',zh:'尚未记录 nxbridge 安装状态。',en:VERDICT_TEXT_TABLE.notInstalled,step_zh:'运行 nxbridge setup 完成安装。',step_en:VERDICT_TEXT_TABLE.stepRunCommand('nxbridge setup'),command:'nxbridge setup'});
@@ -748,7 +753,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     if(!options.current&&report.runtime.independent===false){
       addIssue({severity:'warning',area:'运行时',code:'runtime_not_independent',zh:'当前未启用独立运行目录。',en:VERDICT_TEXT_TABLE.runtimeNotIndependent,step_zh:'运行 nxbridge update 安装独立运行时。',step_en:VERDICT_TEXT_TABLE.stepRunCommand('nxbridge update'),command:'nxbridge update'});
     }
-    if(options.current&&report.runtime.matchesDisk===false){
+    if(options.current&&report.runtime.matchesDisk===false&&!upgradeReported(currentProblems)){
       addIssue({severity:'warning',area:'运行时',code:'runtime_mismatch',zh:`运行中的协调器版本（${report.runtime.brokerBuildId??'未知'}）与磁盘版本（${report.runtime.buildId??'未知'}）不一致。`,en:VERDICT_TEXT_TABLE.runtimeMismatchCurrent(String(report.runtime.brokerBuildId??'unknown'),String(report.runtime.buildId??'unknown')),step_zh:'在 AI 工具之外的普通终端运行 nxbridge update 完成切换。',step_en:VERDICT_TEXT_TABLE.stepUpdateOrdinaryTerminal,command:'nxbridge update'});
     }
     if(Array.isArray(report.runtime.drift)&&report.runtime.drift.length){
@@ -951,9 +956,17 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
 
 
   const bridge=report.bridge&&!sectionError(report.bridge)?report.bridge:undefined;
+  const addDegradation=(rows:unknown)=>{
+    const stages=degradedStages(rows);
+    if(stages.length)addIssue({severity:'warning',area:'协调器',code:'broker_degraded',...stageDiagnosis(stages)});
+  };
+  const retirements:any[]=report.retirements??[],specialRetirements=new Set<string>();
   const addProblems=(problems:StatusProblem[],members:any[]=[])=>{
     for(const problem of visibleStatusProblems(problems)){
       if(!problem?.zh||!problem.en)continue;
+
+      if(problem.code==='retirements'&&problem.member_id&&retirements.some(row=>row?.peerId===problem.member_id))continue;
+      if(problem.member_id&&(problem.code==='claude_replacement_retirement'||problem.code==='room_deletion_retirement'))specialRetirements.add(problem.member_id);
       const member=members.find(value=>problem.member_id&&(value.id??value.member_id)===problem.member_id);
       const name=member&&!statusNamesMember(problem.zh,member)?member.name??hostLabel(member.host):undefined;
       addIssue({severity:problem.owner==='user'?'error':'info',area:'成员状态',code:'member_problem',
@@ -990,17 +1003,15 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     }
   };
   if(options.current){
-    if(Array.isArray(report.problems??report.status?.problems))
-      addProblems(report.problems??report.status.problems,report.status?.members??[report.status?.self,report.status?.partner].filter(Boolean));
+    if(Array.isArray(currentProblems))
+      addProblems(currentProblems,report.status?.members??[report.status?.self,report.status?.partner].filter(Boolean));
     else for(const member of report.status?.members??[report.status?.self,report.status?.partner])showFallbackMember(member,report.status?.room?.kind==='pair'?undefined:report.status?.room?.id);
   }
   if(bridge){
-    if(bridge.runtimeMatchesDisk===false){
+    if(bridge.runtimeMatchesDisk===false&&!upgradeReported(bridge.problems)){
       addIssue({severity:'warning',area:'协调器',code:'runtime_mismatch',zh:'运行中的协调器版本与磁盘安装版本不一致。',en:VERDICT_TEXT_TABLE.runtimeMismatchGlobal,step_zh:'在 AI 工具之外的普通终端运行 nxbridge update 完成切换。',step_en:VERDICT_TEXT_TABLE.stepUpdateOrdinaryTerminal,command:'nxbridge update'});
     }
-    if(Array.isArray(bridge.degraded)&&bridge.degraded.length){
-      addIssue({severity:'warning',area:'协调器',code:'broker_degraded',...stageDiagnosis(bridge.degraded)});
-    }
+    addDegradation(bridge.degraded);
     if(Array.isArray(bridge.problems)){
       addProblems(bridge.problems,bridge.peers);
     }else{
@@ -1038,33 +1049,32 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       }
     }
   }
-  if(options.current&&Array.isArray(report.degraded)&&report.degraded.length){
-    addIssue({severity:'warning',area:'协调器',code:'broker_degraded',...stageDiagnosis(report.degraded)});
-  }
+  if(options.current)addDegradation(report.degraded);
 
 
-  for(const ret of report.retirements??[]){
-    if(!ret?.peerId||ret.exhausted!==true)continue;
-    const pids=(ret.processes??[]).filter((p:any)=>p?.state==='alive').map((p:any)=>p.pid).filter(Number.isSafeInteger);
+  const nativeIntents=new Set<string>((report.processes?.native??[]).filter((item:any)=>item?.phase==='intent').map((item:any)=>item.peerId));
+  for(const ret of retirements){
+    if(!ret?.peerId||ret.exhausted!==true||specialRetirements.has(ret.peerId))continue;
+    const pids=liveRetirementPids(ret);
     const cmd=typeof ret.action==='string'?ret.action:undefined;
     const peer=bridge?.peers?.find((member:any)=>member.id===ret.peerId);
     const whom=peer?`${hostLabel(peer.host)}「${peer.name}」`:`成员 ${ret.peerId}`;
+    const intent=ret.state==='record-only'&&nativeIntents.delete(ret.peerId);
+    const detail=pids.length?`仍在运行（PID ${pids.join('、')}）`:intent?'的启动结果仍待确认，正在等待原生登记或核实退出':
+      ret.state==='dead'?'的已登记进程均已退出，回收条件仍待核验':'的回收结果仍待核实';
     addIssue({
-      severity:cmd?'warning':'info',
+      severity:pids.length||ret.state==='alive'||ret.state==='unknown'?'warning':'info',
       area:'后台回收',
       code:'retirement_pending',
-      zh:`已离开的后台 ${whom}${pids.length?`仍在运行（PID ${pids.join('、')}）`:'的回收结果仍待核实'}。nxbridge 保留了记录，没有强行结束进程。`,
-      en:VERDICT_TEXT_TABLE.retirementPending(String(ret.peerId),pids),
-      ...(cmd?{step_zh:`不再需要时运行 ${cmd} 重新核验并回收，核验不通过会继续保留。`,
+      zh:`已离开的后台 ${whom}${detail}。nxbridge 保留了记录，没有强行结束进程。`,
+      en:intent?VERDICT_TEXT_TABLE.nativeLaunchIntent(ret.peerId):VERDICT_TEXT_TABLE.retirementPending(String(ret.peerId),pids,ret.state),
+      ...(cmd?{step_zh:`需要立即复核时，可运行 ${cmd} 重新核验并回收，核验不通过会继续保留。`,
         step_en:VERDICT_TEXT_TABLE.stepRetire(cmd),command:cmd}:{}),
     });
   }
   if(report.processes&&!sectionError(report.processes)){
-    for(const item of report.processes.native??[]){
-      if(item?.phase==='intent'){
-        addIssue({severity:'warning',area:'原生进程',code:'native_launch_intent',zh:`后台成员 ${item.peerId} 的启动结果还没确认。nxbridge 保留原记录，等待原生登记或确认退出，不会按名称停止会话。`,en:VERDICT_TEXT_TABLE.nativeLaunchIntent(String(item.peerId))});
-      }
-    }
+    for(const id of nativeIntents)
+      addIssue({severity:'warning',area:'原生进程',code:'native_launch_intent',zh:`后台成员 ${id} 的启动结果还没确认。nxbridge 保留原记录，等待原生登记或确认退出，不会按名称停止会话。`,en:VERDICT_TEXT_TABLE.nativeLaunchIntent(id)});
     const unknownRecords=(report.processes.records??[]).filter((r:any)=>r?.state==='unknown');
     if(unknownRecords.length){
       const pids=unknownRecords.map((r:any)=>r.pid).filter(Number.isSafeInteger);

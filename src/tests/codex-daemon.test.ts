@@ -127,8 +127,9 @@ async function daemonHooks(t:Parameters<typeof fixture>[0],slowReads:number){
     const result=call.method==='thread/read'?{thread:root}:call.method==='thread/loaded/list'?{data:[root.id]}:{data:[]};
     queueMicrotask(()=>rpc.receive({id:call.id,result}));
   },()=>{},domain.address,()=>now);
-  rpc.bindSharedDaemon(()=>true);
-  broker.daemons['clients'].set(normalizedHome(configHome),{...domain,rpc,at:0,revision:0,threads:[root]});
+
+  const connection={...domain,rpc,at:0,revision:0,threads:[root]};
+  assert.equal(await broker.daemons['activateConnection'](undefined,connection,await processIdentity(pid)),connection);
   const expireScan=async()=>{
     await assert.rejects(broker.daemons.scan(configHome,domain,true),(error:unknown)=>{
       assert.ok(error instanceof BridgeError);
@@ -168,6 +169,56 @@ test('WSL 共享 daemon 读取超时后，恢复和后续工具能重新核验�
   }
   assert.equal(f.reads().length,4);
   assert.equal(store.peer(peer.id).pauseReason,'interrupted');
+  f.check();
+});
+
+test('中断后前台输入和隐藏工具钩子连续遇到慢读取时安静返回，下一次核验成功仍用原窗口',async t=>{
+  const f=await daemonHooks(t,2),{store,peer}=f;
+  store.updatePeer(peer.id,{state:'paused',pauseReason:'interrupted'});
+  const post=()=>f.hook('PostToolUse',{turn_id:'current',tool_name:'exec_command',tool_use_id:'tool'},true);
+  assert.deepEqual(await f.hook('UserPromptSubmit',{prompt:'继续'}),{output:{}});
+  assert.deepEqual(await post(),{output:{}});
+  assert.deepEqual(await post(),{output:{}});
+  assert.equal(f.last(),undefined);
+  assert.equal(f.reads().length,2);
+  f.tick(30000);
+  await post();
+  assert.equal(f.last()?.peerId,peer.id);
+  assert.equal(f.last()?.turnId,'current');
+  assert.equal(store.peer(peer.id).pauseReason,'interrupted');
+  f.check();
+});
+
+test('共享 daemon 拒绝已经卸载的线程时，命令和隐藏钩子都不能沿用旧绑定',async t=>{
+  const f=await daemonHooks(t,0);
+  f.root.status={type:'notLoaded'};
+  const dispatch=t.mock.method(f.broker as any,'dispatchAdmitted');
+  const command=await f.hook('UserPromptSubmit',{prompt:'nxbridge off'}) as {output:{decision?:string}};
+  assert.equal(command.output.decision,'block');
+  assert.notEqual(f.store.peer(f.peer.id).enabled,false);
+  assert.deepEqual(await f.hook('PostToolUse',{turn_id:'old',tool_use_id:'old'},true),{output:{}});
+  assert.deepEqual(dispatch.mock.calls.map((call:{arguments:unknown[]})=>call.arguments[0]),['hook.client','mcp.register','hook.client.mcp','mcp.register']);
+  assert.equal(f.last(),undefined);
+  f.check();
+});
+
+test('钩子等待共享连接超时只结束本次登记，迟来的连接仍可核验下一次工具调用',async t=>{
+  const f=await daemonHooks(t,0),client=f.broker.daemons;
+  const key=normalizedHome(f.domain.configHome),connection=client['clients'].get(key)!;
+  let begin!:()=>void,finish!:()=>void;
+  const start=new Promise<void>(resolve=>{begin=resolve;}),opening=new Promise<void>(resolve=>{finish=resolve;});
+  t.mock.method(client as any,'connectInner',async()=>{begin();await opening;return connection;});
+  const post=()=>f.hook('PostToolUse',{turn_id:'fresh',tool_use_id:'tool'},true);
+  const first=post();
+  await start;
+  f.tick(9000);
+  finish();
+  assert.deepEqual(await first,{output:{}});
+  assert.equal(f.last(),undefined);
+  assert.equal(f.reads().length,0);
+  await post();
+  assert.equal(f.last()?.turnId,'fresh');
+  assert.equal(f.reads().length,1);
   f.check();
 });
 

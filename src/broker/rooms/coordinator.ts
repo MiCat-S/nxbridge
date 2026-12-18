@@ -496,9 +496,12 @@ export class RoomCoordinator {
     if(!ledger.leave(roomId,previous,revision))throw membershipChanged();
     ledger.join(roomId,next,revision+1);
     ids.push(next);
+    this.rosterChanged(ledger.room(roomId)!,ids,'replace');
+  }
+
+  rosterChanged(room:Room,ids:string[],action:RoomRosterChange['action']|'replace'):void{
     for(const id of ids)this.store.selections.invalidate(id);
-    const room=ledger.room(roomId)!;
-    this.store.event('room.roster',{action:'replace',roomId,revision:room.revision},ids);
+    this.store.event('room.roster',{action,roomId:room.id,revision:room.revision},ids);
     this.ports.rosterChanged?.(room,ids);
   }
 
@@ -538,11 +541,7 @@ export class RoomCoordinator {
         default:
           ledger.setPaused(change.roomId,change.action==='pause');next=ledger.room(change.roomId)!;
       }
-      if(next.revision!==room?.revision||!room){
-        for(const id of ids)this.store.selections.invalidate(id);
-        this.store.event('room.roster',{action:change.action,roomId:next.id,revision:next.revision},ids);
-        this.ports.rosterChanged?.(next,ids);
-      }
+      if(next.revision!==room?.revision||!room)this.rosterChanged(next,ids,change.action);
       return next;
     }),actor);
   }

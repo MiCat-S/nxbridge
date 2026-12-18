@@ -12,7 +12,7 @@ interface DeliveryIncident {id:string;active:boolean;reasons:string[];notices:Ru
 
 function noticeAuthority(n:RuntimeNotice){
   if(n.source==='takeover_permission_result')return 'pairResult' as const;
-  if(n.kind==='bridge_restart'||n.kind==='room:reply_owed'||n.kind==='room:question_result')return 'session' as const;
+  if(n.kind==='bridge_restart'||n.kind==='room:reply_owed'||n.kind==='room:question_result'||n.kind==='room:codex_resume_mismatch')return 'session' as const;
   if(n.source==='takeover_permission_change'||n.source==='idle_unanswered'||n.source==='background_completed'||
     n.kind==='room:member_joined'||n.kind==='room:member_facts'||n.kind==='room:delivery_terminal')
     return 'subjectSession' as const;

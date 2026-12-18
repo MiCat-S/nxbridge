@@ -459,6 +459,23 @@ async function snapshot(f:ReturnType<typeof setup>,peer:Peer,turn='user-image',d
   return{ref:asset!.id,base64:data.toString('base64')};
 }
 
+for(const change of ['替换搭档','扩员','换房'] as const)test('准备图片期间'+change+'不能把原信交给新成员',async t=>{
+  const f=setup(t),image=await snapshot(f,f.c),rooms=f.store.rooms;
+  const before=change==='替换搭档'?f.store.pair(f.c.id,f.x.id):rooms.create([f.c.id,f.x.id]);
+  t.mock.method(f.broker,'pump',async()=>{});
+  const sending=f.broker.dispatch('send',{actor:f.actor(f.c,'pinned-image'),to:change==='替换搭档'?f.x.id:'all',
+    message:'只发给原成员',image_refs:[image.ref]});
+  if(change==='替换搭档')f.store.pair(f.c.id,f.y.id,true);
+  else if(change==='扩员')rooms.join(before.id,f.y.id);
+  else{
+    rooms.leave(before.id,f.c.id);
+    rooms.create([f.c.id,f.y.id]);
+  }
+  await assert.rejects(sending,{code:'room_membership_changed'});
+  assert.equal(rooms.history(before.id).length,0);
+  assert.equal(rooms.history(rooms.roomFor(f.y.id)!.id).length,0);
+});
+
 test('带用户图片的首次发信随统一组队原子保存，组队不改变原图引用权限',async t=>{
   const f=setup(t),image=await snapshot(f,f.c);
   f.broker.config.implicit='on-demand';
