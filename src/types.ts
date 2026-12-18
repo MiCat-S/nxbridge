@@ -116,8 +116,12 @@ export interface Endpoint {
   deliveryRevision?: string;
   questionSupport?: boolean;
 
+  manualReload?:boolean;
+
   mcpNamespace?: 'nxbridge'|'claude';
   mcpForm?: boolean;
+
+  mcpFormEpoch?: string;
   configHome?: string;
 
   configHomeExplicit?: boolean;
@@ -224,6 +228,8 @@ export interface Actor {
   host: Host;
 
   formationCapability?:1|2;
+
+  formationForm?:boolean;
   memberId?:string;
   sessionId: string;
   callId: string;

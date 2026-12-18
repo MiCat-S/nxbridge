@@ -1,7 +1,7 @@
 import { modelMessage, processError } from './errors.js';
 import { runHelper, helperCwd, helperOutcomeError, helperValue, helperOwner, assertHelperOwner } from './mod-helper.js';
 import {invocation,observeInvocation,failInvocation,questionFailureText} from './mod-outcome.js';
-import { call, captureContext, protocolContext, unpackContext, modelTime } from './mod-control.js';
+import { call, captureContext, protocolContext, unpackContext, modelTime, windowCapabilities } from './mod-control.js';
 import { withHumanWait } from './turn-receipts.js';
 import { nativeForm, isNativeForm } from './native-form.js';
 import { questionForm } from './question-form.js';
@@ -109,7 +109,7 @@ export class TurnSources {
 
 async function input($, operation, payload) {
   const {context,invocation,...data}=payload;
-  return { operation,...protocolContext(context??await captureContext($)),...data };
+  return { operation,...protocolContext(context??await captureContext($)),...(['user','create'].includes(operation)&&windowCapabilities().manual_reload!==undefined?{manual_reload:windowCapabilities().manual_reload}:{}),...data };
 }
 async function control($, operation, payload = {}) {
   if(payload.invocation)payload.invocation.phase=operation;
@@ -195,6 +195,8 @@ function retainedQuestionResult(e,outcome,error,nativeAnswers=outcome?.userAnswe
     ...(outcome.nativeAnswerReceipt?{native_answer_receipt:outcome.nativeAnswerReceipt}:{}),
     ...(nativeAnswers?{user_answers:nativeAnswers}:{}),...(nativeAnnotations?{user_annotations:nativeAnnotations}:{})});
 }
+
+const localFormProof=proof=>!!proof&&proof.sdk!==true;
 async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
   const turnId=sources.current?.turnId;
   try {
@@ -202,7 +204,9 @@ async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
     if(e.withdraw&&!replacement)return{deny:'Withdrawal requires replaces_request_id.'};
     if(e.withdraw&&e.questions!==undefined)return{deny:'Omit questions when withdrawing.'};
     if(!e.withdraw&&e.questions===undefined)return{deny:replacement?'Give updated questions or withdraw=true.':'Questions required.'};
-    const receipt=await control($,'user',{...(replacement?{version:2,replaces_request_id:e.replaces_request_id,withdraw:e.withdraw}:{version:1}),form_supported:true,callId:e.tool_use_id+':user',
+
+    const formSupported=verifiedUserTurn?.(context,turnId)?.sdk!==true;
+    const receipt=await control($,'user',{...(replacement?{version:2,replaces_request_id:e.replaces_request_id,withdraw:e.withdraw}:{version:1}),form_supported:formSupported,callId:e.tool_use_id+':user',
       questions:e.questions,...(tasks?{task_message_ids:tasks}:{}),...(e.tool==='AskUserQuestion'?{local_only:true}:{}),
       turn_id:turnId,tool_use_id:e.tool_use_id,context,invocation:outcome});
     if(await captureContext($)!==context||sources.current?.turnId!==turnId)return{deny:questionFailureText(outcome)};
@@ -258,7 +262,7 @@ async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
     if(e.replaces_request_id&&['invalid_arguments','unknown_method'].includes(error.code))
       return{deny:"nxbridge: re-asking an expired question isn't supported by the running nxbridge. Ask it as a new question instead."};
     if(e.tool==='AskUserQuestion'&&error.code==='not_paired'&&await captureContext($)===context&&
-      sources.current?.turnId===turnId&&verifiedUserTurn?.(context,turnId))return human($,next,()=>next(e),context);
+      sources.current?.turnId===turnId&&localFormProof(verifiedUserTurn?.(context,turnId)))return human($,next,()=>next(e),context);
     return{deny:questionFailureText(outcome,error)};
   }
 }

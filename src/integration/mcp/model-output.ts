@@ -3,9 +3,10 @@ import { codexView, claudeView } from './questions.js';
 import {errors} from './model-error.js';
 import {formationStateText,formationStatusProblem} from '../room-formation-view.js';
 import {claudeRecoveryPending,recycleWaitStatus,type StatusProblem} from '../room-copy.js';
-import {statusProblemModelText,visibleStatusProblems} from '../../shared/status-visibility.js';
+import {launchUnconfirmed,statusProblemModelText,visibleStatusProblems} from '../../shared/status-visibility.js';
 import {missingClaudeInboxModelText,missingCodexSocketModelText,missingPath} from '../../broker/health/runtime-incidents.js';
 import {UNREAD_TIP_LINE_PREFIX} from '../../broker/rooms/pending-projection.js';
+import {modelRoomHistory} from '../../broker/rooms/presentation.js';
 import { displayTimestamp } from '../../shared/time.js';
 import type { RuntimeAvailability } from '../../broker/health/contracts.js';
 import type { IncidentStatus } from '../../broker/health/runtime-incidents.js';
@@ -30,8 +31,10 @@ type PermissionChange=TakeoverPermissionView&{status_text?:string};
 function permissionClockView({status_text:_status,...change}:PermissionChange){
   return change.first_seen_at===undefined?atClockView(change):{...atClockView(change),first_seen_at:displayTimestamp(change.first_seen_at)};
 }
-export function profileClockView<T extends {at?:number|string;failed_at?:number|string;permission_change?:PermissionChange}>(value:T){
-  const profile=value.failed_at===undefined?atClockView(value):{...atClockView(value),failed_at:displayTimestamp(value.failed_at)};
+export function profileClockView<T extends {at?:number|string;failed_at?:number|string;unknown_at?:number|string;permission_change?:PermissionChange}>(value:T){
+  const profile={...atClockView(value),
+    ...(value.failed_at!==undefined?{failed_at:displayTimestamp(value.failed_at)}:{}),
+    ...(value.unknown_at!==undefined?{unknown_at:displayTimestamp(value.unknown_at)}:{})};
   return value.permission_change?{...profile,permission_change:permissionClockView(value.permission_change)}:profile;
 }
 export const nativeIssueClockView=atClockView;
@@ -164,6 +167,12 @@ export function modelToolResult(name:string,value:unknown):unknown{
       return modelSelectionResult(result);
     }
     case 'choose_partner':case 'select_partner':return modelSelectionResult(result);
+    case 'read_messages':
+
+      if(typeof result.room_id==='string'&&Array.isArray(result.messages)&&result.messages.length&&
+        result.messages.every(row=>row?.roomId===result.room_id&&Array.isArray(row.attachments)&&Array.isArray(row.deliveries)))
+        return modelRoomHistory(value as Parameters<typeof modelRoomHistory>[0]);
+      return value;
     case 'receive_messages':return result.partner_profile?{...result,partner_profile:profileClockView(result.partner_profile)}:value;
     case 'partner_profile':return profileClockView(result);
     case 'recover_partner':return modelRecoveryResult(result);
@@ -207,11 +216,18 @@ function statusFacts(status:any){
     if(!raw)return raw;
     const {claude_context_hold:_context,...value}=raw;
     if(value.partner_profile){
-      const {tier_notice:_tier,warnings:_warnings,failure_text:_failure,...profile}=value.partner_profile;
+      const {tier_notice:_tier,tier_diagnostic:_diagnostic,warnings:_warnings,failure_text:_failure,...profile}=value.partner_profile;
       value.partner_profile=profile;
     }
     for(const key of ['mod_reload_restart','claude_auto_mode','completion_guard','delivery_wait','recovery','formation_plan','agy_enrollment'])
       if(value[key])value[key]=facts(value[key]);
+
+    const code=value.launch_failure?.code??value.launchFailure?.code;
+    if(launchUnconfirmed(code)){
+      for(const key of ['launchFailure','launch_precondition'])if(value[key])value[key]=facts(value[key]);
+      if(value.health_issues)value.health_issues=value.health_issues.map((issue:any)=>
+        issue.kind==='launch_failed'||issue.kind==='launch_pending'?facts(issue):issue);
+    }
     if(value.hosting?.delivery_hold)value.hosting=modelHosting(value.hosting,true);
     if(value.health?.retry)value.health={...value.health,retry:facts(value.health.retry)};
     return value;
@@ -296,6 +312,7 @@ export function modelStatus(status:any):Record<string,unknown>{
     return{...facts,message,...(action?{action:{owner:action.owner,text:message}}:{})};
   })};
   const peer=(p:any,self=false)=>({member_id:p.id,session_id:p.sessionId,enabled:p.enabled!==false,
+    ...(p.history_unavailable?{history_unavailable:true}:{}),
     ...(p.claude_context_hold?{claude_context_hold:{en:p.claude_context_hold.en}}:{}),
     ...(p.rules_gap?{rules_gap:p.rules_gap}:{}),
     ...(p.rules_ready===false?{rules_ready:false}:{}),

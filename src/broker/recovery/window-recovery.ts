@@ -108,7 +108,7 @@ export class WindowRecovery {
         try{
           const identity=await processIdentity(endpoint.pid!);
           if(identity.startedAt!==endpoint.procStart||!new RegExp('^'+peer.host+'(?:\\.exe)?$','i').test(identity.name)||peer.host==='codex'&&await codexIsAppServer(identity))continue;
-          store.transaction(()=>{const latest=this.checkSource(source),binding=store.bindings.activate({host:latest.host,configHome:endpoint.configHome!,configHomeExplicit:endpoint.configHomeExplicit,pid:identity.pid,procStart:identity.startedAt},latest.id,latest.sessionId!,'legacy verified window');store.saveEndpoint({...endpoint,bindingEpoch:binding.epoch});});
+          store.transaction(()=>{const latest=this.checkSource(source),binding=store.bindings.activate({host:latest.host,configHome:endpoint.configHome!,configHomeExplicit:endpoint.configHomeExplicit,pid:identity.pid,procStart:identity.startedAt},latest.id,latest.sessionId!,'legacy verified window');store.saveEndpoint({...endpoint,bindingEpoch:binding.epoch,manualReload:undefined});});
         }catch(error){store.event('context.backfill.unverified',{peerId:peer.id,error:describeError(error)});}
       }
       for(const {id} of store.peers()){

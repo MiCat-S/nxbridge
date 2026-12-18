@@ -1873,7 +1873,7 @@ test('独立监测的写入标记在同一事务扣除同一进程的占用时�
   const {store,c,x,broker}=fixture(t,{},undefined,false,'disk');
   store.pair(c.id,x.id);
   const ep=store.endpoint(c.id)!,native={pid:ep.pid!,procStart:ep.procStart!};
-  store.saveEndpoint({...ep,questionSupport:true});
+  store.saveEndpoint({...ep,questionSupport:true,manualReload:true});
   const beat=()=>broker.pairAnomalies.integration(c,{mod:true,modVersion:VERSION,modRevision:REV});
   beat();t.mock.timers.tick(MOD_RELOAD_STABLE_MS);
   const stale=()=>broker.pairAnomalies.modStale(c)!.evidence;
@@ -1938,12 +1938,35 @@ test('原窗口只累计符合重载条件的空闲时间，过期和下发时�
   const start=now+QUIET_MS;
   observeReloadEligibility(store,peer.id,record(),start,evidence(since),0,false,{turnId:'有效轮次',completedAt:start});
   assert.equal(copy(start+QUIET_MS-1),undefined);
-  assert.match(copy(start+QUIET_MS)!,/已等 5 分钟.*空闲时输入 \/reload-plugins.*消息不受影响/);
+  assert.match(copy(start+QUIET_MS)!,/已等 5 分钟.*若本窗口支持手动重载.*空闲时输入 \/reload-plugins.*消息不受影响/);
+  const unsupported=reloadStatusView(store,peer,{...evidence(since),manualReload:false},REV,true,start+QUIET_MS);
+  assert.equal(unsupported.integrationAction?.attemptId,action.attemptId,'手动能力不改变自动重载许可');
+  assert.equal(unsupported.integrationReloadOutcome?.user_step,undefined);
+  assert.match(unsupported.integrationReloadOutcome?.human_message??'',/本窗口不支持手动重载/);
+  assert.doesNotMatch(JSON.stringify(unsupported.integrationReloadOutcome),/reload-plugins|重开|reopen/);
   assert.equal(reloadAction(store,peer.id,evidence(since),REV,start+QUIET_MS)?.attemptId,action.attemptId);
   assert.match(copy(start+26*3600000)!,/已等 26 小时/);
   assert.match(copy(start+48*3600000)!,/已等 2 天/);
   for(const state of ['busy','paused'] as const)assert.equal(copy(start+QUIET_MS,state),undefined);
   assert.equal(reloadStatusView(store,peer,{scope:'新窗口',since},REV,false,start+QUIET_MS).integrationReloadOutcome?.human_message,undefined);
+});
+
+test('宿主不允许自动重载时按本窗口的手动能力展示操作，不再重发自动命令',()=>{
+  const store=memory(),since=1_000_000,now=since+MOD_RELOAD_STABLE_MS,peer={id:'c',owner:'user',state:'ready',sessionId:'session'} as const;
+  const {attemptId}=reloadAction(store,peer.id,evidence(since),REV,now)!;
+  for(const kind of ['reserve','manual_required'] as const)
+    recordReloadAttempt(store,peer.id,attemptId,REV,evidence(since),now,{kind,completed_at:now});
+  for(const manualReload of [true,undefined,false]){
+    const view=reloadStatusView(store,peer,{...evidence(since),manualReload},REV,true,now);
+    assert.equal(view.integrationAction,undefined);
+    const outcome=view.integrationReloadOutcome!;
+    assert.equal(outcome.kind,'unavailable');
+    assert.match(outcome.human_message!,/不允许插件.*自动重载/);
+    assert.equal(outcome.human_message!.includes('/reload-plugins'),manualReload!==false);
+    assert.equal(outcome.model_message!.includes('/reload-plugins'),manualReload!==false);
+    assert.equal(outcome.human_message!.includes('若本窗口支持'),manualReload===undefined);
+    assert.doesNotMatch(outcome.human_message!+outcome.model_message!,/重开|reopen/);
+  }
 });
 
 test('只有已知不支持预约的插件才立即提示原窗口，既不下发也不授权旧尝试',()=>{

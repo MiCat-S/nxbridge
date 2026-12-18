@@ -21,6 +21,7 @@ export type ReloadUpdate={kind:'waiting'}|{kind:'blocked';completed_at:number;bl
   |{kind:'invoke';completed_at:number;lease_id:string}|{kind:'returned';completed_at:number;lease_id:string}|ReloadResult;
 export interface ModReloadEvidence {
   scope:string;since:number;continuousSince?:number;seenAt?:number;previousUntil?:number;legacyOnly?:boolean;
+  manualReload?:boolean;
 }
 export interface ReloadAction {
   kind:'reload_plugins';targetRevision:string;attemptId:string;outcomes:true;leaseProtocol?:1;

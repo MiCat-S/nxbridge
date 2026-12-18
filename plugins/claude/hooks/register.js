@@ -2,12 +2,12 @@ import { questionSubmit, questionCall, questionStart, questionAppend, questionTu
 import { modelMessage, userMessage, referenceDeny, debugLog } from './errors.js';
 import {invocation,committedMessageId,sendFailure,settledToolIds} from './mod-outcome.js';
 import { configurationStart, configurationCall, configurationCommand } from './configuration.js';
-import { call, read, OFF_TEXT, captureContext, rootTurnFloor, recoverContextRegistration, observeImageReceiver, publishImageReceiver, markContextEnd, setModVersion, observePermission, noteReadFailure, refreshLaunchFacts, beginEffortCommand, observeEffortAppend, scheduleProfileRead, ownedProfileContext, userOwnedContext, predictedHold, isOff, markContextStarted, publishFacts, observeDecision, observeInteractive, observeUserSurface, modelTime, refreshMemberRulesModel } from './mod-control.js';
+import { call, read, OFF_TEXT, captureContext, rootTurnFloor, recoverContextRegistration, observeImageReceiver, publishImageReceiver, markContextEnd, setModVersion, observePermission, noteReadFailure, refreshLaunchFacts, beginEffortCommand, observeEffortAppend, scheduleProfileRead, ownedProfileContext, userOwnedContext, predictedHold, isOff, markContextStarted, publishFacts, observeDecision, observeInteractive, observeUserSurface, observeSdkInput, resetWindowCapabilities, modelTime, refreshMemberRulesModel, observeUserTurn, formsShown } from './mod-control.js';
 import { observeAutoDecision, autoModeText } from './auto-mode.js';
 import { switchStart, switchCall, switchCommand, SWITCH_COMMAND } from './switch.js';
 import { pairingStart, pairingCall, partnerProfileCall, choosePartner, lostReasonText, lostPartnerName, setPairingInteractive, pickInChat, pairingModelResult, noPairOptionsText, selectionModelJson } from './pairing.js';
 import { nativeFormCall, nativeFormFailure, isNativeForm, nativeFormOpen, resetNativeForm } from './native-form.js';
-import { formationSend, formationCommand, formationOpenCall, observeFormation, formationSupport, formationClientOptions } from './formation.js';
+import { formationSend, formationCommand, formationOpenCall, observeFormation, formationSupport, formationClientOptions, roomContinuation } from './formation.js';
 import { recoveryStart, recoveryCall } from './recovery.js';
 import { compactSession, compactMarker, observeCompact, syncCompact } from './compaction.js';
 import { MOD_REVISION } from './integration-revision.js';
@@ -41,8 +41,8 @@ const INTEGRATION_TEXT = {
 
 
   hooks_trust_required: issue => (issue?.config_home
-    ? `Codex 的 nxbridge hooks 需要重新信任（在使用配置目录 ${issue.config_home} 的 Codex 窗口里打开 /hooks，信任 nxbridge）`
-    : 'Codex 的 nxbridge hooks 需要重新信任（在 Codex 的 /hooks 里信任 nxbridge）')
+    ? `Codex 的 nxbridge hooks 需要重新信任（新开一个使用配置目录 ${issue.config_home} 的 Codex 窗口，在 /hooks 里信任 nxbridge；已经开着的窗口里信任可能无效）`
+    : 'Codex 的 nxbridge hooks 需要重新信任（新开一个 Codex 窗口，在 /hooks 里信任 nxbridge；已经开着的窗口里信任可能无效）')
     + (Array.isArray(issue?.user_windows) && issue.user_windows.length ? `；信任后你开的 ${issue.user_windows.length} 个 Codex 窗口要逐个退出再恢复原会话（命令见 /nxbridge）` : ''),
 
   hooks_restart_required: {
@@ -705,6 +705,8 @@ export function register(on) {
     const source=await inputSource($,e),human=await humanPrompt($,e,source);
 
     const surface=humanOrigin(e,source);
+    if(!e.agentId&&source.kind==='sdk'&&!surface)observeSdkInput();
+    if(!e.agentId&&(surface||source.kind==='sdk'))observeUserTurn();
     if(surface){
       observeUserSurface(surface);try{await publishFacts($,context);}catch{}
       if(sameWindow()&&userOwnedContext(context))try{
@@ -787,7 +789,7 @@ export function register(on) {
     if(context&&!isCurrentContext(context))return result;
 
     const received=human&&humanInput?.arrived!==undefined&&await captureContext($)===context&&sameWindow();
-    const accepted=received&&(images||humanInput.current())&&humanTurns.submit(context,e,result,humanInput,surface);
+    const accepted=received&&(images||humanInput.current())&&humanTurns.submit(context,e,result,humanInput,surface,!surface&&source.kind==='sdk');
     if(images&&!humanInput.accepted){snapshots.delete(humanInput);dropUploads(room,images,result?.drop===undefined);}
     try{bindImages($,room,snapshots,humanTurns.takeBound());}catch{}
     if(accepted)await resumePrompt($,context,receiptState,accepted);
@@ -871,7 +873,8 @@ export function register(on) {
   }).catch(questionFailure);
   on('tool.call', {tool:'mcp__nxbridge__select_partner'}, async ($, e, next) => pairingCall($, e, next));
 
-  on('tool.call', {tool:'mcp__nxbridge__choose_partner'}, ($, e, next) => formationOpenCall($, e, next, interactive));
+
+  on('tool.call', {tool:'mcp__nxbridge__choose_partner'}, ($, e, next) => formationOpenCall($, e, next, interactive||formsShown()));
   on('tool.call', {tool:'mcp__nxbridge__partner_profile'}, partnerProfileCall);
   on('tool.call', {tool:'mcp__nxbridge__config'}, async ($, e, next) => configurationCall($, e, next));
   on('tool.call', {tool:'mcp__nxbridge__checkpoint'}, recoveryCall);
@@ -891,7 +894,7 @@ export function register(on) {
   });
   on('session.start', async ($, e, next) => {
     retireLoad($);
-    interactive=e.isInteractive===true;setPairingInteractive(interactive);
+    interactive=e.isInteractive===true;setPairingInteractive(interactive);resetWindowCapabilities();
 
     try{await observeInteractive($,e.isInteractive===true?true:undefined);}catch{}
 
@@ -1222,7 +1225,14 @@ export function register(on) {
 
       const projection=roomProjection(status);
       const inRoom = !status.paired && (!!projection || canonicalRoom(roster));
-      const line = status.paired
+
+
+      const historyLost = status.paired && status.partner?.history_unavailable === true;
+      const partnerNotes = historyLost && Array.isArray(status.problems) ? status.problems.filter(problem=>problem?.code==='history_unavailable'&&problem.quiet!==true&&typeof problem.en==='string'&&problem.en.trim()&&
+        (!status.partner.member_id||!problem.member_id||problem.member_id===status.partner.member_id)).map(problem=>problem.en) : [];
+      const line = historyLost
+        ? `codex peer ${ADDRESS}: `+(partnerNotes.length ? partnerNotes.join('; ') : 'original session history missing on this machine; messages kept; reconnects automatically if the record returns to its original location; not replaced automatically')
+        : status.paired
         ? `codex peer: ${ADDRESS}, state ${status.partner.state}${status.partner.context_state?', '+status.partner.context_state:''}${status.partner.health ? ', native=' + status.partner.health.state : ''}${profileText(status.partner) ? ', ' + profileText(status.partner) : ''}${status.partner.delivery_mode==='daemon-direct' ? ', delivery daemon-direct (wakes while that Codex window is open; receipt still required)' : ''}${status.partner.delivery_mode==='daemon-pull' ? ', delivery daemon-pull (no wake; idle needs user input in that Codex window'+(status.partner.delivery_wait?.pending ? ', '+status.partner.delivery_wait.pending+' waiting' : '')+')' : ''}${status.paused ? ', pair paused' : ''}${status.partner.delivery_wait?.open_command ? ', needs ' + humanAskModel(status.partner.delivery_wait) + ': user runs "' + status.partner.delivery_wait.open_command + '" in project terminal' : ''}${status.partner.delivery_wait?.reason === 'awaiting_first_prompt' ? ', codex window has no conversation yet: user types once there' : ''}${(status.permission_guidance ?? status.partner.permission_guidance) ? ', permission ' + (status.permission_guidance ?? status.partner.permission_guidance).state : ''}${status.partner.native_issue ? ', last native issue ' + status.partner.native_issue.kind + ' (tool fact, not task outcome)' : ''}${status.partner.recovery?.state ? `, managed recovery ${status.partner.recovery.state}${status.partner.recovery.attempts_used !== undefined ? ' ' + status.partner.recovery.attempts_used + '/' + status.partner.recovery.attempts_max + (status.partner.recovery.extra_used ? '+1' : '') : ''}${status.partner.recovery.precondition ? ' (' + status.partner.recovery.precondition + ')' : ''}${status.partner.recovery.user_step ? ', user step `' + status.partner.recovery.user_step + '`' : ''} incident ${status.partner.recovery.incident_id}` : ''}. send via SendMessage; member ${status.self?.member_id}, conversation ${status.self?.session_id}, pair ${status.pair_id}`
         : inRoom ? undefined
         : status.window_recovery&&typeof status.notice==='string' ? status.notice
@@ -1236,7 +1246,7 @@ export function register(on) {
       const continuation=projection?[]:(status.problems??[]).filter(problem=>problem?.code==='continuation_pair_conflict'&&typeof problem.en==='string').map(problem=>problem.en);
       if (result && result.result && typeof result.result.listing === 'string') {
 
-        return withListing(result,result.result.listing + (line === undefined ? '' : '\n' + line + (status.paired && hostingModel(status.partner?.hosting) ? '; ' + hostingModel(status.partner.hosting) : '')) + [...members,...continuation,...[enrollment,formation,outbound].filter(value=>typeof value==='string'&&value),...noteLines(status)].map(note => '\n' + note).join(''));
+        return withListing(result,result.result.listing + (line === undefined ? '' : '\n' + line + (status.paired && !historyLost && hostingModel(status.partner?.hosting) ? '; ' + hostingModel(status.partner.hosting) : '')) + [...members,...continuation,...[enrollment,formation,outbound].filter(value=>typeof value==='string'&&value),...noteLines(status)].map(note => '\n' + note).join(''));
       }
       return result;
     } catch { return result; }
@@ -1295,7 +1305,7 @@ export function register(on) {
       if(original?.disabled===true)return{result:{success:false,message:original.message??'nxbridge is off in this window; message not sent',display:'本窗口的 nxbridge 已关闭，消息未发送'}};
       if(resolved)return{result:{success:true,message:withTip(original.model_text,original),display:original.user_text}};
 
-      if(original?.status==='formation_required')return{result:await formationSend($,original,{interactive:interactive&&!e.agentId,agentId:e.agentId,requestId:e.tool_use_id,invocation:outcome})};
+      if(original?.status==='formation_required')return{result:await formationSend($,original,{interactive:(interactive||formsShown())&&!e.agentId,agentId:e.agentId,requestId:e.tool_use_id,invocation:outcome})};
 
       if(original?.status==='sent'&&original.persisted===true&&acceptedMessageId)
         return{result:{success:true,message:withTip(roomSendText(original)??`saved for delivery; message_id=${acceptedMessageId}; do not resend`,original),display:'消息已保存，等待成员接收'}};
@@ -1354,13 +1364,13 @@ export function register(on) {
 
       return { result: { success: true, message: withTip(`${response.message??'saved; queued for delivery; read not confirmed'}; message_id=${response.message_id}${pairWarning?'; '+pairWarning.model:''}`,response), display: (response.status==='observed'?'已确认原生上下文或回信':'消息已保存并排队，未确认已读')+(pairWarning?'。'+pairWarning.user:'') } };
     } catch (error) {
-      return{result:sendFailure(outcome,error)};
+      return{result:sendFailure(outcome,error,false,roomContinuation(outcome?.formation,outcome?.planId))};
     }
   }).catch(($, e, next) => {
 
 
 
-    if (isMonitorRecipient(e.to) || typeof e.to === 'string' && /^nxbridge\s*:/i.test(e.to.trim())) return{result:sendFailure(sendInvocations.get(e.tool_use_id)??invocation('send',e.tool_use_id),next.error,true)};
+    if (isMonitorRecipient(e.to) || typeof e.to === 'string' && /^nxbridge\s*:/i.test(e.to.trim())) {const state=sendInvocations.get(e.tool_use_id)??invocation('send',e.tool_use_id);return{result:sendFailure(state,next.error,true,roomContinuation(state.formation,state.planId))};}
     if (!next.called) return next(e);
     throw next.error;
   });

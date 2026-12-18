@@ -26,7 +26,30 @@ export function applyStatusVisibility<T extends StatusVisibility&{zh:string;en:s
   return result;
 }
 
+
+const overdueReceipt=(code?:string)=>code==='claude_creation_no_receipt'||code==='claude_creation_unverified';
+const launchReceiptWait=(code?:string)=>overdueReceipt(code)||code==='creation_evidence_missing'||code==='session_unverified';
+export const launchIdentityWait=(code?:string)=>code==='claude_start_pending'||code==='claude_launch_unverified'||code==='process_identity_unknown';
+export const launchUnconfirmed=(code?:string)=>launchReceiptWait(code)||launchIdentityWait(code);
+export const LAUNCH_WAIT_TEXT={
+  zh:'后台启动结果还没确认。原任务已保留，请勿重复启动或重发消息。',
+  en:'Background launch unconfirmed. Work is saved. Do not start another session or resend messages.',
+};
+
+export function isPassiveLaunchWait(code?:string,nextAt?:number,claudePairCreation=false):boolean{
+  return launchReceiptWait(code)||launchIdentityWait(code)&&(claudePairCreation||timestamp(nextAt)&&nextAt>0);
+}
+export function launchWaitVisibility(copy:{zh:string;en:string},code:string,since:number|undefined,work:boolean,now:number){
+  const row=applyStatusVisibility(copy,{since,quietWithoutSince:true},now);
+
+  return {...row,quiet:!work||!overdueReceipt(code)&&row.quiet};
+}
+
 export interface RetirementObservation {state?:string;processes?:readonly {pid:number;state?:string}[]}
+
+export function showRetirement(row:RetirementObservation&{exhausted?:boolean}):boolean{
+  return row.exhausted===true&&(row.state==='alive'||row.state==='unknown');
+}
 
 export function liveRetirementPids(row:RetirementObservation):number[]{
   const processes=row.processes??[],legacyAlive=row.state==='alive'&&!processes.some(item=>item?.state);

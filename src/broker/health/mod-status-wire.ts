@@ -14,8 +14,11 @@ export function modStatusWire<T extends Fields>(view:T,rows:readonly StatusProbl
     if(!visible(id,'claude_auto_mode','mode_blocked'))delete copy.claude_auto_mode;
     if(!visible(id,'claude_context_hold'))delete copy.claude_context_hold;
     if(!visible(id,'permission_change'))delete copy.permission_change;
-    if(copy.partner_profile&&!visible(id,'tier_notice')){
-      const {tier_notice:_tier,...profile}=copy.partner_profile as Fields;
+    if(copy.partner_profile){
+      const {tier_diagnostic:_diagnostic,...profile}=copy.partner_profile as Fields;
+      if(!visible(id,'tier_notice'))delete profile.tier_notice;
+      if(!visible(id,'profile_warning'))delete profile.warnings;
+      if(!visible(id,'profile_failed'))delete profile.failure_text;
       copy.partner_profile=profile;
     }
     return copy;

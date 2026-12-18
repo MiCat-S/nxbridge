@@ -1,4 +1,4 @@
-import { call, captureContext, isCurrentContext, isModAgentBlocker, isOff, modAgentBlocker, ownedProfileContext, read } from './mod-control.js';
+import { call, captureContext, isCurrentContext, isModAgentBlocker, isOff, modAgentBlocker, observeManualReload, ownedProfileContext, read } from './mod-control.js';
 
 
 
@@ -29,6 +29,8 @@ async function runReload($,force){
     else if(text.endsWith('the command left the queue as text for the model; it did not run'))kind='manual_required';
     else if(/would wait on the turn this hook is holding|the session was stopped and nobody has sent input since|the command was removed from the queue before it ran|the turn was interrupted before the command ran|the command did not go through command\.run/.test(text))kind='deferred';
   }
+
+  if(kind==='executed'||kind==='force_required')observeManualReload(true);else if(kind==='unavailable')observeManualReload(false);
   const detail=text?.split(/\r?\n/,1)[0].slice(0,160);
   return{kind:kind??'unknown',...(detail?{text:detail}:{})};
 }

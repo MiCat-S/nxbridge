@@ -7,11 +7,14 @@ import type {CodexServiceTierPauseDetail} from './codex-service-tier.js';
 
 const openCommand=(command:string)=>command.startsWith('nxbridge open ');
 
-export const trustRequiredAdvice='nxbridge hooks need re-trust: user opens /hooks in a Codex window using this config dir and trusts nxbridge; tell user';
+
+export const trustStepZh=(home?:string)=>`新开一个${home?`使用${home}的 `:' '}Codex 窗口，在 /hooks 里信任 nxbridge（已经开着的窗口里信任可能无效）`;
+export const trustStepEn=(home?:string)=>`user opens a new Codex window${home?` using ${home}`:''} and trusts nxbridge in /hooks (trusting in an already-open window may not take)`;
+export const trustRequiredAdvice='nxbridge hooks need re-trust: '+trustStepEn('this config dir')+'; tell user';
 
 export function configHookTrustMessage(configHome:string,human=false):string{
   return human
-    ?`Codex 配置目录 ${configHome} 里 nxbridge 的 hooks 还没信任：在使用这个配置目录的任意一个 Codex 窗口里打开 /hooks，信任 nxbridge。`
+    ?`Codex 配置目录 ${configHome} 里 nxbridge 的 hooks 还没信任：${trustStepZh('这个配置目录')}。`
     :trustRequiredAdvice;
 }
 
@@ -287,11 +290,11 @@ export const isStaleUserWindows=(issue:any):boolean=>issue?.scope==='config'&&is
 
 export function staleUserWindowsMessage(configHome:string,trust:'required'|'trusted'|'unknown',windows:readonly StaleUserWindow[],human=false):string{
   if(human){
-    const head=`Codex 配置目录 ${configHome} 下，你自己开的 ${windows.length} 个 Codex 窗口在插件更新或信任之前就已打开，还在用旧版 hooks 的会一直报“plugin contents changed; hook approval required”，在窗口里再信任一次也没用，要逐个退出再恢复`+(trust==='required'?'；先在 /hooks 里信任 nxbridge，再按下面处理':'')+'（nxbridge 不会动这些窗口）：';
+    const head=`Codex 配置目录 ${configHome} 下，你自己开的 ${windows.length} 个 Codex 窗口在插件更新或信任之前就已打开，还在用旧版 hooks 的会一直报“plugin contents changed; hook approval required”，在窗口里再信任一次也没用，要逐个退出再恢复`+(trust==='required'?'；先新开一个 Codex 窗口，在 /hooks 里信任 nxbridge，再按下面处理':'')+'（nxbridge 不会动这些窗口）：';
     return [head,...windows.map(window=>`- 「${window.name}」${window.cwd?`（${window.cwd}）`:''}${window.certainty==='possible'?'可能还在用旧版 hooks（没报这个错就不用管）':'还在用旧版 hooks'}：${windowStep(window,true)}。`)].join('\n');
   }
   const possible=windows.some(window=>window.certainty==='possible');
-  return `user's own codex windows (config ${configHome}) opened before nxbridge plugin change or hooks trust: hooks fail ("plugin contents changed; hook approval required") until each restarts${trust==='required'?'; user must re-trust hooks in /hooks first':''}${possible?' (possible = inferred, may be fine)':''}; nxbridge won't touch them; tell user per window, don't run yourself: `
+  return `user's own codex windows (config ${configHome}) opened before nxbridge plugin change or hooks trust: hooks fail ("plugin contents changed; hook approval required") until each restarts${trust==='required'?'; user must first re-trust hooks in /hooks from a new codex window':''}${possible?' (possible = inferred, may be fine)':''}; nxbridge won't touch them; tell user per window, don't run yourself: `
     +windows.map(window=>`${window.name}${window.cwd?` (${window.cwd})`:''}${window.certainty==='possible'?' [possible]':''}: ${windowStep(window,false)}`).join('; ');
 }
 

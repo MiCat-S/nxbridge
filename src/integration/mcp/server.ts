@@ -157,7 +157,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
   const pendingGate=new PendingProjectionGate();
   const requestBroker=<T=any>(method:string,params:unknown={},options:{timeout?:number;mutation?:boolean;beforeSend?:()=>void}={})=>closing&&startup?
     Promise.reject<T>(new BridgeError('disconnected','MCP 服务已关闭。')):connection.request<T>(method,params,options);
-  type RoomCapabilities={room?:boolean;images?:boolean;formation?:1;formation_queue?:true};
+  type RoomCapabilities={room?:boolean;images?:boolean;formation?:1;formation_queue?:true;claude_mcp_formation?:number};
   let capabilities:Promise<RoomCapabilities>|undefined;
   const pingCapabilities=(timeout:number)=>requestBroker<{capabilities?:RoomCapabilities}>('ping',{}, {timeout}).then(value=>value?.capabilities??{});
 
@@ -177,7 +177,27 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
   };
 
   const resolveClaude=options.claudeRuntime??claudeIdentity;
-  const registerClaudeStartup=async()=>{try{const identity=await resolveClaude(),address=process.env.CLAUDE_CODE_MESSAGING_SOCKET;localContext={host,sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt};locallyDisabled=!!disabledMember(bridgeHome(),localContext);if(address&&!locallyDisabled){const registration=claudeRegistration(identity,address,false);registration.replyContract=1;registration.endpoint.bridge=await bridgeIdentity();if(initialized)registration.endpoint.mcpForm=supportsMcpForm(server);await requestBroker('register',registration,{timeout:15000});}}catch{}};
+  const claudeMcpRegistration=async(identity:Awaited<ReturnType<typeof resolveClaude>>,address:string,supported:RoomCapabilities)=>{
+    const registration=claudeRegistration(identity,address,false);
+    registration.replyContract=1;
+    registration.endpoint.bridge=await bridgeIdentity();
+    if(initialized){
+
+      if(supported.claude_mcp_formation===1)registration.endpoint.roomCapability=1;
+      registration.endpoint.mcpForm=supportsMcpForm(server);
+    }
+    return registration;
+  };
+  const registerClaudeStartup=async()=>{
+    try{
+      const identity=await resolveClaude(),address=process.env.CLAUDE_CODE_MESSAGING_SOCKET;
+      localContext={host,sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt};
+      locallyDisabled=!!disabledMember(bridgeHome(),localContext);
+      if(!address||locallyDisabled)return;
+      const registration=await claudeMcpRegistration(identity,address,initialized?await optionalCapabilities():{});
+      await requestBroker('register',registration,{timeout:15000});
+    }catch{}
+  };
   if(host==='claude')await registerClaudeStartup();
   let reconnect:NodeJS.Timeout|undefined,maintenance:Promise<void>|undefined,retries=0;
   const schedule=()=>{if(closing||reconnect||maintenance)return;reconnect=setTimeout(()=>{reconnect=undefined;void maintain();},Math.min(30000,1000*2**Math.min(retries++,5)));reconnect.unref();};
@@ -208,6 +228,8 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
   server.setRequestHandler(ListToolsRequestSchema,async()=>{
 
     if(agyLaunch?.reportDiscovery)void requestBroker('agy.mcp.listed',{token:agyLaunch.token},{timeout:1500}).catch(()=>{});
+    if(host==='claude'&&!locallyDisabled&&(await optionalCapabilities()).claude_mcp_formation===1)
+      return{tools:tools.map(tool=>tool.name==='choose_partner'?{...tool,inputSchema:{...tool.inputSchema,properties:formationChooseProperties}}:tool)};
     return{tools:host==='codex'?
     tools.map(tool=>tool.name==='choose_partner'?{...tool,description:AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerCodex,
       inputSchema:{...tool.inputSchema,properties:formationChooseProperties}}:tool.name==='select_partner'?{...tool,
@@ -239,7 +261,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
           beforeTool?.();options?.beforeSend?.();beforeTool=undefined;
         }}):requestBroker(method,params,options);
       let agyMembershipId:string|undefined;
-      let formWindow=host==='codex';
+      let formationWindow=host==='codex';
       if(startup){
         const boundaryStartedAt=Date.now(),meta=request.params._meta??{};
         const {native,disabled,current}=await startup.forTool(meta.threadId,extra.signal);
@@ -273,8 +295,8 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
           supportsMcpForm(server),params=>brokerCall('agy.foreground.mcp',params,{mutation:true}));
         actor=identity.actor;
         if(identity.peer.enabled===false&&!allowedWhileOff)return off(identity.peer);
-        formWindow=identity.interactive;
-        if(!formWindow&&(toolName==='choose_partner'||toolName==='resolve_native_request'))
+        formationWindow=identity.interactive;
+        if(!formationWindow&&(toolName==='choose_partner'||toolName==='resolve_native_request'))
           throw new BridgeError('formation_user_window_required','当前 Gemini 进程不是交互窗口。');
       }else if(host==='agy'){
         const identity=await requireAgyMcpIdentity(agyLaunch,await bridgeIdentity(),params=>brokerCall('agy.mcp.identity',params),request.params._meta);
@@ -287,15 +309,34 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         if(disabled){locallyDisabled=true;if(!allowedWhileOff)return off({host,id:disabled.peerId});actor={host,sessionId:disabled.sessionId!,memberId:disabled.peerId,callId:randomUUID()};}
         else{
         locallyDisabled=false;
-        if(claudeRootTool(toolName))await brokerCall('claude.mcp.consume',{
-          origin:{sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt},
-          tool_use_id:typeof request.params._meta?.['claudecode/toolUseId']==='string'?request.params._meta['claudecode/toolUseId']:undefined,
-          tool:request.params.name,input:request.params.arguments??{},
-        },{mutation:true});
         if(!address)throw new BridgeError('inbox_unavailable','当前 Claude 会话未暴露 peer inbox。');
-        const registration=claudeRegistration(identity,address,false);registration.replyContract=1;registration.endpoint.bridge=await bridgeIdentity();registration.endpoint.mcpForm=supportsMcpForm(server);
-        const registered=await registerMcpIdentity<{id:string;binding?:Actor['binding']}>(connection,'register',{...registration,mcpInteraction:true});
-        await capture(identity.record.sessionId,{pid:identity.pid,procStart:identity.native.startedAt});
+
+        const mayForm=sending||toolName==='choose_partner';
+        const probe=mayForm?roomCapabilities():optionalCapabilities(),supported=await probe;
+        const current=mayForm?()=>{
+          if(extra.signal.aborted)throw new BridgeError('cancelled','宿主已取消工具调用。');
+          if(closing||capabilities!==probe)throw new BridgeError('disconnected','组队能力核验后连接已改变。');
+        }:undefined;
+        formationWindow=mayForm&&supported.claude_mcp_formation===1;
+        if(mayForm&&supported.claude_mcp_formation!==undefined&&!formationWindow)
+          throw new BridgeError('formation_unavailable','当前 Claude MCP 不支持协调器提供的组队协议。');
+        if(claudeRootTool(toolName)||formationWindow){
+          const proof=await requestBroker<{authorized:boolean}>('claude.mcp.consume',{
+            origin:{sessionId:identity.record.sessionId,pid:identity.pid,procStart:identity.native.startedAt},
+            tool_use_id:typeof request.params._meta?.['claudecode/toolUseId']==='string'?request.params._meta['claudecode/toolUseId']:undefined,
+            tool:toolName,input:request.params.arguments??{},
+          },{mutation:true,beforeSend:current});
+          if(proof?.authorized!==true)throw new BridgeError('root_tool_unverified','缺少当前 Claude 主会话的原生调用凭证。');
+        }
+        const registration=await claudeMcpRegistration(identity,address,supported);
+        const registered=await registerMcpIdentity<Peer&{binding?:Actor['binding']}>(connection,'register',{...registration,mcpInteraction:true},current);
+        if(formationWindow){
+          if(registered.kind==='subagent')throw new BridgeError('subagent_denied','Claude 子代理不能代替主窗口组队。');
+          if(registered.kind!=='root'||registered.sessionId!==identity.record.sessionId||!registered.binding)
+            throw new BridgeError('unverified_identity','尚未核验当前 Claude 主窗口的会话绑定。');
+        }
+        await capture(identity.record.sessionId,{pid:identity.pid,procStart:identity.native.startedAt},current);
+        beforeTool=current;
         actor={host:'claude',memberId:registered.id,sessionId:identity.record.sessionId,callId:typeof request.params._meta?.callId==='string'?request.params._meta.callId:randomUUID(),...(registered.binding?{binding:registered.binding}:{})};
         }
       }
@@ -303,9 +344,15 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
       const legacyPicker=(initial:unknown)=>elicitPartner(server,initial,
         (method,params)=>brokerCall(method,{actor,...params},{mutation:['pair.selection.commit','pair.selection.resolve'].includes(method)}),
         {signal:extra.signal,relatedRequestId:extra.requestId,timeout:600000});
-      const formationRpc=async<T>(method:string,params:Record<string,unknown>)=>brokerCall<T>(method,
-        {actor:(await roomCapabilities()).formation_queue?{...actor,formationCapability:2}:actor,...params},
-        {mutation:method!=='room.formation.get',timeout:45000});
+      const formationSupport=host!=='agy'&&!supportsMcpForm(server)?{formationForm:false}:{};
+      const formationRpc=async<T>(method:string,params:Record<string,unknown>)=>{
+        const supported=await roomCapabilities(),queued=supported.formation_queue;
+        if(host==='claude'&&supported.claude_mcp_formation!==1)
+          throw new BridgeError('formation_unavailable','当前协调器不再支持 Claude MCP 组队。');
+        return brokerCall<T>(method,{actor:queued||host==='claude'?{...actor,...formationSupport,formationCapability:queued?2:1}:actor,...params,
+          ...(host==='claude'&&params.source==='mcp'?{credential:{bridge:await bridgeIdentity()}}:{})},
+          {mutation:method!=='room.formation.get',timeout:45000});
+      };
       const formationForm=(initial:Parameters<typeof elicitRoomFormation>[1],fromSend=false)=>elicitRoomFormation(server,initial,formationRpc,
         {signal:extra.signal,relatedRequestId:extra.requestId},actor.memberId,fromSend,agyForeground);
       switch(toolName){
@@ -336,7 +383,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
           if(audience==='user'){
 
             const receipt=await questionCall<Parameters<typeof resolveInlineQuestion>[1]>('question.user',{actor,...args,version:args.replaces_request_id?2:1,
-              form_supported:formWindow&&supportsMcpForm(server)});
+              form_supported:formationWindow&&supportsMcpForm(server)});
             value=await resolveInlineQuestion(server,receipt,(method,params,beforeSend)=>connection.request(method,{actor:{...actor,callId:actor.callId+':inline'},...params},{mutation:true,beforeSend}),
               {signal:extra.signal,relatedRequestId:extra.requestId});
           }else{
@@ -356,12 +403,12 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
             if(!supported.room)throw new BridgeError('room_unavailable','当前协调器未启用房间发信。');
             if(args.image_refs?.length&&!supported.images)throw new BridgeError('room_images_unavailable','当前协调器未启用图片发信。');
           }
-          const sender:Actor=formWindow?{...actor,formationCapability:(await optionalCapabilities()).formation_queue?2:1}:actor;
+          const sender:Actor=formationWindow?{...actor,...formationSupport,formationCapability:(await optionalCapabilities()).formation_queue?2:1}:actor;
           sendRequestId=sender.callId;
           resolutionOnly=!!args.resolves&&!args.message.trim();
           const original=await brokerCall('send',{actor:sender,...args},{mutation:true});
           value=original;
-          if(formWindow&&!resolutionOnly){
+          if(formationWindow&&!resolutionOnly){
             const messageId=committedSendId(original);
             try{
               const selected=formationNeeded(original)?await formationForm(original,true):host==='codex'?await legacyPicker(original):original;
@@ -375,11 +422,12 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         }
         case'choose_partner':{
           const input=request.params.arguments??{};
-          if(formWindow&&(await roomCapabilities()).formation===1){
+          if(formationWindow&&(host==='claude'||(await roomCapabilities()).formation===1)){
             const prepared=await prepareMcpFormation(formationChooseInput.parse(input),formationRpc);
             if(prepared){value=await formationForm(prepared);break;}
           }
-          if(agyForeground||Object.keys(formationChooseInput.parse(input)).length)throw new BridgeError('room_unavailable','当前协调器不支持房间选择参数。');
+          if(agyForeground||host==='claude'&&formationWindow||Object.keys(formationChooseInput.parse(input)).length)
+            throw new BridgeError('room_unavailable','当前协调器不支持房间选择参数。');
           value=await brokerCall('pair.code',{actor},{mutation:true});
           if(host==='codex')value=await legacyPicker(value);
           break;

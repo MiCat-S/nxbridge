@@ -1,5 +1,5 @@
 {
-  "specHash": "dfd7df904fb6373b9e8846534764fcb5f5f948d07cccb2a384ece0d8cd4a6891",
+  "specHash": "c2ad649aff1532743a20b1ba28e3efdf20768db119d1b3942273d22aeb952515",
   "runs": {
     "admission": [
       {
@@ -2374,6 +2374,43 @@
         }
       },
       {
+        "event": "background",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
         "event": "denied",
         "state": {
           "a": "denied",
@@ -2381,7 +2418,7 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "",
           "modRead": {
             "code": "denied",
@@ -2562,7 +2599,7 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "",
           "modRead": {
             "code": "login",
@@ -2669,7 +2706,7 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "provider_retry",
           "modRead": {
             "code": "provider_retry",
@@ -2770,13 +2807,13 @@
       {
         "event": "tier_notice",
         "state": {
-          "a": "tier_notice",
+          "a": "provider_retry",
           "b": "login",
           "c": "",
           "group": "",
           "held": 0,
           "identity": "window",
-          "info": "tier_notice",
+          "info": "provider_retry",
           "modRead": {
             "code": "login",
             "id": 2
@@ -2805,7 +2842,7 @@
               "target": 2
             },
             {
-              "code": "tier_notice",
+              "code": "provider_retry",
               "command": "",
               "id": 1,
               "owner": "auto",
@@ -2815,7 +2852,7 @@
               "target": 0
             },
             {
-              "code": "provider_retry",
+              "code": "tier_notice",
               "command": "",
               "id": 1,
               "owner": "auto",
@@ -7844,16 +7881,16 @@
           "group": "",
           "held": 0,
           "identity": "",
-          "info": "profile_warnings",
+          "info": "retirements",
           "modRead": {
-            "code": "profile_warnings",
+            "code": "retirements",
             "id": -1
           },
           "more": 1,
           "muted": [],
           "nativePending": false,
           "oldMod": {
-            "code": "profile_warnings",
+            "code": "retirements",
             "id": -1
           },
           "owner": "auto",
@@ -7863,7 +7900,7 @@
           "relation": "pair",
           "rows": [
             {
-              "code": "profile_warnings",
+              "code": "retirements",
               "command": "",
               "id": -1,
               "owner": "auto",
@@ -7873,7 +7910,7 @@
               "target": 0
             },
             {
-              "code": "retirements",
+              "code": "profile_warnings",
               "command": "",
               "id": -1,
               "owner": "auto",
@@ -7883,9 +7920,9 @@
               "target": 0
             }
           ],
-          "service": "profile_warnings",
+          "service": "retirements",
           "statusBar": {
-            "code": "profile_warnings",
+            "code": "retirements",
             "id": -1
           },
           "step": "",
@@ -7902,7 +7939,7 @@
           "group": "",
           "held": 0,
           "identity": "",
-          "info": "profile_warnings",
+          "info": "retirements",
           "modRead": {
             "code": "runtime_duplicates",
             "id": -1
@@ -7931,7 +7968,7 @@
               "target": 0
             },
             {
-              "code": "profile_warnings",
+              "code": "retirements",
               "command": "",
               "id": -1,
               "owner": "auto",
@@ -7941,7 +7978,7 @@
               "target": 0
             },
             {
-              "code": "retirements",
+              "code": "profile_warnings",
               "command": "",
               "id": -1,
               "owner": "auto",
@@ -7970,7 +8007,7 @@
           "group": "",
           "held": 0,
           "identity": "",
-          "info": "profile_warnings",
+          "info": "history_recovery",
           "modRead": {
             "code": "runtime_duplicates",
             "id": -1
@@ -7999,16 +8036,6 @@
               "target": 0
             },
             {
-              "code": "profile_warnings",
-              "command": "",
-              "id": -1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": false,
-              "step": "",
-              "target": 0
-            },
-            {
               "code": "history_recovery",
               "command": "",
               "id": -1,
@@ -8020,6 +8047,16 @@
             },
             {
               "code": "retirements",
+              "command": "",
+              "id": -1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "profile_warnings",
               "command": "",
               "id": -1,
               "owner": "auto",
@@ -8048,7 +8085,7 @@
           "group": "",
           "held": 0,
           "identity": "",
-          "info": "profile_warnings",
+          "info": "history_recovery",
           "modRead": {
             "code": "runtime_duplicates",
             "id": -1
@@ -8088,16 +8125,6 @@
               "target": 0
             },
             {
-              "code": "profile_warnings",
-              "command": "",
-              "id": -1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": false,
-              "step": "",
-              "target": 0
-            },
-            {
               "code": "history_recovery",
               "command": "",
               "id": -1,
@@ -8109,6 +8136,16 @@
             },
             {
               "code": "retirements",
+              "command": "",
+              "id": -1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "profile_warnings",
               "command": "",
               "id": -1,
               "owner": "auto",
@@ -8137,7 +8174,7 @@
           "group": "",
           "held": 0,
           "identity": "",
-          "info": "profile_warnings",
+          "info": "history_recovery",
           "modRead": {
             "code": "runtime_duplicates",
             "id": -1
@@ -8177,16 +8214,6 @@
               "target": 0
             },
             {
-              "code": "profile_warnings",
-              "command": "",
-              "id": -1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": false,
-              "step": "",
-              "target": 0
-            },
-            {
               "code": "history_recovery",
               "command": "",
               "id": -1,
@@ -8198,6 +8225,16 @@
             },
             {
               "code": "retirements",
+              "command": "",
+              "id": -1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "profile_warnings",
               "command": "",
               "id": -1,
               "owner": "auto",
@@ -8226,7 +8263,7 @@
           "group": "",
           "held": 0,
           "identity": "",
-          "info": "profile_warnings",
+          "info": "history_recovery",
           "modRead": {
             "code": "runtime_duplicates",
             "id": -1
@@ -8266,16 +8303,6 @@
               "target": 0
             },
             {
-              "code": "profile_warnings",
-              "command": "",
-              "id": -1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": false,
-              "step": "",
-              "target": 0
-            },
-            {
               "code": "history_recovery",
               "command": "",
               "id": -1,
@@ -8287,6 +8314,16 @@
             },
             {
               "code": "retirements",
+              "command": "",
+              "id": -1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "profile_warnings",
               "command": "",
               "id": -1,
               "owner": "auto",
@@ -8315,7 +8352,7 @@
           "group": "",
           "held": 0,
           "identity": "",
-          "info": "profile_warnings",
+          "info": "history_recovery",
           "modRead": {
             "code": "runtime_duplicates",
             "id": -1
@@ -8344,16 +8381,6 @@
               "target": 0
             },
             {
-              "code": "profile_warnings",
-              "command": "",
-              "id": -1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": false,
-              "step": "",
-              "target": 0
-            },
-            {
               "code": "history_recovery",
               "command": "",
               "id": -1,
@@ -8365,6 +8392,16 @@
             },
             {
               "code": "retirements",
+              "command": "",
+              "id": -1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "profile_warnings",
               "command": "",
               "id": -1,
               "owner": "auto",
@@ -8403,7 +8440,7 @@
           "group": "",
           "held": 0,
           "identity": "",
-          "info": "profile_warnings",
+          "info": "history_recovery",
           "modRead": {
             "code": "runtime_duplicates",
             "id": -1
@@ -8432,16 +8469,6 @@
               "target": 0
             },
             {
-              "code": "profile_warnings",
-              "command": "",
-              "id": -1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": false,
-              "step": "",
-              "target": 0
-            },
-            {
               "code": "history_recovery",
               "command": "",
               "id": -1,
@@ -8453,6 +8480,16 @@
             },
             {
               "code": "retirements",
+              "command": "",
+              "id": -1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "profile_warnings",
               "command": "",
               "id": -1,
               "owner": "auto",
@@ -8491,7 +8528,7 @@
           "group": "",
           "held": 0,
           "identity": "",
-          "info": "profile_warnings",
+          "info": "history_recovery",
           "modRead": {
             "code": "runtime_duplicates",
             "id": -1
@@ -8520,16 +8557,6 @@
               "target": 0
             },
             {
-              "code": "profile_warnings",
-              "command": "",
-              "id": -1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": false,
-              "step": "",
-              "target": 0
-            },
-            {
               "code": "history_recovery",
               "command": "",
               "id": -1,
@@ -8541,6 +8568,16 @@
             },
             {
               "code": "retirements",
+              "command": "",
+              "id": -1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "profile_warnings",
               "command": "",
               "id": -1,
               "owner": "auto",
@@ -8579,7 +8616,7 @@
           "group": "",
           "held": 0,
           "identity": "",
-          "info": "profile_warnings",
+          "info": "history_recovery",
           "modRead": {
             "code": "runtime_duplicates",
             "id": -1
@@ -8608,16 +8645,6 @@
               "target": 0
             },
             {
-              "code": "profile_warnings",
-              "command": "",
-              "id": -1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": false,
-              "step": "",
-              "target": 0
-            },
-            {
               "code": "history_recovery",
               "command": "",
               "id": -1,
@@ -8629,6 +8656,16 @@
             },
             {
               "code": "retirements",
+              "command": "",
+              "id": -1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "profile_warnings",
               "command": "",
               "id": -1,
               "owner": "auto",
@@ -8710,6 +8747,80 @@
     "groupedCarrier": [
       {
         "event": "init",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "background",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "takeover",
         "state": {
           "a": "",
           "b": "",
@@ -9074,18 +9185,7 @@
             "id": 1
           },
           "more": 0,
-          "muted": [
-            {
-              "code": "profile_pending",
-              "command": "",
-              "id": 1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": true,
-              "step": "",
-              "target": 0
-            }
-          ],
+          "muted": [],
           "nativePending": false,
           "oldMod": {
             "code": "needs_human",
@@ -9093,8 +9193,8 @@
           },
           "owner": "user",
           "paired": true,
-          "problems": 2,
-          "quiet": 1,
+          "problems": 1,
+          "quiet": 0,
           "relation": "pair",
           "rows": [
             {
@@ -9133,18 +9233,7 @@
             "id": 1
           },
           "more": 0,
-          "muted": [
-            {
-              "code": "profile_pending",
-              "command": "",
-              "id": 1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": true,
-              "step": "",
-              "target": 0
-            }
-          ],
+          "muted": [],
           "nativePending": false,
           "oldMod": {
             "code": "needs_human",
@@ -9152,8 +9241,8 @@
           },
           "owner": "user",
           "paired": true,
-          "problems": 2,
-          "quiet": 1,
+          "problems": 1,
+          "quiet": 0,
           "relation": "pair",
           "rows": [
             {
@@ -12158,6 +12247,80 @@
         }
       },
       {
+        "event": "background",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": -1,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "room",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "lazy",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": -1,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "room",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
         "event": "verifyHolder",
         "state": {
           "a": "",
@@ -12239,7 +12402,7 @@
           "c": "",
           "group": "",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "",
           "modRead": {
             "code": "login",
@@ -12287,7 +12450,7 @@
           "c": "",
           "group": "",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "login",
@@ -12345,7 +12508,7 @@
           "c": "",
           "group": "",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "login",
@@ -12414,7 +12577,7 @@
           "c": "login",
           "group": "",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "login",
@@ -12493,7 +12656,7 @@
           "c": "login",
           "group": "",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "login",
@@ -12582,7 +12745,7 @@
           "c": "login",
           "group": "",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "login",
@@ -12681,7 +12844,7 @@
           "c": "login",
           "group": "room_paused",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "login",
@@ -12689,6 +12852,16 @@
           },
           "more": 4,
           "muted": [
+            {
+              "code": "profile_pending",
+              "command": "",
+              "id": 2,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            },
             {
               "code": "broker_upgrade_pending",
               "command": "",
@@ -12707,8 +12880,8 @@
           },
           "owner": "user",
           "paired": true,
-          "problems": 6,
-          "quiet": 1,
+          "problems": 7,
+          "quiet": 2,
           "relation": "room",
           "rows": [
             {
@@ -12780,7 +12953,7 @@
           "c": "login",
           "group": "room_paused",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "login",
@@ -12788,6 +12961,16 @@
           },
           "more": 4,
           "muted": [
+            {
+              "code": "profile_pending",
+              "command": "",
+              "id": 2,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            },
             {
               "code": "broker_upgrade_pending",
               "command": "",
@@ -12806,8 +12989,8 @@
           },
           "owner": "user",
           "paired": true,
-          "problems": 6,
-          "quiet": 1,
+          "problems": 7,
+          "quiet": 2,
           "relation": "room",
           "rows": [
             {
@@ -12879,7 +13062,7 @@
           "c": "login",
           "group": "room_paused",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "login",
@@ -12887,6 +13070,16 @@
           },
           "more": 4,
           "muted": [
+            {
+              "code": "profile_pending",
+              "command": "",
+              "id": 2,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            },
             {
               "code": "broker_upgrade_pending",
               "command": "",
@@ -12905,8 +13098,8 @@
           },
           "owner": "user",
           "paired": true,
-          "problems": 6,
-          "quiet": 1,
+          "problems": 7,
+          "quiet": 2,
           "relation": "room",
           "rows": [
             {
@@ -12978,7 +13171,7 @@
           "c": "login",
           "group": "room_paused",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "login",
@@ -12986,6 +13179,16 @@
           },
           "more": 4,
           "muted": [
+            {
+              "code": "profile_pending",
+              "command": "",
+              "id": 2,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            },
             {
               "code": "broker_upgrade_pending",
               "command": "",
@@ -13004,8 +13207,8 @@
           },
           "owner": "user",
           "paired": true,
-          "problems": 6,
-          "quiet": 1,
+          "problems": 7,
+          "quiet": 2,
           "relation": "room",
           "rows": [
             {
@@ -13077,7 +13280,7 @@
           "c": "login",
           "group": "room_paused",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "login",
@@ -13085,6 +13288,16 @@
           },
           "more": 4,
           "muted": [
+            {
+              "code": "profile_pending",
+              "command": "",
+              "id": 2,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            },
             {
               "code": "broker_upgrade_pending",
               "command": "",
@@ -13103,8 +13316,8 @@
           },
           "owner": "user",
           "paired": true,
-          "problems": 6,
-          "quiet": 1,
+          "problems": 7,
+          "quiet": 2,
           "relation": "room",
           "rows": [
             {
@@ -13172,12 +13385,12 @@
         "event": "five",
         "state": {
           "a": "login",
-          "b": "",
+          "b": "profile_pending",
           "c": "login",
           "group": "room_paused",
           "held": -1,
-          "identity": "window",
-          "info": "tier_notice",
+          "identity": "backend",
+          "info": "profile_warning",
           "modRead": {
             "code": "login",
             "id": 1
@@ -13226,9 +13439,9 @@
               "target": 2
             },
             {
-              "code": "tier_notice",
+              "code": "profile_warning",
               "command": "",
-              "id": 1,
+              "id": 3,
               "owner": "auto",
               "phase": "",
               "quiet": false,
@@ -13236,9 +13449,9 @@
               "target": 0
             },
             {
-              "code": "profile_warning",
+              "code": "profile_pending",
               "command": "",
-              "id": 3,
+              "id": 2,
               "owner": "auto",
               "phase": "",
               "quiet": false,
@@ -13270,12 +13483,12 @@
         "event": "global",
         "state": {
           "a": "login",
-          "b": "",
+          "b": "profile_pending",
           "c": "login",
           "group": "room_paused",
           "held": -1,
-          "identity": "window",
-          "info": "tier_notice",
+          "identity": "backend",
+          "info": "profile_warning",
           "modRead": {
             "code": "login",
             "id": 1
@@ -13324,9 +13537,9 @@
               "target": 2
             },
             {
-              "code": "tier_notice",
+              "code": "profile_warning",
               "command": "",
-              "id": 1,
+              "id": 3,
               "owner": "auto",
               "phase": "",
               "quiet": false,
@@ -13334,9 +13547,9 @@
               "target": 0
             },
             {
-              "code": "profile_warning",
+              "code": "profile_pending",
               "command": "",
-              "id": 3,
+              "id": 2,
               "owner": "auto",
               "phase": "",
               "quiet": false,
@@ -13367,13 +13580,13 @@
       {
         "event": "recover",
         "state": {
-          "a": "tier_notice",
-          "b": "",
+          "a": "",
+          "b": "profile_pending",
           "c": "profile_warning",
           "group": "room_paused",
           "held": -1,
           "identity": "",
-          "info": "tier_notice",
+          "info": "profile_warning",
           "modRead": {
             "code": "room_paused",
             "id": 0
@@ -13402,9 +13615,9 @@
               "target": 2
             },
             {
-              "code": "tier_notice",
+              "code": "profile_warning",
               "command": "",
-              "id": 1,
+              "id": 3,
               "owner": "auto",
               "phase": "",
               "quiet": false,
@@ -13412,9 +13625,9 @@
               "target": 0
             },
             {
-              "code": "profile_warning",
+              "code": "profile_pending",
               "command": "",
-              "id": 3,
+              "id": 2,
               "owner": "auto",
               "phase": "",
               "quiet": false,
@@ -13445,13 +13658,13 @@
       {
         "event": "approvalClaude",
         "state": {
-          "a": "tier_notice",
+          "a": "",
           "b": "needs_human",
           "c": "profile_warning",
           "group": "room_paused",
           "held": -1,
-          "identity": "window",
-          "info": "tier_notice",
+          "identity": "backend",
+          "info": "profile_warning",
           "modRead": {
             "code": "needs_human",
             "id": 2
@@ -13490,9 +13703,9 @@
               "target": 2
             },
             {
-              "code": "tier_notice",
+              "code": "profile_warning",
               "command": "",
-              "id": 1,
+              "id": 3,
               "owner": "auto",
               "phase": "",
               "quiet": false,
@@ -13500,9 +13713,9 @@
               "target": 0
             },
             {
-              "code": "profile_warning",
+              "code": "profile_pending",
               "command": "",
-              "id": 3,
+              "id": 2,
               "owner": "auto",
               "phase": "",
               "quiet": false,
@@ -15703,47 +15916,36 @@
         }
       },
       {
-        "event": "tierNotice",
+        "event": "background",
         "state": {
-          "a": "tier_notice",
+          "a": "",
           "b": "",
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
-          "info": "tier_notice",
+          "identity": "",
+          "info": "",
           "modRead": {
-            "code": "tier_notice",
-            "id": 1
+            "code": "",
+            "id": -99
           },
           "more": 0,
           "muted": [],
           "nativePending": false,
           "oldMod": {
-            "code": "tier_notice",
-            "id": 1
+            "code": "",
+            "id": -99
           },
-          "owner": "auto",
+          "owner": "",
           "paired": true,
-          "problems": 1,
+          "problems": 0,
           "quiet": 0,
           "relation": "pair",
-          "rows": [
-            {
-              "code": "tier_notice",
-              "command": "",
-              "id": 1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": false,
-              "step": "",
-              "target": 0
-            }
-          ],
+          "rows": [],
           "service": "",
           "statusBar": {
-            "code": "tier_notice",
-            "id": 1
+            "code": "",
+            "id": -99
           },
           "step": "",
           "target": 0,
@@ -15753,16 +15955,16 @@
       {
         "event": "autoModeText",
         "state": {
-          "a": "tier_notice",
+          "a": "",
           "b": "",
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
-          "info": "tier_notice",
+          "identity": "",
+          "info": "",
           "modRead": {
-            "code": "tier_notice",
-            "id": 1
+            "code": "",
+            "id": -99
           },
           "more": 0,
           "muted": [
@@ -15779,30 +15981,19 @@
           ],
           "nativePending": false,
           "oldMod": {
-            "code": "tier_notice",
-            "id": 1
+            "code": "",
+            "id": -99
           },
-          "owner": "auto",
+          "owner": "",
           "paired": true,
-          "problems": 2,
+          "problems": 1,
           "quiet": 1,
           "relation": "pair",
-          "rows": [
-            {
-              "code": "tier_notice",
-              "command": "",
-              "id": 1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": false,
-              "step": "",
-              "target": 0
-            }
-          ],
+          "rows": [],
           "service": "",
           "statusBar": {
-            "code": "tier_notice",
-            "id": 1
+            "code": "",
+            "id": -99
           },
           "step": "",
           "target": 0,
@@ -15812,12 +16003,60 @@
       {
         "event": "before",
         "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [
+            {
+              "code": "claude_auto_mode",
+              "command": "",
+              "id": 2,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 1,
+          "quiet": 1,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "tierNotice",
+        "state": {
           "a": "tier_notice",
           "b": "",
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "tier_notice",
@@ -15876,7 +16115,7 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "tier_notice",
@@ -15936,10 +16175,10 @@
           "group": "",
           "held": 0,
           "identity": "window",
-          "info": "tier_notice",
+          "info": "claude_auto_mode",
           "modRead": {
-            "code": "tier_notice",
-            "id": 1
+            "code": "claude_auto_mode",
+            "id": 2
           },
           "more": 1,
           "muted": [],
@@ -15955,6 +16194,16 @@
           "relation": "pair",
           "rows": [
             {
+              "code": "claude_auto_mode",
+              "command": "",
+              "id": 2,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
               "code": "tier_notice",
               "command": "",
               "id": 1,
@@ -15963,7 +16212,45 @@
               "quiet": false,
               "step": "",
               "target": 0
-            },
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "claude_auto_mode",
+            "id": 2
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "a": "",
+          "b": "claude_auto_mode",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "window",
+          "info": "claude_auto_mode",
+          "modRead": {
+            "code": "claude_auto_mode",
+            "id": 2
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "claude_auto_mode",
+            "id": 2
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
             {
               "code": "claude_auto_mode",
               "command": "",
@@ -15977,8 +16264,8 @@
           ],
           "service": "",
           "statusBar": {
-            "code": "tier_notice",
-            "id": 1
+            "code": "claude_auto_mode",
+            "id": 2
           },
           "step": "",
           "target": 0,
@@ -16067,7 +16354,7 @@
           "c": "",
           "group": "",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "",
           "modRead": {
             "code": "needs_human",
@@ -16115,7 +16402,7 @@
           "c": "",
           "group": "",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "",
           "modRead": {
             "code": "needs_human",
@@ -16285,7 +16572,7 @@
           "c": "",
           "group": "",
           "held": -1,
-          "identity": "window",
+          "identity": "backend",
           "info": "",
           "modRead": {
             "code": "needs_human",
@@ -19449,9 +19736,1341 @@
         }
       }
     ],
+    "profilePause": [
+      {
+        "event": "init",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "background",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "profile_pending",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [
+            {
+              "code": "profile_pending",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 1,
+          "quiet": 1,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "pair_paused",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "pair_paused",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "more": 0,
+          "muted": [
+            {
+              "code": "profile_pending",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "nativePending": false,
+          "oldMod": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "owner": "user",
+          "paired": true,
+          "problems": 2,
+          "quiet": 1,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "pair_paused",
+              "command": "nxbridge resume --member",
+              "id": 0,
+              "owner": "user",
+              "phase": "",
+              "quiet": false,
+              "step": "resumePair",
+              "target": 1
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "step": "resumePair",
+          "target": 1,
+          "user": "pair_paused"
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "a": "profile_pending",
+          "b": "",
+          "c": "",
+          "group": "pair_paused",
+          "held": 0,
+          "identity": "",
+          "info": "profile_pending",
+          "modRead": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "more": 1,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "owner": "user",
+          "paired": true,
+          "problems": 2,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "pair_paused",
+              "command": "nxbridge resume --member",
+              "id": 0,
+              "owner": "user",
+              "phase": "",
+              "quiet": false,
+              "step": "resumePair",
+              "target": 1
+            },
+            {
+              "code": "profile_pending",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "step": "resumePair",
+          "target": 1,
+          "user": "pair_paused"
+        }
+      },
+      {
+        "event": "clearProfile",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "pair_paused",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "owner": "user",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "pair_paused",
+              "command": "nxbridge resume --member",
+              "id": 0,
+              "owner": "user",
+              "phase": "",
+              "quiet": false,
+              "step": "resumePair",
+              "target": 1
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "step": "resumePair",
+          "target": 1,
+          "user": "pair_paused"
+        }
+      },
+      {
+        "event": "pauseProfile",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "pair_paused",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "owner": "user",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "pair_paused",
+              "command": "nxbridge resume --member",
+              "id": 0,
+              "owner": "user",
+              "phase": "",
+              "quiet": false,
+              "step": "resumePair",
+              "target": 1
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "step": "resumePair",
+          "target": 1,
+          "user": "pair_paused"
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "pair_paused",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "owner": "user",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "pair_paused",
+              "command": "nxbridge resume --member",
+              "id": 0,
+              "owner": "user",
+              "phase": "",
+              "quiet": false,
+              "step": "resumePair",
+              "target": 1
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "pair_paused",
+            "id": 0
+          },
+          "step": "resumePair",
+          "target": 1,
+          "user": "pair_paused"
+        }
+      },
+      {
+        "event": "resumePair",
+        "state": {
+          "a": "profile_pending",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "profile_pending",
+          "modRead": {
+            "code": "profile_pending",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_pending",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "profile_pending",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_pending",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "clearProfile",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "tierNotice",
+        "state": {
+          "a": "tier_notice",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "tier_notice",
+          "modRead": {
+            "code": "tier_notice",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "tier_notice",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "tier_notice",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "tier_notice",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "tierSettled",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      }
+    ],
+    "profileQueue": [
+      {
+        "event": "init",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "profile_failed",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "background",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "profile_failed",
+        "state": {
+          "a": "profile_failed",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "profile_failed",
+          "modRead": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "profile_failed",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "day",
+        "state": {
+          "a": "profile_failed",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "profile_failed",
+          "modRead": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "profile_failed",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "profile_warning",
+        "state": {
+          "a": "profile_failed",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "profile_failed",
+          "modRead": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "profile_failed",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "queueProfile",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "profile_failed",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "clearProfile",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "profile_pending",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [
+            {
+              "code": "profile_pending",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 1,
+          "quiet": 1,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "profile_warning",
+        "state": {
+          "a": "profile_warning",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "profile_warning",
+          "modRead": {
+            "code": "profile_warning",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_warning",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "profile_warning",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_warning",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "a": "profile_warning",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "profile_warning",
+          "modRead": {
+            "code": "profile_warning",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_warning",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "profile_warning",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_warning",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "tier_notice",
+        "state": {
+          "a": "tier_notice",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "tier_notice",
+          "modRead": {
+            "code": "tier_notice",
+            "id": 1
+          },
+          "more": 1,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "tier_notice",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 2,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "tier_notice",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "profile_warning",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "tier_notice",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "a": "profile_warning",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "profile_warning",
+          "modRead": {
+            "code": "profile_warning",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_warning",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "profile_warning",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_warning",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "tierNotice",
+        "state": {
+          "a": "profile_warning",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "profile_warning",
+          "modRead": {
+            "code": "profile_warning",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_warning",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "profile_warning",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_warning",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "clearProfile",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      }
+    ],
     "profile": [
       {
         "event": "init",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "background",
         "state": {
           "a": "",
           "b": "",
@@ -19591,7 +21210,7 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "profile_pending",
           "modRead": {
             "code": "profile_pending",
@@ -19639,7 +21258,7 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "profile_pending",
           "modRead": {
             "code": "profile_pending",
@@ -19724,7 +21343,7 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "profile_failed",
           "modRead": {
             "code": "profile_failed",
@@ -19772,7 +21391,7 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "profile_failed",
           "modRead": {
             "code": "profile_failed",
@@ -19814,6 +21433,102 @@
       },
       {
         "event": "ms",
+        "state": {
+          "a": "profile_failed",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "profile_failed",
+          "modRead": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "profile_failed",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "a": "profile_failed",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "profile_failed",
+          "modRead": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "profile_failed",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "clearProfile",
         "state": {
           "a": "",
           "b": "",
@@ -19857,7 +21572,7 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "tier_notice",
@@ -19905,7 +21620,7 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "tier_notice",
@@ -19953,7 +21668,7 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "",
           "modRead": {
             "code": "disabled",
@@ -20001,7 +21716,7 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
           "info": "tier_notice",
           "modRead": {
             "code": "tier_notice",
@@ -20072,6 +21787,840 @@
           "statusBar": {
             "code": "",
             "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      }
+    ],
+    "profileRuntime": [
+      {
+        "event": "init",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "background",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "provider_retry",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [
+            {
+              "code": "provider_retry",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 1,
+          "quiet": 1,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "a": "provider_retry",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "provider_retry",
+          "modRead": {
+            "code": "provider_retry",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "provider_retry",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "provider_retry",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "provider_retry",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "profile_warning",
+        "state": {
+          "a": "provider_retry",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "provider_retry",
+          "modRead": {
+            "code": "provider_retry",
+            "id": 1
+          },
+          "more": 1,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "provider_retry",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 2,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "provider_retry",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "profile_warning",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "provider_retry",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "tierNotice",
+        "state": {
+          "a": "provider_retry",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "provider_retry",
+          "modRead": {
+            "code": "provider_retry",
+            "id": 1
+          },
+          "more": 2,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "provider_retry",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 3,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "provider_retry",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "tier_notice",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "profile_warning",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "provider_retry",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "oldMod",
+        "state": {
+          "a": "provider_retry",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "provider_retry",
+          "modRead": {
+            "code": "provider_retry",
+            "id": 1
+          },
+          "more": 2,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "provider_retry",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 3,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "provider_retry",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "tier_notice",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "profile_warning",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "provider_retry",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      }
+    ],
+    "profileUnknown": [
+      {
+        "event": "init",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": -1,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "room",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "background",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": -1,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 0,
+          "quiet": 0,
+          "relation": "room",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "profile_unknown",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": -1,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [
+            {
+              "code": "profile_unknown",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 1,
+          "quiet": 1,
+          "relation": "room",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "AGY_PROFILE_UNKNOWN",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": -1,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [
+            {
+              "code": "profile_unknown",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "AGY_PROFILE_UNKNOWN",
+              "command": "",
+              "id": 3,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 2,
+          "quiet": 2,
+          "relation": "room",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": -1,
+          "identity": "",
+          "info": "",
+          "modRead": {
+            "code": "",
+            "id": -99
+          },
+          "more": 0,
+          "muted": [
+            {
+              "code": "profile_unknown",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "AGY_PROFILE_UNKNOWN",
+              "command": "",
+              "id": 3,
+              "owner": "auto",
+              "phase": "",
+              "quiet": true,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "nativePending": false,
+          "oldMod": {
+            "code": "",
+            "id": -99
+          },
+          "owner": "",
+          "paired": true,
+          "problems": 2,
+          "quiet": 2,
+          "relation": "room",
+          "rows": [],
+          "service": "",
+          "statusBar": {
+            "code": "",
+            "id": -99
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "a": "profile_unknown",
+          "b": "",
+          "c": "AGY_PROFILE_UNKNOWN",
+          "group": "",
+          "held": -1,
+          "identity": "backend",
+          "info": "profile_unknown",
+          "modRead": {
+            "code": "profile_unknown",
+            "id": 1
+          },
+          "more": 1,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_unknown",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 2,
+          "quiet": 0,
+          "relation": "room",
+          "rows": [
+            {
+              "code": "profile_unknown",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            },
+            {
+              "code": "AGY_PROFILE_UNKNOWN",
+              "command": "",
+              "id": 3,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_unknown",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "AGY_PROFILE_UNKNOWN",
+          "group": "",
+          "held": -1,
+          "identity": "backend",
+          "info": "AGY_PROFILE_UNKNOWN",
+          "modRead": {
+            "code": "AGY_PROFILE_UNKNOWN",
+            "id": 3
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "AGY_PROFILE_UNKNOWN",
+            "id": 3
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "room",
+          "rows": [
+            {
+              "code": "AGY_PROFILE_UNKNOWN",
+              "command": "",
+              "id": 3,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "AGY_PROFILE_UNKNOWN",
+            "id": 3
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "profileGemini",
+        "state": {
+          "a": "",
+          "b": "",
+          "c": "profile_warning",
+          "group": "",
+          "held": -1,
+          "identity": "backend",
+          "info": "profile_warning",
+          "modRead": {
+            "code": "profile_warning",
+            "id": 3
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_warning",
+            "id": 3
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "room",
+          "rows": [
+            {
+              "code": "profile_warning",
+              "command": "",
+              "id": 3,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_warning",
+            "id": 3
           },
           "step": "",
           "target": 0,
@@ -20971,55 +23520,7 @@
         }
       },
       {
-        "event": "profile_failed",
-        "state": {
-          "a": "profile_failed",
-          "b": "",
-          "c": "",
-          "group": "",
-          "held": 0,
-          "identity": "window",
-          "info": "profile_failed",
-          "modRead": {
-            "code": "profile_failed",
-            "id": 1
-          },
-          "more": 0,
-          "muted": [],
-          "nativePending": false,
-          "oldMod": {
-            "code": "profile_failed",
-            "id": 1
-          },
-          "owner": "auto",
-          "paired": true,
-          "problems": 1,
-          "quiet": 0,
-          "relation": "pair",
-          "rows": [
-            {
-              "code": "profile_failed",
-              "command": "",
-              "id": 1,
-              "owner": "auto",
-              "phase": "",
-              "quiet": false,
-              "step": "",
-              "target": 0
-            }
-          ],
-          "service": "",
-          "statusBar": {
-            "code": "profile_failed",
-            "id": 1
-          },
-          "step": "",
-          "target": 0,
-          "user": ""
-        }
-      },
-      {
-        "event": "five",
+        "event": "background",
         "state": {
           "a": "",
           "b": "",
@@ -21063,7 +23564,103 @@
           "c": "",
           "group": "",
           "held": 0,
-          "identity": "window",
+          "identity": "backend",
+          "info": "profile_failed",
+          "modRead": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "profile_failed",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "a": "profile_failed",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
+          "info": "profile_failed",
+          "modRead": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "more": 0,
+          "muted": [],
+          "nativePending": false,
+          "oldMod": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "owner": "auto",
+          "paired": true,
+          "problems": 1,
+          "quiet": 0,
+          "relation": "pair",
+          "rows": [
+            {
+              "code": "profile_failed",
+              "command": "",
+              "id": 1,
+              "owner": "auto",
+              "phase": "",
+              "quiet": false,
+              "step": "",
+              "target": 0
+            }
+          ],
+          "service": "",
+          "statusBar": {
+            "code": "profile_failed",
+            "id": 1
+          },
+          "step": "",
+          "target": 0,
+          "user": ""
+        }
+      },
+      {
+        "event": "profile_failed",
+        "state": {
+          "a": "profile_failed",
+          "b": "",
+          "c": "",
+          "group": "",
+          "held": 0,
+          "identity": "backend",
           "info": "profile_failed",
           "modRead": {
             "code": "profile_failed",

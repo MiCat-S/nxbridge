@@ -30,7 +30,7 @@ import type { TurnHealth } from '../../broker/health/turn-health.js';
 import {currentLinuxBootId,isCurrentLinuxBoot,ownedProcesses,ownedRecordMatchesGeneration,predatesLinuxBoot,recordOwnedProcess,releaseOwnedProcess,rememberOwnedChild,type OwnedProcessRecord} from '../../process/owned-processes.js';
 import {assertNativeSnapshot,forgetNativeOwnership,type NativeOwnership} from '../../process/owned-native.js';
 import {assertWorkerMode,claudeModePending,workerExited} from './claude-mode.js';
-import { ownedProcessState, stopOwnedProcess } from '../../process/process-stop.js';
+import { ownedProcessState, stopOwnedProcess, waitForOwnedProcessExit, type OwnedIdentity } from '../../process/process-stop.js';
 import { disabledMember } from '../../broker/member-control.js';
 import { markOwnedCreationAbsent, ownedClaudeArgs, claudeInboxLaunchArgs } from '../owned-launch-policy.js';
 import { persistentSocketDirectory } from '../../process/posix/persistent-socket-directory.js';
@@ -237,8 +237,18 @@ async function stopProcess(home:string,record:ClaudeChildRecord,identity?:Pick<P
   if(ownership.state==='missing'&&(process.platform!=='linux'||isCurrentLinuxBoot(record.bootId))){await stopOwnedProcess(identity,{beforeSignal:guard});return;}
   throw unconfirmedChildOwnership();
 }
-async function waitDead(identities:(Pick<ProcessIdentity,'pid'|'startedAt'>|undefined)[],timeout=4000):Promise<boolean>{
-  const end=Date.now()+timeout;while((await Promise.all(identities.map(alive))).some(Boolean)){if(Date.now()>end)return false;await delay(50);}return true;
+
+async function waitDead(identities:(OwnedIdentity|undefined)[],timeout=4000):Promise<boolean>{
+  const end=Date.now()+timeout;
+  const exited=await Promise.all(identities.map(async identity=>{
+    if(!identity)return true;
+    try{await waitForOwnedProcessExit(identity,end);return true;}
+    catch(error){
+      if(error instanceof BridgeError&&error.code==='process_stop_pending')return false;
+      throw error;
+    }
+  }));
+  return exited.every(Boolean);
 }
 type ChildMethod='status'|'interrupt'|'stop'|'profile'|'profile.get';
 export async function childCall<T=ClaudeChildRecord>(home:string,record:ClaudeChildRecord,method:ChildMethod,params:unknown={},timeout=method==='profile'?10000:7000,beforeSend?:()=>void,writeAhead?:()=>void):Promise<T>{
@@ -288,7 +298,7 @@ export function claudeWorkerPublication(home:string,state:ClaudeChildRecord){
   return{
     current,
     guard(){if(!current())throw handoffChanged();},
-    save(){
+    save(observed?:ModelProfile){
       return withClaudeChildWrite(home,()=>{
         const current=claudeChild(home,state.peerId),actual=childGeneration(current),next=childGeneration(state);
         if(current?.workerStart?.stage==='revoking')return false;
@@ -297,6 +307,7 @@ export function claudeWorkerPublication(home:string,state:ClaudeChildRecord){
         const stage=state.workerStart?.stage;
         if(state.phase==='starting'&&(stage==='bound'||stage==='hostPossible')&&current?.workerStart?.stage!==stage&&
           (!workerStartProof(home,state)||disabledMember(home,{host:'claude',memberId:state.peerId})))return false;
+        if(observed)state.modelProfile={...state.modelProfile,...observed};
         atomicJson(claudeChildFile(home,state.peerId),state);published=next;return true;
       });
     }
@@ -549,15 +560,20 @@ export async function stopClaudeChild(home:string,record:ClaudeChildRecord,hando
   };
   let armed=false;
   if(await alive(record.worker)){
+    let replied=false;
     try{
       const result=await childCall<ClaudeChildRecord>(home,record,'stop',{
         ...(target?{handoffId,handoffProtocol:target.handoffProtocol}:{}),...(idle?{idle}:{}),...(expected?{expected}:{})
       },12000,commit??guard,target?()=>{armClaudeHandoff(home,target,check);armed=true;}:undefined)
         .catch(error=>{if(target&&armed)legacyClaudeRejection(home,target,error);throw error;});
+      replied=true;
       if(target&&(result.phase!=='handoff'||!matchesClaudeHandoff(result,target)))throw handoffChanged();
       if(expected)assertClaudeChildStopGeneration(result,expected);
       if(!await waitDead([result.worker,result.wrapper,result.native]))throw new BridgeError('claude_child_stopping','Claude 托管进程尚未完全退出，未启动前台副本。');await stopProcess(home,result,result.worker,guard);return result;
-    }catch(error){if(record.phase!=='failed'||!await waitDead([record.worker,record.wrapper,record.native]))throw error;}
+    }catch(error){
+
+      if(replied||record.phase!=='failed'||!await waitDead([record.worker,record.wrapper,record.native]))throw error;
+    }
   }
   if(idle)throw new BridgeError('claude_idle_stop_unverified','Claude worker 已离开核验过的空闲边界，未提交停止。');
   if(record.foreground&&await alive(record.foreground))throw new BridgeError('process_owned_by_user','原生前台窗口仍在运行，未停止用户窗口。');
@@ -598,7 +614,7 @@ export async function runClaudeWorker(target:string):Promise<void>{
   let stopping=false,closed=false,inputBroken=false,checking=false,dirty=false,finished=false,child:ReturnType<typeof spawnSelectedHost>|undefined,timer:NodeJS.Timeout|undefined,server:Awaited<ReturnType<typeof listenWorkerSocket>>|undefined,runtime:Awaited<ReturnType<typeof registerRuntimeProcess>>|undefined,stoppingWork:Promise<ClaudeChildRecord>|undefined;
   const snapshot=()=>{if(!state.hasSession&&state.configHome&&claudeHistoryExists(state.configHome,state.sessionId)){state.hasSession=true;dirty=true;}state.health=health.get();state.human=health.human;state.updatedAt=Date.now();};
 
-  const save=(requireCurrent=false)=>{snapshot();if(!publication.save()&&requireCurrent)throw handoffChanged();dirty=false;};
+  const save=(requireCurrent=false,observed?:ModelProfile)=>{snapshot();if(!publication.save(observed)&&requireCurrent)throw handoffChanged();dirty=false;};
   const fail=(message:string):boolean=>{
     if(stopping||state.phase!=='starting'&&state.phase!=='active')return false;
     stopping=true;state.phase='failed';state.error=message;save();return true;
@@ -608,23 +624,38 @@ export async function runClaudeWorker(target:string):Promise<void>{
     const requestId=randomUUID();return new Promise((resolve,reject)=>{const timeout=setTimeout(()=>{pending.delete(requestId);reject(new BridgeError(request.subtype==='interrupt'?'claude_interrupt_timeout':'claude_profile_timeout','Claude 尚未确认控制请求；未自动重试。'));},4000);pending.set(requestId,{resolve,reject,timer:timeout});child!.stdin!.write(JSON.stringify({type:'control_request',request_id:requestId,request})+'\n',error=>{if(error){clearTimeout(timeout);pending.delete(requestId);reject(error);}});});
   };
   const interrupt=()=>controlRequest({subtype:'interrupt'});
+  const profileReady=()=>!stopping&&state.phase==='active'&&publication.current();
+  const profileChanged=()=>new BridgeError('session_changed','托管 Claude 已交接，无法核实本次设置。');
   const readProfile=async()=>{
     const settings=await controlRequest({subtype:'get_settings'}) as {effective?:ModelProfile;sources?:{source:string;settings:ModelProfile}[];applied?:{model?:string;effort?:string|number}};
     const applied=settings?.applied??{},raw=settings?.effective?.model,echo=raw&&settings.sources?.find(source=>source.source==='flagSettings')?.settings.model===raw;
 
     const actual={...(applied.model?{model:applied.model}:{}),...(applied.effort!==undefined&&applied.effort!==null?{effort:applied.effort}:{})};
-    state.modelProfile={...state.modelProfile,...actual};save();
+
+    if(stopping)throw profileChanged();
+    save(true,actual);
     return{...actual,...(echo?{requestedModel:raw}:{})};
   };
-  const setProfile=async(params:unknown)=>{
-    const profile=modelProfileSchema.parse(params);
 
-    const current=health.get();if(current&&!['ready','failed'].includes(current.state)||health.human)throw new BridgeError('session_busy','搭档仍在工作，设置将在安全空闲点应用。');
-    let accepted=false;try{
+  let checkingProfile=false;
+  const profileControl=async(profile?:ModelProfile)=>{
+
+    const current=health.get();
+    const busy=current&&(!['ready','failed'].includes(current.state)||current.tools.length||current.humanRequests?.length)||health.human;
+    if(checkingProfile||profile&&busy||!profileReady())
+      throw profileChangeFailure(new BridgeError('session_busy','搭档仍在工作，设置将在安全空闲点应用。'),false);
+    checkingProfile=true;
+    let accepted=false;
+    try{
+      if(!profile)return await readProfile();
       await controlRequest({subtype:'apply_flag_settings',settings:{...(profile.model?{model:profile.model}:{}),...(profile.effort!==undefined?{effortLevel:profile.effort,ultracode:false}:{})}});
       accepted=true;
-      state.modelProfile={...state.modelProfile,...profile};save();return await readProfile();
-    }catch(error){throw profileChangeFailure(error,true,accepted);}
+      if(!profileReady())throw profileChanged();
+      return await readProfile();
+    }catch(error){
+      if(!profile)throw error;
+      throw profileChangeFailure(error,true,accepted);
+    }finally{checkingProfile=false;}
   };
   const stop=(handoffId?:string,idle?:IdleStop,armed=false):Promise<ClaudeChildRecord>=>{
     const target=handoffId?claudeHandoffTarget(state,handoffId):undefined;
@@ -688,10 +719,18 @@ export async function runClaudeWorker(target:string):Promise<void>{
   };
   try{
     publication.guard();
-    server=await listenWorkerSocket(home,async(method,params:any)=>{if(method==='ping')return{pid:process.pid};if(method==='status'){snapshot();return state;}if(method==='profile.get')return readProfile();if(method==='profile')return setProfile(params);if(method==='interrupt'){await interrupt();save();return state;}if(method==='stop'){
-      if(params?.expected!==undefined)assertClaudeChildStopGeneration(state,params.expected);
-      return stop(typeof params?.handoffId==='string'?params.handoffId:undefined,params?.idle,params?.handoffProtocol===1);
-    }throw new BridgeError('unknown_method','不支持的托管 Claude 控制命令。');},state.address);
+    server=await listenWorkerSocket(home,async(method,params:any)=>{
+      if(method==='ping')return{pid:process.pid};
+      if(method==='status'){snapshot();return state;}
+      if(method==='profile.get')return profileControl();
+      if(method==='profile')return profileControl(modelProfileSchema.parse(params));
+      if(method==='interrupt'){await interrupt();save();return state;}
+      if(method==='stop'){
+        if(params?.expected!==undefined)assertClaudeChildStopGeneration(state,params.expected);
+        return stop(typeof params?.handoffId==='string'?params.handoffId:undefined,params?.idle,params?.handoffProtocol===1);
+      }
+      throw new BridgeError('unknown_method','不支持的托管 Claude 控制命令。');
+    },state.address);
     state.workerStart={stage:'bound',recordId:ownership.id};state.idleStop=true;state.handoffProtocol=1;
     runtime=await registerRuntimeProcess(home,{role:'claude-worker'});save(true);
     const resuming=state.hasSession;

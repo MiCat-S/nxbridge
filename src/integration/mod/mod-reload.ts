@@ -1,4 +1,5 @@
 import {QUIET_MS} from '../../shared/status-visibility.js';
+import {manualReloadAdvice} from './mod-capabilities.js';
 import type {Peer} from '../../types.js';
 import {eligibleElapsed,MOD_RELOAD_SETTLE_MS,occupied,reloadAction,reloadRecord,unconfirmedLimit,
   type ModReloadEvidence,type ModReloadRecord,type ReloadAction,type ReloadBlocker,type ReloadCommand,type SettingStore} from './mod-reload-ledger.js';
@@ -41,43 +42,45 @@ function outcomeFor(record:ModReloadRecord):VersionReloadOutcome|undefined{
   if(record.attemptedAt!==undefined)return{kind:'unconfirmed_limit',legacy:true};
 }
 
-export function reloadOutcomeModelText(outcome:VersionReloadOutcome|undefined,owner:Peer['owner']):string|undefined{
-  if(!outcome||outcome.kind==='unknown')return;
-  if(owner==='nxbridge')return;
-  if(outcome.kind==='executed')
-    return RELOAD_STILL_OLD.en+' '+CLAUDE_OLD_MOD_STEP.en;
+function outcomeText(outcome:VersionReloadOutcome,manualReload?:boolean){
+  if(outcome.kind==='executed')return{
+    zh:RELOAD_STILL_OLD.zh+CLAUDE_OLD_MOD_STEP.zh,
+    en:RELOAD_STILL_OLD.en+' '+CLAUDE_OLD_MOD_STEP.en,
+  };
 
-  if(outcome.kind==='unavailable')return outcome.policy
-    ?'Claude does not allow automatic plugin reload in this session. Tell the user: type /reload-plugins when this window is idle.'
-    :'This Claude session does not support automatic plugin reload; the new plugin loads when the session next starts. To use it now, tell the user: reopen the session.';
+  if(outcome.kind==='unavailable'&&!outcome.policy&&manualReload!==true)return{
+    zh:'这个 Claude 会话不支持插件自动重载，新版插件会在会话下次启动时加载。',
+    en:'This Claude session does not support automatic plugin reload; the new plugin loads when the session next starts.',
+  };
+  const hint=manualReloadAdvice(manualReload);
+  if(outcome.kind==='unavailable')return{
+    zh:'Claude 不允许插件在这个会话里自动重载。'+hint.zh,
+    en:'Claude does not allow automatic plugin reload in this session. '+hint.en,
+  };
+  return{
+    zh:(outcome.legacy?'插件是否已重载尚未确认。':'连续 3 次没能确认插件已重载，不再自动重试。')+hint.zh,
+    en:(outcome.legacy?'The plugin reload result is unconfirmed. ':'The plugin reload result is unconfirmed after three attempts. Automatic retries have stopped. ')+hint.en,
+  };
+}
 
-  return (outcome.legacy?'The plugin reload result is unconfirmed.':'The plugin reload result is unconfirmed after three attempts. Automatic retries have stopped.')+
-    ' Tell the user: reopen this Claude session to load the new plugin.';
+export function reloadOutcomeModelText(outcome:VersionReloadOutcome|undefined,owner:Peer['owner'],manualReload?:boolean):string|undefined{
+  if(outcome&&outcome.kind!=='unknown'&&owner==='user')return outcomeText(outcome,manualReload).en;
 }
 
 const blockerText:Record<ReloadBlocker,{zh:string;en:string}>={subagent:{zh:'后台子代理',en:'subagent'},teammate:{zh:'后台队友',en:'teammate'},workflow:{zh:'后台工作流',en:'workflow'},unknown:{zh:'后台任务',en:'task'}};
 export const reloadBlockerLabel=(blocker:ReloadBlocker,language:'zh'|'en'='zh')=>blockerText[blocker][language];
 type ReloadPeer=Pick<Peer,'id'|'owner'|'sessionId'|'state'>;
-function reloadOutcomeHumanText(outcome:VersionReloadOutcome):string{
-  if(outcome.kind==='executed')return RELOAD_STILL_OLD.zh+CLAUDE_OLD_MOD_STEP.zh;
-  if(outcome.kind==='unavailable')return outcome.policy
-    ?'Claude 不允许插件在这个会话里自动重载，请在空闲时输入 /reload-plugins 加载新版插件。'
-    :'这个 Claude 会话不支持插件自动重载，新版插件会在会话下次启动时加载。想马上用新版，请重开这个会话。';
-  return (outcome.legacy?'插件是否已重载尚未确认':'连续 3 次没能确认插件已重载，不再自动重试')+'。请重开这个会话，新版插件会随之加载。';
+
+function manualStep(zh:string,en:string,supported?:boolean){
+  const hint=manualReloadAdvice(supported);
+  return{...(supported===true?{user_step:'/reload-plugins' as const}:{}),
+    human_message:zh+hint.zh+'消息不受影响。',model_message:en+' '+hint.en+' Messages are unaffected.'};
 }
-
-const legacyStep={
-  user_step:'/reload-plugins' as const,
-  human_message:'这个窗口的 nxbridge 插件版本较旧，不能自动换新。方便时在空闲状态输入 /reload-plugins 换上新版，消息不受影响。',
-  model_message:"This window's nxbridge plugin is too old to update itself. Type /reload-plugins when idle to load the new one (messages unaffected).",
-};
-
-function waitingStep(elapsed:number){
+function waitingStep(elapsed:number,supported?:boolean){
   const minutes=Math.floor(elapsed/60_000);
   const [age,unit,en]=minutes<60?[minutes,'分钟','min']:minutes<48*60?[Math.floor(minutes/60),'小时','h']:[Math.floor(minutes/1440),'天','d'];
-  return {user_step:'/reload-plugins' as const,
-    human_message:`这个窗口还没能自动换上新版 nxbridge 插件（已等 ${age} ${unit}）。空闲时输入 /reload-plugins 就能换上，消息不受影响。`,
-    model_message:`Updated nxbridge plugin not loaded in this window after ${age} ${en}. Type /reload-plugins when idle (messages unaffected).`};
+  return manualStep(`这个窗口还没能自动换上新版 nxbridge 插件（已等 ${age} ${unit}）。`,
+    `Updated nxbridge plugin not loaded in this window after ${age} ${en}.`,supported);
 }
 
 export function reloadStatusView(store:SettingStore,peer:ReloadPeer,evidence:ModReloadEvidence|undefined,targetRevision:string,offer:boolean,now=Date.now(),busy=false):ReloadStatus{
@@ -103,13 +106,15 @@ export function reloadStatusView(store:SettingStore,peer:ReloadPeer,evidence:Mod
   if(peer.owner!=='user'||peer.state!=='ready'||busy||current?.blocked&&!current.blocked.cleared)return view;
   if(outcome&&outcome.kind!=='unknown'){
     if(current?.progress?.kind==='executed'&&now-current.progress.at<MOD_RELOAD_SETTLE_MS)return view;
-    result.human_message=reloadOutcomeHumanText(outcome);
-    result.model_message=reloadOutcomeModelText(outcome,peer.owner);
-  }else if(evidence.legacyOnly)view.integrationReloadOutcome={...result,...legacyStep};
+    const text=outcomeText(outcome,evidence.manualReload);
+    result.human_message=text.zh;
+    result.model_message=text.en;
+  }else if(evidence.legacyOnly)view.integrationReloadOutcome={...result,...manualStep('这个窗口的 nxbridge 插件版本较旧，不能自动换新。',
+    "This window's nxbridge plugin is too old to update itself.",evidence.manualReload)};
   else if(current?.eligibility?.firstCleanAt!==undefined){
     result.clean_boundary=true;
     const elapsed=eligibleElapsed(current.eligibility,now,evidence);
-    if(elapsed>=QUIET_MS)view.integrationReloadOutcome={...result,...waitingStep(elapsed)};
+    if(elapsed>=QUIET_MS)view.integrationReloadOutcome={...result,...waitingStep(elapsed,evidence.manualReload)};
   }
   return view;
 }

@@ -439,7 +439,7 @@ test('恢复步骤直接对用户说当前这一步，只写用到的目录、�
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),recovery=new ManagedRecovery(f.store);
   const families:[string[],RegExp][]=[
     [['workspace_untrusted'],/打开一次.*接受目录信任提示/],
-    [['trust_required'],/^在使用配置目录 .+的 Codex 窗口里运行 \/hooks，信任 nxbridge 的 hooks$/],
+    [['trust_required'],/^新开一个使用配置目录 .+的 Codex 窗口，在 \/hooks 里信任 nxbridge（已经开着的窗口里信任可能无效）$/],
     [['bootstrap_policy_unsupported'],/更新.*nxbridge setup --codex-command/],
     [['launch_proxy_unavailable'],/本机代理/],
     [['launch_profile_missing'],/重新安装或更新.*会自动重试.*config set hosts\./],

@@ -91,6 +91,10 @@ export class TurnHealthTracker {
   key(address:string,id:string):string{return address+'|'+id;}
   revision(address:string,id:string):number{return this.turns.get(this.key(address,id))?.revision??0;}
   hasSnapshot(address:string,id:string):boolean{const tracked=this.turns.get(this.key(address,id));return tracked?.fingerprint!==undefined||tracked?.latestFingerprint!==undefined;}
+  awaitingFirstProgress(address:string,id:string):boolean{
+    const tracked=this.turns.get(this.key(address,id));
+    return tracked?.nativeStarted===true&&tracked.health.progressEvidence===undefined;
+  }
   loginRuntime(address:string,id:string,turnId:string):RuntimeIdentity|undefined{
     const tracked=this.turns.get(this.key(address,id));
     if(tracked?.health.turnId===turnId)return tracked.loginRuntime;

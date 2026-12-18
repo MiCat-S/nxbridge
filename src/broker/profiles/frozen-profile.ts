@@ -1,5 +1,5 @@
 import {fileWork} from '../../shared/workload.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { atomicWriteText } from '../../storage/atomic-file.js';
 import {stateDirectory} from '../../storage/state-directory.js';
@@ -30,13 +30,13 @@ function readState(home:string):FrozenProfileState{
   try{text=readFileSync(filename(home),'utf8');}
   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return{version:1,profiles:{}};throw error;}
   let state:FrozenProfileState;
-  try{state=JSON.parse(text);}catch{throw new BridgeError('invalid_frozen_profiles',`${filename(home)}：固定的模型和推理强度记录格式无效；原文件未修改。缺失的固定值将沿用宿主设置。修复：删掉这个文件（下一个新建的后台成员会重新记录），或把对应的 partners.<codex|claude>.profile_source 改回 host。`);}
+  try{state=JSON.parse(text);}catch{throw new BridgeError('invalid_frozen_profiles',`${filename(home)}：固定的模型和推理强度记录格式无效；原文件未修改。缺失的固定值将沿用宿主设置。修复：删掉这个文件（下一个新建的后台成员会重新记录），或把对应的 partners.<codex|claude|agy>.profile_source 改回 host。`);}
   if(!state||state.version!==1||!state.profiles||typeof state.profiles!=='object'||Array.isArray(state.profiles)||hosts.some(host=>{
     const profile=state.profiles[host];
     return profile!==undefined&&(!profile||typeof profile.model!=='string'||!profile.model.trim()||
       profile.effort!==undefined&&typeof profile.effort!=='string'&&!Number.isFinite(profile.effort));
   }))
-    throw new BridgeError('invalid_frozen_profiles',`${filename(home)}：固定的模型和推理强度记录版本或结构无效；原文件未修改。缺失的固定值将沿用宿主设置。修复：删掉这个文件（下一个新建的后台成员会重新记录），或把对应的 partners.<codex|claude>.profile_source 改回 host。`);
+    throw new BridgeError('invalid_frozen_profiles',`${filename(home)}：固定的模型和推理强度记录版本或结构无效；原文件未修改。缺失的固定值将沿用宿主设置。修复：删掉这个文件（下一个新建的后台成员会重新记录），或把对应的 partners.<codex|claude|agy>.profile_source 改回 host。`);
   return state;
 }
 function saveState(home:string,state:FrozenProfileState):void{
@@ -51,6 +51,24 @@ export function frozenProfileStatus(home:string,config:BridgeConfig):{profiles:P
   for(const host of active){const profile=state.profiles[host];if(profile)profiles[host]={...profile};}
   return{profiles,warnings:[]};
 }
+
+export class FrozenProfileObservation {
+  private snapshot?:{version:string;warnings:string[]};
+  read(home:string,config:BridgeConfig,full:boolean){
+    if(!hosts.some(host=>freezesProfile(config,host)))return {profiles:{},warnings:[]};
+    let version:string|undefined;
+    try{
+      const stat=statSync(filename(home),{bigint:true,throwIfNoEntry:false});
+      if(!stat)return {profiles:{},warnings:[]};
+      version=[home,stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');
+      if(!full&&this.snapshot?.version===version)return {profiles:{},warnings:this.snapshot.warnings};
+    }catch{                           }
+    const current=frozenProfileStatus(home,config);
+    if(version)this.snapshot={version,warnings:current.warnings};
+    return current;
+  }
+}
+
 
 export function profileDefaults(home:string,config:BridgeConfig,host:Host,explicit:ModelProfile={}):ModelProfile{
   return resolveProfileDefaults(home,config,host,explicit).profile;

@@ -25,8 +25,8 @@ import { daemonDelivery } from '../delivery/delivery-guidance.js';
 import { integrationScope, MOD_HEARTBEAT_MS, modEvidenceScope, observeMod, reconcileModTarget, supportsReplyContract, type ModObservation } from '../../storage/mod-observation.js';
 import { RELOAD_COMMAND_PENDING, reloadCommandPending, type ModReloadEvidence } from '../../integration/mod/mod-reload.js';
 import {missingModStatus,modIntegrationIssue,staleModStatus} from '../health/mod-status.js';
-import {requiresManualReload} from '../../integration/mod/mod-capabilities.js';
-import {QUIET_MS as MOD_QUIET_MS} from '../../shared/status-visibility.js';
+import {manualReloadAdvice,requiresManualReload} from '../../integration/mod/mod-capabilities.js';
+import {launchUnconfirmed,LAUNCH_WAIT_TEXT,QUIET_MS as MOD_QUIET_MS} from '../../shared/status-visibility.js';
 import {memberEnabled} from '../member-control.js';
 import {currentMemberEndpoint} from '../rooms/member-facts.js';
 import type {CodexDeliveryHold} from '../delivery/codex-delivery-gate.js';
@@ -121,13 +121,38 @@ function modStaleIssue(integration:IntegrationEvidence,version:string,revision?:
 function modIssue(endpoint:Endpoint|undefined,value:IntegrationEvidence,now:number,version:string,revision?:string):PairIssue|undefined{
   const missingAt=value.modSeenAt===undefined||!endpoint?.questionSupport
     ?Math.min(value.since+MOD_HEARTBEAT_MS,value.mcpInteractionAt??Infinity):value.modSeenAt+MOD_HEARTBEAT_MS;
-  if(now>=missingAt)return{kind:'mod_missing',firstSeenAt:missingAt,message:modMissing+'; recovery: native /reload-plugins in the affected Claude window'};
+  if(now>=missingAt)return{kind:'mod_missing',firstSeenAt:missingAt,message:modMissing+'. '+manualReloadAdvice(endpoint?.manualReload).en};
   if(endpoint?.questionSupport&&value.modSeenAt!==undefined&&now>=(value.modStale?.since??value.since+grace)&&modIsStale(value,version,revision))
     return modStaleIssue(value,version,revision);
 }
+const nativeHookKinds=new Set(['hooks_trust_required','hooks_restart_required','hooks_blocked','hooks_timeout','hooks_missing']);
+function nativeHookIssue(peer:Peer,integration:IntegrationEvidence,now:number,health?:TurnHealth):PairIssue|undefined{
+  if(integration.hookError&&!hookTimedOut(integration.hookError)){
+    if(integration.hookTrustIssue)return{kind:integration.hookTrustIssue,message:hookTrustMessage(peer,integration.hookTrustIssue)};
+    const cause=integration.nativeHookFailure;
+    return{kind:'hooks_blocked',message:'Codex hook failed'+(cause?' ('+cause.cause+', '+cause.count+' times since '+displayTimestamp(cause.firstAt)+')':'')+'. Pickup may be delayed. Continue independent work.'};
+  }
+  if((integration.hookTimeouts?.count??0)>=3&&now-integration.hookTimeouts!.firstAt>=HEALTH_UNVERIFIED_MS)
+    return{kind:'hooks_timeout',message:`hook timeout after ${integration.hookTimeouts?.limitSeconds??10}s; info only, machine load may delay delivery; not a reason to restart`};
+
+
+  const turn=integration.lastTurnId;
+  if(integration.hookTimeouts||integration.hookError||turn&&(integration.lastHookTurnId===turn||integration.failedTurnId===turn||health?.state==='failed'&&health.turnId===turn))return;
+  if(integration.turnsWithoutHook>=2||peer.state!=='busy'&&integration.lastTurnAt!==undefined&&now-integration.lastTurnAt>=grace&&(!integration.lastHookAt||integration.lastHookAt<integration.lastTurnAt))
+    return{kind:'hooks_missing',message:`no verified nxbridge hook event since ${displayTimestamp(integration.lastHookAt??integration.since)}; session ${peer.sessionId}. Cause unverified. Messages kept for pickup at the next tool call. Do not resend.`};
+}
+function withHookIssues(issues:PairIssue[],hooks:PairIssue[]):PairIssue[]{
+  if(!hooks.length)return issues;
+  return [...issues.filter(issue=>!hooks.some(extra=>extra.kind===issue.kind||extra.kind==='hooks_refresh_pending'&&issue.kind==='hooks_restart_required')),...hooks];
+}
 export function pairIssues(value:PairObservation):PairIssue[]{
   const {peer,endpoint,now,health,integration}=value,issues:PairIssue[]=[],add=(kind:string,message:string,factKey?:string,terminal?:boolean)=>issues.push({kind,message,...(factKey!==undefined?{factKey}:{}),...(terminal?{terminal}:{})});
-  if(!value.pair.archived&&peer.launchFailure){add('launch_failed',`后台 ${hostLabel(peer.host)} 启动失败：${peer.launchFailure.message.replace(/[。.]+$/,'')}。消息已保留，尚未投递。`);return issues;}
+  if(!value.pair.archived&&peer.launchFailure){
+    const {code,message}=peer.launchFailure;
+    if(launchUnconfirmed(code))add('launch_pending',LAUNCH_WAIT_TEXT.zh);
+    else add('launch_failed',`后台 ${hostLabel(peer.host)} 启动失败：${message.replace(/[。.]+$/,'')}。消息已保留，尚未投递。`);
+    return issues;
+  }
 
   const failedTurn=()=>{
     if(health?.state!=='failed'||value.questionPending)return;
@@ -153,7 +178,7 @@ export function pairIssues(value:PairObservation):PairIssue[]{
     if(warning)add(admission==='refused'?'inbound_refuse':'inbound_hold',warning);
   }
   const contractSince=Math.max(integration.since,integration.nativeSessionAt??0,endpoint?.daemon?integration.firstNativeInteractionAt??now:0);
-  if(value.replyContractActive===false&&now-contractSince>=grace)add('contract_inactive',`reply-link contract not verified by a current nxbridge interaction; seen-without-reply detection inactive; delivery and native-progress monitors remain active; ${peer.host==='codex'?(endpoint?.daemon?'shared-daemon Codex: tell user to continue in the existing Codex window '+peer.name+' (session '+peer.sessionId+'); current nxbridge MCP interaction verifies the contract; discovery/resume alone does not; do not ask to reopen/resume again or restart the shared daemon':peer.owner==='nxbridge'?partnerRestartAdvice(value.home):'user-owned Codex: tell user to reopen/resume original session id; AI must not restart it'):'native /reload-plugins in the original Claude window; other windows cannot reload it'}`);
+  if(value.replyContractActive===false&&now-contractSince>=grace)add('contract_inactive',`reply-link contract not verified by a current nxbridge interaction; seen-without-reply detection inactive; delivery and native-progress monitors remain active; ${peer.host==='codex'?(endpoint?.daemon?'shared-daemon Codex: tell user to continue in the existing Codex window '+peer.name+' (session '+peer.sessionId+'); current nxbridge MCP interaction verifies the contract; discovery/resume alone does not; do not ask to reopen/resume again or restart the shared daemon':peer.owner==='nxbridge'?partnerRestartAdvice(value.home):'user-owned Codex: tell user to reopen/resume original session id; AI must not restart it'):'check the plugin loaded in the original Claude window'}`);
 
   if(peer.host==='claude'&&!value.transitioning){
     const issue=modIssue(endpoint,integration,now,value.version,value.modRevision);
@@ -169,17 +194,8 @@ export function pairIssues(value:PairObservation):PairIssue[]{
     }
     if(integration.pickup?.exhausted)add('pickup_exhausted',`已尝试 ${integration.pickup.attempts} 次唤醒，但 Codex 尚未取件；消息正文仍在持久收件箱，自动唤醒已停止。${peer.owner==='nxbridge'&&!endpoint?.daemon?'这条提醒会转给搭档，由它决定要不要发一条简短的继续消息再试':`请在原 Codex 窗口继续并调用 ${codexNamespace(endpoint)}.receive_messages，或查看 nxbridge status/doctor`}；不要重发正文${integration.pickup.error?'；最近唤醒错误：'+integration.pickup.error:''}`,JSON.stringify([integration.pickup.scope??null,integration.pickup.anchor??null]),!value.questionPending);
     if(integration.wakeQueueError)add('wake_queue_unverified','Codex wake queue unverified. Messages kept for hook pickup. Compatibility wake limited to once per ten minutes.');
-    if(integration.hookError&&!hookTimedOut(integration.hookError)){
-      if(integration.hookTrustIssue)add(integration.hookTrustIssue,hookTrustMessage(peer,integration.hookTrustIssue));
-      else{
-        const cause=integration.nativeHookFailure;
-        add('hooks_blocked','Codex hook failed'+(cause?' ('+cause.cause+', '+cause.count+' times since '+displayTimestamp(cause.firstAt)+')':'')+'. Pickup may be delayed. Continue independent work.');
-      }
-    }
-    else if((integration.hookTimeouts?.count??0)>=3&&now-integration.hookTimeouts!.firstAt>=HEALTH_UNVERIFIED_MS)add('hooks_timeout',`hook timeout after ${integration.hookTimeouts?.limitSeconds??10}s; info only, machine load may delay delivery; not a reason to restart`);
-
-
-    else if(!integration.hookTimeouts&&!integration.hookError&&!(integration.lastTurnId&&integration.lastHookTurnId===integration.lastTurnId)&&!(integration.lastTurnId&&(integration.failedTurnId===integration.lastTurnId||health?.state==='failed'&&health.turnId===integration.lastTurnId))&&(integration.turnsWithoutHook>=2||peer.state!=='busy'&&integration.lastTurnAt!==undefined&&now-integration.lastTurnAt>=grace&&(!integration.lastHookAt||integration.lastHookAt<integration.lastTurnAt)))add('hooks_missing',`no verified nxbridge hook event since ${displayTimestamp(integration.lastHookAt??integration.since)}; session ${peer.sessionId}. Cause unverified. Messages kept for pickup at the next tool call. Do not resend.`);
+    const hook=nativeHookIssue(peer,integration,now,health);
+    if(hook)issues.push(hook);
   }
   failedTurn();
   if(health?.state==='ready'&&health.nativeIssue&&health.nativeIssue.kind!=='tool_failed')add('native_denied',`${peer.host} turn ${health.turnId}: observed ${health.nativeIssue.kind} for ${health.nativeIssue.tool??'native tool'}${health.nativeIssue.item_id?' ('+health.nativeIssue.item_id+')':''}; tool fact only, task outcome remains unverified; inspect the original turn and partner reply, do not auto-replay or change permissions`);
@@ -194,19 +210,21 @@ export function pairIssues(value:PairObservation):PairIssue[]{
     if(['accepted','sending','runtimeQueued'].includes(state)&&peer.state!=='ready'&&!stalled)continue;
     const rows=pending.filter(m=>m.state===state);
     const daemonWait=state==='accepted'?daemonDelivery(peer,endpoint,rows.length,value.transitioning).delivery_wait:undefined;
-    add('delivery_'+state,`${rows.length} msg(s) remain ${state} for 2+ min: ${rows.slice(-5).map(m=>m.id).join(', ')}; ${daemonWait?daemonWait.message:state==='runtimeQueued'?'native queued != observed in context; an interrupted turn may discard its pending output; inspect original history/replies before any manual resend':state==='unknown'?'submission outcome unknown; never auto-replay':state==='held'?'native admission held; inspect original window':'inspect delivery/status before any resend'}`+(state==='accepted'&&value.deliveryHold?'; '+value.deliveryHold.model+' ['+value.deliveryHold.code+']':''),state==='unknown'?JSON.stringify([value.pair.id,...rows.map(m=>m.id).sort()]):undefined);
+    const hold=state==='accepted'?value.deliveryHold:undefined;
+    add('delivery_'+state,`${rows.length} msg(s) remain ${state} for 2+ min: ${rows.slice(-5).map(m=>m.id).join(', ')}; ${daemonWait?daemonWait.message:state==='runtimeQueued'?'native queued != observed in context; an interrupted turn may discard its pending output; inspect original history/replies before any manual resend':state==='unknown'?'submission outcome unknown; never auto-replay':state==='held'?'native admission held; inspect original window':'inspect delivery/status before any resend'}`+(hold?'; '+hold.model+' ['+hold.code+']':''),state==='unknown'?JSON.stringify([value.pair.id,...rows.map(m=>m.id).sort()]):undefined);
   }
   if(value.transitioning&&pending.length)add('context_stuck','window context transition still holds pending msgs after 2+ min; next verified native context required');
-  if(peer.state==='busy'&&!value.questionPending){
+  if(peer.state==='busy'){
+    const addBusy=(kind:string,message:string)=>{if(!value.questionPending)add(kind,message);};
     if(!value.transitioning&&value.syncReminder&&now>=value.syncReminder.dueAt&&value.unanswered?.length){
       const last=value.lastMessage;
-      add('busy_unanswered',`busy since ${displayTimestamp(peer.stateSince??peer.activityAt??now)}; sync tip fired ${displayTimestamp(value.syncReminder.firedAt)}, another sync period passed without a msg to you; last msg to you: ${last?last.id+' at '+displayTimestamp(last.createdAt):'none'}; your msgs seen since its last send (<=3, newest first): ${value.unanswered.slice(0,3).map(m=>m.id).join(', ')}; native progress does not establish work on the current task`);
+      addBusy('busy_unanswered',`busy since ${displayTimestamp(peer.stateSince??peer.activityAt??now)}; sync tip fired ${displayTimestamp(value.syncReminder.firedAt)}, another sync period passed without a msg to you; last msg to you: ${last?last.id+' at '+displayTimestamp(last.createdAt):'none'}; your msgs seen since its last send (<=3, newest first): ${value.unanswered.slice(0,3).map(m=>m.id).join(', ')}; native progress does not establish work on the current task`);
     }
-    else if(health?.state==='networkRetrying'&&peer.host==='claude')add('turn_retrying',`${peer.host} native retry: ${health.retry?.message??'retry in progress'}; last progress ${displayTimestamp(health.lastProgressAt)}`);
+    else if(health?.state==='networkRetrying'&&peer.host==='claude')addBusy('turn_retrying',`${peer.host} native retry: ${health.retry?.message??'retry in progress'}; last progress ${displayTimestamp(health.lastProgressAt)}`);
 
-    else if(health?.progressEvidence===false&&!['needsHuman','ready'].includes(health.state)&&now-health.lastProgressAt>=SILENCE_MS)add('progress_unverified',`${peer.host} turn ${health.turnId}: native progress observation unavailable for 10+ min (no event stream or latest-item read); not evidence of a stall; inspect original window/status`);
-    else if(health&&now-health.lastProgressAt>=SILENCE_MS&&!['needsHuman','ready'].includes(health.state)&&(peer.host==='claude'||endpoint?.mode==='embedded'||health.tools.length))add(health.tools.length?'tool_wait':'turn_silent',`${peer.host} turn ${health.turnId}: ${health.tools.length?'waiting for native tool(s) '+health.tools.join(', '):'no observed progress'} for 10+ min; cause unknown, not proof of deadlock`);
-    else if(!health&&now-Math.max(peer.stateSince??peer.activityAt??now,peer.activityAt??0)>=SILENCE_MS)add('progress_unverified',`${peer.host} reported busy for 10+ min; native progress observation unavailable; inspect original window/status, do not assume a hang`);
+    else if(health?.progressEvidence===false&&!['needsHuman','ready'].includes(health.state)&&now-health.lastProgressAt>=SILENCE_MS)addBusy('progress_unverified',`${peer.host} turn ${health.turnId}: native progress observation unavailable for 10+ min (no event stream or latest-item read); not evidence of a stall; inspect original window/status`);
+    else if(health&&now-health.lastProgressAt>=SILENCE_MS&&!['needsHuman','ready'].includes(health.state)&&(peer.host==='claude'||endpoint?.mode==='embedded'||health.tools.length))addBusy(health.tools.length?'tool_wait':'turn_silent',`${peer.host} turn ${health.turnId}: ${health.tools.length?'waiting for native tool(s) '+health.tools.join(', '):'no observed progress'} for 10+ min; cause unknown, not proof of deadlock`);
+    else if(!health&&now-Math.max(peer.stateSince??peer.activityAt??now,peer.activityAt??0)>=SILENCE_MS)addBusy('progress_unverified',`${peer.host} reported busy for 10+ min; native progress observation unavailable; inspect original window/status, do not assume a hang`);
   }
   return issues;
 }
@@ -264,7 +282,7 @@ export function turnFailedText(peer:Peer,health:TurnHealth|undefined,issue:PairI
 export const FLAP_MS=120_000;
 
 const DEPENDENCY_MS=5*60_000,QUIET_MS=15*60_000,DELIVERY_STUCK_MS=3*60_000;
-export const dependencyTimed=(issue:PairIssue)=>!issue.tier&&['provider_retry','turn_retrying','turn_silent','tool_wait','progress_unverified'].includes(issue.kind);
+export const dependencyTimed=(issue:PairIssue)=>!issue.tier&&['launch_pending','provider_retry','turn_retrying','turn_silent','tool_wait','progress_unverified'].includes(issue.kind);
 
 export function issueTier(issue:PairIssue,peer:Peer,now:number,health:TurnHealth|undefined,
   {dependencySince,contact=0,expected,daemon}:{dependencySince?:number;contact?:number;expected?:boolean;daemon?:boolean}):1|2|3|4{
@@ -275,7 +293,7 @@ export function issueTier(issue:PairIssue,peer:Peer,now:number,health:TurnHealth
     case'mod_missing':return age>=MOD_QUIET_MS?3:1;
     case'contract_inactive':return peer.host==='codex'&&peer.owner==='nxbridge'&&!daemon?3:1;
     case'hooks_timeout':case'hooks_missing':case'native_denied':return 1;
-    case'provider_retry':case'turn_retrying':return waited(issue.firstSeenAt??now)>=DEPENDENCY_MS?3:1;
+    case'launch_pending':case'provider_retry':case'turn_retrying':return waited(issue.firstSeenAt??now)>=DEPENDENCY_MS?3:1;
     case'turn_silent':case'tool_wait':case'progress_unverified':return waited(health?.lastProgressAt??issue.firstSeenAt??now)>=QUIET_MS?3:1;
     case'busy_unanswered':return expected?3:1;
 
@@ -288,31 +306,35 @@ export function issueTier(issue:PairIssue,peer:Peer,now:number,health:TurnHealth
 export class PairAnomalies {
   private readonly startedAt=Date.now();
   constructor(private store:Store,private notices:DeliveryHealth,private version:string,private resources?:ResourceHealth,private home?:string,private deliveryHold?:(peer:Peer)=>CodexDeliveryHold|undefined,private hookIssues?:(peer:Peer)=>PairIssue[],private providerPauses?:ProviderPauseRuntime,private refreshing?:(peer:Peer)=>boolean){}
-  private providerFacts(peer:Peer,health?:TurnHealth){
-    const pause=this.providerPauses?.effective(peer),covered=health?.state==='failed'&&
+  private providerFacts(peer:Peer,health?:TurnHealth,pause=!!this.providerPauses?.effective(peer)){
+    const covered=health?.state==='failed'&&
       (this.providerPauses?.verifying(peer)||this.providerPauses?.failureCovered(peer,health.turnId));
     return {pause,health:covered?undefined:health};
   }
   roomIssues(room:PairObservation['pair'],peer:Peer,observed?:TurnHealth,pickup?:IntegrationEvidence['pickup'],
-    messages=this.store.deliveryIssueFacts(room.id,peer.id),queuedBehindTurn?:()=>boolean):PairIssue[]{
-    const {pause,health}=this.providerFacts(peer,observed);
+    messages=this.store.deliveryIssueFacts(room.id,peer.id),queuedBehindTurn?:()=>boolean,providerPaused?:boolean,
+    subagentHold?:IntegrationEvidence['subagentHold']):PairIssue[]{
+    const {pause,health}=this.providerFacts(peer,observed,providerPaused);
     const endpoint=this.storedEndpoint(peer),integration=this.currentEvidence(peer,this.scope(peer,endpoint));
-    const direct=this.store.setting<{scope?:string;continuation?:PairObservation['continuation']}>('codexDirect:'+peer.id);
-    const binding=this.store.bindings.current(peer.id);
+    const {store,deliveryHold}=this,codex=peer.host==='codex';
+    const direct=codex?store.setting<{scope?:string;continuation?:PairObservation['continuation']}>('codexDirect:'+peer.id):undefined;
+    const binding=store.bindings.current(peer.id);
+
+    let questionPending:boolean|undefined;
     const issues=pairIssues({pair:room,peer,endpoint,now:Date.now(),queuedBehindTurn,messages:pause?messages.filter(message=>message.state!=='accepted'):messages,
-      transitioning:binding?.transitioning??false,health,integration:{...integration,pickup},
+      transitioning:binding?.transitioning??false,health,integration:{...integration,pickup,subagentHold},
       version:this.version,modRevision:MOD_REVISION,home:this.home,
-      replyContractActive:!!this.store.setting('replyContract:'+peer.id),deliveryHold:this.deliveryHold?.(peer),
-      nativeHistory:this.store.setting('codexHistoryCompatibility:'+peer.id),
+      replyContractActive:!!store.setting('replyContract:'+peer.id),
+      get deliveryHold(){return deliveryHold?.(peer);},
+      nativeHistory:codex?store.setting('codexHistoryCompatibility:'+peer.id):undefined,
       continuation:direct?.continuation?{...direct.continuation,scope:direct.scope}:undefined,
-      questionPending:this.store.questions(true).some(q=>q.from===peer.id||q.to===peer.id)});
+      get questionPending(){return questionPending??=store.questions(true).some(q=>q.from===peer.id||q.to===peer.id);}});
     this.modNotice(peer,issues,Date.now());
-    const hooks=this.hookIssues?.(peer)??[];
-    const cleanup=peer.host==='codex'?readMcpCleanup(this.store,peer):undefined;
+    const hooks=codex?this.hookIssues?.(peer)??[]:[];
+    const cleanup=codex?readMcpCleanup(store,peer):undefined;
     if(peer.host==='agy'&&health?.state==='failed'&&!issues.some(issue=>issue.kind==='turn_failed'))
       issues.push({kind:'turn_failed',factKey:health.turnId,message:peer.name+' (agy) turn failed: '+(health.error??'unknown'),terminal:true});
-    return [...issues.filter(issue=>!hooks.some(extra=>extra.kind===issue.kind||extra.kind==='hooks_refresh_pending'&&issue.kind==='hooks_restart_required')),
-      ...hooks,...(cleanup?.survivors.length?[{kind:'mcp_cleanup_incomplete',message:mcpCleanupMessage(cleanup.survivors),tier:1 as const}]:[])];
+    return [...withHookIssues(issues,hooks),...(cleanup?.survivors.length?[{kind:'mcp_cleanup_incomplete',message:mcpCleanupMessage(cleanup.survivors),tier:1 as const}]:[])];
   }
   async reconcileAtStartup():Promise<void>{
     const ids=new Set(this.store.pairs().flatMap(pairMemberIds));
@@ -366,10 +388,11 @@ export class PairAnomalies {
     return this.reloadEvidence(peer,this.currentEvidence(peer));
   }
   reloadGate?:(peer:Peer,now:number,legacyOnly?:boolean)=>boolean;
-  private reloadEvidence(peer:Peer,value:IntegrationEvidence):ModReloadEvidence|undefined{
+  private reloadEvidence(peer:Peer,value:IntegrationEvidence,endpoint?:Endpoint):ModReloadEvidence|undefined{
     const stale=value.modStale;
     if(stale)return{scope:modEvidenceScope(value,stale),since:stale.since,continuousSince:value.modContinuousSince??value.modSeenAt,
       seenAt:value.modSeenAt,previousUntil:value.modPreviousUntil,
+      ...(endpoint?.manualReload===undefined?{}:{manualReload:endpoint.manualReload}),
 
       ...(peer.owner==='user'&&requiresManualReload(value.modRevision)?{legacyOnly:true}:{})};
   }
@@ -377,7 +400,7 @@ export class PairAnomalies {
     if(peer.host!=='claude')return;
     const endpoint=currentMemberEndpoint(this.store,peer);
     if(endpoint?.mode!=='claude-inbox'||!endpoint.bindingEpoch||!endpoint.questionSupport)return;
-    const value=this.currentEvidence(peer,this.scope(peer,endpoint)),evidence=this.reloadEvidence(peer,value);
+    const value=this.currentEvidence(peer,this.scope(peer,endpoint)),evidence=this.reloadEvidence(peer,value,endpoint);
     if(!evidence||now<evidence.since||value.modSeenAt===undefined||now-value.modSeenAt>=MOD_HEARTBEAT_MS)return;
     return{issue:modStaleIssue(value,this.version,MOD_REVISION),evidence};
   }
@@ -392,18 +415,19 @@ export class PairAnomalies {
     const issue=modIssue(endpoint,value,now,this.version,MOD_REVISION);
     if(!issue||issue.firstSeenAt===undefined)return;
     if(issue.kind==='mod_missing')return modIntegrationIssue(peer,issue.kind,missingModStatus(issue.firstSeenAt),includeMessage,now);
-    const evidence=this.reloadEvidence(peer,value);
+    const evidence=this.reloadEvidence(peer,value,endpoint);
     if(endpoint.mode==='claude-inbox'&&endpoint.bindingEpoch&&evidence)
       return modIntegrationIssue(peer,issue.kind,staleModStatus(this.store,this.notices,peer,evidence,now,this.reloadGate).row,includeMessage,now);
   }
   private modNotice(peer:Peer,issues:PairIssue[],now:number){
     const issue=issues.find(issue=>issue.kind==='mod_stale'||issue.kind==='mod_missing');
     if(!issue)return;
-    if(this.refreshing?.(peer)||reloadCommandPending(this.store,peer.id,now)){issue.tier=1;return;}
+    if(this.refreshing?.(peer)||reloadCommandPending(this.store,peer.id,now))issue.tier=1;
     if(issue.kind==='mod_missing'){
-      if(peer.owner==='nxbridge')issue.message=modMissing;
+      if(issue.tier===1||peer.owner==='nxbridge'||!currentMemberEndpoint(this.store,peer))issue.message=modMissing;
       return;
     }
+    if(issue.tier===1)return;
     const stale=this.modStale(peer,now);
     const status=stale&&staleModStatus(this.store,this.notices,peer,stale.evidence,now,this.reloadGate);
     issue.tier=status?.tier??1;
@@ -494,14 +518,33 @@ export class PairAnomalies {
       if(!effect||this.store.pairFor(peer.id)?.id!==pair.id||this.store.getPeer(peer.id)?.sessionId!==peer.sessionId)return;
       const scope=JSON.stringify(effect);
       const key='pairIssues:'+peer.id,previous=this.store.setting<Incidents>(key),recipient=partnerOf(pair,peer.id),partner=this.store.peer(recipient),partnerBinding=this.store.bindings.current(recipient),endpoint=this.storedEndpoint(peer),now=Date.now();
-      const integration=this.currentEvidence(peer,this.scope(peer,endpoint)),direct=this.store.setting<{scope?:string;continuation?:{anchor:string;attempts:number;uncertain?:boolean;error?:string}}>('codexDirect:'+peer.id),lastMessage=syncReminder?this.store.lastMessageFacts(pair.id,peer.id):undefined,messages=eligible?this.store.deliveryIssueFacts(pair.id,peer.id):[];
-      const deliveryHold=this.deliveryHold?.(peer);
-      const value:Incidents={scope,issues:pairIssues({queuedBehindTurn,deliveryHold,nativeHistory:this.store.setting('codexHistoryCompatibility:'+peer.id),continuation:direct?.continuation?{...direct.continuation,scope:direct.scope}:undefined,pair,peer,endpoint,partnerPermission:partner.permission,home:this.home,now,messages:pause||deliveryHold?.code==='provider_paused'?messages.filter(message=>message.state!=='accepted'):messages,transitioning:binding?.transitioning??false,questionPending:this.store.questions(true).some(q=>q.from===peer.id||q.to===peer.id),health,integration,version:this.version,modRevision:MOD_REVISION,replyContractActive:!!this.store.setting('replyContract:'+peer.id),syncReminder,unanswered:syncReminder?this.store.seenSinceLastSendFacts(pair.id,peer.id,binding?.activatedAt??pair.createdAt):undefined,lastMessage:syncReminder?lastMessage:undefined}),notices:[]};
-      const receipt=this.store.setting<{sessionId?:string;reportedAt?:number;diagnostic:{consecutive:number;last_error:{at:number}}}>('modReceiptDiagnostic:'+peer.id);
-      const hookIssues=this.hookIssues?.(peer)??[];
-      if(hookIssues.length)value.issues=[...value.issues.filter(issue=>!hookIssues.some(extra=>extra.kind===issue.kind||extra.kind==='hooks_refresh_pending'&&issue.kind==='hooks_restart_required')),...hookIssues];
+      const {store}=this,codex=peer.host==='codex',integration=this.currentEvidence(peer,this.scope(peer,endpoint));
+      const direct=codex?store.setting<{scope?:string;continuation?:PairObservation['continuation']}>('codexDirect:'+peer.id):undefined;
+      const messages=eligible?store.deliveryIssueFacts(pair.id,peer.id):[];
 
-      const cleanup=peer.host==='codex'?readMcpCleanup(this.store,peer):undefined;
+      const deliveryHold=codex&&!pause&&messages.some(m=>m.state==='accepted'&&deliveryOverdue(m,now))?this.deliveryHold?.(peer):undefined;
+
+      let lastMessage:MessageFacts|null|undefined;
+      const latest=()=>{
+        if(lastMessage===undefined)lastMessage=store.lastMessageFacts(pair.id,peer.id)??null;
+        return lastMessage??undefined;
+      };
+      let questionPending:boolean|undefined,unanswered:MessageFacts[]|undefined;
+      const value:Incidents={scope,issues:pairIssues({pair,peer,endpoint,partnerPermission:partner.permission,home:this.home,now,
+        queuedBehindTurn,deliveryHold,messages:pause||deliveryHold?.code==='provider_paused'?messages.filter(message=>message.state!=='accepted'):messages,
+        nativeHistory:codex?store.setting('codexHistoryCompatibility:'+peer.id):undefined,
+        continuation:direct?.continuation?{...direct.continuation,scope:direct.scope}:undefined,
+        transitioning:binding?.transitioning??false,health,integration,version:this.version,modRevision:MOD_REVISION,
+        replyContractActive:!!store.setting('replyContract:'+peer.id),syncReminder,
+        get lastMessage(){return latest();},
+        get unanswered(){return unanswered??=store.seenSinceLastSendFacts(pair.id,peer.id,binding?.activatedAt??pair.createdAt);},
+        get questionPending(){return questionPending??=store.questions(true).some(q=>q.from===peer.id||q.to===peer.id);}
+      }),notices:[]};
+      const receipt=value.issues.some(issue=>issue.kind==='mod_stale')?
+        store.setting<{sessionId?:string;reportedAt?:number;diagnostic:{consecutive:number;last_error:{at:number}}}>('modReceiptDiagnostic:'+peer.id):undefined;
+      if(codex)value.issues=withHookIssues(value.issues,this.hookIssues?.(peer)??[]);
+
+      const cleanup=codex?readMcpCleanup(store,peer):undefined;
       if(cleanup?.survivors.length)value.issues.push({kind:'mcp_cleanup_incomplete',message:mcpCleanupMessage(cleanup.survivors),tier:1});
 
       const same=(row:{kind:string;message:string;factKey?:string},issue:PairIssue)=>row.kind===issue.kind&&(issue.kind==='mod_stale'?row.message===issue.message:FACT_KINDS.has(issue.kind)?row.factKey===issue.factKey:true);
@@ -520,9 +563,11 @@ export class PairAnomalies {
       const expected=eligible&&value.issues.some(issue=>issue.kind==='busy_unanswered'&&!issue.tier)&&
         this.store.expectedReplyFacts(pair.id,peer.id,binding?.activatedAt??pair.createdAt).length>0;
 
-      const needsDependency=eligible&&value.issues.some(issue=>dependencyTimed(issue)||issue.terminal&&terminalIssue(issue.kind));
+
+      const needsDependency=value.issues.some(issue=>issue.kind==='launch_pending'&&!pair.paused||
+        eligible&&(dependencyTimed(issue)||issue.terminal&&terminalIssue(issue.kind)));
       const dependencySince=needsDependency?this.store.deliveryDependencySince(pair.id,peer.id):undefined;
-      const contact=dependencySince!==undefined?Math.max((syncReminder?lastMessage:this.store.lastMessageFacts(pair.id,peer.id))?.createdAt??0,functionalDeliveryAt(this.store,peer.id,recipient)??0):0;
+      const contact=dependencySince!==undefined?Math.max(latest()?.createdAt??0,functionalDeliveryAt(store,peer.id,recipient)??0):0;
       const tier=(issue:PairIssue)=>issueTier(issue,peer,now,health,{dependencySince,contact,expected,daemon:!!endpoint?.daemon});
       const receiptFailed=receipt?.sessionId===peer.sessionId&&receipt.diagnostic.consecutive>0&&(receipt.reportedAt??receipt.diagnostic.last_error.at)>=(integration.modSeenAt??0);
       this.modNotice(peer,value.issues,now);
@@ -536,18 +581,19 @@ export class PairAnomalies {
           this.store.event('health.pair.cancel',{pairId:pair.id,peerId:peer.id,recipient:notice.recipient,noticeId:notice.id,kind:notice.kind,scopeChanged:previous?.scope!==scope,inIssues:value.issues.some(issue=>issue.kind===notice.kind),site:site??null});
         });
       }else value.notices.push(notice);
-      const managed=this.store.setting<{pairId:string;state:string}>('managedRecovery:'+peer.id);
+      const managed=value.issues.some(issue=>issue.kind==='launch_failed')?store.setting<{pairId:string;state:string}>('managedRecovery:'+peer.id):undefined;
 
       if(!pair.paused)for(const issue of value.issues.filter(issue=>(issue.kind==='subagent_completion_held'||issue.kind==='hooks_refresh_pending'&&issue.terminal||peer.launchFailure||!['paused','needsHuman','offline'].includes(peer.state)||peer.state==='offline'&&issue.kind==='turn_failed')&&(issue.kind!=='launch_failed'||managed?.pairId!==pair.id||managed.state==='closed')))for(const target of targets(issue)){
         const existing=value.notices.find(n=>n.kind===issue.kind&&n.recipient===target),id=existing?.id??randomUUID(),recipientPeer=target===peer.id?peer:partner,other=target===peer.id?partner:peer;
         if(!existing)value.notices.push({id,recipient:target,kind:issue.kind,...(FACT_KINDS.has(issue.kind)&&issue.factKey!==undefined?{factKey:issue.factKey}:{})});
-        const missingHere=issue.kind==='mod_missing'&&target===peer.id&&peer.owner==='user';
 
-        const fallback=missingHere?' Tell the user: type /reload-plugins in this Claude window.':target!==peer.id&&['mod_missing','mod_stale'].includes(issue.kind)
+        const detail=target!==peer.id&&issue.kind==='mod_missing'?modMissing:issue.message;
+        const fallback=target!==peer.id&&['mod_missing','mod_stale'].includes(issue.kind)
           ?' The affected Claude window has its own reload status; do not relay this to Claude or repeat a reload already handled.':'';
-        const scope=noticeScope(pair,recipientPeer,other,(target===peer.id?binding:partnerBinding)?.epoch,(target===peer.id?partnerBinding:binding)?.epoch),evidence=issue.kind==='hooks_timeout'?resourceEvidence(this.resources?.snapshot().sample):'';let message=`nxbridge runtime monitor (not partner reply or user msg): ${peer.host}: ${missingHere?modMissing:issue.message}.${fallback} Facts only; inspect and decide; no task replay; AI actions limited to the explicitly scoped steps above.${evidence?' '+evidence:''}`;
+        const scope=noticeScope(pair,recipientPeer,other,(target===peer.id?binding:partnerBinding)?.epoch,(target===peer.id?partnerBinding:binding)?.epoch),evidence=issue.kind==='hooks_timeout'?resourceEvidence(this.resources?.snapshot().sample):'';let message=`nxbridge runtime monitor (not partner reply or user msg): ${peer.host}: ${detail}${detail.endsWith('.')?'':'.'}${fallback} Facts only; inspect and decide; no task replay; AI actions limited to the explicitly scoped steps above.${evidence?' '+evidence:''}`;
         const tierFor=tier(issue)===4?4:3;
         if(issue.kind==='launch_failed')message=`nxbridge: ${hostLabel(peer.host)} background launch failed (${peer.launchFailure?.code??'unknown'}). Messages remain queued. Reassign urgent work without resending the originals.`;
+        if(issue.kind==='launch_pending')message=`nxbridge: ${hostLabel(peer.host)}. ${LAUNCH_WAIT_TEXT.en}`;
         if(issue.kind==='history_receipt_unverified')message='nxbridge: Codex history format is unsupported. Wait for the matching tool result before relying on delivery. Do not resend.';
         if(issue.kind==='wake_queue_unverified')message='nxbridge: Codex wake queue could not be verified. Hook pickup remains available. Do not resend.';
         if(issue.kind==='hooks_blocked'||issue.kind==='hooks_missing')message='nxbridge: '+issue.message;
@@ -569,6 +615,14 @@ export class PairAnomalies {
     const saved=this.store.setting<Incidents>('pairIssues:'+peerId),pair=saved&&this.store.pairFor(peerId);
     if(!saved||!pair)return[];
     if(!saved.scope||saved.scope!==JSON.stringify(effectReader(this.store,pair.id,peerId).capture()))return[];
-    return saved.issues.filter(issue=>issue.kind!=='hooks_idle_hint');
+    const issues=saved.issues.filter(issue=>issue.kind!=='hooks_idle_hint');
+
+
+    if(peerId!==pair.codex||!issues.some(issue=>nativeHookKinds.has(issue.kind))||memberEnabled(this.store,this.store.peer(pair.claude)))return issues;
+    const peer=this.store.peer(peerId);
+    if(!memberEnabled(this.store,peer))return issues;
+    const hook=nativeHookIssue(peer,this.currentEvidence(peer),Date.now());
+    const current=withHookIssues(hook?[hook]:[],this.hookIssues?.(peer)??[]);
+    return [...issues.filter(issue=>!nativeHookKinds.has(issue.kind)),...current.filter(issue=>nativeHookKinds.has(issue.kind))];
   }
 }

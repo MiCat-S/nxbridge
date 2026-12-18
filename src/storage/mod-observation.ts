@@ -163,6 +163,7 @@ export function registerMod(store:Store,peer:Peer,endpoint:Endpoint,previous:End
   store.setSetting(key,value);
   store.modPulses.clear(peer.id);
   if(supportsReplyContract(incoming.version))store.adoptReplyContract(peer.id,'mod');
+  return accepted===incoming;
 }
 
 export function changeModOwner(store:Store,id:string){

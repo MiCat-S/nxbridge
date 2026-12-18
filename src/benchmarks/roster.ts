@@ -28,6 +28,13 @@ const shapes={
 export class BenchCodex extends FakeAdapter{
   readonly dispatch=new Map<string,number>();
   private sessions=new Map<string,FakeAdapter>();
+
+  notifyTurn(threadId:string,turnId:string,sender:Endpoint,event:'started'|'completed'){
+    const {address}=sender,turn={id:turnId,status:event==='started'?'inProgress':'completed'};
+    this.emit('native',{address,sender,message:{method:'turn/'+event,params:{threadId,turn}}});
+    if(event==='started')this.emit('turnStarted',threadId,address,turnId,sender);
+    else this.emit('state',threadId,'ready',address,sender);
+  }
   private session(peer:Peer){
     let session=this.sessions.get(peer.id);
     if(!session)this.sessions.set(peer.id,session=new FakeAdapter());
@@ -78,6 +85,7 @@ async function registrar(home:string,store:Store){
     const id='bench-'+serial++,configHome=host==='claude'?path.join(home,id):home;
     const input=registration(host,id,{cwd:home,state:parent?'busy':'ready',kind:parent?'subagent':'root',parentId:parent?.sessionId??undefined});
     Object.assign(input.endpoint,{address:'unix://'+id,configHome,procStart:native.startedAt,roomCapability:1});
+    if(host==='codex')input.endpoint.epoch=input.endpoint.address;
     if(host==='claude'){
       mkdirSync(path.join(configHome,'sessions'),{recursive:true});
       atomicJson(path.join(configHome,'sessions',process.pid+'.json'),{sessionId:id,pid:process.pid,procStart:native.startedAt});
@@ -151,9 +159,10 @@ export async function seed(home:string,store:Store,platform:keyof typeof shapes,
 }
 
 
-export async function seedLive(home:string,store:Store){
+export async function seedLive(home:string,store:Store,offlinePeers?:number){
   const {register,managed,db}=await registrar(home,store);
   const pending=[12,13,2,9,1,1],offline:string[]=[],pollers:string[]=[],turns:string[]=[];
+  const retired=new Set<string>();
   store.transaction(()=>{
     for(let i=0;i<14;i++){
       const claude=register('claude'),codex=managed(),pair=store.pair(claude.id,codex.id);
@@ -183,9 +192,13 @@ export async function seedLive(home:string,store:Store){
     for(let i=0;i<5;i++)managed();
     for(let i=0;i<34;i++)saveManagedRuntime(home,{id:randomUUID(),kind:'owned',owner:managedMarker(home),
       state:'failed',nativeExited:true,endpoint:'unix://retired-'+i,createdAt:Date.now()-86400000});
-    const count=375-store.peers().length,extra=709-store.endpoints().length-2*count;
+
+    const fixed=store.peers();
+    const count=offlinePeers===undefined?375-fixed.length:offlinePeers-fixed.filter(peer=>peer.state==='offline').length;
+    const extra=offlinePeers===undefined?709-store.endpoints().length-2*count:0;
     for(let i=0;i<count;i++){
       const peer=store.placeholder(i%2?'codex':'claude',home);
+      retired.add(peer.id);
       store.updatePeer(peer.id,{owner:'user',sessionId:'past-'+i,state:'offline'});
       for(let j=0;j<(i<extra?3:2);j++)store.saveEndpoint({peerId:peer.id,epoch:'past-'+j,address:'unix://past-'+i,
         mode:peer.host==='codex'?'app-server':'claude-inbox',pid:null,procStart:null,active:false,seenAt:Date.now()-86400000});
@@ -197,19 +210,20 @@ export async function seedLive(home:string,store:Store){
   const busy=turns.map(id=>{
     const threadId=store.peer(id).sessionId!,runtime=runtimeFor(home,{peerId:id},runtimes)!.value;
     recordManagedSessionLaunch(home,threadId,home,runtime);
-    return{id,threadId,turnId:'turn-'+threadId,runtime};
+    return{id,threadId,turnId:'turn-'+threadId,runtime,sender:store.endpoint(id)!};
   });
   const profiles=profileState(home);
   const shape={peers:store.peers().length,endpoints:store.endpoints().length,pairs:store.pairs().length,
     rooms:store.rooms.list().filter(room=>room.kind==='room').length,messages:store.messages().length,
     runtimes:runtimes.length,exited:runtimes.filter(row=>row.value.nativeExited).length,
     profiles:profiles.profiles.length,observations:profiles.observations?.length};
-  assert.deepEqual(shape,{peers:375,endpoints:709,pairs:14,rooms:5,messages:86,runtimes:58,exited:34,profiles:68,observations:605});
+  const roster=offlinePeers===undefined?{peers:375,endpoints:709}:{peers:37+offlinePeers,endpoints:43+2*retired.size};
+  assert.deepEqual(shape,{...roster,pairs:14,rooms:5,messages:86,runtimes:58,exited:34,profiles:68,observations:605});
   const checkQueue=()=>{
     assert.equal(store.pairs().length,shape.pairs);
     assert.deepEqual(offline.map(id=>store.pendingCount(id)),pending);
     assert.equal(store.pendingRecipients().length,offline.length);
     assert.equal(store.messages().filter(row=>row.state==='held').length,offline.length);
   };
-  return{shape:{...shape,profileBytes:statSync(launchProfilesFile(home)).size,pending},pollers,busy,checkQueue};
+  return{shape:{...shape,profileBytes:statSync(launchProfilesFile(home)).size,pending},pollers,busy,retired,checkQueue};
 }

@@ -1,9 +1,10 @@
 import type {UserWindowOrigin} from '../../shared/native-user.js';
+import {manualReloadAdvice} from '../mod/mod-capabilities.js';
 
 export type UserQuestionDestination =
   | {mode:'inline';origin:UserWindowOrigin}
   | {mode:'forward';origin:UserWindowOrigin;waitForHuman?:true}
-  | {mode:'held';reason:UserQuestionHold;origin?:UserWindowOrigin};
+  | {mode:'held';reason:UserQuestionHold;origin?:UserWindowOrigin;inlineText?:true};
 
 export type TaskUserProvenance =
   | {kind:'none'|'stale'|'ambiguous'|'unverified'}
@@ -11,8 +12,16 @@ export type TaskUserProvenance =
 
 export type QuestionPresentationIssue='form_shape_unsupported'|'window_form_unavailable';
 export type UserQuestionHold='user_window_unavailable'|'user_turn_unverified'|'native_form_unavailable'|'native_form_interrupted'|'question_upgrade_required'|QuestionPresentationIssue;
-export interface QuestionPresentationContext {surface?:'claude'|'mcp';toolOnly?:boolean;plainTextRelay?:boolean;mod?:'missing'|'stale'|'loaded';inline?:boolean}
+export interface QuestionPresentationContext {surface?:'claude'|'mcp';toolOnly?:boolean;plainTextRelay?:boolean;mod?:'missing'|'stale'|'loaded';manualReload?:boolean;inline?:boolean}
 export interface QuestionPresentation extends QuestionPresentationContext {surface:'claude'|'mcp';issue?:QuestionPresentationIssue}
+
+export function claudeQuestionHint(self:boolean,mod?:string,toolOnly?:boolean,manualReload?:boolean){
+  const window=self?'本窗口':'那个窗口';
+  if(mod==='loaded')return window+'暂时弹不出问题表单，'+(toolOnly?'能弹出时会提示你':'能弹出时会自动弹出');
+  const problem=mod==='stale'?window+'的 nxbridge 插件版本旧了，表单弹不出来。支持自动重载时，插件会在空闲时尝试更新。':
+    window+'的 nxbridge 插件没加载，表单弹不出来。'+manualReloadAdvice(manualReload,window).zh;
+  return problem+'表单恢复后，'+(toolOnly?(self?'再':'在那个窗口')+'发一句话（比如“继续”），就会弹出完整的问题':'问题会自动弹出');
+}
 export function userQuestionFeedback(reason:UserQuestionHold,deadline:number,resumeOnHuman=false,presentation:QuestionPresentationContext={}){
   if(resumeOnHuman)return{
     model_text:`held: shown in that window when the user is next there (until ${displayTimestamp(deadline)}). Keep working.`,
@@ -42,17 +51,9 @@ export function userQuestionFeedback(reason:UserQuestionHold,deadline:number,res
     case 'window_form_unavailable':if(presentation.inline)return{
       model_text:"not shown: this window could not open the native form. You are in the user's window: ask the user in plain text in your reply. No user answer has been recorded.",
       user_text:'这个窗口没能弹出表单，AI 会直接在对话里问你。',
-    };return presentation.surface==='claude'?presentation.mod==='stale'?{
-
-      model_text:`held: the nxbridge plugin in the verified user's window is outdated and reloads itself when that window is idle. The saved question resumes after that${presentation.toolOnly?' and the user next types there':''}. Keep working; the answer arrives as a message.`,
-      user_text:`问题已保存：要回答的窗口里的 nxbridge 插件版本旧了，表单弹不出来；插件会在那个窗口空闲时自动更新，之后${presentation.toolOnly?'在那个窗口发一句话，就会弹出完整的问题':'会自动弹出'}（${displayTimestamp(deadline)}前有效）。`,
-    }:presentation.mod==='loaded'?{
-      model_text:`held: the verified user's window cannot show forms right now. The saved question resumes if it can before the deadline${presentation.toolOnly?' and the user next types there':''}. Keep working; the answer arrives as a message.`,
-      user_text:`问题已保存：要回答的窗口暂时弹不出问题表单，${presentation.toolOnly?'能弹出时会提示你':'能弹出时会自动弹出'}（${displayTimestamp(deadline)}前有效）。`,
-    }:{
-      model_text:`held: the verified user's window cannot currently show forms. The saved question resumes after nxbridge plugins reload there${presentation.toolOnly?' and the user next types there':''}. Keep working; the answer arrives as a message.`,
-      user_text:presentation.toolOnly?`问题已保存：要回答的窗口还没加载 nxbridge 插件，表单弹不出来；在那个窗口输入 /reload-plugins，再发一句话，就会弹出完整的问题（${displayTimestamp(deadline)}前有效）。`:
-        `问题已保存：要回答的窗口还没加载 nxbridge 插件，表单弹不出来；在那个窗口输入 /reload-plugins 后会自动弹出（${displayTimestamp(deadline)}前有效）。`,
+    };return presentation.surface==='claude'?{
+      model_text:`held: the verified user's window cannot currently show forms. ${presentation.mod==='stale'?'The nxbridge plugin is outdated. If supported, automatic reload is attempted when idle. ':''}The saved question resumes if forms become available before the deadline${presentation.toolOnly?' and the user next types there':''}. Keep working. The answer arrives as a message.`,
+      user_text:`问题已保存。${claudeQuestionHint(false,presentation.mod,presentation.toolOnly,presentation.manualReload)}（${displayTimestamp(deadline)}前有效）。`,
     }:{
       model_text:"not shown: this client cannot display native forms. If you are in the user's window, ask the user in plain text in your reply. No user answer has been recorded.",
       user_text:`问题已保存：要回答的窗口显示不了问题表单，暂时没法弹出（${displayTimestamp(deadline)}前有效）。`,

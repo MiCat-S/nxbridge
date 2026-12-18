@@ -37,7 +37,11 @@ import { configHomeKey, configHookTrustMessage, hookRefreshIssueMessage, hookRef
 import type { TargetSelector } from '../../broker/pairing/admin-target.js';
 import { inspectBrokerOutageLedger,outageLedgerDiagnosticText } from '../../broker/broker-outage.js';
 import {inspectAgyHost,type AgyHostDiagnostic} from '../../hosts/agy/launch.js';
-import {inspectAgyPlugin,type AgyPluginState} from '../../hosts/agy/plugin.js';
+import {agyPluginDirectory,inspectAgyPlugin,type AgyPluginState} from '../../hosts/agy/plugin.js';
+import {agyPluginInstallCommand} from '../../install/agy-plugin-files.js';
+import {agyPluginIssue,type AgySyncState} from '../../install/agy-plugin-ticket.js';
+import {diagnosedAgySync} from '../../install/agy-plugin-sync.js';
+import type {AgySyncStatus} from '../../shared/agy-plugin-text.js';
 import {prependWindowsSystem32} from '../../hosts/agy/hook-bundle.js';
 import { windowsHelperStatus } from '../../process/windows/windows-hook-identity.js';
 import { containedCommandStatus, executeContainedCommand } from '../../process/contained-command.js';
@@ -67,6 +71,7 @@ export function doctorGeminiInUse(config:ReturnType<typeof loadConfig>,rooms:Doc
   return rooms?.some(room=>room.members.some(member=>member.host==='agy'&&member.enabled!==false));
 }
 type GeminiDiagnostic=AgyHostDiagnostic&{enabled:boolean;plugin?:AgyPluginState|'unverified';
+  pluginIssue?:ReturnType<typeof agyPluginIssue>;pluginInstall?:string;pluginVerified?:boolean;pluginSync?:AgySyncStatus;
   login?:'signed_in'|'signed_out'|'unverified';cmdPathUnsafe?:boolean};
 export async function diagnoseGeminiHost(config:ReturnType<typeof loadConfig>,home:string,cwd:string,rooms:DoctorRoomRoster[]|undefined,
   inspect:typeof inspectAgyHost=inspectAgyHost,execute=executeContainedCommand):Promise<GeminiDiagnostic>{
@@ -77,13 +82,26 @@ export async function diagnoseGeminiHost(config:ReturnType<typeof loadConfig>,ho
   if(host.state!=='available')return {...host,enabled};
   const base=launchEnvironment('agy',config,process.env),env=prependWindowsSystem32(base);
 
-  const [plugin,login]=await Promise.all([
-    inspectAgyPlugin(host.executable,home,cwd,env,execute).catch(()=>'unverified' as const),
+  const [{plugin,listing},login]=await Promise.all([
+    inspectAgyPlugin(host.executable,home,cwd,env,execute).catch(()=>({plugin:'unverified' as const,listing:undefined})),
     execute(host.executable,['login','--status'],{role:'agy-login',home,cwd,env,timeout:5000,maxBuffer:16*1024})
       .then(()=>'signed_in' as const,error=>error?.code===1&&!/unknown (?:flag|option)|not (?:defined|supported)/i.test(error.stderr??'')
         ?'signed_out' as const:'unverified' as const),
   ]);
-  return {...host,enabled,plugin,login,...(process.platform==='win32'?{cmdPathUnsafe:env!==base}:{})};
+  const result:GeminiDiagnostic={...host,enabled,plugin,login,...(process.platform==='win32'?{cmdPathUnsafe:env!==base}:{})};
+  const directory=agyPluginDirectory(env);
+  if(enabled&&listing&&listing!=='foreign'){
+    try{
+      const file=path.join(home,'setup-state.json'),setup=existsSync(file)?readJson<AgySyncState>(file):{};
+      if(!setup.disabled&&!setup.pendingSetup&&(!setup.agyDirectory||path.relative(setup.agyDirectory,directory)==='')){
+        result.pluginVerified=true;
+        result.pluginIssue=agyPluginIssue(setup,listing);
+        if((result.pluginIssue||setup.agySync)&&result.pluginIssue!=='disabled')result.pluginInstall=agyPluginInstallCommand(home);
+        if(setup.agySync)result.pluginSync=diagnosedAgySync(home,setup,listing,result.pluginInstall);
+      }
+    }catch{                           }
+  }
+  return result;
 }
 const outageLedgerReport=(home:string)=>{
   const outageLedgerIssue=inspectBrokerOutageLedger(home);

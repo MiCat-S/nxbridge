@@ -4,6 +4,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {probeProcesses,processIdentity} from '../../process/process.js';
 import {readJson} from '../../shared/files.js';
+import {launchUnconfirmed,LAUNCH_WAIT_TEXT} from '../../shared/status-visibility.js';
 import {type Endpoint,type Peer} from '../../types.js';
 import {probeRuntimeIdentity,assertManagedRuntimeEndpoint,type ManagedRuntime} from '../../hosts/managed-runtimes.js';
 import {remainingTime} from '../../shared/time-budget.js';
@@ -60,7 +61,12 @@ export async function probePeerRuntime(peer:Peer,endpoint:Endpoint|undefined,hom
     const state=(await probeProcesses([{pid:endpoint.pid,procStart:endpoint.procStart}],remainingTime(deadline,1500)))[0];
     return{state:state==='alive'?'starting':state==='dead'?'blocked':'unknown',nativeState:state,reasons:[state==='alive'?'native window registered; conversation awaits first native turn':state==='dead'?'native host exited or PID generation changed':'native host PID generation unverifiable'],checked_at:now};
   }
-  if(!peer.sessionId)return{state:peer.launchFailure||['needsHuman','offline'].includes(peer.state)?'blocked':'starting',reasons:[peer.launchFailure?'搭档启动失败：'+peer.launchFailure.message:peer.state==='needsHuman'?'partner startup waits for user input/approval in its own window':'partner session not yet created'],checked_at:now};
+  if(!peer.sessionId){
+    const failure=peer.launchFailure;
+    const reason=failure?(launchUnconfirmed(failure.code)?LAUNCH_WAIT_TEXT.en:'搭档启动失败：'+failure.message):
+      peer.state==='needsHuman'?'partner startup waits for user input/approval in its own window':'partner session not yet created';
+    return{state:failure||['needsHuman','offline'].includes(peer.state)?'blocked':'starting',reasons:[reason],checked_at:now};
+  }
   if(!endpoint)return{state:'blocked',reasons:['no registered delivery endpoint'],checked_at:now};
   const identities:{label:string;pid:number;procStart:string;generationFormat?:ManagedRuntime['generationFormat']}[]=[];
   let ownedRuntime:Awaited<ReturnType<typeof probeRuntimeIdentity>>;

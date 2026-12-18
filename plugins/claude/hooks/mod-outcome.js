@@ -39,19 +39,21 @@ export function observeInvocation(state,operation,value){
 }
 export function failInvocation(state,operation,error){if(state){state.phase=operation;state.error=error;if(error?.uncertain!==false)state.uncertain=true;}}
 const callSuffix=state=>state?.callId?'; request_id='+state.callId:'';
-export function sendFailure(state,error,outer=false){
+
+export const SLASH_ROOM={model:'user continues the original room plan via /nxbridge room',user:'要接着组队，在输入框输入 /nxbridge room。'};
+export function sendFailure(state,error,outer=false,room=SLASH_ROOM){
   if(state?.message?.owner==='current')return{success:true,message:`saved; later confirmation unavailable; message_id=${state.message.id}; do not resend`,display:'消息已保存，后续状态未确认'};
   if(error?.code==='formation_draft_rejected'&&error.uncertain===false)return{success:false,
     message:modelMessage(error)+(state?.earlierPlan?'; this new message was not sent or queued':''),
     display:(error.user_text??error.message)+(state?.earlierPlan?'这次的新消息未发送，也未排队。':'')};
   if(state?.selectionId||state?.planId){
     const identity=state.selectionId?`selection_id=${state.selectionId}`:`plan_id=${state.planId}`;
-    const route=identity+(state.selectionId?'; continue the original selection via select_partner':'; user continues the original room plan via /nxbridge room');
+    const route=identity+(state.selectionId?'; continue the original selection via select_partner':'; '+room.model);
     const display=state.closure?(state.earlierPlan?'原来的组队流程已经结束，这条消息没有发出。':state.closure==='committed'?'发送结果未确认：消息可能已经送出，不会自动重发。':'原来的组队流程已经结束，这条消息已跟着处理，不用重发。')
       :state.uncertain||outer||error?.uncertain===true?'发送结果未确认：消息可能已经送出，不会自动重发。'
-      :state.earlierPlan?'这条消息没有发出，也没有存下来：之前的组队计划还没完成。要接着组队，在输入框输入 /nxbridge room。'
+      :state.earlierPlan?'这条消息没有发出，也没有存下来：之前的组队计划还没完成。'+room.user
       :state.selectionId?'这条消息已经和原来的搭档选择一起保存，没有丢；完成那次选择后会接着处理。'
-      :'这条消息已经随原来的组队计划保存，没有丢；要接着组队，在输入框输入 /nxbridge room。';
+      :'这条消息已经随原来的组队计划保存，没有丢。'+room.user;
     return{success:false,message:`original ${state.earlierPlan?'room plan':'message draft'} was saved; ${state.closure?'original continuation closed; '+identity+'; check its result':route}; do not resend${state.earlierPlan?'; this new message was not sent or queued':''}${state.message?.owner==='prior'?'; prior_message_id='+state.message.id:''}`+callSuffix(state)+(error?'; '+modelMessage(error):''),display};
   }
   if(outer||state?.uncertain||error?.uncertain===true)return{success:false,

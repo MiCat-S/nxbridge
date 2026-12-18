@@ -11,3 +11,18 @@ const beforeReservation=new Set([
 ]);
 
 export const requiresManualReload=(revision?:string)=>!!revision&&beforeReservation.has(revision);
+
+
+export function manualReloadAdvice(supported?:boolean,window:'本窗口'|'那个窗口'='本窗口'){
+
+  const later=(window==='本窗口'?'这个':'那个')+'会话下次启动时加载新版插件';
+  if(supported===false)return{
+    zh:window+'不支持手动重载，'+later+'。',
+    en:'Manual reload is unavailable in that Claude window. Keep the current session; the new plugin loads when it next starts.',
+  };
+  if(supported===true)return{zh:'可在'+window+'空闲时输入 /reload-plugins。',en:'Ask the user to run native /reload-plugins there when idle.'};
+  return{
+    zh:'若'+window+'支持手动重载，可在空闲时输入 /reload-plugins；不支持的话，'+later+'。',
+    en:'If that Claude window supports manual reload, ask the user to run native /reload-plugins there when idle; otherwise the new plugin loads when its session next starts.',
+  };
+}

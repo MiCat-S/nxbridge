@@ -177,7 +177,7 @@ export class CommunicationTips {
 
       if(!verbatim&&message.intent!=='operator'&&!sample.nxref&&chars.length>=300&&eligible('reuse')){
         const lookup=anchors(chars);let budget=4*1024*1024;
-        for(const source of this.store.referenceCandidates(peer.id,message.roomId,message.senderMembershipId)){
+        for(const source of this.store.referenceCandidates(peer,message.roomId,message.senderMembershipId)){
           if(source.kind==='msg'&&source.id===message.id)continue;
           if(source.text.length<300)continue;
           budget-=source.text.length;if(budget<0)break;
@@ -258,7 +258,7 @@ export class CommunicationTips {
         if(!sample.nxref&&chars.length>=300&&eligible('reuse')){
           const pair=this.store.pairFor(peer.id),pairId=pair?.id,lookup=anchors(chars);
           let budget=4*1024*1024;
-          for(const source of this.store.referenceCandidates(peer.id,pairId)){
+          for(const source of this.store.referenceCandidates(peer,pairId)){
             if(source.kind==='msg'&&source.id===excludeMessage)continue;
             if(source.text.length<300)continue;
             budget-=source.text.length;if(budget<0)break;

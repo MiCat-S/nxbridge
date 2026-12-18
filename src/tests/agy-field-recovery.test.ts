@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {chmodSync,copyFileSync,readFileSync,writeFileSync} from 'node:fs';
+import {chmodSync,copyFileSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {Broker,type Adapters} from '../broker/coordinator.js';
@@ -12,6 +12,7 @@ import {processIdentity} from '../process/process.js';
 import type {AgyOpenInput} from '../hosts/agy/contracts.js';
 import type {AgyStdio} from '../hosts/agy/stdio.js';
 import type {AgyRoomRuntime,AgyRoomStatus} from '../broker/rooms/agy-runtime.js';
+import {agyHistoryCandidate,verifyAgyHistoryMissing} from '../broker/rooms/agy-history.js';
 import {providerPauseFor,type AgyTurnFailure} from '../broker/rooms/agy-provider-state.js';
 import {recommendedProfile} from '../broker/profiles/frozen-profile.js';
 import {formatStatus,formatGlobalStatus} from '../integration/mcp/presentation.js';
@@ -787,15 +788,54 @@ for(const mode of ['partial-auth','partial-spend'] as const)test(`AGY 中途服�
   }
 });
 
-test('AGY 换启动程序后找不到原会话会暂停，绝不转成新建',async t=>{
-  const f=fixture(t);await f.start();
-  const sid=f.store.peer(f.target.id).sessionId;f.setMode('missing-session');
-  f.config.agyCommand=[...f.config.agyCommand!,'--other-account'];f.runtime.launchInputsChanged();
+for(const retry of ['恢复启动设置','用户明确重连'])test(`AGY 换启动程序后找不到原会话会暂停，绝不转成新建（${retry}）`,async t=>{
+  const f=fixture(t),id=f.target.id,command=f.config.agyCommand!;
+  for(const name of ['brain','conversations'])mkdirSync(path.join(f.home,'.gemini','antigravity-cli',name),{recursive:true});
+  const first=await f.start(),copy=f.store.rooms.deliveryFor(first.id,id),sid=f.store.peer(id).sessionId!;
+  f.setMode('missing-session');
+  f.config.agyCommand=[...command,'--other-account'];f.runtime.launchInputsChanged();
   const pending=f.send();await until(()=>f.runtime.handoffReady());await f.broker.pump();
-  await until(()=>f.status().turnFailure?.code==='agy_session_not_found_after_reconfig');
-  assert.equal(f.status().providerPause?.resumeAt,undefined);
-  assert.equal(f.store.rooms.deliveryFor(pending.id,f.target.id)?.state,'accepted');
-  assert.equal(f.store.peer(f.target.id).sessionId,sid);assert.equal(f.messages().filter(row=>row.method==='session/new').length,1);
+  await until(()=>f.status().turnFailure?.code==='agy_session_not_found_after_reconfig'&&f.runtime.handoffReady());
+  const peer=f.store.peer(id),key=agyHistoryCandidate(f.store,peer),pause=f.status().providerPause;
+  assert.ok(key);
+  assert.equal(await verifyAgyHistoryMissing(f.store,f.home,peer,key),true);
+  assert.ok(pause);
+  assert.equal(pause.kind,'unconfirmed');
+  assert.equal(pause.resumeAt,undefined);
+  const text=f.status().status_text!;
+  assert.match(text.zh,/历史文件.*放回原处.*账号.*启动命令/);
+  assert.ok(text.zh.includes('nxbridge on agy --member '+id));
+  assert.match(text.en,/original account.*only on the user's request/);
+  assert.doesNotMatch(JSON.stringify(f.status()),/other-account|resumeRejection|transcriptRoot/);
+
+  const prior=f.messages();
+  writeFileSync(path.join(f.home,'.gemini','antigravity-cli','conversations',sid+'.db'),'');
+  assert.equal(await verifyAgyHistoryMissing(f.store,f.home,peer,key),false);
+  f.setMode('ok');
+  await f.broker.dispatch('partner.profile',{...f.selector(),action:'set',model:'gemini-b'});
+  await f.broker.pump();await until(()=>f.runtime.handoffReady());
+  assert.deepEqual(f.status().providerPause,pause);
+  assert.deepEqual(f.status().status_text,text);
+  assert.equal(f.status().profilePending,true);
+  assert.deepEqual(f.messages(),prior);
+  assert.equal(f.store.rooms.deliveryFor(pending.id,id)?.state,'accepted');
+  assert.equal(f.store.rooms.deliveryFor(pending.id,id)?.attempts,0);
+
+  if(retry==='恢复启动设置'){
+    f.config.agyCommand=command;f.runtime.launchInputsChanged();
+  }else{
+    f.runtime.resumeDelivery(id);await f.broker.pump();
+    await until(()=>!f.status().rearmPending&&f.runtime.handoffReady());
+  }
+  await f.broker.pump();
+  await until(()=>f.store.rooms.deliveryFor(pending.id,id)?.state==='contextObserved');
+  assert.equal(f.status().providerPause,undefined);
+  assert.equal(f.store.peer(id).model,'gemini-b');
+  assert.equal(f.store.peer(id).sessionId,sid);
+  assert.deepEqual(f.store.rooms.deliveryFor(first.id,id),copy);
+  assert.equal(f.messages().filter(row=>row.method==='session/new').length,1);
+  assert.equal(f.messages().filter(row=>row.method==='session/prompt').length,2);
+  assert.deepEqual(f.messages().filter(row=>row.method==='session/resume').map(row=>row.params.sessionId),[sid,sid]);
 });
 
 test('AGY 以新的后台参数重连时沿用 SID，环境变更能解除原配置的认证暂停',async t=>{

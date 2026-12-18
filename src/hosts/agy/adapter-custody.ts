@@ -198,6 +198,8 @@ export class AgyAdapterCustody {
     this.recoveryReported=true;
     const {scope,generation}=this.runtime.record;
     this.port.recovered?.(scope,generation);
+    this.runtime.reportProfileAfterReplay?.();
+    this.runtime.reportProfileAfterReplay=undefined;
   }
 
   private async confirm(event:AgyWireEvent):Promise<void>{

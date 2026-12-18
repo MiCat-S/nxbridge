@@ -169,9 +169,16 @@ export async function runRoomCommand(args:RoomCommandArgs,{call,terminal}:RoomCo
     terminal.write('已在房间里：'+initial.members.map(member=>member.name.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ')).join('、')+'。\n');
     return;
   }
-  if(initial.pending_plan||initial.pending_draft)terminal.write(priorFormationPrompt(initial.pending_draft===true)+'\n');
+  let prompted=!!(initial.pending_plan||initial.pending_draft);
+  if(prompted)terminal.write(priorFormationPrompt(initial.pending_draft===true)+'\n');
+  const display=terminalFormationForm(terminal);
   const {plan,receipt,reason,userText}=await confirmFormation(initial.status==='formation_required'?initial.plan:initial,rpc,'terminal',
-    terminalFormationForm(terminal),initial.status==='queued'&&initial.pending_plan===true||initial.status==='blocked'||!!args.planId);
+    (current,expiresAt,retry)=>{
+      if(!prompted&&current.status==='pending'&&current.draft_pending){
+        terminal.write(priorFormationPrompt(true)+'\n');prompted=true;
+      }
+      return display(current,expiresAt,retry);
+    },initial.status==='queued'&&initial.pending_plan===true||initial.status==='blocked'||!!args.planId);
   if(receipt){terminal.write(formationReceiptText(receipt)+'\n');return;}
   const state=formationStateText(plan,'zh');
   if(state){terminal.write(state+'\n');return;}

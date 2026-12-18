@@ -5,7 +5,7 @@ import { configClient } from './stdio-codex.js';
 import { selectFromProfiles } from '../host-launch.js';
 import { launchProfiles, sameLiteralPath } from '../launch-profiles.js';
 import type { BridgeConfig, Peer } from '../../types.js';
-import { trustRequiredAdvice } from './codex-hook-text.js';
+import { trustRequiredAdvice, trustStepZh } from './codex-hook-text.js';
 
 export type HookTrust='trusted'|'required'|'unknown';
 export type HookTrustIssue='hooks_trust_required'|'hooks_restart_required';
@@ -52,7 +52,7 @@ export function nativeHookErrorShape(entries:unknown){
 
 export function hookTrustMessage(peer:Pick<Peer,'id'|'owner'>,issue:HookTrustIssue,human=false):string{
   if(issue==='hooks_trust_required')return human
-    ?'Codex 的 nxbridge hooks 需要重新信任：在使用该配置目录的 Codex 窗口里打开 /hooks，信任 nxbridge。'
+    ?'Codex 的 nxbridge hooks 需要重新信任：'+trustStepZh('该配置目录')+'。'
     :trustRequiredAdvice;
   if(peer.owner==='nxbridge')return human
     ?`Codex 已信任新版 hooks，但这个后台会话还在用旧的信任状态；nxbridge 会在它空闲时自动按原会话重启。要马上处理，可在它空闲后运行 nxbridge restart codex --member ${peer.id}（不要在这个 Codex 里运行）。`

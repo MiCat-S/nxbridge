@@ -393,7 +393,7 @@ test('Mod 只读投影不读取正文，绑定、端点及加载版本变化撤�
   assert.equal((await send(next,request(next,'monitor'))).status,401);
 });
 
-async function staleModRoom(t:TestContext,old='a'.repeat(16)){
+async function staleModRoom(t:TestContext,old='a'.repeat(16),manualReload?:boolean){
   t.mock.timers.enable({apis:['Date'],now:1_000_000});
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude');await ensureHome(home);
   const store=new Store(path.join(home,'nxbridge.db')),codex=new FakeAdapter(),claude=new FakeAdapter();
@@ -403,7 +403,7 @@ async function staleModRoom(t:TestContext,old='a'.repeat(16)){
   const native=await processIdentity(process.pid);
   const atRevision=(revision:string)=>window(home,configHome,native,revision);
   const a=await atRevision(old);
-  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'room-inbox',epoch:'first',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true,modVersion:'0.0.1',modRevision:old}}));
+  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'room-inbox',epoch:'first',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true,modVersion:'0.0.1',modRevision:old,manualReload}}));
   const x=store.register(registration('codex','room-member',{cwd:configHome}));
   const agy=store.placeholder('agy',configHome),room=store.rooms.create([c.id,x.id,agy.id]);
   broker.installRoomSupport();
@@ -496,12 +496,22 @@ test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接
   assert.equal(refusal.integrationReloadOutcome?.kind,'unavailable');
   assert.match(refusal.integrationReloadOutcome!.human_message!,/这个 Claude 会话不支持插件自动重载/);
   assert.match(refusal.integrationReloadOutcome!.model_message!,/does not support automatic plugin reload/);
-  assert.doesNotMatch(refusal.integrationReloadOutcome!.human_message!,/远程/);
+  assert.doesNotMatch(refusal.integrationReloadOutcome!.human_message!,/远程|重开|\/reload-plugins/);
   assert.deepEqual(fallback.integrationReloadOutcome,refusal.integrationReloadOutcome);
 });
 
 test('不能自动换新的旧插件不因后台计数隐藏手动提示，原生忙碌和写入仍须等待',async t=>{
   const {broker,store,c,read,original,status}=await staleModRoom(t,'1dc379f322b0603e');
+  const unknown=(await read(original)).integrationReloadOutcome!;
+  assert.equal(unknown.user_step,undefined);
+  assert.match(unknown.human_message!,/若本窗口支持手动重载.*\/reload-plugins/);
+  store.saveEndpoint({...store.endpoint(c.id)!,manualReload:false});
+  const unsupported=(await read(original)).integrationReloadOutcome!;
+  assert.equal(unsupported.user_step,undefined);
+  assert.match(unsupported.human_message!,/本窗口不支持手动重载，这个会话下次启动时加载新版插件/);
+  assert.doesNotMatch(unsupported.human_message!+unsupported.model_message!,/\/reload-plugins|重开|reopen/);
+  assert.deepEqual((await status()).integrationReloadOutcome,unsupported);
+  store.saveEndpoint({...store.endpoint(c.id)!,manualReload:true});
   for(const [tasks,crons] of [[0,1],[1,0]] as const){
     store.saveEndpoint({...store.endpoint(c.id)!,nativeBackground:{tasks,crons,observedAt:Date.now()}});
     const fast=await read(original);
@@ -518,7 +528,7 @@ test('不能自动换新的旧插件不因后台计数隐藏手动提示，原�
 });
 
 async function offeredModRoom(t:TestContext){
-  const f=await staleModRoom(t),{store,broker,c,actor,original,read}=f;
+  const f=await staleModRoom(t,undefined,true),{store,broker,c,actor,original,read}=f;
 
   t.mock.method(broker,'pump',async()=>{});
   await read(original);
@@ -812,6 +822,14 @@ test('Mod 快速读取与完整 status 的成员事实同源，状态栏读取�
   assert.equal(fast.native_feedback,undefined);assert.equal(full.native_feedback,undefined);
   assert.ok(store.setting('codexRecycleUserLine:'+c.id),'两条状态路径都不消费或迁移旧反馈');
   assert.ok(Buffer.byteLength(JSON.stringify(fast))<32*1024);
+  store.saveEndpoint({...store.endpoint(x.id)!,epoch:'另一个活动端点'});
+  assert.throws(()=>store.endpoint(x.id),{code:'ambiguous_endpoint'});
+  const response=await send(transport,request(transport,'status'));
+  assert.equal(response.status,200);
+  for(const view of [await response.json() as any,broker.status(actor) as any]){
+    assert.equal(view.partner.diagnosticUnavailable,true);
+    assert.equal(view.self.state,c.state);
+  }
 });
 
 test('一份托管记录无法核验时全局状态和 Mod 只标记该成员未知，其他成员继续可读',async t=>{

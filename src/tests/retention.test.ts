@@ -85,7 +85,8 @@ test('损坏的引用快照不回退到原始正文，其他引用和事件回�
   const {store,c,x}=fixture(t),pair=store.pair(c.id,x.id),refs=new References(store),sql=(store as any).db as DatabaseSync;
   const corrupt=store.accept(pair,c,'含私有引用的原始消息','snapshot-damaged'),valid=store.accept(pair,c,'正常引用消息','snapshot-valid');
   refs.snapshot(corrupt,'失效的展开正文');refs.snapshot(valid,'正常展开正文');refs.capture(c,'broken','失效子代理');refs.capture(c,'valid','正常子代理');
-  const damage=sql.prepare("UPDATE settings SET value='{bad' WHERE key=?");damage.run('ref:message:'+corrupt.id);damage.run('ref:agent:'+c.id+':broken');
+  const damage=sql.prepare("UPDATE settings SET value='{bad' WHERE key=?");damage.run('ref:message:'+corrupt.id);
+  assert.equal(damage.run(store.agentReferences.keys(c).get('broken')!).changes,1);
   assert.deepEqual(store.referenceCandidates(c.id,pair.id),[{kind:'msg',id:valid.id,text:'正常展开正文'},{kind:'agent',id:'valid',text:'正常子代理'}]);
   const evidence='Codex native，thread='+x.sessionId+'，turn=turn，item=match';
   store.transition(valid.id,'contextObserved',evidence);store.transition(valid.id,'responded');
@@ -156,12 +157,12 @@ test('nxref 和取件缓存共享数量/字节/年龄额度；终态快照过期
   const {store,c,x}=fixture(t),pair=store.pair(c.id,x.id),refs=new References(store);
   refs.capture(c,'a','甲'.repeat(20));refs.capture(c,'b','乙'.repeat(20));refs.capture(c,'c','丙'.repeat(20));
   store.maintain({maxReferences:2,maxReferenceBytes:200});
-  assert.equal(['a','b','c'].filter(id=>store.setting('ref:agent:'+c.id+':'+id)!==undefined).length,2);
+  assert.deepEqual(store.referenceCandidates(c.id).map(row=>row.id),['c','b']);
   const m=store.accept(pair,c,'nxref:agent:a','snapshot');refs.snapshot(m,'正确正文');store.transition(m.id,'runtimeQueued');
   store.setSetting('receive:'+x.id+':old',{messages:[{message_id:m.id,message:'缓存正文'}]});
   store.maintain({maxReferences:1,maxReferenceBytes:1});
   assert.throws(()=>refs.message(store.message(m.id)),/快照已过期/);assert.equal(store.setting('receive:'+x.id+':old'),undefined);
-  refs.capture(c,'new','新答案');store.maintain({referenceMaxAgeMs:1},Date.now()+10);assert.equal(store.setting('ref:agent:'+c.id+':new'),undefined);
+  refs.capture(c,'new','新答案');store.maintain({referenceMaxAgeMs:1},Date.now()+10);assert.deepEqual(store.referenceCandidates(c.id),[]);
 });
 
 test('混合取件缓存只要仍包含受保护的实际消息，就不受引用配额裁剪',t=>{

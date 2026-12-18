@@ -3,6 +3,7 @@ import {hostLabel,type Endpoint,type Host,type Peer} from '../../types.js';
 import {claudeLaunchFacts} from '../../hosts/launch-failure.js';
 import {LaunchEntryError,launchEntryText} from '../../shared/launch-entry.js';
 import {claudeLaunchGuidance} from '../../shared/claude-launch-text.js';
+import {trustStepEn,trustStepZh} from '../../hosts/codex/codex-hook-text.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
 import {memberStamp,runtimeStable,runtimeStamp,runtimeTarget,type DeliveryScope} from '../../storage/effect-scope.js';
 import type {Store} from '../../storage/store.js';
@@ -78,7 +79,7 @@ export function faultCause(error:unknown,host?:Host,endpoint?:Endpoint):Cause{
     return blocked('auth',(label??'原生宿主')+' 连接认证失败',command?'如使用账号登录，请在原配置环境运行 '+command+'。使用自定义服务时请核对服务凭据和权限。':'请在原配置环境重新登录并核对服务权限。',
       (label??'Native host')+' authentication failed. '+(command?'For account login the user runs '+command+'. ':'')+'For a custom service the user checks credentials and access.');
   }
-  if(code==='trust_required')return blocked('human','Codex 插件尚未获得信任','在使用原配置的 Codex 窗口里打开 /hooks，核对并信任 nxbridge。','The user reviews nxbridge in /hooks in the original Codex configuration.');
+  if(code==='trust_required')return blocked('human','Codex 插件尚未获得信任',trustStepZh('原配置')+'。','The '+trustStepEn('the original configuration')+'.');
   if(code==='workspace_untrusted')return blocked('human','原项目还没获得信任','用原来的配置在项目目录打开 '+(label??'宿主')+'，核对原生信任提示。','The user reviews workspace trust in the original '+(label??'native')+' window.');
   if(['permission_denied','consent_required'].includes(code))return blocked('human','原生宿主需要用户确认权限','在原生窗口核对权限提示。','The user reviews the permission prompt in the native window.');
   if(code==='invalid_endpoint')return blocked('configuration','Codex 服务地址无效','请把 hosts.codex.endpoint 改为 unix://、ws:// 或 wss:// 地址。','The user fixes hosts.codex.endpoint (unix://, ws:// or wss://).');

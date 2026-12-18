@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Store } from '../../storage/store.js';
 import type { Endpoint, Host, Peer } from '../../types.js';
-import { historyStores, zstdRolloutPath } from '../../hosts/history-layout.js';
-import { observeRolloutHeaderSync, readRolloutBytesSync, ROLLOUT_HEADER_BYTES, RolloutFrames } from '../../hosts/codex/codex-rollout.js';
+import { historyStores, matchesCodexRollout, zstdRolloutPath } from '../../hosts/history-layout.js';
+import { observeRolloutHeaderSync, PatrolZstdHeader, readRolloutBytesSync, ROLLOUT_HEADER_BYTES, RolloutFrames } from '../../hosts/codex/codex-rollout.js';
 import type { PatrolReads } from '../../hosts/codex/codex-patrol-reads.js';
 import {JsonObjectProjection,decodeJsonText,type JsonProjection} from '../../shared/json-object-projection.js';
 import {ProjectedJsonLines,type ProjectedJsonLine} from '../../shared/projected-json-lines.js';
@@ -55,16 +55,17 @@ function context(peer:Peer,endpoint:Endpoint):{configHome:string;realHome:string
 }
 
 
-function readCodexIdentity(file:string,budget?:{bytes:number},patrol?:ReadPatrol):NativeIdentity{
-  const fd=fs.openSync(file,'r');
+function readCodexIdentity(file:string,budget?:{bytes:number},patrol?:ReadPatrol,expectedStamp?:string):NativeIdentity{
+  const fd=fs.openSync(file,expectedStamp?fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK:'r');
   try{
-    const stat=fs.fstatSync(fd);if(!stat.isFile()||!Number.isSafeInteger(stat.size))return{ids:[],unknown:true};
+    const stat=expectedStamp?fs.fstatSync(fd,{bigint:true}):fs.fstatSync(fd),size=Number(stat.size);
+    if(!stat.isFile()||!Number.isSafeInteger(size)||'mtimeNs'in stat&&fileStamp(stat)!==expectedStamp)return{ids:[],unknown:true};
     const {header}=observeRolloutHeaderSync((start,length)=>{
       patrol?.claim(length);
       const bytes=readRolloutBytesSync(fd,start,length,'sessionHistory');
       if(budget)budget.bytes-=bytes.length;
       return bytes;
-    },stat.size,undefined,patrol&&(patrol.frames??=new RolloutFrames(0,ROLLOUT_HEADER_BYTES)));
+    },size,undefined,patrol&&(patrol.frames??=new RolloutFrames(0,ROLLOUT_HEADER_BYTES)));
     if(patrol)patrol.frames=undefined;
     return header?{ids:[header.meta.id],unknown:false}:{ids:[],unknown:true};
   }finally{fs.closeSync(fd);}
@@ -231,6 +232,40 @@ export async function matchesClaudeHistory(store:Store,file:string,sessionId:str
 }
 
 
+interface DiscoveryCursor {file:string;stamp:string;claude?:ClaudeIdentityScan;frames?:RolloutFrames;compressed?:PatrolZstdHeader}
+export interface HistoryDiscovery {resume?:DiscoveryCursor;paused?:DiscoveryCursor}
+
+export async function matchesDiscoveredHistory(peer:Peer,file:string,stat:fs.BigIntStats,discovery:HistoryDiscovery,reads?:SessionHistoryPatrol['reads']){
+  const sessionId=peer.sessionId!,stamp=fileStamp(stat),previous=discovery.resume;
+  const cursor:DiscoveryCursor=previous?.file===file&&previous.stamp===stamp?previous:{file,stamp};
+  if(cursor!==previous)previous?.compressed?.close();
+  let left=PATROL_BYTES;
+  const claim=(bytes:number)=>{
+    if(!reads)return true;
+    if(bytes>left||reads.claim(bytes,'session-history:'+peer.id,true)!==bytes)return false;
+    left-=bytes;return true;
+  };
+  const patrol:ReadPatrol|undefined=reads&&{frames:cursor.frames,claim(bytes){if(!claim(bytes))throw deferred;}};
+  try{
+    if(peer.host==='claude'){
+      const scan=cursor.claude??=new ClaudeIdentityScan(file,{file,sessionId},stamp);
+      return matchedIdentity(scan.step(HEAD_BYTES,patrol)??await scan.rest(patrol),sessionId)==='match';
+    }
+    if(zstdRolloutPath(file)){
+      if(!cursor.compressed||cursor.compressed.closed)cursor.compressed=new PatrolZstdHeader(file,stat,sessionId);
+      const result=await cursor.compressed.step(claim);
+      if(result===undefined)discovery.paused=cursor;
+      return result===true;
+    }
+    return matchedIdentity(readCodexIdentity(file,undefined,patrol,stamp),sessionId)==='match';
+  }catch(error){
+    if(error!==deferred){cursor.compressed?.close();throw error;}
+    discovery.paused={...cursor,frames:patrol?.frames};
+    return false;
+  }
+}
+
+
 const storeRoot=(proof:HistoryProof,name:string)=>proof.storePaths?.[name]??path.join(proof.realHome,name);
 const withinStores=(proof:HistoryProof,file:string,directory=false)=>proof.stores.some(name=>within(storeRoot(proof,name),file)||directory&&pathKey(file)===storeRoot(proof,name));
 
@@ -372,6 +407,52 @@ function currentMissingSnapshot(snapshot:HistorySnapshot):boolean{
     for(const [directory,stamp] of directories)if(fileStamp(fs.statSync(directory,{bigint:true}))!==stamp)return false;
     return true;
   }catch{return false;}
+}
+
+
+function originalHistoryPath(scope:HistoryProof,file:string){
+  if(!path.isAbsolute(file)||file.split(/[\\/]/).includes('..'))return false;
+  return scope.stores.some(name=>[scope.configHome,scope.realHome].some(home=>{
+    const root=path.join(home,name);
+    if(!within(root,file))return false;
+    const parts=path.relative(root,file).split(path.sep);
+    if(scope.host==='claude')return parts.length===2&&pathKey(file)===pathKey(path.join(root,parts[0]!,scope.sessionId+'.jsonl'));
+    return matchesCodexRollout(path.basename(file),scope.sessionId,name==='sessions'&&parts.length===1);
+  }));
+}
+
+
+export async function unrecordedHistoryMissing(store:Store,peer:Peer,endpoint:Endpoint,paths:string[],physicalHome?:string,patrol?:SessionHistoryPatrol){
+  try{
+    const home=context(peer,endpoint);
+    if(!home||home.realHome!==(physicalHome?pathKey(physicalHome):home.configHome))return;
+    const stores=accessibleStores(home.realHome,peer.host);
+    if(!stores)return;
+    const sessionId=peer.sessionId!,file=paths[0]??sessionId+'.jsonl';
+    const scope:HistoryProof={...home,host:peer.host,sessionId,file,stores:stores.names,storePaths:stores.paths,storeIdentities:stores.identities};
+
+    if(paths.some(p=>!originalHistoryPath(scope,p)))return;
+    const unchanged=()=>{
+      const after=accessibleStores(home.realHome,peer.host,stores.names);
+      return context(peer,endpoint)?.realHome===home.realHome&&!!after&&after.names.length===stores.names.length&&sameStores(scope,after)&&
+        historyStores[peer.host].every(name=>{
+          const dir=path.join(home.realHome,name);
+          return after.paths[name]?after.paths[name]===dir:!fs.lstatSync(dir,{throwIfNoEntry:false});
+        })&&paths.every(p=>!fs.lstatSync(p,{throwIfNoEntry:false}));
+    };
+    if(!unchanged())return;
+    const key=JSON.stringify(scope),reads=patrol?.reads;
+    const scan=patrol?.resume?.scope===key?patrol.resume.scan:scanHistory(store,scope,stores,reads?bytes=>reads.claim(bytes,'session-history:'+peer.id,true):undefined);
+    const step=await scan.next();
+    if(!step.done){if(patrol)patrol.paused={scope:key,scan};return;}
+    const {snapshot,result}=step.value;
+    if(result.state!=='missing'||!snapshot.versions)return;
+    for(const p of snapshot.versions.files.keys()){
+      const name=path.basename(p).toLowerCase(),sid=sessionId.toLowerCase()+'.jsonl';
+      if(name===sid||name.endsWith('-'+sid))return;
+    }
+    return ()=>unchanged()&&currentMissingSnapshot(snapshot);
+  }catch{return;}
 }
 
 function scopedProof(store:Store,peer:Peer,endpoint:Endpoint):HistoryProof|undefined{

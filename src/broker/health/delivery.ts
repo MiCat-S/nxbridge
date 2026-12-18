@@ -10,6 +10,13 @@ import {refreshHealth,type ApplyChange} from './refresh.js';
 import {legacyRoomSubject} from './legacy-notice.js';
 interface DeliveryIncident {id:string;active:boolean;reasons:string[];notices:RuntimeNotice[];checkedAt:number;scope?:string;effect?:EffectScope;revision?:number;alertAdmitted?:boolean;restartSignature?:string;since?:number;dependencySince?:number;unverified?:{since:number;lastAt:number;count:number}}
 
+
+export function matchesNoticeAttempt(notice:RuntimeNotice|undefined,id:string,attemptId:string|undefined):boolean{
+  return !!notice?.admitted&&notice.id===id&&notice.batchId===id&&
+    (attemptId===undefined?(notice.attempts??1)===1:attemptId===notice.attemptId);
+}
+export type RetainedNoticeAttempts=Map<string,Pick<RuntimeNotice,'id'|'attemptId'>>;
+
 function noticeAuthority(n:RuntimeNotice){
   if(n.source==='takeover_permission_result')return 'pairResult' as const;
   if(n.kind==='bridge_restart'||n.kind==='room:reply_owed'||n.kind==='room:question_result'||n.kind==='room:codex_resume_mismatch')return 'session' as const;
@@ -71,7 +78,7 @@ export function staleDeliveryText(fact:OutstandingDeliveryFact):string{
 
 export class DeliveryHealth {
   private policy:HealthNoticePolicy;
-  constructor(private storage:HealthStorage,private readNativeUserView?:(recipient:string)=>NativeUserNoticeView){this.policy=new HealthNoticePolicy(storage);}
+  constructor(private storage:HealthStorage,private readNativeUserView?:(recipient:string)=>NativeUserNoticeView,historyReview?:(id:string)=>boolean){this.policy=new HealthNoticePolicy(storage,historyReview);}
   private nativeUserView(recipient:string,value:DeliveryIncident|undefined,matches?:(notice:RuntimeNotice)=>boolean):NativeUserNoticeView|undefined{
     return value?.notices.some(notice=>['room:native_user','room:question_relay'].includes(notice.kind??'')&&(matches?matches(notice):!notice.admitted&&(notice.state==='pending'||notice.state==='sending')))
       ?this.readNativeUserView?.(recipient):undefined;
@@ -91,11 +98,14 @@ export class DeliveryHealth {
     });
   }
 
-  restartNotices(pairId:string,recipient:string):void{
+  restartNotices(pairId:string,recipient:string,retained?:Pick<RuntimeNotice,'id'|'attemptId'>):void{
     const key=deliveryHealthKey(pairId,recipient);
     refreshHealth(this.storage,apply=>{
       const value=this.storage.setting<DeliveryIncident>(key);if(!value?.notices)return;
       const reader=noticeReader(this.storage,pairId,recipient);
+      const anchor=retained&&value.notices.find(n=>matchesNoticeAttempt(n,retained.id,retained.attemptId));
+      const inBatch=(n:RuntimeNotice)=>!!anchor&&n.batchId===anchor.id&&n.attemptId===anchor.attemptId;
+      const keep=anchor&&value.notices.every(n=>!inBatch(n)||n.admitted&&n.submissionOpen&&n.state==='unknown'&&reader.noticeStatus(n)!=='cancelled');
       const consumed=new Set<string>();
       let changed=false;
       for(const n of value.notices){
@@ -104,7 +114,7 @@ export class DeliveryHealth {
           if(reader.noticeStatus(n)==='cancelled'){revoke(n);changed=true;}
           else if(n.state==='sending'){n.state='pending';delete n.claimedAt;changed=true;}
         }
-        if(n.submissionOpen){consumed.add(n.attemptId??n.batchId??n.id);delete n.submissionOpen;changed=true;}
+        if(n.submissionOpen&&!(keep&&inBatch(n))){consumed.add(n.attemptId??n.batchId??n.id);delete n.submissionOpen;changed=true;}
       }
       if(changed)apply(()=>{
         for(const attempt of consumed)this.policy.resolve(recipient,attempt,true);
@@ -112,10 +122,11 @@ export class DeliveryHealth {
       });
     });
   }
-  async reconcileAtStartup(store:Pick<Store,'faults'|'peer'|'deliveryCounts'|'unsettledDeliveryFacts'|'settingKeys'>,snapshot:ReturnType<Store['interruptedDeliverySnapshot']>):Promise<void>{
+  async reconcileAtStartup(store:Pick<Store,'faults'|'peer'|'deliveryCounts'|'unsettledDeliveryFacts'|'settingKeys'>,snapshot:ReturnType<Store['interruptedDeliverySnapshot']>,
+    retained?:RetainedNoticeAttempts):Promise<void>{
     for(const key of store.settingKeys('turnHealthDelivery')){
       const split=key.lastIndexOf(':'),id=key.slice(split+1);
-      store.faults.sync('startup_notices:'+id,()=>this.restartNotices(key.slice('turnHealthDelivery:'.length,split),id));
+      store.faults.sync('startup_notices:'+id,()=>this.restartNotices(key.slice('turnHealthDelivery:'.length,split),id,retained?.get(key)));
     }
     for(const pair of snapshot.pairs)for(const id of [pair.codex,pair.claude])await store.faults.run('startup_delivery:'+id,()=>
       this.restarted(pair,store.peer(id),store.deliveryCounts(pair.id,id,'active'),store.unsettledDeliveryFacts(pair.id,id),snapshot.sending.get(id)??0));
@@ -520,8 +531,7 @@ export class DeliveryHealth {
   outcome(pairId:string,senderId:string,id:string,state:RuntimeNotice['state'],error?:string,attemptId?:string|null):RuntimeNotice[]{
     return this.storage.transaction(()=>{
       const key=deliveryHealthKey(pairId,senderId),value=this.storage.setting<DeliveryIncident>(key),notice=value?.notices.find(n=>n.id===id);if(!notice)return[];
-      if(attemptId!==undefined&&(!notice.admitted||notice.batchId!==id||
-        (attemptId===null?(notice.attempts??1)>1:attemptId!==notice.attemptId)))return[];
+      if(attemptId!==undefined&&!matchesNoticeAttempt(notice,id,attemptId??undefined))return[];
       if(notice.state==='submitted'||notice.state==='denied'||notice.batchId&&notice.batchId!==id)return[];
       if(notice.state==='unknown'&&!notice.submissionOpen&&state!=='submitted')return[];
       const reader=noticeReader(this.storage,pairId,senderId);

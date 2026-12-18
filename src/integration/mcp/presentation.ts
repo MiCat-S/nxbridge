@@ -2,10 +2,12 @@ import path from 'node:path';
 import { brokerCall } from '../../ipc/ipc.js';
 import {delay,displayTimestamp} from '../../shared/time.js';
 import {describeError} from '../../shared/errors.js';
-import {liveRetirementPids,QUIET_MS} from '../../shared/status-visibility.js';
+import {legacyProfileLines} from '../profile-status.js';
+import {sameServiceTier} from '../../hosts/codex/codex-service-tier.js';
+import {isPassiveLaunchWait,launchUnconfirmed,liveRetirementPids,showRetirement} from '../../shared/status-visibility.js';
 import {isClaudeCreationDiagnostic} from '../../shared/claude-launch-text.js';
 import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
-import {memberDisplayName} from '../../shared/host-metadata.js';
+import {memberDisplayName,statusMemberName} from '../../shared/host-metadata.js';
 import {hostLabel,type DeliveryState,type Host,type Message,type Peer} from '../../types.js';
 import type { PartnerQuestion } from './questions.js';
 import {waitingQuestion} from '../../storage/question-state.js';
@@ -87,7 +89,17 @@ export function providerStatusText(health:any):string|undefined{
 
 export const PROFILE_SOURCE_LABELS:Record<string,string>={recommended:'nxbridge 推荐',config:'nxbridge 配置',explicit:'此搭档单独指定',host:'宿主自己定的',frozen:'冻结'};
 const profileText=(p:{model?:string;effort?:string|number;serviceTier?:string|null}|undefined)=>[p?.model!==undefined?'模型 '+p.model:'',p?.effort!==undefined?'推理强度 '+p.effort:'',p?.serviceTier!==undefined?'服务档位 '+(p.serviceTier??'未指定'):''].filter(Boolean).join('，');
-const profileSourceText=(p:any)=>{const view=p.partner_profile;if(view?.delivery_held||view?.warnings?.length||!['applied','host'].includes(view?.status))return'';const tags=PROFILE_SOURCE_LABELS;const labels=[['model','模型'],['effort','强度'],['serviceTier','档位']].flatMap(([key,label])=>(key!=='serviceTier'||!view.tier_notice)&&view.effective?.[key!]!==undefined&&tags[view.sources?.[key!]]?[label+'来自'+tags[view.sources[key!]]]:[]);return labels.length?'（'+labels.join('，')+'）':'';};
+const profileSourceText=(p:any)=>{
+  const view=p.partner_profile;
+  if(view?.delivery_held||view?.queued||view?.verification_pending||view?.warnings?.length||!['applied','host'].includes(view?.status))return '';
+  const labels=[['model','模型'],['effort','强度'],['serviceTier','档位']].flatMap(([key,label])=>{
+    const value=view.effective?.[key!],source=PROFILE_SOURCE_LABELS[view.sources?.[key!]];
+    if(value==null||!source)return [];
+    if(key==='serviceTier'&&(view.tier_notice||view.requested?.serviceTier!==undefined&&!sameServiceTier(view.requested.serviceTier,value)))return [];
+    return [label+'来自'+source];
+  });
+  return labels.length?'（'+labels.join('，')+'）':'';
+};
 
 
 function completionGuardNotices(members:any[]):string[]{
@@ -104,17 +116,6 @@ function completionGuardNotices(members:any[]):string[]{
 }
 function restartPauseNotice(member:any):string[]{
   return member?.state==='paused'&&(member.pause_reason??member.pauseReason)==='restart_incomplete'?[restartPauseText(member.pause_detail)]:[];
-}
-
-function profileNotice(member:any):string[]{
-  const view=member?.partner_profile,wanted=profileText(view?.requested),who='后台 '+hostLabel(member?.host);
-  if(view?.warnings?.length)return[...view.warnings,...(view.tier_notice?[view.tier_notice.message]:[])];
-  if(view?.tier_notice)return[view.tier_notice.message];
-  if(!view||!wanted||!view.delivery_held&&view.status==='applied'||!['pending','failed','applied'].includes(view.status))return[];
-  if(view.status==='failed'&&view.failure_text)return Date.now()-view.failed_at<QUIET_MS?[`${who}：${view.failure_text.zh}`]:[];
-  if(view.status==='pending')return[`${who}已记录${wanted}，将在空闲时提交；消息继续投递。`];
-  if(view.status==='applied')return[`${who}的${wanted}与原记录需要核对，消息照常收发。`];
-  return[`${who}没能确认是否已换成${wanted}，消息照常收发。`];
 }
 
 
@@ -155,16 +156,18 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
   const launchNotice=(p:any)=>{
     if(!p.launchFailure||recoveryOwnsLaunchStep(p.recovery))return'';
     const code=p.launchFailure.code;
-    if(code==='claude_release_unresolved'||isClaudeCreationDiagnostic(code)){
-      const copy=launchFailureText(code,undefined,{member_id:p.id,host:p.host,exit:{kind:'pair',command:'nxbridge unpair --member '+p.id}})!;
+    if(code==='claude_release_unresolved'||isClaudeCreationDiagnostic(code)||launchUnconfirmed(code)){
+      const creating=p.host==='claude'&&p.owner==='nxbridge'&&p.sessionId===null;
+      const copy=launchFailureText(code,undefined,{member_id:p.id,host:p.host,
+        exit:isPassiveLaunchWait(code,p.launch_failure?.next_at,creating)?undefined:{kind:'pair',command:'nxbridge unpair --member '+p.id}})!;
       return(code==='claude_release_unresolved'?' · 没法自动恢复：':' · ')+copy.zh;
     }
     return' · 启动失败：'+p.launchFailure.message+'；消息已保留。修复后重试：nxbridge open '+p.host+' --member '+p.id;
   };
-  const line=(title:string,p:any)=>`${title}：${p.name} · ${labels[p.state]??p.state}${options.showTarget&&p.id?' · ID '+p.id:''}${problems?'':launchNotice(p)}${!problems&&p.context?.transitioning?' · 正在切换对话，消息等新对话开始后送达':''}${p.model?' · '+p.model:''}${p.effort!==undefined?' / '+p.effort:''}${p.serviceTier!==undefined?' / 服务档位 '+(p.serviceTier??'未确认'):''}${profileSourceText(p)}${problems?'':health(p)}${childSuffix(p)}`;
+  const line=(title:string,p:any)=>`${title}：${statusMemberName(p)} · ${labels[p.state]??p.state}${options.showTarget&&p.id?' · ID '+p.id:''}${problems?'':launchNotice(p)}${!problems&&p.context?.transitioning?' · 正在切换对话，消息等新对话开始后送达':''}${p.model?' · '+p.model:''}${p.effort!==undefined?' / '+p.effort:''}${p.serviceTier!==undefined?' / 服务档位 '+(p.serviceTier??'未确认'):''}${profileSourceText(p)}${problems?'':health(p)}${childSuffix(p)}`;
   const summary=!status.paired?(status.pair_lost&&!problems?'原配对 '+status.pair_lost.pair_id+' 被意外解除；原搭档「'+status.pair_lost.partner_name+'」。原因：'+lossReason(status.pair_lost.reason)+(status.pair_lost.actor?'（'+status.pair_lost.actor+'）':'')+'。\n'+lossRestore(status.pair_lost)+'\n不再需要时清除提示：nxbridge unpair --member '+status.self.id:status.pair_lost?'等待重新配对。':'待配对。首次发信按需配对。'):[
     `${status.paused&&!problems?'配对已暂停（nxbridge resume'+(status.self?.id?' --member '+status.self.id:'')+' 恢复）':'已配对'}`,
-    line(global?globalTitle(status.self):'本窗口',status.self),line(global?globalTitle(status.partner):'搭档',status.partner),
+    ...[status.self,status.partner].flatMap((p,index)=>p.history_unavailable?[]:[line(global?globalTitle(p):index?'搭档':'本窗口',p)]),
     ...(problems?[...statusProblemLines(problems,[status.self,status.partner].map(asMember).filter(Boolean))]:[
     ...[status.self,status.partner].flatMap(p=>p.delivery_wait?[p.delivery_wait.message]:[]),
     ...[status.self,status.partner].flatMap(p=>p?.claude_context_hold?.zh?[p.claude_context_hold.zh]:[]),
@@ -175,7 +178,7 @@ export function formatStatus(status:any,options:{showTarget?:boolean;perspective
     ...(status.partner.enabled===false?[global?`${hostLabel(status.partner.host)}「${memberDisplayName(status.partner)}」的 nxbridge 已关闭；发信已停用，不会自动启动替代窗口。`:'搭档的 nxbridge 已关闭；发信已停用，不会自动启动替代窗口。']:[]),
     ...(status.partner.retryBudget?.warning?[status.partner.retryBudget.warning]:[]),
     ...[status.self,status.partner].flatMap(p=>memberRecoveryHostingLines(p)),
-    ...[status.self,status.partner].flatMap(profileNotice),
+    ...[status.self,status.partner].flatMap(member=>legacyProfileLines(member)),
     ...[status.self,status.partner].flatMap(permissionChangeNotice),
     ...[status.self,status.partner].flatMap(restartPauseNotice),
 
@@ -201,7 +204,7 @@ function continuationLines(status:{problems?:{code?:string;zh:string;quiet?:bool
 
 
 function retirementNotices(status:any):string[]{
-  return (status.capabilities?.retirements??[]).filter((value:any)=>value?.exhausted&&value.peerId&&!value.replacement).map((value:any)=>{
+  return (status.capabilities?.retirements??[]).filter((value:any)=>value?.peerId&&!value.replacement&&showRetirement(value)).map((value:any)=>{
     const peer=status.peers.find((p:Peer)=>p.id===value.peerId),label=globalMemberTag(status.peers,value.peerId),host=peer?hostLabel(peer.host):undefined;
 
     const who=host&&!label.startsWith(host)?`已不在协作里的后台 ${host}「${label}」`:`已不在协作里的后台成员「${label}」`;
@@ -211,7 +214,7 @@ function retirementNotices(status:any):string[]{
     const tail=retry?'':'它缺少能核验的启动证据，nxbridge 不会强行处理；原会话重新出现或确认已经退出后，这条记录会自动清掉。';
     return terminalText(pids.length
       ?`${who}还在运行（进程 ${pids.join('、')}），nxbridge 没能确认可以安全结束它，所以保留着没动。${retry?`不再需要它的话，${retry}。`:''}${tail}`
-      :(value.state==='dead'?`为${who}登记的进程均已退出，关联容器和启动记录仍待核验。`:`${who}的回收还没核实完，nxbridge 保留着记录、没有结束任何进程。`)+
+      :`${who}的回收还没核实完，nxbridge 保留着记录、没有结束任何进程。`+
         (retry?retry+'。':'')+tail);
   });
 }

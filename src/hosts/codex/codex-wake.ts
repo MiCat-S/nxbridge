@@ -30,12 +30,20 @@ export class CodexWakeSignals {
     const saved=this.store.setting<RoomWakeReservations>('roomCodexWake:'+peerId);
     return saved?.scope===scope?saved.items:[];
   }
-  roomPickupExhausted(peerId:string,scope:string,membershipId:string|null):WakeReservation|undefined{
-    return this.roomReservations(peerId,scope).find(wake=>{
-      if(!wake.exhausted)return false;
+  roomPickupExhausted(peerId:string,current:()=>{scope:string;membershipId:string|null}|undefined):WakeReservation|undefined{
+    const saved=this.store.setting<RoomWakeReservations>('roomCodexWake:'+peerId);
+    if(!saved)return;
+
+    let room:ReturnType<typeof current>;
+    for(const wake of saved.items){
+      if(!wake.exhausted)continue;
+      if(!room){
+        room=current();
+        if(!room||room.scope!==saved.scope)return;
+      }
       const copy=this.store.rooms.deliveryFor(wake.anchor,peerId);
-      return copy?.membershipId===membershipId&&copy.eligibility==='ready'&&copy.state==='accepted';
-    });
+      if(copy?.membershipId===room.membershipId&&copy.eligibility==='ready'&&copy.state==='accepted')return wake;
+    }
   }
   pendingTurnIds(peerId:string,scope:string):string[]{
     const wake=this.pending(peerId),room=this.roomReservations(peerId,scope);

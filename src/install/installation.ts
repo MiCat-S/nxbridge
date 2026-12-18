@@ -221,7 +221,7 @@ export function inspectInstallation(home:string):Record<string,unknown>{
   if(!existsSync(filename))return{recorded:false};
   try{
     const state=readJson<{disabled?:boolean;managedFiles?:ManagedFile[]}>(filename);
-    return{recorded:true,disabled:state.disabled??false,managedFiles:(state.managedFiles??[]).map(file=>({file:file.file,state:!existsSync(file.file)?'missing':readFileSync(file.file,'utf8')===file.content?'current':'modified'})),runtime:'独立发布运行时位于 nxbridge 私有目录，由稳定入口读取当前版本指针',liveLoading:'文件已同步不等于已打开的窗口已加载：Claude 执行 /reload-plugins，MCP 备用入口到 /mcp 重连，Codex 空闲后执行 restart codex 或原生冷恢复。'};
+    return{recorded:true,disabled:state.disabled??false,managedFiles:(state.managedFiles??[]).map(file=>({file:file.file,state:!existsSync(file.file)?'missing':readFileSync(file.file,'utf8')===file.content?'current':'modified'})),runtime:'独立发布运行时位于 nxbridge 私有目录，由稳定入口读取当前版本指针',liveLoading:'文件已同步不等于已打开的窗口已加载：若 Claude 窗口支持 /reload-plugins，可在空闲时执行，以实际加载的版本为准。MCP 备用入口到 /mcp 重连，Codex 空闲后执行 restart codex 或原生冷恢复。'};
   }catch(error){return{recorded:true,error:String(error)};}
 }
 

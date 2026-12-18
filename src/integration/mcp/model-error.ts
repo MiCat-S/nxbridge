@@ -43,7 +43,10 @@ export const errors:Record<string,string>={
   selection_required:'nothing sent: existing unpaired window(s) require user confirmation, even a single candidate; show candidates + delivery limits; commit only explicit user choice via select_partner (selection_id + key); never choose yourself',
   selection_expired:'selection expired/changed; nothing sent; resend for fresh choices',selection_declined:'nothing sent: user declined; dont resend unless user asks',
 
-  creation_evidence_missing:"start result can't be proven (ownership or exit proof missing or unverifiable, eg older nxbridge records); original work kept + nxbridge won't create another; clears only if the original session reappears or its exit is verified, no forced clear; tell user; other windows unaffected",
+  creation_evidence_missing:'Launch unconfirmed. Waiting for the original session or verified exit. Work kept. No duplicate launch. Do not resend.',
+  claude_creation_no_receipt:claudeLaunchGuidance('claude_creation_no_receipt')!.en,
+  claude_creation_unverified:claudeLaunchGuidance('claude_creation_unverified')!.en,
+  claude_creation_exhausted:claudeLaunchGuidance('claude_creation_exhausted')!.en,
 
   session_unverified:"Waiting for native registration or verified exit. No duplicate launch. No manual recheck needed.",
   bootstrap_required:'nothing sent/started: AI may run `nxbridge bootstrap`; it proves independent launch before handover. if refused, tell user: open normal PowerShell outside Claude/Codex, run `nxbridge bootstrap`, then resend',
@@ -76,7 +79,7 @@ export const errors:Record<string,string>={
   resume_identity_mismatch:'resume identity mismatch; keep pair, check duplicate session',invalid_endpoint:'endpoint must be unix:// or ws(s)://',
   agy_mcp_unverified:'Gemini room session identity is unverified',agy_route_changed:'Gemini room session changed; check current status',
 
-  recovery_unsupported:"Gemini: use action=preview. Retry once only if offered, with incident_id and reason. No recycle. Never re-enable a Gemini the user turned off.",
+  recovery_unsupported:"Gemini: use action=preview. Retry once only if offered, with incident_id and reason. No recycle. Re-enable a Gemini the user turned off only on explicit user request (set_enabled on).",
   room_unavailable:'room features are unavailable in this coordinator',room_images_unavailable:'image attachments are unavailable in this coordinator',
   room_membership_changed:'room membership changed; do not reuse the old recipient list',room_respondent_required:"Not asked: can't verify the task giver. Name the responsible member in to or supply a task message from this turn.",
   question_routing_unavailable:'Not asked: this coordinator does not support the requested audience. Reload the updated integration and continue independent work.',

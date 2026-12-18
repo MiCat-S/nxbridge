@@ -23,7 +23,9 @@ const update=z.discriminatedUnion('kind',[
   z.object({kind:z.enum(RELOAD_RESULTS),completed_at,lease_id:lease_id.optional(),text:z.string().max(160).optional(),
     trigger:z.enum(RELOAD_TRIGGERS).optional(),blocker:blocker.optional()}),
 ]);
-const reloadRequest=z.object({actor:actorSchema,native:processSchema.optional(),attempt_id:z.string().uuid(),target_revision:z.string().regex(/^[a-f0-9]{16}$/),update:update.optional()});
+const reloadRequest=z.object({actor:actorSchema,native:processSchema.optional(),attempt_id:z.string().uuid(),
+  target_revision:z.string().regex(/^[a-f0-9]{16}$/),update:update.optional(),
+  manual_reload:z.boolean().optional().catch(undefined),mod_revision:z.string().min(1).max(128).optional().catch(undefined)});
 const compactId=z.string().min(1).max(256);
 const compactRequest=z.object({actor:actorSchema,phase:z.enum(['enter','finish']),compact_id:compactId,
   native:processSchema,compaction:z.object({id:compactId,at:completed_at}).optional()});
@@ -229,6 +231,12 @@ export class ModOperations {
       const cancel=!phase.invoked&&update.kind==='deferred';
       const result=recordReloadAttempt(this.store,id,p.attempt_id,p.target_revision,undefined,Date.now(),
         active?update:{kind:cancel?'deferred':'returned',completed_at:update.completed_at,lease_id:phase.leaseId!},source);
+
+      if(active&&phase.kind==='reserved'&&phase.invoked&&update.kind!=='returned'&&p.manual_reload!==undefined&&p.mod_revision){
+        const endpoint=currentMemberEndpoint(this.store,this.store.peer(id));
+        if(endpoint?.epoch===source.epoch&&endpoint.modRevision===p.mod_revision&&endpoint.manualReload!==p.manual_reload)
+          this.store.saveEndpoint({...endpoint,manualReload:p.manual_reload});
+      }
       this.store.afterCommit('mod_reload',()=>this.released(id));
       return result;
     }

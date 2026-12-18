@@ -2,6 +2,7 @@ import {embeddedSource} from "../shared/embedded-source.js";
 import { assertSqliteTransaction, observedJson, observedRows, requireSqliteTransaction, rollbackSqlite, statement, trackObservedWrites, withSqliteObservation } from './sql-statements.js';
 import {messageFactColumns as factColumns,roomFactColumns,expectedReplyRows,deliveryIssueRows} from '../broker/delivery/delivery-facts.js';
 import {RoomFormationPlans} from './room-formation-plans.js';
+import {AgentReferences} from './agent-references.js';
 import {unsettledBatchRows} from './room-batch-index.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { createRequire } from 'node:module';
@@ -24,12 +25,12 @@ import {changeModOwner,ModPulses,registerMod,type ModObservation} from './mod-ob
 import {sameDirectory} from '../shared/files.js';
 import {registeredNeutralRules} from '../shared/member-rule-capability.js';
 import {aboveClaudeTurnFloor,acceptNativeHealth,nextClaudeTurnFloor} from '../shared/claude-turn.js';
-import { liveProcess } from '../process/process.js';
+import { liveProcess,pidPresence } from '../process/process.js';
 import type { PartnerQuestion } from '../integration/mcp/questions.js';
 import { runtimeProfile } from '../broker/profiles/runtime-profile.js';
 import {emptyDeliveryCounts,type DeliveryCounts} from '../broker/health/contracts.js';
 import { initializeSchema, RECONCILABLE_MESSAGE_STATES } from './schema.js';
-import {activePairRow,activePairRows,appServerCandidate,codexWindowCandidate,daemonCandidate,endpointMayBeActive,initializeRoomSchema,ledgerVersion,pairRoomDispatchSource,pairRoomMessageColumns,patrolCandidate,patrolState,pendingContextCandidate,repairRoomSchema,uncertainEndpointPeer} from './schema-rooms.js';
+import {activePairRow,activePairRows,appServerCandidate,codexWindowCandidate,daemonCandidate,endpointMayBeActive,hookEndpointHome,initializeRoomSchema,ledgerVersion,pairRoomDispatchSource,pairRoomMessageColumns,patrolCandidate,patrolState,pendingContextCandidate,repairRoomSchema,runtimeAddress,uncertainEndpointPeer,uncertainPeerId} from './schema-rooms.js';
 import {ROOM_SCHEMA_VERSION} from '../shared/room-schema-version.js';
 import {canTransitionDelivery,RoomLedger,type OutstandingDeliveryFact} from './rooms.js';
 import {pastDeliveryJoin,visibleDelivery} from './room-past-delivery.js';
@@ -49,6 +50,26 @@ import {clearContextHold,revokeResumes} from './claude-resume-state.js';
 import {processRetirementsKey,type RetirementRecord} from './process-retirements.js';
 
 type Row = Record<string, unknown>;
+
+function registerClaudeForm(endpoint:Endpoint,previous?:Endpoint){
+  const bridge=endpoint.bridge,old=previous?.bridge;
+  delete endpoint.mcpFormEpoch;
+  if(!bridge){endpoint.mcpForm??=previous?.mcpForm;return;}
+  const same=bridge.pid===old?.pid&&bridge.procStart===old.procStart;
+  if(previous?.active&&old&&!same){
+    const older=/^\d+$/.test(bridge.procStart)&&/^\d+$/.test(old.procStart)?
+      BigInt(bridge.procStart)<BigInt(old.procStart):
+      process.platform==='darwin'&&Date.parse(bridge.procStart+' UTC')<Date.parse(old.procStart+' UTC');
+    if(older&&pidPresence(old.pid)!=='dead'){
+      endpoint.bridge=old;
+      endpoint.mcpForm=previous.mcpForm;
+      endpoint.mcpFormEpoch=previous.mcpFormEpoch;
+      return;
+    }
+  }
+  if(same)endpoint.mcpForm??=previous?.mcpForm;
+  if(endpoint.mcpForm)endpoint.mcpFormEpoch=(same&&previous?.active&&previous.mcpFormEpoch)||randomUUID();
+}
 export type MessageFacts=Pick<Message,'id'|'pairId'|'from'|'to'|'state'|'createdAt'|'updatedAt'|'inReplyTo'|'replyExpected'>;
 export type PendingMessageFacts=Pick<Message,'id'|'pairId'|'to'|'attempts'>;
 interface ClaudeActivityLedger {
@@ -109,6 +130,7 @@ export class Store {
   private committedEffects?:{stage:string;run:()=>void}[];
   private hookContextWarnings=new Map<string,Set<string>>();
   readonly bindings: SessionBindings;
+  readonly agentReferences:AgentReferences;
   readonly selections: PairSelections;
   readonly roomFormationPlans:RoomFormationPlans;
   applyRotation?: (rotation: ContextRotation) => void;
@@ -182,6 +204,7 @@ export class Store {
       }
       trackObservedWrites(this.db,!!this.roomLedger);
       this.bindings = new SessionBindings(this.db,!!this.roomLedger,id=>this.deliveryChanged(id));
+      this.agentReferences=new AgentReferences(this.db,this,windowKey);
       this.selections = new PairSelections(this.db,this);
       this.roomFormationPlans=new RoomFormationPlans(this.db);
       if(repair)repairPeerRecovery(this.db,work=>this.transaction(work));
@@ -500,8 +523,8 @@ export class Store {
     });
   }
   setting<T>(key: string): T | undefined { const row=this.settingRow(key);if(!row)return;try{return observedJson<T>(this.db,row,row.value as string);}catch{throw new BridgeError('record_invalid','状态记录无法解析：'+key);} }
-  roomBatches<T>(membershipId:string,transport:'codex'|'claude'|'agy',unsettledOnly=false):{anchor:string;batch:T}[]{
-    const rows=unsettledOnly&&this.roomLedger?unsettledBatchRows(this.db,membershipId,transport):
+  roomBatches<T>(membershipId:string,transport:'codex'|'claude'|'agy',unsettledOnly=false,pendingNoticeIds?:readonly string[]):{anchor:string;batch:T}[]{
+    const rows=unsettledOnly&&this.roomLedger?unsettledBatchRows(this.db,membershipId,transport,pendingNoticeIds):
       statement(this.db,`SELECT s.key,member.value FROM settings s JOIN json_each(s.value) member
       WHERE s.key>='roomBatch:' AND s.key<'roomBatch;' AND member.key=? AND json_extract(member.value,'$.transport')=?`)
       .all(membershipId,transport);
@@ -555,11 +578,13 @@ export class Store {
       if(members===undefined)this.faults.failedOnce('retention:process_retirements',new BridgeError('record_invalid','退役账本无法核验，保留可能仍待退役的成员。'));
       else this.faults.recovered('retention:process_retirements');
       this.roomLedger?.reconcilePastDeliveries();
+      this.agentReferences.migrateLegacy();
       pruneHistory(this.db,{...DEFAULT_RETENTION,...policy},now,this.peers(),this.endpoints(),members,!!this.roomLedger);
     });
   }
   checkpoint():void{this.db.exec(                          embeddedSource("sql", `PRAGMA wal_checkpoint(PASSIVE)`));}
-  peers(): Peer[] {return this.selectPeers();}
+
+  peers(include?:(value:Readonly<Peer>)=>boolean):Peer[]{return this.selectPeers(include);}
   private selectPeers(include?:(value:Readonly<Peer>)=>boolean):Peer[]{
     const rows=observedRows(this.db,'peers',()=>statement(this.db,'SELECT id,data FROM peers ORDER BY rowid').all());
     return rows.flatMap(row=>{const peer=this.readPeer(row,include);return peer?[peer]:[];});
@@ -600,6 +625,11 @@ export class Store {
     if(peer?.rootBinding){const root=this.bindings.get(peer.rootBinding.key);if(!root?.active||root.epoch!==peer.rootBinding.epoch)throw new BridgeError('stale_context','子代理所属的根上下文已经改变。');}
     return peer;
   }
+
+  private migrateLegacyAgentReferences(...peerIds:string[]):void{
+    const probe=statement(this.db,'SELECT 1 FROM settings WHERE key>=? AND key<? LIMIT 1');
+    if(peerIds.some(id=>probe.get(...familyRange('ref:agent:'+id))))this.agentReferences.migrateLegacy();
+  }
   savePeer(peer: Peer): Peer {return this.writePeer(peer);}
   private writePeer(peer:Peer,merged?:Peer):Peer{
     const previous=this.getPeer(peer.id);
@@ -610,6 +640,11 @@ export class Store {
     if(changed||previous&&previous.enabled!==false&&peer.enabled===false){
       if(!this.db.isTransaction)return this.transaction(()=>this.savePeer(peer));
       if(changed){
+
+        if(previous.owner!==peer.owner||previous.sessionId){
+          this.deleteSetting('partnerProfile:'+peer.id);
+          this.deleteSetting('partnerProfileEvidence:'+peer.id);
+        }
         this.windowIdentityChanged?.(peer.id);
         if(previous.host==='claude')revokeResumes(this,previous,true);
         forgetRecycleFeedback(this,previous);
@@ -621,6 +656,7 @@ export class Store {
       if(!this.db.isTransaction)return this.transaction(()=>this.savePeer(peer));
 
       if(!merged){
+        this.migrateLegacyAgentReferences(peer.id);
         delete peer.activityAt;
         if(peer.state==='busy'||peer.state==='needsHuman'||peer.state==='paused')peer.state='ready';
       }
@@ -644,7 +680,9 @@ export class Store {
     if(peer.host==='agy'&&previous&&(previous.state==='busy'&&peer.state!=='busy'||previous.sessionId!==peer.sessionId||
       previous.owner!==peer.owner||peer.enabled===false&&previous.enabled!==false)){
       if(!this.db.isTransaction)return this.transaction(()=>this.savePeer(peer));
-      if(previous.sessionId!==peer.sessionId||peer.state!=='busy')this.deleteSetting('agyForegroundTurn:'+peer.id);
+
+      if(previous.sessionId!==peer.sessionId||peer.state!=='busy'&&(previous.state==='busy'||previous.owner!==peer.owner))
+        this.deleteSetting('agyForegroundTurn:'+peer.id);
       else revokeAgyTurn(this,peer.id);
     }
 
@@ -826,6 +864,8 @@ export class Store {
     if(window){
       if(!binding?.active||binding.sessionId!==input.sessionId){
 
+        if(previous?.sessionId===input.sessionId&&!adoption?.merged)this.migrateLegacyAgentReferences(peer.id);
+
         const reason=input.contextReason&&input.contextReason!=='unknown'?input.contextReason:binding?.active?binding.transitionReason??'unknown':'unknown';
 
         const knownClaude=binding?.active&&input.host==='claude'&&this.bindings.known(binding.peerId,input.sessionId);
@@ -891,9 +931,10 @@ export class Store {
     const nativeAutoMode=input.endpoint.nativeAutoMode??(sameModContext?oldEndpoint?.nativeAutoMode:undefined);
     const nativeProfile=input.endpoint.nativeProfile??(sameModContext?oldEndpoint?.nativeProfile:undefined);
     const endpoint: Endpoint={...input.endpoint,...(current?{bindingEpoch:current.epoch}:{}),...(oldEndpoint?.native?{native:oldEndpoint.native}:{}),...(oldEndpoint?.bridge?{bridge:oldEndpoint.bridge}:{}),...(input.endpoint.native?{native:input.endpoint.native}:{}),...(input.endpoint.bridge?{bridge:input.endpoint.bridge}:{}),...(questionSupport!==undefined?{questionSupport}:{}),...(nativePermission?{nativePermission}:{}),...(inbound?{nativeInbound:{...inbound,...(inboundPermission?{permission:inboundPermission}:{})}}:{}),peerId:peer.id,seenAt:Date.now(),active:true};
+    let acceptedMod=false;
     if(peer.host==='claude'){
       if(input.endpoint.questionSupport||input.endpoint.modVersion||input.endpoint.modRevision)
-        registerMod(this,peer,endpoint,sameCapabilities?oldEndpoint:undefined);
+        acceptedMod=registerMod(this,peer,endpoint,sameCapabilities?oldEndpoint:undefined);
       else if(sameCapabilities){
         endpoint.modVersion=oldEndpoint?.modVersion;
         endpoint.modRevision=oldEndpoint?.modRevision;
@@ -909,6 +950,15 @@ export class Store {
       &&oldEndpoint?.mode===endpoint.mode&&oldEndpoint.address===endpoint.address&&oldEndpoint.pid===endpoint.pid
       &&oldEndpoint.procStart===endpoint.procStart&&oldEndpoint.runtimeId===endpoint.runtimeId;
     const sameRuntimeContext=sameRuntime&&sameSession;
+
+
+    delete endpoint.manualReload;
+    if(peer.host==='claude'&&(peer.kind==='root'||peer.kind==='fork')&&endpoint.mode==='claude-inbox'&&current?.active&&!current.transitioning&&
+      current.sessionId===peer.sessionId&&current.pid===endpoint.pid&&current.procStart===endpoint.procStart){
+      const prior=sameRuntime&&capabilitySession&&oldEndpoint.active&&oldEndpoint.modRevision===endpoint.modRevision?oldEndpoint.manualReload:undefined;
+      const manual=acceptedMod?input.endpoint.manualReload??prior:prior;
+      if(manual!==undefined)endpoint.manualReload=manual;
+    }
     Object.assign(endpoint,registeredNeutralRules(input.endpoint,sameRuntime&&capabilitySession?oldEndpoint:undefined,
       input.memberRulesProducer===true||input.host==='claude'&&input.endpoint.questionSupport===true));
     const observedModel=input.model===undefined?input.endpoint.imageReceiver?.model??input.endpoint.nativeProfile?.model:input.model;
@@ -919,7 +969,7 @@ export class Store {
     if(sameRuntimeContext&&!endpoint.managedSessionId)endpoint.managedSessionId=oldEndpoint.managedSessionId;
     if(sameCapabilities){
       endpoint.mcpNamespace??=oldEndpoint?.mcpNamespace;
-      endpoint.mcpForm=input.endpoint.mcpForm??oldEndpoint?.mcpForm;
+      if(input.host!=='claude')endpoint.mcpForm??=oldEndpoint?.mcpForm;
       endpoint.processKind=input.endpoint.processKind??oldEndpoint?.processKind;
       endpoint.roomCapability=input.endpoint.roomCapability??oldEndpoint?.roomCapability;
       endpoint.imageReceiver=input.endpoint.imageReceiver??oldEndpoint?.imageReceiver;
@@ -929,6 +979,7 @@ export class Store {
       endpoint.mcpForm??=pendingCapabilities.mcpForm;
       endpoint.roomCapability??=pendingCapabilities.roomCapability;
     }
+    if(input.host==='claude')registerClaudeForm(endpoint,sameCapabilities?oldEndpoint:undefined);
 
 
     if(endpoint.daemon&&sameNative&&oldEndpoint?.bindingEpoch===current?.epoch)endpoint.daemon={...oldEndpoint.daemon,...endpoint.daemon};
@@ -1071,12 +1122,74 @@ export class Store {
     return observedRows(this.db,peerId?'endpoints:'+peerId:'endpoints',()=>peerId?
       statement(this.db,'SELECT * FROM endpoints WHERE peer_id=?').all(peerId):statement(this.db,'SELECT * FROM endpoints').all());
   }
-  endpoints(peerId?: string): Endpoint[] {return this.readEndpoints(this.endpointRows(peerId));}
+
+  endpoints(peerId?:string,include?:(value:Readonly<Endpoint>)=>boolean):Endpoint[]{
+    return this.readEndpoints(this.endpointRows(peerId),include);
+  }
+
+  codexSubscriptionRoutes(addresses:ReadonlySet<string>){
+
+    if(this.faults.hasPrefix('record:endpoint:')||this.faults.hasPrefix('record:peer:'))return this.codexPatrolRoutes('window');
+
+    const rows=statement(this.db,`SELECT * FROM endpoints WHERE rowid IN (
+      SELECT rowid FROM endpoints WHERE ${endpointMayBeActive}
+      UNION ALL SELECT rowid FROM endpoints WHERE ${runtimeAddress} IN (SELECT value FROM json_each(?))
+    ) ORDER BY rowid`).all(JSON.stringify([0,...addresses]));
+    const endpoints=this.readEndpoints(rows,endpoint=>endpoint?.mode==='app-server'&&!endpoint.daemon&&
+      (!!endpoint.active||addresses.has(endpoint.address)));
+
+    const peers:Peer[]=[];
+    for(const id of new Set(endpoints.map(endpoint=>endpoint.peerId))){
+      if(typeof id!=='string')continue;
+      const peer=this.getPeer(id);
+      if(peer?.sessionId&&codexUserWindow(peer))peers.push(peer);
+    }
+    return{peers,endpoints};
+  }
 
   appServerCandidates(runtime:Endpoint):Endpoint[]{
     const rows=statement(this.db,`SELECT * FROM endpoints WHERE ${appServerCandidate} ORDER BY +rowid`)
       .all(runtime.address,'app-server',runtime.pid||null,runtime.procStart||null,runtime.runtimeId||null);
     return this.readEndpoints(rows);
+  }
+
+  codexUserHookRoutes(){
+    const bindings=this.bindings.all();
+
+    if(this.faults.hasPrefix('record:peer:')||this.faults.hasPrefix('record:endpoint:'))
+      return{...this.codexPatrolRoutes('window'),bindings};
+    const ids=new Set(bindings.filter(binding=>binding.host==='codex').map(binding=>binding.peerId));
+    const configured=(endpoint:Readonly<Endpoint>)=>!!endpoint?.configHome;
+
+    const key=(row:Row)=>JSON.stringify([row.peer_id,row.epoch]),unusual=new Map<string,Endpoint[]>();
+    for(const row of observedRows(this.db,'hookUncertainEndpoints',()=>statement(this.db,
+      `SELECT * FROM endpoints WHERE ${uncertainEndpointPeer}`).all())){
+      const decoded=this.readEndpoints([row],configured);
+      if(decoded[0])ids.add(decoded[0].peerId);
+      unusual.set(key(row),decoded);
+    }
+
+    const windows=observedRows(this.db,'hookWindows',()=>statement(this.db,`
+      SELECT id,data FROM peers WHERE rowid IN (
+        SELECT rowid FROM peers WHERE (${codexWindowCandidate}) AND id IN (
+          SELECT peer_id FROM endpoints WHERE ${hookEndpointHome}
+          UNION ALL SELECT value FROM json_each(?)
+        )
+        UNION ALL SELECT rowid FROM peers WHERE ${uncertainPeerId}
+      ) ORDER BY rowid`).all(JSON.stringify([...ids])));
+    const peers=windows.flatMap(row=>{
+      const peer=this.readPeer(row,p=>!!p?.sessionId&&codexUserWindow(p));
+      return peer?[peer]:[];
+    });
+
+    const rows=observedRows(this.db,'hookEndpoints',()=>statement(this.db,`
+      SELECT * FROM endpoints WHERE rowid IN (
+        SELECT rowid FROM endpoints WHERE peer_id IN (SELECT value FROM json_each(?)) AND ${hookEndpointHome}
+        UNION ALL SELECT rowid FROM endpoints WHERE ${uncertainEndpointPeer}
+      ) ORDER BY rowid`).all(JSON.stringify(peers.map(peer=>peer.id))));
+    const endpoints=unusual.size?rows.flatMap(row=>unusual.get(key(row))??this.readEndpoints([row],configured)):this.readEndpoints(rows,configured);
+    for(const endpoint of endpoints)ids.add(endpoint.peerId);
+    return{peers:peers.filter(peer=>ids.has(peer.id)),endpoints,bindings};
   }
 
   codexPatrolRoutes(kind:'daemon'|'window'){
@@ -1145,6 +1258,7 @@ export class Store {
         const sameNative=window?this.endpoints(existing.id).some(e=>e.pid===window.pid&&e.procStart===window.procStart&&e.configHome&&windowKey({...window,configHome:e.configHome})===windowKey(window)):input.endpoint.mode==='app-server'&&input.endpoint.pid&&input.endpoint.procStart&&input.endpoint.configHome&&!this.bindings.current(existing.id)&&existing.sessionId===input.sessionId&&this.endpoints(existing.id).some(e=>e.mode==='app-server'&&e.address===input.endpoint.address&&e.epoch===input.endpoint.epoch&&e.pid===input.endpoint.pid&&e.procStart===input.endpoint.procStart&&e.configHome&&sameDirectory(e.configHome,input.endpoint.configHome!));
         if(provisionalId&&(existing.host!==input.host||!sameNative))throw new BridgeError('context_changed','临时成员不属于本次核验的原生窗口。');
         if(this.hasPairHistory(existing.id))throw new BridgeError('peer_already_paired','恢复发现的会话已参与其他配对，不能收养。');
+        this.migrateLegacyAgentReferences(id,existing.id);
 
         for(const old of this.bindings.all())if(old.peerId===id&&old.active&&old.key!==binding?.key)this.bindings.save({...old,active:false});
         this.selections.rebind(existing.id,id,options.continuation?{sessionId:input.sessionId,epoch:binding?.epoch,cooperation:this.cooperationFor(id)}:undefined);
@@ -1542,7 +1656,7 @@ export class Store {
       'SELECT '+(body?messageFields:factColumns)+" FROM messages WHERE pair_id=? AND recipient=? AND state='contextObserved' AND updated_at>=? ORDER BY rowid";
     return statement(this.db,sql).all(pairId,peerId,Math.max(since,contract.at)).filter(row=>row.updated_at!==contract.at||!boundary.has(row.id as string));
   }
-  referenceCandidates(peerId:string,pairId?:string,membershipId?:string):{kind:'msg'|'agent';id:string;text:string}[]{
+  referenceCandidates(peer:Peer|string,pairId?:string,membershipId?:string):{kind:'msg'|'agent';id:string;text:string}[]{
     const selector=this.roomLedger?{table:'room_messages',key:'room_id'}:{table:'messages',key:'pair_id'};
     const visibility=this.roomLedger&&membershipId
       ?" AND (m.sender_membership_id=? OR EXISTS(SELECT 1 FROM message_recipients d WHERE d.message_id=m.id AND d.membership_id=? AND d.eligibility='ready'))"
@@ -1551,8 +1665,19 @@ export class Store {
       FROM ${selector.table} m LEFT JOIN settings s ON s.key='ref:message:'||m.id
       WHERE m.${selector.key}=?${visibility} AND CASE WHEN s.key IS NULL THEN m.snapshot_required=0 WHEN json_valid(s.value) THEN json_type(s.value,'$')='text' END
       ORDER BY m.rowid DESC LIMIT 128`).all(pairId,...(visibility?[membershipId!,membershipId!]:[])):[];
-    const range=familyRange('ref:agent:'+peerId),prefix=range[0],agents=statement(this.db,'SELECT key,value FROM settings WHERE key>=? AND key<? ORDER BY updated_at DESC,rowid DESC LIMIT 128').all(...range);
-    return[...messages.map(r=>({kind:'msg' as const,id:r.id as string,text:sqliteText(r.text)})),...agents.flatMap(r=>{const id=String(r.key).slice(prefix.length),text=this.decode<unknown>('agent_reference',String(r.key),String(r.value));return typeof text==='string'?[{kind:'agent' as const,id,text}]:[];})];
+    const agents:{kind:'agent';id:string;text:string}[]=[],values=new Map<string,unknown>();
+    for(const [id,key] of this.agentReferences.keys(peer)){
+      if(!key)continue;
+      if(!values.has(key)){
+        if(values.size>=128)break;
+        const raw=this.rawSetting(key);
+        values.set(key,raw===undefined?undefined:this.decode<unknown>('agent_reference',key,raw));
+      }
+      const text=values.get(key);
+      if(typeof text==='string')agents.push({kind:'agent',id,text});
+      if(agents.length>=128)break;
+    }
+    return[...messages.map(r=>({kind:'msg' as const,id:r.id as string,text:sqliteText(r.text)})),...agents];
   }
   deliveryCounts(pairId:string,senderId:string,scope:'all'|'active'='all'):DeliveryCounts{
     const counts=emptyDeliveryCounts(),rows=this.roomLedger?

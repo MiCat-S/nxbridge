@@ -11,7 +11,7 @@ interface Frame {
   now:number;wakes:number;stops:number;other:string;keys:Record<string,number>;
 }
 
-const traces=['deletion','restored','consent','scope','transferred','invalid','pairHistory'];
+const traces=['deletion','restored','consent','scope','transferred','invalid','pairHistory','recoveredHistory'];
 for(const [name,frames] of modelTraces<Frame>('memberReplacement').filter(([id])=>traces.includes(id))){
   test('Quint 房间删除恢复逐事件回放 '+name,async t=>{
     t.mock.timers.enable({apis:['Date'],now:3_600_000});
@@ -36,6 +36,7 @@ for(const [name,frames] of modelTraces<Frame>('memberReplacement').filter(([id])
         case'missing':await f.missing();break;
         case'deleted':f.deleted();break;
         case'present':f.observe();break;
+        case'recoveredHistory':f.restoreFile();break;
         case'inspectLoss':await f.inspectLoss();break;
         case'route':
           store.saveEndpoint({...f.endpoint(),address:'unix://second'});blocked=true;f.holder('unknown');break;

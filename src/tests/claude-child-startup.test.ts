@@ -637,6 +637,36 @@ test('Linux 旧托管文件没有启动代号时，保留无法核验的活进�
   assert.equal(claudeChild(f.home,f.peer.id)?.phase,'active');assert.equal(existsSync(f.marker),false);
 });
 
+test('Claude 停止应答后只在原期限内复核未退出的持有者，持续未知不重发也不放行',linux,async t=>{
+  const f=await setup(t),worker=await processIdentity(process.pid),native={...worker,pid:2147483647};
+  const record:ClaudeChildRecord={...f.record,phase:'failed',worker,native};
+  let replied=false,persistent=false,reads=0,requests=0,signals=0,now=1000;
+  const server=await listenBroker(f.home,async method=>{
+    assert.equal(method,'stop');requests++;replied=true;
+    return{...record,phase:'released'};
+  },record.address);
+  f.beforeCleanup(async()=>{t.mock.restoreAll();await server.close();});
+  t.mock.method(performance,'now',()=>now);
+  const kill=process.kill;
+  t.mock.method(process,'kill',(pid:number,signal?:number|NodeJS.Signals)=>{
+    if(pid!==worker.pid&&pid!==native.pid)return kill(pid,signal);
+    if(signal!==0){signals++;return false;}
+    if(!replied)return kill(pid,signal);
+
+    if(pid===native.pid){
+      reads++;
+      if(persistent)now+=4000;
+      if(persistent||reads===1)throw Object.assign(Error('无法核验'),{code:'EIO'});
+    }
+    throw Object.assign(Error('已经退出'),{code:'ESRCH'});
+  });
+  assert.equal((await stopClaudeChild(f.home,record)).phase,'released');
+  assert.equal(reads,2);
+  replied=false;persistent=true;reads=0;
+  await assert.rejects(stopClaudeChild(f.home,record),{code:'process_identity_unknown'});
+  assert.equal(reads,1);assert.equal(requests,2);assert.equal(signals,0);
+});
+
 test('Linux 升级后仍通过存活旧 worker 的原控制通道停止未带启动代号的进程',linux,async t=>{
   const f=await setup(t),worker=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'}),closed=once(worker,'exit');
   await once(worker,'spawn');const owned=await rememberOwnedChild(f.home,worker,'claude-worker',{peerId:f.peer.id});assert.ok(owned);

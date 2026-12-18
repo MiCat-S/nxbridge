@@ -38,7 +38,7 @@ export interface ProcessAncestry<T extends ProcessGeneration=ProcessIdentity> {
   source?:'native'|'proc'|'ps';
 }
 
-function pidPresence(pid:number):ProbeState{
+export function pidPresence(pid:number):ProbeState{
   try{process.kill(pid,0);return'alive';}
   catch(error){
     const code=(error as NodeJS.ErrnoException).code;

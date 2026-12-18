@@ -28,12 +28,14 @@ export function roomDeletionFixture(t:TestContext,host:'claude'|'codex'='codex',
   const roster=new RoomCoordinator(store,{} as RoomCoordinatorPorts);
   const directory=path.join(home,host==='codex'?'sessions':'projects','room');
   mkdirSync(directory,{recursive:true});
-  const file=path.join(directory,old.sessionId+'.jsonl');
+  const file=path.join(directory,(host==='codex'?'rollout-2026-':'')+old.sessionId+'.jsonl');
   const peer=()=>store.peer(old.id),endpoint=()=>deletionEndpoint(store,old.id)!;
   if(!initial)store.saveEndpoint({...endpoint(),configHome:home,nativeSession:{transcriptPath:file}});
-  const record=()=>{
-    const sid=peer().sessionId;
+  const restoreFile=(sid=peer().sessionId)=>{
     writeFileSync(file,JSON.stringify(host==='codex'?{type:'session_meta',payload:{id:sid}}:{type:'user',sessionId:sid})+'\n','utf8');
+  };
+  const record=()=>{
+    restoreFile();
     store.saveEndpoint({...endpoint(),configHome:home,nativeSession:{transcriptPath:file}});
     recordSessionHistory(store,peer(),endpoint());
   };
@@ -76,7 +78,7 @@ export function roomDeletionFixture(t:TestContext,host:'claude'|'codex'='codex',
     return next;
   };
   const verify=()=>verifySessionHistory(store,peer(),endpoint(),{fresh:true});
-  return {store,home,old,sender,room,ports,op,launches,notices,retiring,peer,endpoint,target,observe,registration,
+  return {store,home,old,sender,room,ports,op,launches,notices,retiring,peer,endpoint,target,restoreFile,observe,registration,
     get service(){return service;},
     restart:()=>{manager=restart();service=manager.rooms!;},
     tick:()=>service.sweep((p,e)=>verifySessionHistory(store,p,e,{fresh:true})),

@@ -2,11 +2,13 @@ import {lstatSync} from 'node:fs';
 import path from 'node:path';
 import {executeContainedCommand} from '../../process/contained-command.js';
 import {BridgeError} from '../../shared/errors.js';
+import {agyPluginInstallCommand,observeAgyListing,type AgyListing} from '../../install/agy-plugin-files.js';
+import {agyPluginText} from '../../shared/agy-plugin-text.js';
 import {agyContextPreferences} from './context-policy.js';
 import {prependWindowsSystem32} from './hook-bundle.js';
 import type {AgyLaunch} from './launch.js';
 
-export type AgyPluginRun=(args:string[])=>Promise<string>;
+export type AgyPluginRun=(args:string[],beforeSpawn?:()=>void)=>Promise<string>;
 export type AgyPluginState='absent'|'enabled'|'disabled';
 export interface AgyPluginRecord {enabled:boolean;path?:string}
 
@@ -26,8 +28,9 @@ export function agyPluginRevision(env:NodeJS.ProcessEnv):string|undefined{
 }
 
 export function agyPluginCommand(executable:string,home:string,cwd:string,env=process.env,execute=executeContainedCommand,listTimeout=5000):AgyPluginRun{
-  return async args=>(await execute(executable,['plugin',...args],{
+  return async (args,beforeSpawn)=>(await execute(executable,['plugin',...args],{
     role:'agy-plugin',cwd,home,env:prependWindowsSystem32(env),timeout:args[0]==='list'?listTimeout:15000,maxBuffer:1024*1024,
+    ...(beforeSpawn?{beforeSpawn}:{}),
   })).stdout;
 }
 
@@ -46,13 +49,14 @@ export async function readAgyPlugin(run:AgyPluginRun):Promise<AgyPluginRecord|un
   throw unverified();
 }
 
-export async function inspectAgyPlugin(executable:string,home:string,cwd:string,env=process.env,execute=executeContainedCommand,listTimeout=5000):Promise<AgyPluginState>{
+export async function inspectAgyPlugin(executable:string,home:string,cwd:string,env=process.env,execute=executeContainedCommand,listTimeout=5000){
   const record=await readAgyPlugin(agyPluginCommand(executable,home,cwd,env,execute,listTimeout));
-  return record?record.enabled?'enabled':'disabled':'absent';
+  const plugin:AgyPluginState=record?record.enabled?'enabled':'disabled':'absent';
+  return {plugin,listing:observeAgyListing(home,agyPluginDirectory(env),record)};
 }
 
 export async function assertAgyPluginEnabled(launch:Pick<AgyLaunch,'expectedNativeImage'|'customLaunch'>,
-  home:string,cwd:string,requireInstalled=false,env=process.env,listTimeout=5000):Promise<void>{
+  home:string,cwd:string,requireInstalled=false,env=process.env,listTimeout=5000,execute=executeContainedCommand):Promise<void>{
 
   const executable=launch.expectedNativeImage;
   if(!executable||launch.customLaunch){
@@ -60,13 +64,17 @@ export async function assertAgyPluginEnabled(launch:Pick<AgyLaunch,'expectedNati
     if(!present&&!requireInstalled)return;
     if(!executable)throw unverified();
   }
-  let state:AgyPluginState;
-  try{state=await inspectAgyPlugin(executable,home,cwd,env,executeContainedCommand,listTimeout);}
+  let state:AgyPluginState,listing:AgyListing;
+  try{({plugin:state,listing}=await inspectAgyPlugin(executable,home,cwd,env,execute,listTimeout));}
   catch(error){
 
     if(!requireInstalled&&!lstatSync(agyPluginDirectory(env),{throwIfNoEntry:false}))return;
     throw error;
   }
   if(state==='disabled')throw new BridgeError('agy_plugin_disabled','Gemini 的 nxbridge 插件已停用。要恢复连接，请在终端运行 agy plugin enable nxbridge。');
-  if(state==='absent'&&requireInstalled)throw new BridgeError('agy_plugin_missing','Gemini 缺少 nxbridge 插件，暂时无法接手窗口。下次更新 nxbridge 时会尝试自动安装，如需立即安装，可在终端运行 nxbridge setup。');
+  if(requireInstalled&&(state==='absent'||listing==='incomplete')){
+    const agyPluginInstall=listing!=='foreign'?agyPluginInstallCommand(home):undefined;
+    const copy=agyPluginText('missing',agyPluginInstall);
+    throw Object.assign(new BridgeError('agy_plugin_missing',copy.zh),{model_message:copy.en,room_params:{agyPluginInstall}});
+  }
 }

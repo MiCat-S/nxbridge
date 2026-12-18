@@ -928,7 +928,17 @@ test('暂停期间根会话主动读取后，恢复时只投递未读原文，�
   ledger.setPaused(room.id,true);
   await assert.rejects(f.broker.dispatch('messages.read',{actor:{...actor,via:'child'},message_ids:[task.id]}),{code:'subagent_denied'});
   assert.equal(ledger.deliveryFor(task.id,f.c.id)?.state,'accepted');
-  await f.broker.dispatch('messages.read',{actor,message_ids:[task.id.slice(0,8)]});
+  const request={actor,message_ids:[task.id.slice(0,8)]};
+  const model=await f.broker.dispatch('messages.read',{...request,result_format:'mcp'}) as {room_id:string;messages:any[]};
+  assert.equal(model.room_id,room.id);
+  const row=model.messages[0];
+  assert.deepEqual([row.id,row.senderId,row.body,row.order],[task.id,f.x.id,task.body,task.order]);
+  assert.deepEqual(row.deliveries.find((copy:{peerId:string})=>copy.peerId===f.c.id),
+    {peerId:f.c.id,state:'accepted',addressed:true,replyRequired:true});
+  const raw=await f.broker.dispatch('messages.read',request) as {messages:any[]};
+  assert.equal(raw.messages[0].roomId,room.id);
+  assert.equal(raw.messages[0].deliveries.find((copy:{peerId:string})=>copy.peerId===f.c.id).messageId,task.id);
+  assert.ok(JSON.stringify(model).length<JSON.stringify(raw).length/2);
   ledger.setPaused(room.id,false);
   assert.equal(ledger.deliveryFor(task.id,f.c.id)?.state,'contextObserved');
   assert.equal(ledger.deliveryFor(task.id,f.y.id)?.state,'accepted');
@@ -944,6 +954,8 @@ test('多人房间历史重读和取件携带已授权图片，重读只结清�
   const actor={...f.actor(f.c,'read'),turnId:'actual-turn'},rendered=await f.broker.dispatch('messages.read',{actor,message_ids:[note.id],result_format:'claude-mod'});
   const read=blocks(rendered,'result');
   assert.equal(read.packet.messages[0].id,note.id);
+  assert.deepEqual(read.packet.messages[0].attachments,[{ref:image.ref}]);
+  assert.equal('membershipId'in read.packet.messages[0].deliveries[0],false);
   assert.ok(read.wire.some(block=>block.type==='image'&&block.source?.data===image.base64));
   const different=await snapshot(f,f.x,'separate-turn');
   const other=f.accept(room,f.x,f.c,'separate-image','另一条消息的图',[{ref:different.ref}]);
@@ -1059,7 +1071,9 @@ test('取图时断连只保留原文与引用，三种宿主均不登记图片�
     assert.doesNotMatch(JSON.stringify(lost),/snapshots|base64/);
     assert.equal(exposed(),false);
     assert.equal(f.store.rooms.deliveryFor(note.id,peer.id)?.state,'accepted');
-    const {wire}=blocks(await read(true),peer.host==='claude'?'result':'mcp_content');
+    const {wire,packet}=blocks(await read(true),peer.host==='claude'?'result':'mcp_content');
+    assert.equal(packet.messages[0].body,note.body);
+    assert.equal('roomId'in packet.messages[0],false);
     assert.ok(wire.some(block=>block.type==='image'));
     assert.equal(exposed(),true);
     assert.equal(f.store.rooms.deliveryFor(note.id,peer.id)?.state,'contextObserved');

@@ -176,10 +176,10 @@ export class CodexModelRequests {
       for(const db of connections.values())closeLog(db);
     }
   }
-  read(home:string,sessionId:string,turnId:string,pid:number,completedAt?:number,probe:LogProbe|{progressAt:number}=completedAt===undefined?'diagnostic':'completed',explicit=false,until?:number):ModelRequestStatus|undefined{
+  read(home:string,sessionId:string,turnId:string,pid:number,completedAt?:number,probe:LogProbe|'cached'|{progressAt:number}=completedAt===undefined?'diagnostic':'completed',explicit=false,until?:number):ModelRequestStatus|undefined{
     const key=JSON.stringify([home,sessionId,turnId,pid]),cached=this.cache.get(key),now=Date.now();
 
-    if(until!==undefined&&now>=until)return cached?.value;
+    if(probe==='cached'||until!==undefined&&now>=until)return cached?.value;
     if(typeof probe==='object'){
 
       if(!cached?.value||cached.value.at<probe.progressAt)return;

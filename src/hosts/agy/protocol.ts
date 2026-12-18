@@ -95,12 +95,16 @@ export function activeModelInput(options: readonly AgyOption[]): readonly string
 export function profileOptions(value: unknown): AgyOption[] | undefined {
   if (!Array.isArray(value)) return;
   const result: AgyOption[] = [];
+  const categories:string[]=[],ids:string[]=[];
   for (const raw of value) {
     const option = rpcObject(raw);
-    const current=option?.currentValue??option?.current_value;
-    if (option?.type !== 'select' || typeof option.id !== 'string' || typeof current !== 'string') continue;
+    if (!option) continue;
     const category = option.category ?? option.id;
     if (category !== 'model' && category !== 'thought_level') continue;
+    categories.push(category);
+    if(typeof option.id==='string')ids.push(option.id);
+    const current=option?.currentValue??option?.current_value;
+    if (option?.type !== 'select' || typeof option.id !== 'string' || typeof current !== 'string') continue;
     const values: AgyOption['values'][number][] = [];
     let valuesKnown=Array.isArray(option.options)&&option.options.length>0;
     for (const entry of Array.isArray(option.options)?option.options:[]) {
@@ -115,7 +119,10 @@ export function profileOptions(value: unknown): AgyOption[] | undefined {
     }
     result.push({id: option.id, category, current, values,...(valuesKnown?{}:{valuesKnown:false as const})});
   }
-  return result.length||!value.length?result:undefined;
+
+  const unique=result.filter(option=>categories.indexOf(option.category)===categories.lastIndexOf(option.category)&&
+    ids.indexOf(option.id)===ids.lastIndexOf(option.id));
+  return unique.length||!value.length?unique:undefined;
 }
 
 

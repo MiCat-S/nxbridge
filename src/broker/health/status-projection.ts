@@ -1,7 +1,10 @@
 import {claudeModeStep,claudeLaunchGuidance,claudeNativeWaitStep,claudeRootDiagnostic,claudeWorkerStep} from '../../shared/claude-launch-text.js';
 import {displayTimestamp} from '../../shared/time.js';
+import {agySyncProblem,type AgySyncStatus} from '../../shared/agy-plugin-text.js';
 import type {Peer} from '../../types.js';
+import {standingProfileIssue,tierIssueText,unknownProfileText,type ProfileStatus} from '../../integration/profile-status.js';
 import {pairLaunchRetryable} from '../../hosts/launch-failure.js';
+import {HOST_METADATA,memberDisplayName} from '../../shared/host-metadata.js';
 import type {TakeoverPermissionHold,TakeoverPermissionView} from '../../hosts/takeover-permission.js';
 import {permissionVisibility} from '../recovery/takeover-permission-state.js';
 import {takeoverPermissionHoldModel,takeoverPermissionHoldStatus,takeoverPermissionStatus,takeoverPermissionStatusModel} from '../recovery/takeover-permission-copy.js';
@@ -16,8 +19,9 @@ import type {StaleUserWindow} from '../../hosts/codex/codex-hook-text.js';
 import {formationStateText} from '../../integration/room-formation-view.js';
 import {agyLoginNeeded,agyRefusalVisible,claudeRecoveryPending,pairLaunchFailureText,recycleWaitStatus} from '../../integration/room-copy.js';
 import {launchFailureText,memberIsForeground,memberOpenCommand,memberRecoveryHostingLines,recoveryAutoWait,recoveryOwnsLaunchStep,recoveryRecheckScheduled,roomMemberWindow,roomPauseStatusText,
-  AGY_PROFILE_UNKNOWN,STATUS_EN,providerPauseStatusText,stripStatusSelfPointer,type AgyEnrollmentView,type OpenCandidateMember,type StatusBarLines,type StatusProblem} from '../../integration/room-copy.js';
+  STATUS_EN,providerPauseStatusText,stripStatusSelfPointer,type AgyEnrollmentView,type OpenCandidateMember,type StatusBarLines,type StatusProblem} from '../../integration/room-copy.js';
 import type {AgyRoomStatus} from '../rooms/agy-runtime.js';
+import {agyReconfigurationPending} from '../rooms/agy-provider-state.js';
 import type {DeliveryWait} from '../delivery/delivery-guidance.js';
 import type {CodexTurnStatus} from '../recovery/codex-turn-status.js';
 import {relativeWait} from '../../integration/room-copy.js';
@@ -28,7 +32,7 @@ import type {ConditionSince} from './member-conditions.js';
 import {loginProblem,loginRejection,type LoginAttempt} from './login-rejection.js';
 import {immediateTakeoverStep,takeoverWaitProblem,type TakeoverWait} from './takeover-wait.js';
 import {modProblem,type ModStatus} from './mod-status.js';
-import {applyStatusVisibility,QUIET_MS,statusAge,statusProblemModelText,visibleStatusProblems,type AutomaticStatusTiming} from '../../shared/status-visibility.js';
+import {applyStatusVisibility,isPassiveLaunchWait,launchIdentityWait,launchWaitVisibility,QUIET_MS,statusAge,statusProblemModelText,visibleStatusProblems,type AutomaticStatusTiming} from '../../shared/status-visibility.js';
 export {detachedTakeoverProblem,type TakeoverWait} from './takeover-wait.js';
 
 type Copy=Pick<StatusSource,'zh'|'en'|'code'|'handoff'>;
@@ -62,7 +66,8 @@ type Member=OpenCandidateMember&Parameters<typeof memberRecoveryHostingLines>[0]
   member_id:string;name:string;address:string;host:Peer['host'];owner?:Peer['owner'];state:Peer['state'];enabled:boolean;
   recovery?:{incident_id?:string};
   model?:string|null;effort?:string|number;
-  carrier_exit?:CarrierStatus;wake_pending?:boolean;daemon?:boolean;
+  carrier_exit?:CarrierStatus;wake_pending?:boolean;launch_work?:boolean;daemon?:boolean;
+  history?:{state:'missing'|'unknown'|'checking';since:number;active:boolean};
   health?:Pick<TurnHealth,'state'|'modelRequest'|'loginRejection'|'error'|'progressEvidence'|'retry'|'lastProgressAt'|'toolWait'|'imageRejection'|'bridgeImagesPaused'>&{turnId?:string};
   provider_pause?:Parameters<typeof providerPauseStatusText>[0];
   codex_turn_recovery?:readonly CodexTurnStatus[];
@@ -74,7 +79,7 @@ type Member=OpenCandidateMember&Parameters<typeof memberRecoveryHostingLines>[0]
   codex_input_wait?:import('./codex-input.js').CodexInputWait;
   agy_foreground_wait?:{since:number;elapsed:number};
   mod_reload_restart?:ModStatus&{hold_code?:string};
-  partner_profile?:{status?:string;delivery_held?:boolean;error?:{message?:string};at?:number;failed_at?:number;failure_text?:Copy;warnings?:readonly string[];tier_notice?:{message:string};requested?:object};
+  partner_profile?:ProfileStatus;
   retryBudget?:Record<string,unknown>;
   conditionSince?:ConditionSince;
   completion_guard?:{state?:string;reason?:string;user_text?:string;hold?:string;completed_at?:number;since?:number;background_id?:string};
@@ -117,11 +122,11 @@ interface Projection {
   formation?:Parameters<typeof formationStateText>[0]&{since?:number;plan_id?:string};
   formations?:readonly NonNullable<Projection['formation']>[];
   agy?:AgyRoomStatus;
-  agySyncSince?:number;
+  agySync?:AgySyncStatus;
   upgrade?:{since:number;notice?:import('../../ipc/broker-upgrade-retry.js').UpgradeNotice;waiting_for?:string;operation?:import('../../hosts/native-controls.js').NativeOperation};
   agy_enrollments?:readonly AgyEnrollmentView[];
 }
-const transitionalLaunch=new Set(['formation_origin_disabled','formation_activation_held','formation_permission_changed','claude_policy_unverified','session_unverified']);
+const transitionalLaunch=new Set(['formation_origin_disabled','formation_activation_held','formation_permission_changed','claude_policy_unverified']);
 const userAgy=new Set(['agy_unavailable','agy_plugin_disabled','agy_protocol_version','agy_resume_unsupported','agy_previous_unresolved','agy_recovery_close_unverified']);
 const automaticAgy=new Set(['agy_recovery_resetting','agy_recovery_active_tools','agy_idle_unverified']);
 const retryingRecovery=new Set(['claude_start_pending','process_identity_unknown','launch_probe_unavailable','codex_socket_idle_unverified','runtime_workload_unverified']);
@@ -153,6 +158,21 @@ export function detachedPermissionProblem(member:Pick<Peer,'id'|'name'|'host'>,h
   return permissionProjection({member_id:member.id,name:member.name,host:member.host,permission_hold:hold},now,true)?.problem;
 }
 
+export function historyUnavailableText(member:Pick<Member,'host'|'name'|'owner'>,room:Pick<NonNullable<Projection['room']>,'id'|'kind'>,id:string){
+  const host=HOST_METADATA[member.host].label,name=memberDisplayName(member);
+  const exit=room.kind==='pair'?'nxbridge unpair --member '+id:'nxbridge room leave --room '+room.id+' --member '+id;
+  return {
+    zh:host+'「'+name+'」原来的会话在这台机器上已经找不到记录，nxbridge 没法接着用它，也不会自动换一个新的。交给它的事都还留着。把会话记录恢复到 '+host+' 原来的位置，nxbridge 会自动接回。不再需要它的话，运行 '+exit+'（也可以让 AI 替你运行）把它移出，之后需要时再加一个新的 '+host+'。',
+    en:host+' "'+name+'" has no original session history on this machine. Work is kept. nxbridge will reconnect if the record returns to its original location. It will not replace the session automatically. If no longer needed, run '+exit+' (or ask the AI to) to remove it. Add a new '+host+' later if needed.',
+  };
+}
+
+
+export function agySyncView({agySync,members}:Pick<Projection,'agySync'|'members'>,now:number){
+  if(!agySync||!members.some(member=>member.host==='agy'&&member.enabled))return;
+  return {...agySync,visible:agySync.since!==undefined&&now-agySync.since>=QUIET_MS};
+}
+
 
 export function projectStatus(input:Projection,now=Date.now()):{problems:StatusProblem[];status_bar:StatusBarLines}{
   const ranked:{priority:number;problem:StatusSource;timing?:AutomaticStatusTiming}[]=[];
@@ -181,12 +201,14 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       en:`nxbridge is upgrading. It finishes automatically after ${waiting_for??'another member'}'s ${reason[1]}. No action needed.`,
     }:{code,zh:hookRefreshIssueMessage(fact,true),en:hookRefreshIssueMessage(fact)},undefined,{since,quietWithoutSince:true});
   }
-  if(Number.isFinite(input.agySyncSince)&&members.some(member=>member.host==='agy'&&member.enabled&&(room?.kind==='room'||!room&&memberIsForeground(member))))
-    named('agy_plugin_sync_pending','auto',240,{zh:'正在使用 Gemini 插件的窗口关闭后，更新会自动完成，无需操作。',
-      en:'The Gemini plugin will update automatically when the windows using it close. No action needed.'},undefined,{since:input.agySyncSince});
-  for(const replacement of input.replacements??[])if(!replacement.quiet)named(replacement.user?'replacement_blocked':'replacement',replacement.user?'user':'auto',85,replacement,replacement.member_id,
+  const sync=agySyncProblem(agySyncView(input,now),now);
+  if(sync)ranked.push({priority:sync.owner==='user'?40:240,problem:sync});
+  const history=new Set(members.filter(m=>m.history).map(m=>m.member_id));
+  const idlePair=room?.kind==='pair'&&members.some(m=>m.history&&!m.history.active);
+  for(const replacement of input.replacements??[])if(!replacement.quiet&&!(replacement.code==='room_session_deleted'&&history.has(replacement.member_id)))named(replacement.user?'replacement_blocked':'replacement',replacement.user?'user':'auto',85,replacement,replacement.member_id,
     replacement.since?{since:replacement.since}:undefined);
   const deletions=new Set(input.replacements?.filter(item=>item.code==='room_session_deleted').map(item=>item.member_id));
+  for(const id of history)deletions.add(id);
   const feedback=new Map<string,{names:Set<string>;ids:Set<string>}>();
   for(const check of input.recycleChecks??[]){
     const subject=members.find(m=>m.member_id===check.subjectId);
@@ -206,7 +228,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
   const blockedImages=new Map<string,Copy>();
   for(const {subjectId,recipientId,failed,reason} of input.blockedWakes??[]){
     const subject=members.find(member=>member.member_id===subjectId),target=members.find(member=>member.member_id===recipientId);
-    if(!subject?.enabled||!target?.enabled)continue;
+    if(!subject?.enabled||!target?.enabled||failed&&subject.host==='agy'&&subject.history)continue;
     if(failed)executionBlocked.add(subjectId);
     const [zh,en]={
       policy:['Claude 的跨会话消息设置不允许','Claude inbound policy'],
@@ -296,6 +318,18 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
         phase:route.phase,quiet:route.quiet??now-route.since<QUIET_MS,since:route.since}});
     }
 
+    if(member.history&&room){
+      const {state,active,since}=member.history,name=memberDisplayName(member);
+      if(state!=='checking'&&agy?.memberId===id&&agy.code===agy.turnFailure?.code&&agyReconfigurationPending(agy.turnFailure,agy.providerPause)){
+
+        if(active)named('history_reconfigured','user',60,agy.status_text,id);
+      }else if(state==='missing'&&active){
+        named('history_unavailable','user',60,historyUnavailableText(member,room,id),id);
+      }else if(state==='checking'||state==='unknown')named('history_check','auto',130,{
+        zh:'还没确认「'+name+'」原会话的记录是否可用，消息先留着，nxbridge 会继续核对。',
+        en:'Checking the original session history for '+name+'. Messages are kept.',
+      },id,{since});
+    }
     if(deletions.has(id))continue;
     const ownsAgy=agy?.memberId===id;
     const hasAgyRow=ownsAgy&&(agy.state!=='waiting_user'||agy.code)&&agyProblem(agy,now);
@@ -323,8 +357,6 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       add('user',70,{code:'agy_foreground_unverified',
         zh:'还没确认 Gemini 这一轮是否结束。请查看原窗口，有审批或问题就在那里处理。确认本轮结束后，nxbridge 会自动更新状态。',
         en:'Gemini turn completion is unconfirmed. Check its window for a pending approval or question. Status updates automatically once the turn ends.'},id);
-    if(member.host==='agy'&&member.partner_profile?.status==='unknown'&&!hasAgyRow&&!(ownsAgy&&agy.state==='offline'&&!agy.code))
-      add('auto',190,AGY_PROFILE_UNKNOWN,id,{since:member.partner_profile.at});
     add('auto',140,pause,id,{since:member.provider_pause?.observedAt,until:member.provider_pause?.resumeAt,hasTimeText:true});
     for(const turn of (member.codex_turn_recovery??[]).slice(0,3))
       named('codex_turn_recovery','auto',140,codexTurnRecoveryText(turn,now),id,{since:turn.since,until:turn.state==='backoff'?turn.resume_at:undefined,hasTimeText:turn.state==='backoff'});
@@ -369,20 +401,30 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     }
     const launchText=(code:string)=>launchFailureText(code,pair?undefined:room?.id,{
       ...member,launch_failure:member.launch_failure??member.launchFailure,
-      exit:pair&&(code==='claude_release_unresolved'||code==='claude_creation_exhausted')?
+      exit:pair&&(code==='claude_release_unresolved'||code==='claude_creation_exhausted'||launchIdentityWait(code))?
         {kind:'pair',command:'nxbridge unpair --member '+id}:undefined,
     });
     const fragments=hosting?.history_recovery?.fragments;
     if(fragments&&fragments>0)named('history_recovery','auto',180,{
       zh:'恢复时跳过了 '+fragments+' 段中断时没写完的记录。会话从最后一份完整记录接着运行，未保存的进度可能丢失。',
       en:'Skipped incomplete history fragments. Unsaved progress may be lost.'},id);
-    const profile=member.partner_profile;
-    for(const zh of profile?.warnings??[])named('profile_warning','auto',180,{zh,en:'The host reported a profile difference. Delivery continues.'},id);
-    if(member.host==='codex'&&profile?.tier_notice)named('tier_notice','auto',180,{zh:profile.tier_notice.message,en:'The host reported a service tier change.'},id);
-    if(profile?.requested&&!profile.delivery_held){
-      if(profile.status==='pending'&&!room?.paused)named('profile_pending','auto',180,{zh:'模型设置将在空闲时更新，消息照常投递。',en:'Profile update pending idle. Delivery continues.'},id,{since:profile.at});
 
-      if(profile.status==='failed'&&profile.failed_at!==undefined&&now>=profile.failed_at&&now-profile.failed_at<QUIET_MS)named('profile_failed','auto',180,profile.failure_text,id);
+    const profile=member.partner_profile;
+    if(room&&member.owner==='nxbridge'&&profile&&!memberIsForeground(member)){
+      const issue=standingProfileIssue(member);
+      if(issue)ranked.push({priority:180,problem:{...issue,owner:'auto',member_id:id}});
+      if(member.host==='codex'&&profile.status==='applied'&&profile.tier_notice)
+        named('tier_notice','auto',180,tierIssueText(profile.tier_notice),id);
+
+      const sameFault=hasAgyRow&&profile.error?.code!==undefined&&profile.error.code===(agy.code??agy.turnFailure?.code);
+      if(!sameFault&&!profile.delivery_held){
+        if(profile.status==='pending'&&!(room.paused&&profile.paused_by_room))
+          named('profile_pending','auto',180,{zh:'模型设置将在空闲时更新，消息照常收发。',en:'Profile update pending idle. Delivery continues.'},
+            id,{since:profile.at,quietWithoutSince:true});
+        if(profile.status==='unknown')
+          named(member.host==='agy'?'AGY_PROFILE_UNKNOWN':'profile_unknown','auto',190,unknownProfileText(member),
+            id,{since:profile.unknown_at??profile.at,quietWithoutSince:true});
+      }
     }
     const mode=member.claude_auto_mode;
 
@@ -426,18 +468,23 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
         takeoverConditions.has(member.launch_failure?.code??member.launchFailure?.code??''))){
       const failure=member.launch_failure?.code??member.launchFailure?.code??(member.launchFailure?'launch_failed':undefined);
       if(failure&&failure!=='session_conflict'&&failure!=='legacy_takeover_unverified'&&!(takeover&&takeoverConditions.has(failure))){
-        const auto=transitionalLaunch.has(failure);
+        const next=member.launch_failure?.next_at,since=member.launch_failure?.at??member.launchFailure?.at;
+
+        const creating=pair&&member.host==='claude'&&member.owner==='nxbridge'&&member.sessionId===null;
+        const pending=isPassiveLaunchWait(failure,next,creating),auto=pending||transitionalLaunch.has(failure);
 
         const retry=pair&&!auto&&!takeover&&!custody&&!hosting?.user_step&&member.host!=='agy'&&member.launchFailure&&pairLaunchRetryable(failure);
         const command=retry&&memberOpenCommand(member,{paused:room?.paused,retryLaunch:true});
         const copy=command?pairLaunchFailureText(failure,command,member.launchFailure?.entry?launchText(failure)?.zh:undefined,member.launchFailure?.claude):launchText(failure);
-        const next=member.launch_failure?.next_at;
         const timed=copy&&next&&next>now&&next<Number.MAX_SAFE_INTEGER&&!room?.paused&&member.state!=='paused'&&member.state!=='needsHuman'?
           {...copy,en:copy.en+' Next eligible check '+displayTimestamp(next)+'.'}:copy;
         const policy=failure==='claude_policy_unverified'?(member.launch_failure??member.launchFailure)?.claude:undefined;
-        named(policy?.recovery==='eligible'?'ai_recovery':auto?'launch_pending':'launch_failure',policy?.recovery==='eligible'?'ai':auto?'auto':'user',auto?130:60,timed&&{...timed,handoff:takeoverConditions.has(failure)},id,
-          policy?.recovery!=='eligible'&&['formation_permission_changed','claude_policy_unverified','session_unverified'].includes(failure)?
-            {since:member.launch_failure?.at??member.launchFailure?.at,quietWithoutSince:true}:undefined);
+        if(pending&&timed){
+          const work=member.launch_work??!!(member.wake_pending||member.carrier_exit?.work||wait?.pending||hosting?.held_unsent||input.inboundHeld?.get(id));
+          ranked.push({priority:130,problem:{member_id:id,code:'launch_pending',owner:'auto',...launchWaitVisibility(timed,failure,since,work,now)}});
+        }else named(policy?.recovery==='eligible'?'ai_recovery':auto?'launch_pending':'launch_failure',policy?.recovery==='eligible'?'ai':auto?'auto':'user',auto?130:60,timed&&{...timed,handoff:takeoverConditions.has(failure)},id,
+          policy?.recovery!=='eligible'&&['formation_permission_changed','claude_policy_unverified'].includes(failure)?
+            {since,quietWithoutSince:true}:undefined);
       }
     }
     named('claude_context_hold','user',70,member.claude_context_hold,id);
@@ -479,7 +526,8 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
     const projectedHold=profileHold??(takeoverDelivery||permissionDelivery?hold:undefined);
     const takeoverHandoff=takeover&&hosting&&!hosting.user_step&&(takeoverConditions.has(hosting.reason??'')||
       !hosting.reason&&['verifying','window_closed','awaiting_window'].includes(hosting.phase??''));
-    if(hosting?.phase&&!takeoverHandoff&&!['session_conflict','legacy_takeover_unverified'].includes(hosting.reason??hosting.delivery_hold?.code??'')&&!(projectedHold&&hosting.reason===projectedHold.code)){
+    const dormant=idlePair&&hosting?.phase==='window_closed'&&!hosting.reason&&!hosting.user_step&&!hosting.held_unsent;
+    if(hosting?.phase&&!dormant&&!takeoverHandoff&&!['session_conflict','legacy_takeover_unverified'].includes(hosting.reason??hosting.delivery_hold?.code??'')&&!(projectedHold&&hosting.reason===projectedHold.code)){
       const action=['blocked','window_closed','awaiting_window'].includes(hosting.phase);
       const handling=['adopting','releasing','verifying'].includes(hosting.phase);
       const zh=memberRecoveryHostingLines({...member,recovery:undefined,hosting:projectedHold?{...hosting,delivery_hold:undefined}:hosting}).join(' ');
@@ -638,7 +686,7 @@ export function roomStatusLines(room:NonNullable<Projection['room']>,selfId:stri
   const names=new Map(members.map(member=>[member.member_id,member.address]));
   return[
     STATUS_EN.room(room.id,room.paused,selfId,self?.host??'unknown'),
-    ...members.filter(member=>member.member_id!==selfId).map(member=>STATUS_EN.member(member.address,member.host,
+    ...members.filter(member=>member.member_id!==selfId&&!member.history_unavailable).map(member=>STATUS_EN.member(member.address,member.host,
       roomMemberWindow(member),member.state,member.enabled,member.member_id,
       memberOpenCommand(member,{paused:room.paused}),member.model,member.effort)),
     ...visibleStatusProblems(problems).map(problem=>problem.member_id?`nxbridge:${names.get(problem.member_id)??problem.member_id}: ${statusProblemModelText(problem)}`:statusProblemModelText(problem)),
@@ -651,7 +699,7 @@ export function codexResumeMismatchText(kind:'pair'|'room'|'past'):{zh:string;en
   const headEn='This Codex window opened a different session than the one picked. It is a separate member without the original session history';
   if(kind==='pair')return{zh:head+'。原会话的配对已归档，发给它的消息先保留着，以后打开原会话时可以接回。',
     en:headEn+'. Original pair archived, its incoming msgs held; restorable from the original session.'};
-  if(kind==='room')return{zh:head+'。原会话已离开房间，还没发出的消息已取消，房间里已有的记录保留但它看不到。',
+  if(kind==='room')return{zh:head+'。原会话已离开房间，还没发给原会话的消息已取消；房间里之前的记录还在，但这个窗口看不到。',
     en:headEn+'. Original session left the room; its unsent copies cancelled; room history kept, not visible to this one.'};
   return{zh:head+'。原会话以前的记录仍归原会话。',en:headEn+'. Earlier history stays with the original session.'};
 }

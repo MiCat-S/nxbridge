@@ -78,7 +78,7 @@ test('已核验前台改动取代原选择并用于后续后台，普通消息�
   const f=await codex(t,scope==='room'),lease=f.open();t.mock.timers.tick(10);
   const changed={...(field!=='effort'?{model:'gpt-6.2-astra'}:{}),...(field!=='model'?{effort:'high'}:{}),...(field==='all'?{serviceTier:'fast'}:{})};
   f.change(changed);await f.observe();
-  assert.deepEqual(f.broker.profiles.requested(f.peer()),{...selected,...changed,serviceTier:'standard'});
+  assert.deepEqual(f.broker.profiles.requested(f.peer()),selected);
   assert.equal(f.broker.profiles.view(f.peer()).status,'applied');
   assert.equal(await lifecycle(f.broker).returnTakeover(f.peer().id,lease.id),true);
   await coordination(f.broker).reconcile(f.peer());
@@ -117,17 +117,21 @@ for(const sameMillisecond of [false,true])test('较早发出的原生读取不�
   assert.equal(f.broker.profiles.requested(f.peer()).model,'explicit-newer');assert.equal(f.broker.profiles.intent(f.peer())?.status,'pending');
 });
 
-test('同一毫秒未排序的前台变更，下一次明确较新的原生观察仍能采用',async t=>{
-  const f=await codex(t);f.open();f.broker.profiles.set(f.peer(),{model:'queued-model'});
+test('同一毫秒未排序的前台变更，由下一次明确较新的原生观察和原窗口归还共同确认',async t=>{
+  const f=await codex(t),lease=f.open();f.broker.profiles.set(f.peer(),{model:'queued-model'});
   f.change({effort:'high'});await f.observe();
   assert.equal(f.broker.profiles.requested(f.peer()).effort,'xhigh');
   t.mock.timers.tick(10);await f.observe();
+  assert.equal(f.broker.profiles.requested(f.peer()).effort,'xhigh');
+  assert.equal(await lifecycle(f.broker).returnTakeover(f.peer().id,lease.id),true);
   assert.deepEqual(f.broker.profiles.requested(f.peer()),{...selected,model:'queued-model',effort:'high'});
 });
 
 test('明确选择之后只改前台强度时，保留尚待生效的模型选择',async t=>{
-  const f=await codex(t);f.open();f.broker.profiles.set(f.peer(),{model:'queued-model'});t.mock.timers.tick(10);
+  const f=await codex(t),lease=f.open();f.broker.profiles.set(f.peer(),{model:'queued-model'});t.mock.timers.tick(10);
   f.change({effort:'high'});await f.observe();
+  assert.equal(f.broker.profiles.requested(f.peer()).effort,'xhigh');
+  assert.equal(await lifecycle(f.broker).returnTakeover(f.peer().id,lease.id),true);
   assert.deepEqual(f.broker.profiles.requested(f.peer()),{...selected,model:'queued-model',effort:'high'});
   assert.equal(f.broker.profiles.intent(f.peer())?.status,'pending');
 });
@@ -187,13 +191,14 @@ test('接管期间原权限写入仍未核实，归还不触发模型回读或�
   assert.deepEqual(f.calls,[]);assert.deepEqual(f.broker.profiles.requested(f.peer()),selected);
 });
 
-test('升级后没有新接管标记的旧偏离记录由真实回读自动采用',async t=>{
+test('升级后没有接管凭据的旧偏离记录保留明确选择，普通回读只能更新实际值',async t=>{
   const f=await codex(t);f.change({model:'gpt-6.2-astra',effort:'high',serviceTier:'fast'});
   f.broker.profiles.observed(f.store.updatePeer(f.peer().id,{model:'gpt-6.2-astra',effort:'high'}),{model:'gpt-6.2-astra',effort:'high'});
   f.store.setSetting('partnerProfile:'+f.peer().id,{...f.broker.profiles.intent(f.peer())!,status:'failed',blocked:true,error:{code:'profile_verification_failed',message:'升级前的模型差异记录'}});
   assert.equal(f.broker.profiles.view(f.peer()).status,'applied');assert.equal(f.broker.profiles.view(f.peer()).verification_pending,false);
   await coordination(f.broker).reconcile(f.peer());
-  assert.deepEqual(f.broker.profiles.requested(f.peer()),{model:'gpt-6.2-astra',effort:'high',serviceTier:'fast'});
+  assert.deepEqual(f.broker.profiles.requested(f.peer()),selected);
+  assert.equal(f.broker.profiles.intent(f.peer())?.warnings?.length,1);
   assert.equal(f.broker.profiles.view(f.peer()).status,'applied');assert.equal(f.broker.profiles.verificationPending(f.peer()),false);
 });
 
@@ -215,6 +220,8 @@ for(const stale of [false,true])test('Claude 前台登记只采用本次已确�
   const registered=await f.broker.dispatch('register',input) as {id:string;owner:string};
   assert.equal(registered.id,f.c.id);assert.equal(registered.owner,'nxbridge');
   assert.deepEqual(f.store.endpoint(f.c.id)?.nativeProfile,nativeProfile);
-  assert.deepEqual(f.broker.profiles.requested(f.store.peer(f.c.id)),stale?old:{model:'claude-opus-next',effort:'medium'});
-  assert.deepEqual(f.broker.profiles.view(f.store.peer(f.c.id)).effective,stale?old:nativeProfile.effective);
+  assert.deepEqual(f.broker.profiles.requested(f.store.peer(f.c.id)),old);
+  assert.equal(!!f.broker.profiles.intent(f.store.peer(f.c.id))?.foreground?.change,!stale);
+  assert.deepEqual(f.broker.profiles.view(f.store.peer(f.c.id)).effective,old);
+  assert.deepEqual(f.broker.profiles.intent(f.store.peer(f.c.id))?.foreground?.change,stale?undefined:nativeProfile.effective);
 });

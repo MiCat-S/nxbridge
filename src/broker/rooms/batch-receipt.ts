@@ -164,11 +164,17 @@ function issuedBatch(store:Store,target:Omit<RoomBatchTarget,'epoch'>&{epoch?:st
   return{key,saved,batch};
 }
 
+
+function matchesBatchIds(batch:BatchReceipt,ids:readonly string[]){
+  if(batch.transport!=='agy'||batch.claims.length)return matchesOrderedIds(batch.claims,ids);
+  return ids.length>0&&ids.length===batch.notices?.length&&ids.every((id,index)=>id===batch.notices![index]);
+}
+
 export function readVerifiedRoomBatch(
   store:Store,target:RoomBatchTarget,token:RoomReceiptToken,options:{durable?:boolean;orderedIds?:readonly string[]}={},
 ):BatchReceipt|undefined{
   const issued=issuedBatch(store,target,token,options.durable);
-  if(issued&&(!options.orderedIds||matchesOrderedIds(issued.batch.claims,options.orderedIds)))return issued.batch;
+  if(issued&&(!options.orderedIds||matchesBatchIds(issued.batch,options.orderedIds)))return issued.batch;
 }
 
 function receiptScope(batch:BatchReceipt,roomId:string,token:RoomReceiptToken,receipt:NativeRoomReceipt,context:NativeRoomContext){
@@ -183,7 +189,7 @@ function receiptScope(batch:BatchReceipt,roomId:string,token:RoomReceiptToken,re
   }
   if(batch.transport==='codex'&&!context.strictBatch)return 'single';
   if(receipt.messageId!==token.anchor||batch.transport==='agy'&&!context.strictBatch)return;
-  const ordered=ids&&(batch.claims.length?matchesOrderedIds(batch.claims,ids):ids.length===1&&ids[0]===token.anchor);
+  const ordered=ids&&(batch.claims.length||batch.transport==='agy'?matchesBatchIds(batch,ids):ids.length===1&&ids[0]===token.anchor);
   if(context.strictBatch&&!ordered)return;
   if(batch.transport==='codex')return 'single';
 
@@ -265,12 +271,13 @@ export function observeBatchClaims(
   state:Message['state'],
   evidence:string,
   observed?:string[],
+  historyOnly?:true,
 ):boolean{
   let proved=false;
   for(const {id,claim,effect} of claims){
     const key={messageId:id,membershipId},copy=store.rooms.delivery(key);
     if(!copy||copy.eligibility!=='ready'||!sameAttempt(copy,claim)||copy.state==='accepted'||copy.state==='expired')continue;
-    if(copy.state===state||store.rooms.transition(key,state,{expected:claim,evidence,effect})){
+    if(copy.state===state||store.rooms.transition(key,state,{expected:claim,evidence,effect,historyOnly})){
       proved=true;observed?.push(id);
     }
   }
@@ -284,6 +291,7 @@ export function observeRoomBatch(
   orderedIds:readonly string[],
   evidence:string,
   observed?:string[],
+  historyOnly?:true,
 ):boolean{
   const batch=readVerifiedRoomBatch(store,target,token,{orderedIds});
   if(!batch?.claims.length)return false;
@@ -293,7 +301,7 @@ export function observeRoomBatch(
 
   const attached=store.cooperationFor(peer.id)?.membershipId===target.membershipId;
   if(!attached&&target.transport!=='agy')return false;
-  const proved=store.transaction(()=>observeBatchClaims(store,target.membershipId,batch.claims,'contextObserved',evidence,attached?observed:undefined));
+  const proved=store.transaction(()=>observeBatchClaims(store,target.membershipId,batch.claims,'contextObserved',evidence,attached?observed:undefined,historyOnly));
   return attached&&proved;
 }
 
@@ -302,6 +310,7 @@ export function failRoomBatch(
   target:RoomBatchTarget,
   token:RoomReceiptToken,
   errorCode:string,
+  historyOnly?:true,
 ):RoomDelivery[]|undefined{
   const batch=readVerifiedRoomBatch(store,target,token);
   if(!batch)return;
@@ -310,7 +319,7 @@ export function failRoomBatch(
     for(const {id,claim} of batch.claims){
       const key={messageId:id,membershipId:target.membershipId},copy=store.rooms.delivery(key);
       if(copy?.state!=='sending'&&copy?.state!=='runtimeQueued')continue;
-      const saved=store.rooms.transition(key,'unknown',{expected:claim,error:errorCode});
+      const saved=store.rooms.transition(key,'unknown',{expected:claim,error:errorCode,historyOnly});
       if(saved)failed.push(saved);
     }
     return failed;

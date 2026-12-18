@@ -1,3 +1,4 @@
+import {agyPluginText,agySyncProblem} from '../../shared/agy-plugin-text.js';
 import {degradedStages,stageDiagnosis} from '../../shared/stage-diagnosis.js';
 import {launchEntryText} from '../../shared/launch-entry.js';
 import {upgradePendingNotice} from '../../ipc/broker-upgrade-retry.js';
@@ -8,12 +9,14 @@ import {upgradePendingNotice} from '../../ipc/broker-upgrade-retry.js';
 
 
 import {hostLabel,type Host} from '../../types.js';
+import {statusMemberName} from '../../shared/host-metadata.js';
 import {launchFailureText,memberRecoveryHostingLines,recoveryAutoWait,recoveryOwnsLaunchStep,statusNamesMember,stripStatusSelfPointer,type StatusProblem} from '../../integration/room-copy.js';
 import {providerStatusCause} from '../../hosts/codex/codex-model-request.js';
 import {CLAUDE_BACKGROUND_NOTICE} from '../../hosts/claude/claude-capability.js';
+import {trustStepZh} from '../../hosts/codex/codex-hook-text.js';
 import {isClaudeCreationDiagnostic} from '../../shared/claude-launch-text.js';
 import type {OutageLedgerIssue} from '../../broker/broker-outage.js';
-import {liveRetirementPids,QUIET_MS,visibleStatusProblems} from '../../shared/status-visibility.js';
+import {isPassiveLaunchWait,launchUnconfirmed,liveRetirementPids,QUIET_MS} from '../../shared/status-visibility.js';
 
 const DIAGNOSTIC_EVIDENCE_TEXT={
   runtimeDriftStep:(buildId?:string)=>({
@@ -254,7 +257,7 @@ export const VERDICT_TEXT_TABLE={
 
   claudePluginDisabled:'nxbridge plugin disabled in Claude.',
 
-  stepEnableClaudePlugin:'Tell user: in Claude, `/plugin` -> re-enable nxbridge, then `/reload-plugins` (or reopen the Claude window).',
+  stepEnableClaudePlugin:'Ask the user to re-enable nxbridge in Claude with `/plugin` and check the loaded version. If that window supports `/reload-plugins`, they can run it when idle.',
 
   codexPluginMissing:'nxbridge plugin not found in Codex.',
 
@@ -264,7 +267,7 @@ export const VERDICT_TEXT_TABLE={
 
   codexHooksUntrusted:(count:number,where:string)=>`Codex${where} has ${count} disabled/untrusted nxbridge hook(s).`,
 
-  stepTrustCodexHooks:'Open `/hooks` in Codex and trust nxbridge.',
+  stepTrustCodexHooks:'Open a new Codex window and trust nxbridge in `/hooks` (trusting in an already-open window may not take).',
 
   codexMcpMissing:'Codex did not report nxbridge MCP server.',
 
@@ -696,9 +699,13 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       addIssue({severity:'warning',area:'Gemini',code:'agy_unavailable',...detail,step_zh:step.zh,step_en:step.en});
     }else if(gemini?.state==='available'){
       if(gemini.plugin==='disabled')addIssue({severity:'info',area:'Gemini',code:'agy_plugin_disabled',
-        zh:'Gemini 的 nxbridge 插件已停用。要恢复后台启动，请在终端运行 agy plugin enable nxbridge。',en:'Gemini nxbridge plugin disabled. Run agy plugin enable nxbridge to resume background launches.'});
-      if(gemini.plugin==='absent')addIssue({severity:'info',area:'Gemini',code:'agy_plugin_missing',
-        zh:'Gemini 尚未安装 nxbridge 插件，目前只能连接后台成员。',en:'Gemini nxbridge plugin missing. Only background members can connect.'});
+        ...agyPluginText('disabled')});
+      else if(gemini.pluginSync){
+        const issue:StatusProblem|undefined=agySyncProblem(gemini.pluginSync);
+        if(issue&&!issue.quiet)addIssue({severity:issue.owner==='user'?'error':'info',area:'Gemini',
+          code:issue.code!,zh:issue.zh,en:issue.en});
+      }else if(gemini.pluginIssue)addIssue({severity:'info',area:'Gemini',code:'agy_plugin_missing',
+        ...agyPluginText(gemini.pluginIssue,gemini.pluginInstall)});
       if(gemini.plugin==='unverified')unchecked.push({section:'gemini',zh:'Gemini 插件状态未确认',en:'Gemini plugin status unverified'});
       if(gemini.cmdPathUnsafe)addIssue({severity:'warning',area:'Gemini',code:'agy_cmd_path',
         zh:'PATH 中的其他命令可能遮住系统 cmd.exe，影响 Gemini 窗口的钩子。',en:'A PATH entry may shadow the system cmd.exe and prevent Gemini hooks from running.'});
@@ -905,7 +912,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     if(!report.claudePlugin.length){
       addIssue({severity:'error',area:'Claude 插件',code:'claude_plugin_missing',zh:'Claude 中未检测到 nxbridge 插件。',en:VERDICT_TEXT_TABLE.claudePluginMissing,step_zh:'运行 nxbridge setup 安装插件。',step_en:VERDICT_TEXT_TABLE.stepRunCommand('nxbridge setup'),command:'nxbridge setup'});
     }else if(!report.claudePlugin.some((p:any)=>p?.enabled!==false)){
-      addIssue({severity:'error',area:'Claude 插件',code:'claude_plugin_disabled',zh:'Claude 中的 nxbridge 插件已禁用。',en:VERDICT_TEXT_TABLE.claudePluginDisabled,step_zh:'在 Claude 里输入 /plugin，把 nxbridge 重新启用，然后运行 /reload-plugins（或重开 Claude 窗口）。',step_en:VERDICT_TEXT_TABLE.stepEnableClaudePlugin});
+      addIssue({severity:'error',area:'Claude 插件',code:'claude_plugin_disabled',zh:'Claude 中的 nxbridge 插件已禁用。',en:VERDICT_TEXT_TABLE.claudePluginDisabled,step_zh:'在 Claude 里用 /plugin 重新启用 nxbridge，核对实际加载的版本。若窗口支持 /reload-plugins，可在空闲时执行。',step_en:VERDICT_TEXT_TABLE.stepEnableClaudePlugin});
     }
   }
   if(report.codexCapabilities&&!sectionError(report.codexCapabilities)){
@@ -926,7 +933,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       const reportedByBroker=codexHome!==undefined&&!Array.isArray(report.bridge?.problems)&&(report.bridge?.integrationIssues??[]).some((issue:any)=>
         issue?.code==='hooks_trust_required'&&typeof issue.config_home==='string'&&samePath(issue.config_home,codexHome));
       if(untrusted.length&&!reportedByBroker){
-        addIssue({severity:'error',area:'Codex hooks',code:'codex_hooks_untrusted',zh:`Codex${codexHome?`（${codexHome}）`:''}有 ${untrusted.length} 个 nxbridge hook 未启用或未信任。`,en:VERDICT_TEXT_TABLE.codexHooksUntrusted(untrusted.length,codexHome?` (${codexHome})`:''),step_zh:`在${codexHome?`使用这个配置目录（${codexHome}）的`:''} Codex 窗口里运行 /hooks 并信任 nxbridge。`,step_en:VERDICT_TEXT_TABLE.stepTrustCodexHooks});
+        addIssue({severity:'error',area:'Codex hooks',code:'codex_hooks_untrusted',zh:`Codex${codexHome?`（${codexHome}）`:''}有 ${untrusted.length} 个 nxbridge hook 未启用或未信任。`,en:VERDICT_TEXT_TABLE.codexHooksUntrusted(untrusted.length,codexHome?` (${codexHome})`:''),step_zh:trustStepZh(codexHome?`这个配置目录（${codexHome}）`:undefined)+'。',step_en:VERDICT_TEXT_TABLE.stepTrustCodexHooks});
       }
     }
     const mcpServer=cap.namespaces?.mcpServer??'nxbridge';
@@ -949,7 +956,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       if(bad.length){
         const whereZh=group.label?`（${group.label}）`:'';
         const whereEn=group.label?` (${group.label})`:'';
-        addIssue({severity:'error',area:'Codex hooks',code:'codex_hooks_untrusted',zh:`Codex${whereZh}有 ${bad.length} 个 nxbridge hook 未启用或未信任。`,en:VERDICT_TEXT_TABLE.codexHooksUntrusted(bad.length,whereEn),step_zh:'在对应 Codex 窗口运行 /hooks 并信任 nxbridge。',step_en:VERDICT_TEXT_TABLE.stepTrustCodexHooks});
+        addIssue({severity:'error',area:'Codex hooks',code:'codex_hooks_untrusted',zh:`Codex${whereZh}有 ${bad.length} 个 nxbridge hook 未启用或未信任。`,en:VERDICT_TEXT_TABLE.codexHooksUntrusted(bad.length,whereEn),step_zh:trustStepZh(group.label?`配置目录 ${group.label} `:undefined)+'。',step_en:VERDICT_TEXT_TABLE.stepTrustCodexHooks});
       }
     }
   }
@@ -961,21 +968,35 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     if(stages.length)addIssue({severity:'warning',area:'协调器',code:'broker_degraded',...stageDiagnosis(stages)});
   };
   const retirements:any[]=report.retirements??[],specialRetirements=new Set<string>();
+  const launchWaitMembers=new Set<string>();
+  const launchCode=(peer:any)=>peer?.launch_failure?.code??peer?.launchFailure?.code;
+  const launchWaiting=(peer:any,paired=false)=>isPassiveLaunchWait(launchCode(peer),peer?.launch_failure?.next_at,
+    paired&&peer?.host==='claude'&&peer.owner==='nxbridge'&&peer.sessionId===null);
   const addProblems=(problems:StatusProblem[],members:any[]=[])=>{
-    for(const problem of visibleStatusProblems(problems)){
+    for(const problem of problems){
       if(!problem?.zh||!problem.en)continue;
+      const member=members.find(value=>problem.member_id&&(value.id??value.member_id)===problem.member_id);
+      const waiting=problem.code==='launch_pending'?launchUnconfirmed(launchCode(member)):problem.code==='launch_failure'&&launchWaiting(member);
+
+      if(waiting&&problem.member_id)launchWaitMembers.add(problem.member_id);
+      if(problem.quiet)continue;
+
+      if(!options.current&&problem.code?.startsWith('agy_plugin_sync_')&&report.geminiHost?.pluginVerified&&
+        !(problem.code==='agy_plugin_sync_denied'&&report.geminiHost.pluginSync?.since!==undefined&&
+          !report.geminiHost.pluginSync.denied&&!report.geminiHost.pluginSync.exhausted))continue;
 
       if(problem.code==='retirements'&&problem.member_id&&retirements.some(row=>row?.peerId===problem.member_id))continue;
       if(problem.member_id&&(problem.code==='claude_replacement_retirement'||problem.code==='room_deletion_retirement'))specialRetirements.add(problem.member_id);
-      const member=members.find(value=>problem.member_id&&(value.id??value.member_id)===problem.member_id);
-      const name=member&&!statusNamesMember(problem.zh,member)?member.name??hostLabel(member.host):undefined;
-      addIssue({severity:problem.owner==='user'?'error':'info',area:'成员状态',code:'member_problem',
-        zh:name?`${name}：${problem.zh}`:problem.zh,en:problem.en});
+      const copy=waiting&&problem.code==='launch_failure'?launchFailureText(launchCode(member)):undefined;
+      const {zh,en}=copy??problem;
+      const name=member&&!statusNamesMember(zh,member)?statusMemberName(member):undefined;
+      addIssue({severity:!waiting&&problem.owner==='user'?'error':'info',area:'成员状态',code:'member_problem',
+        zh:name?`${name}：${zh}`:zh,en});
     }
   };
   const showFallbackMember=(peer:any,roomId?:string)=>{
     if(!peer||peer.enabled===false||peer.host_enabled===false)return;
-    const id=peer.id??peer.member_id,code=peer.launchFailure?.code??peer.launch_failure?.code;
+    const id=peer.id??peer.member_id,code=launchCode(peer);
     const refresh=peer.mod_reload_restart?.status_text;
     if(refresh?.zh){
       if(!peer.mod_reload_restart.quiet)addIssue({severity:peer.mod_reload_restart.state==='failed'?'warning':'info',area:'成员状态',code:'claude_mod_restart',zh:refresh.zh,en:refresh.en});
@@ -984,8 +1005,10 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       const paired=options.current?report.status?.room?.kind==='pair'||report.status?.paired:bridge?.pairs?.some((pair:any)=>pair.claude===id||pair.codex===id);
       const copy=launchFailureText(code,roomId,{member_id:id,host:peer.host,name:peer.name,launch_failure:peer.launch_failure??peer.launchFailure,
         ...(paired&&!roomId?{exit:{kind:'pair' as const,command:`nxbridge unpair --member ${id}`}}:{})});
-      const pending=['formation_origin_disabled','formation_activation_held','formation_permission_changed','claude_policy_unverified','session_unverified'].includes(code);
-      const authoritative=pending||isClaudeCreationDiagnostic(code)||['autonomous_policy_unavailable','claude_start_pending','claude_release_unresolved','process_identity_unknown','claude_background_unavailable','claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted'].includes(code);
+      const waiting=launchWaiting(peer,paired);
+      if(waiting&&id)launchWaitMembers.add(id);
+      const pending=waiting||['formation_origin_disabled','formation_activation_held','formation_permission_changed','claude_policy_unverified'].includes(code);
+      const authoritative=pending||launchUnconfirmed(code)||isClaudeCreationDiagnostic(code)||['autonomous_policy_unavailable','claude_release_unresolved','claude_background_unavailable','claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted'].includes(code);
       const msg=authoritative?copy?.zh:peer.launchFailure?.message??copy?.zh;
       addIssue({severity:pending?'info':'error',area:'成员启动',code:code??'launch_failed',
         zh:peer.name&&msg?.includes('「'+peer.name+'」')?msg:`${hostLabel(peer.host)}「${peer.name??id}」：${msg}`,
@@ -1016,6 +1039,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       addProblems(bridge.problems,bridge.peers);
     }else{
       for(const issue of bridge.integrationIssues??[]){
+        if((issue?.code==='launch_failed'||issue?.code==='launch_pending')&&launchWaiting(bridge.peers?.find((peer:any)=>peer.id===issue.peerId)))continue;
         const msg=issue?.human_message??issue?.message;
         if(typeof msg==='string'&&msg.trim()){
           addIssue({severity:issue.owner==='user'||issue.code==='hooks_trust_required'?'error':'warning',area:'集成',code:String(issue.code??'integration_issue'),zh:clipText(msg,220),en:clipText(issue.model_message??msg,220)});
@@ -1073,7 +1097,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
     });
   }
   if(report.processes&&!sectionError(report.processes)){
-    for(const id of nativeIntents)
+    for(const id of nativeIntents)if(!launchWaitMembers.has(id))
       addIssue({severity:'warning',area:'原生进程',code:'native_launch_intent',zh:`后台成员 ${id} 的启动结果还没确认。nxbridge 保留原记录，等待原生登记或确认退出，不会按名称停止会话。`,en:VERDICT_TEXT_TABLE.nativeLaunchIntent(id)});
     const unknownRecords=(report.processes.records??[]).filter((r:any)=>r?.state==='unknown');
     if(unknownRecords.length){

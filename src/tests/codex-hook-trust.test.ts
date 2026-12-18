@@ -289,7 +289,7 @@ test('原生失败区分重新信任与旧会话重启，状态和通知包含�
   assert.equal(issue.config_home,home);
   const problem=status.problems.find((row:any)=>row.code===issue.code&&row.member_id===f.x.id);
   assert.equal(problem.owner,'user');assert.ok(problem.zh.includes(home));
-  assert.match(problem.zh,/\/hooks.*nxbridge/);assert.match(problem.en,/\/hooks.*nxbridge/);
+  assert.match(problem.zh,/\/hooks.*nxbridge/);assert.match(problem.en,/new Codex window.*nxbridge in \/hooks/);
   assert.equal(f.broker.pairAnomalies.hookTimings(f.x)?.failure?.cause,'hooks_trust_required');
   trust='trusted';(f.broker as any).runtimeHealth.refreshNoticeConditions(pair);await settle();
   status=f.broker.status({host:'codex',sessionId:'x',callId:'check2'});
@@ -306,6 +306,59 @@ test('原生失败区分重新信任与旧会话重启，状态和通知包含�
   emit('completed');await settle();assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTrustIssue,undefined);assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false);
   emit('failed','other hook failure');await settle();assert.equal(f.broker.pairAnomalies.evidence(f.x).hookTrustIssue,undefined);
   f.broker.pairAnomalies.observe(pair,f.x);assert.equal(f.broker.pairAnomalies.issues(f.x.id)[0]!.kind,'hooks_blocked');assert.equal(checks,2);
+});
+
+test('搭档关闭后，启用侧 hook 成功只撤下已恢复的信任提示，历史回执故障和冻结的投递保持不变',async t=>{
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),address=f.store.endpoint(f.x.id)!.address;
+  const actor={host:'codex' as const,sessionId:'x',callId:'hook-recovery'};
+  t.mock.method((f.broker as any).hookTrust,'checkAt',async()=>'required');
+  const hook=async(status:'failed'|'completed')=>{
+    const run={source:'plugin',sourcePath:'nxbridge/hooks',eventName:'postToolUse',status,durationMs:10,
+      entries:status==='failed'?[{kind:'error',text:approval}]:[]};
+    f.codex.emit('native',{address,message:{method:'hook/completed',params:{threadId:'x',run}}});
+    await (f.broker as any).runtimeHealth.waitForIdle();
+  };
+  f.codex.emit('historyCompatibility',{address,sessionId:'x',status:'unsupported'});
+  await hook('failed');
+  const pending=f.store.accept(pair,f.x,'关闭前已排队','before-off');
+  await f.broker.dispatch('member.switch',{actor,target:'partner',enabled:false,user_requested:true});
+  const notices=()=>f.broker.deliveryHealth.recordedForSource(pair.id,f.c.id,'pair_anomaly');
+  const frozen=notices(),before:any=f.broker.status(actor);
+  assert.equal(before.partner.enabled,false);
+  assert.ok(before.problems.some((row:any)=>row.member_id===f.x.id&&row.code==='hooks_trust_required'));
+
+  await hook('completed');
+  const scoped:any=f.broker.status(actor),all:any=f.broker.status();
+  assert.equal(scoped.hookTimings.find((row:any)=>row.peerId===f.x.id).failure,undefined);
+  for(const [issues,problems] of [[scoped.integrationIssues,scoped.problems],[all.capabilities.integrationIssues,all.problems]]){
+    assert.ok(issues.some((row:any)=>row.peerId===f.x.id&&row.code==='history_receipt_unverified'));
+    assert.equal(issues.some((row:any)=>row.peerId===f.x.id&&row.code==='hooks_trust_required'),false);
+    assert.equal(problems.some((row:any)=>row.member_id===f.x.id&&row.code==='hooks_trust_required'),false);
+  }
+  assert.deepEqual(notices(),frozen);
+  assert.deepEqual(f.store.message(pending.id),pending);
+});
+
+test('搭档停用时原生 hook 恢复不代替独立的配置目录信任，状态核对保留冻结快照',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),home=temporary(t);
+  f.store.saveEndpoint({...f.store.endpoint(f.x.id)!,configHome:home});
+  const peer=f.store.updatePeer(f.x.id,{cwd:home}),checks=(f.broker as any).hookTrust as CodexHookTrust;
+  let result:'required'|'trusted'='required';
+  t.mock.method(checks as any,'read',async()=>result);
+  await checks.check(home,home);
+  const anomalies=f.broker.pairAnomalies;
+  anomalies.integration(peer,{hookError:approval,hookTrustIssue:'hooks_trust_required'});
+  anomalies.observe(pair,peer);
+  f.store.updatePeer(f.c.id,{enabled:false});
+  const saved=f.store.setting('pairIssues:'+peer.id);
+  const trust=()=>anomalies.issues(peer.id).some(issue=>issue.kind==='hooks_trust_required');
+  anomalies.integration(peer,{hook:true});
+  assert.equal(trust(),true);
+  result='trusted';t.mock.timers.tick(60000);
+  await checks.check(home,home);
+  assert.equal(trust(),false);
+  assert.deepEqual(f.store.setting('pairIssues:'+peer.id),saved);
 });
 
 test('普通状态及 Mod 只读状态按故障成员的归属提供重启提示，其他告警不扩展归属字段',async t=>{

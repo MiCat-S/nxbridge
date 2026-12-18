@@ -18,7 +18,7 @@ import {sameLiteralPath} from '../launch-profiles.js';
 import {isLoaderEnvironment} from '../../config/launch-options.js';
 import { selectSessionLaunch } from '../session-launch.js';
 import {claudeBackgroundHost,liveProcess,processGeneration,processIdentity,processAncestors,processArguments,matchesProcess,type ProcessIdentity} from '../../process/process.js';
-import type { CommonHostOps, DeliveryMessage, EffectiveModelProfile, HostRuntimeProbe } from '../host-contract.js';
+import type { CommonHostOps, DeliveryMessage, EffectiveModelProfile, HostRuntimeProbe, ProfileApplyOptions } from '../host-contract.js';
 import { deliverClaudeInbox, type SessionRecord } from './claude-inbox.js';
 import { ClaudeReplySockets } from './claude-reply-sockets.js';
 import { claudeBackground, claudeBackgroundMode, claudeLaunchKey, probeClaudeBackground, saveClaudeBackground, requireClaudeBackground, CLAUDE_UNRESOLVED_LAUNCH_NOTICE } from './claude-capability.js';
@@ -37,7 +37,7 @@ import { markOwnedCreationAbsent, ownedClaudeArgs, claudeInboxLaunchArgs } from 
 import { claudeAutonomousEnvironment, requireClaudeBypassConsent } from './claude-autonomy.js';
 import type { HostLaunch } from '../host-launch.js';
 import { claudeProfileArgs } from '../../broker/profiles/profile-arguments.js';
-import { profileChangeFailure } from '../../broker/profiles/partner-profile.js';
+import { profileChangeFailure, workerDeclinedProfile } from '../../broker/profiles/partner-profile.js';
 import type { PermissionClass,ModelProfile } from '../../types.js';
 import {claudeRegistration} from './identity.js';
 import {assertClaudeResumeOptions,claudePtyHistoryMatches} from './claude-resume.js';
@@ -258,7 +258,12 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     if(!await nativeSupervisorAvailable(launch.configHome))return[];
     return JSON.parse(await runCli('claude',['agents','--json','--all'],{config:this.config,home:this.home,sessionId,launch,timeout,beforeSpawn:this.requireOpen}));
   }
-  async setProfile(peer:Peer,_endpoint:Endpoint,profile:ModelProfile,guard:()=>void):Promise<EffectiveModelProfile>{
+  private requireProfileWorker(child:ClaudeChildRecord):void{
+    const current=claudeChild(this.home,child.peerId);
+    if(current?.phase!=='active'||claudeChildGeneration(current)!==claudeChildGeneration(child))
+      throw new BridgeError('session_changed','托管 Claude 已换代，原设置请求已失效。');
+  }
+  async setProfile(peer:Peer,_endpoint:Endpoint,profile:ModelProfile,guard:()=>void,application:ProfileApplyOptions={}):Promise<EffectiveModelProfile>{
     let submitted=false;
     try{
       this.requireMember(peer);guard();
@@ -267,14 +272,20 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
       if(child?.phase!=='active'||child.sessionId!==peer.sessionId)
         throw Object.assign(new BridgeError('profile_change_unsupported',`此 Claude 原生后台（成员 ${peer.id}）暂不能在保留会话 ID 的同时切换设置；请在新建搭档时指定。`),{model_message:`background Claude (${peer.id}, default native mode) cannot change model/effort live while keeping the same session; set the profile when creating a new bg member`});
 
-      const result=await this.control(peer.id,begin=>childCall<EffectiveModelProfile>(this.home,child,'profile',profile,undefined,()=>{
-        this.requireMember(peer);guard();
-        const current=claudeChild(this.home,peer.id);
-        if(current?.phase!=='active'||claudeChildGeneration(current)!==claudeChildGeneration(child))
-          throw new BridgeError('session_changed','托管 Claude 已换代，未提交设置。');
-        begin();submitted=true;
-      }),'settings');
-      this.requireOpen();guard();return result;
+      const check=()=>{this.requireMember(peer);guard();this.requireProfileWorker(child);};
+      return await this.control(peer.id,async begin=>{
+        let actual:EffectiveModelProfile;
+        try{
+          actual=await childCall<EffectiveModelProfile>(this.home,child,'profile',profile,undefined,check,()=>{
+            begin();application.beforeSubmit?.();submitted=true;
+          });
+        }catch(error){
+          if(submitted&&!workerDeclinedProfile(error))check();
+          throw error;
+        }
+        check();
+        return actual;
+      },'settings');
     }catch(error){throw profileChangeFailure(error,submitted);}
   }
   async readProfile(peer:Peer):Promise<EffectiveModelProfile>{
@@ -284,8 +295,13 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     return this.childProfile(child);
   }
   private async childProfile(child:ClaudeChildRecord):Promise<EffectiveModelProfile>{
-    try{return await childCall(this.home,child,'profile.get',undefined,undefined,this.requireOpen);}
-    catch(error){if((error as BridgeError).code==='profile_verification_failed')return{};throw error;}
+
+    const check=()=>{this.requireOpen();this.requireProfileWorker(child);};
+    let actual:EffectiveModelProfile;
+    try{actual=await childCall<EffectiveModelProfile>(this.home,child,'profile.get',undefined,undefined,check);}
+    catch(error){if((error as BridgeError).code!=='profile_verification_failed')throw error;actual={};}
+    check();
+    return actual;
   }
   async corroborateRegistration(input:RegisterInput,proof:NativeOwnership):Promise<NativeOwnership|undefined>{
     if(!proof.handle||isNativeResumeObservation(proof)||proof.releasedToUser||predatesLinuxBoot(proof.bootId)||!input.endpoint.pid||!input.endpoint.procStart)return;

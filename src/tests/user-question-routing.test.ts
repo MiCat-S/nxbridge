@@ -754,13 +754,18 @@ test('等待表单能力期间原窗口端点改变时，不向新窗口重开�
 
 test('表单仍在等待时仅更新插件原因，不换租约也不重复通知提问方',async t=>{
   const f=setup(t),endpoint=f.store.endpoint(f.c.id)!;
-  f.store.saveEndpoint({...endpoint,questionSupport:false,modRevision:undefined});
+  f.store.saveEndpoint({...endpoint,questionSupport:false,modRevision:undefined,manualReload:false});
   const made=await f.broker.dispatch('question.user',{actor:f.actor(f.x,'mod-cause'),version:1,questions}) as any;
   assert.equal(made.user_routing.mod,'missing');
+  assert.equal(made.user_routing.manual_reload,false);
+  assert.doesNotMatch(made.user_text,/reload-plugins|重开/);
   const saved=f.store.question(made.request_id),lease=saved.userRouting!.lease,count=f.store.rooms.history(f.room.id).length;
   const blocked=t.mock.method(f.ports.modReads,'composer',()=>false);
+  f.store.saveEndpoint({...endpoint,questionSupport:false,modRevision:undefined,manualReload:true});
+  f.broker.questions.sweep();assert.equal(f.store.question(saved.id).userRouting?.manualReload,true);
   f.store.saveEndpoint({...endpoint,questionSupport:true,modRevision:'0000000000000000'});
   f.broker.questions.sweep();assert.equal(f.store.question(saved.id).userRouting?.mod,'stale');
+  assert.equal(f.store.question(saved.id).userRouting?.manualReload,undefined);
   f.store.saveEndpoint({...endpoint,questionSupport:true,modRevision:MOD_REVISION});
   f.broker.questions.sweep();f.broker.questions.sweep();
   const held=f.store.question(saved.id);

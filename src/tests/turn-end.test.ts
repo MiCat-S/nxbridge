@@ -185,6 +185,9 @@ for(const unavailable of [false,true])for(const failed of [false,true])test('切
     row({type:'task_complete',turn_id:turnId,...(failed?{status:'failed',error:'原生轮次失败'}:{})},at+2),'utf8');
   let folded=false;for(let read=0;read<32&&!folded;read++)folded=await f.guard.scan(f.bg());
   assert.equal(folded,true);f.guard.refresh(f.pair);
+  const writes=t.mock.method(f.store,'setSetting');
+  assert.equal(await f.guard.scan(f.bg()),true);
+  assert.equal(writes.mock.calls.some(call=>call.arguments[0]==='turnEndFact:'+f.x.id),false,'重复核对同一终态不重写完成事实');
   const fact=f.store.setting<{state:string;terminal?:string;stats?:TurnEndStats}>('turnEndFact:'+f.x.id)!;
   assert.equal(fact.stats,undefined);assert.equal(f.guard.status(f.bg()).turn_id,turnId);
   if(failed){
@@ -443,6 +446,10 @@ test('当前搭档端点缺失时，转录补证不读取后台归属账本',asy
   assert.equal(await f.broker.turnEnds.scan(bg),false);
   assert.equal(f.broker.turnEnds.status(bg).state,'not_applicable');
   f.store.saveEndpoint(foreground);
+  f.store.saveEndpoint({...foreground,epoch:'另一个活动前台'});
+  assert.throws(()=>f.store.endpoint(f.c.id),{code:'ambiguous_endpoint'});
+  assert.equal(f.broker.turnEnds.status(bg).state,'not_applicable');
+  f.store.deactivate(f.c.id,'另一个活动前台');
   assert.throws(()=>f.broker.turnEnds.status(bg),{code:'runtime_record_invalid'});
 });
 

@@ -186,7 +186,7 @@ test('跨版本已登记宿主仍存活或代次未知时只同步现有路径�
 test('插件文件未变仍提示原生待信任状态，已信任和元数据不可读时分别给出准确操作',async t=>{
   const f=fixture(t);await setup({home:f.home},f.services);f.trust('modified');
   const pending=await setup({home:f.home},f.services) as any;
-  assert.deepEqual(pending.reloadRequired,{claude:false,codex:false});assert.equal(pending.next.length,1+autonomousNext.length);assert.match(pending.next[0],/\/hooks.*确认/);assert.deepEqual(pending.next.slice(1),autonomousNext);assert.match(pending.notice,/还没有重新信任/);
+  assert.deepEqual(pending.reloadRequired,{claude:false,codex:false});assert.equal(pending.next.length,1+autonomousNext.length);assert.match(pending.next[0],/新开一个 Codex 窗口.*\/hooks.*信任/);assert.deepEqual(pending.next.slice(1),autonomousNext);assert.match(pending.notice,/还没有重新信任/);
   const config=readFileSync(path.join(f.codex,'config.toml'),'utf8');f.trust('trusted');
   const trusted=await setup({home:f.home},f.services) as any;assert.deepEqual(trusted.next,autonomousNext);assert.match(trusted.notice,/这次更新不需要已打开的 Claude 和 Codex 窗口额外操作；以前就有的 Codex hook 报错.*仍按 nxbridge status 里的清单处理/);assert.equal(readFileSync(path.join(f.codex,'config.toml'),'utf8'),config);
   f.trust(undefined);writeFileSync(path.join(f.cache('codex'),'bridge.cjs'),'隔离旧内容','utf8');
@@ -266,11 +266,11 @@ test('后台服务切换未确认时按正在运行的版本说明结果、原�
 test('更新说明区分自动加载和需要手动确认的信任变更',()=>{
   const view=updateGuidance({claude:true,codex:true},false,{owned:[{id:'owned',name:'后台'}],user:[],autoRestartAvailable:true},true);
   assert.equal(JSON.stringify(view),JSON.stringify({next:[
-    '已打开的 Claude 窗口会在确认空闲后尝试自动加载新版插件。想马上换，可在空闲时输入 /reload-plugins。如在用 codex MCP 备用入口，再到 /mcp 重新连接。',
+    '支持自动重载的 Claude 窗口会在空闲时尝试加载新版插件。若窗口提供 /reload-plugins 命令，也可在空闲时手动执行。请以宿主实际加载的版本为准。如在用 codex MCP 备用入口，再到 /mcp 重新连接。',
     'nxbridge 后台的 Codex：nxbridge 会在它们空闲时自动按原会话重启，不用操作（忙着的等这一轮做完）。',
-  ],notice:'更新完成，运行文件已复制到 nxbridge 私有目录，原工程目录可以移走或删除。插件内容有变化。已打开的 Claude 窗口会在空闲时尝试自动加载新版，Codex 会在下次启动时加载新版。想马上更新或遇到问题时，可查看下面的提示。'}));
+  ],notice:'更新完成，运行文件已复制到 nxbridge 私有目录，原工程目录可以移走或删除。插件内容有变化。支持自动重载的 Claude 窗口会在空闲时尝试加载新版，Codex 会在下次启动时加载新版。想马上更新或遇到问题时，可查看下面的提示。'}));
   const trust=updateGuidance({claude:true,codex:true},true);
-  assert.match(trust.notice,/重新信任一次.*Claude.*自动加载/);
+  assert.match(trust.notice,/重新信任一次.*支持自动重载的 Claude 窗口会在空闲时尝试加载新版/);
   assert.doesNotMatch(updateGuidance({claude:false,codex:true},false).notice,/Claude|空闲时自动/);
 });
 

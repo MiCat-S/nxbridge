@@ -37,15 +37,22 @@ export class HumanTurns {
     const entry=candidate.entry;
     if(!entry.current())return false;
 
-    if(this.input.get(context)===entry && entry.first===turn && turn.turnId && (candidate.origin||candidate.bridge)) {
+    if(this.input.get(context)===entry && entry.first===turn && turn.turnId && (candidate.origin||candidate.bridge||candidate.sdk)) {
       this.input.delete(context);
+
+
+      if(candidate.sdk){
+        if(candidate.text!==turn.text)return {entry};
+        this.attestedTurns.set(context,{turnId:turn.turnId,localOnly:false,sdk:true,entry});
+        return {entry,sdk_user_prompt:true,human_turn_id:turn.turnId,human_input_at:turn.startedAt};
+      }
       const localOnly=!candidate.origin||candidate.text!==turn.text;
       this.attestedTurns.set(context,{turnId:turn.turnId,localOnly,entry});
       if(!localOnly)return {entry,human_origin:candidate.origin,human_turn_id:turn.turnId,human_input_at:turn.startedAt};
     }
     return {entry};
   }
-  submit(context, event, result, entry, origin) {
+  submit(context, event, result, entry, origin, sdk = false) {
     if (result?.drop !== undefined || typeof result?.text !== 'string') return false;
     entry.text = result.text;
     const current = this.latest.get(context);
@@ -53,7 +60,7 @@ export class HumanTurns {
     if(this.arrived>entry.arrived+1)return false;
     entry.accepted=true;
 
-    const candidate = { after: event.turnId ?? entry.after, text: result.text, command: event.command?.name,entry,origin,bridge:event.origin?.kind==='bridge' };
+    const candidate = { after: event.turnId ?? entry.after, text: result.text, command: event.command?.name,entry,origin,bridge:event.origin?.kind==='bridge',sdk:!origin&&sdk };
     const pending = this.pending.get(context) ?? [];
     pending.push(candidate);
     if (current && current.index>entry.arrived && current.turnId !== candidate.after && this.matches(candidate, current.text)) {

@@ -277,6 +277,11 @@ module memberReplacement {
   pure def inspect(s: State,fault: bool): State =
     if (s.task == "") begin(s,"deleted")
     else if (not(current(s))) cancel(s)
+    // 未登记的候选只供本轮复核。失败或不具备复核条件时，下一轮必须重新查找。
+    else if (s.history == "recoveredHistory") {
+      if (not(fault) and active(s) and s.holder == "dead") cancel({ ...s, history: "present" })
+      else { ...s, history: "unverified" }
+    }
     else if (missing(s) and s.holder == "dead" and s.task != "deleted") begin(cancel(s),"deleted")
     else if (retirement.contains(s.phase)) settle(s)
     else if (s.phase == "confirm") s
@@ -352,7 +357,9 @@ module memberReplacement {
     else s
   // 读的是当前原生环境。inspectIdle/Dead/Loss 代表同轮读到持有者、历史及双向工作队列。
   // 可信登记只给出身份，候选的所有权、代次和空闲仍由 verified 单独复核。
-  pure val observations = holders.union(workKinds).union(Set("settled","deleted","missing","present","investigating",
+  pure val unavailableHistory = Set("historyWithdrawn","historyUnknown","historyDeferred")
+  pure val observations = holders.union(workKinds).union(unavailableHistory).union(Set(
+    "settled","deleted","missing","present","investigating","recoveredHistory",
     "verified","invalid","stageBusy","defaultFlag","modeChanged","modeMismatch","stageDead",
     "inspectIdle","inspectDead","inspectLoss","connected","manual","context"))
   pure def observe(s: State,before: State,e: str): State =
@@ -365,6 +372,12 @@ module memberReplacement {
       observeHistory(t,t,if (e == "inspectLoss") "missing" else "present")
     }
     else if (Set("deleted","missing","investigating","present").contains(e)) observeHistory(s,before,e)
+    // 原配置中同 ID 的可恢复文件与其后观测共用 history。新事实、重启和接管都会撤销旧候选。
+    else if (e == "recoveredHistory" and s.task == "deleted" and s.phase == "pending" and s.stage == "" and
+             Set("investigating","unverified").contains(s.history)) { ...s, history: e }
+    // 文件移走、读取暂缓或身份不明会使先前的实测过期。原生删除事件有独立效力。
+    else if (unavailableHistory.contains(e) and Set("recoveredHistory","present","missing").contains(s.history))
+      { ...s, history: "unverified" }
     else if (e == "manual" or e == "context") begin(s,e)
     else if (e == "modeChanged" or e == "modeMismatch") mode(s,e == "modeChanged")
     else if (e == "connected" and s.task == "context" and s.phase == "pending") finish(s,"")
@@ -600,6 +613,41 @@ module memberReplacement {
       via(creating,["absent","tick","absent","tick"]).phase == "failed",
     }
   })
+  run unrecordedHistoryTest = init.expect({
+    val search = via(initial,["dead","investigating"])
+    val found = advance(search,"recoveredHistory")
+    val restored = advance(found,"tick")
+    val failed = via(found,["fault","tick","wake"])
+    and {
+      unavailableHistory.forall(e => {
+        val uncertain = advance(found,e)
+        val held = via(uncertain,["hour","tick","wake"])
+        checked(uncertain,found,false) == uncertain and holds(held) and row(held) == "checkHistory" and
+          held.launches == 0 and held.wakes == 0 and via(restored,[e,"wake"]).wakes == 0 and
+          via(search,["missing",e,"tick"]).launches == 0
+      }),
+      Set(found,advance(restored,"present")).forall(old =>
+        Set("deleted","missing","inspectLoss").forall(e => {
+          val held = via(old,[e,"restart","dead","tick","wake"])
+          holds(held) and held.wakes == 0 and held.launches == 0
+        })),
+      holds(failed) and failed.wakes == 0 and via(failed,["recoveredHistory","tick","wake"]).wakes == 1,
+      holds(via(found,["restart","dead","tick"])) and holds(via(restored,["investigating","tick"])),
+      Set("unverified","busy","disable","pause").forall(e => holds(via(found,[e,"tick"]))),
+      Set("session","route","rejoin","takeover").forall(e => {
+        val changed = via(found,[e,"dead","investigating"])
+        observe(changed,search,"recoveredHistory") == changed and holds(advance(changed,"tick"))
+      }),
+      workKinds.union(Set("settled")).forall(e => {
+        val old = advance(found,e)
+        val ready = advance(old,"tick")
+        not(holds(ready)) and ready.scope == room and ready.work == old.work and
+          ready.history == "present" and ready.launches == 0 and ready.notices == []
+      }),
+      via(found,["deleted","tick"]).phase == "launching",
+      via(creating,["restart","dead","recoveredHistory","tick"]).phase == "unknown",
+    }
+  })
   run manualTest = init.expect({
     val pre = via(pending,["controlPending","tick"])
     val launched = via(pre,["restart","inspectIdle","tick","dead","tick"])
@@ -809,6 +857,9 @@ module memberReplacement {
   run restoredReplayTest = init.then(take("unverified")).then(take("deleted")).then(take("tick")).then(take("dead"))
     .then(take("tick")).then(take("present")).then(take("restart")).then(take("registration"))
     .then(take("released")).then(take("offline")).then(take("tick"))
+  run recoveredHistoryReplayTest = init.then(take("dead")).then(take("reply")).then(take("investigating"))
+    .then(take("tick")).then(take("restart")).then(take("dead")).then(take("recoveredHistory")).expect(state.held)
+    .then(take("tick")).then(take("tick")).expect(not(state.held) and state.work == "reply" and state.launches == 0)
   run consentReplayTest = init.then(take("takeover")).then(take("dead")).then(take("deleted")).then(take("restart"))
     .then(take("tick")).then(take("hour")).then(take("tick")).then(take("leave"))
   run manualReplayTest = init.then(take("manual")).then(take("staleBackground")).then(take("tick")).then(take("early"))

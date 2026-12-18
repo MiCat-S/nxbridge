@@ -224,6 +224,52 @@ test('房间 Codex 沿用生命周期投递保护，冲突解除后原文只投�
   assert.equal(f.delivery(message.id).state,'contextObserved');
 });
 
+test('房间 Codex 用户窗口漏收开轮时仍可主动取件，空闲后补齐终态才自动领取新原文',async t=>{
+  const f=setup(t),runtime=brokerRuntime(f),{broker,codex,x}=f;
+  const endpoint=f.endpoint(x.id),{address}=endpoint,threadId=x.sessionId!,peer=()=>f.store.peer(x.id);
+  const turns=[{id:'previous',status:'completed'}];
+  broker.health.read(address,{id:threadId,status:{type:'idle'},turns:[...turns]});
+  const injectionState:CodexAdapter['injectionState']=async(member,route,options)=>{
+    const state=await f.transport.injectionState(member,route);
+    return options?.observeTurn?{...state,thread:{...state.thread,turns:[...turns]},confirmTurn:()=>true}:state;
+  };
+  Object.assign(codex,{...f.transport,injectionState});
+
+  const status=(type:'active'|'idle')=>{
+    codex.emit('native',{address,sender:endpoint,message:{method:'thread/status/changed',params:{threadId,status:{type}}}});
+    codex.emit('state',threadId,type==='active'?'busy':'ready',address,endpoint);
+  };
+  status('active');
+  assert.equal(peer().state,'busy');
+  const first=f.send(f.c,'manual');
+  assert.equal(runtime.acceptsWake(peer()),false);
+  const pickup=runtime.received({host:'codex',sessionId:threadId,callId:'pickup'},peer());
+  assert.equal(f.delivery(first.id).state,'sending');
+
+  for(const receipt of codexToolOutputReceipts(pickup))
+    f.receipts.push({...receipt,callId:'pickup',turnId:'missed',itemId:'pickup-output'});
+
+  const queued=f.send(f.c,'after-pickup');
+  status('idle');await Promise.all(broker['codexObservationChecks'].values());
+  assert.equal(peer().state,'ready');
+  assert.equal(f.delivery(first.id).state,'contextObserved');
+  assert.equal(broker['codexInput'].status(peer())?.kind,'observation');
+  runtime.poll({only:x.id});await settle(runtime);
+  assert.equal(f.delivery(queued.id).state,'accepted');
+  assert.equal(f.delivery(queued.id).attempts,0);
+  assert.equal(f.wires.length,0);assert.equal(f.continuations(),0);
+
+  turns.push({id:'missed',status:'completed'});
+  status('idle');await Promise.all(broker['codexObservationChecks'].values());
+  assert.equal(broker.health.get(address,threadId)?.turnId,'missed');
+  runtime.poll({only:x.id});await settle(runtime);
+  assert.equal(f.wires.length,1);
+  assert.deepEqual(f.receipts.map(receipt=>receipt.messageId),[first.id,queued.id]);
+  assert.equal(f.delivery(queued.id).state,'contextObserved');
+  assert.equal(f.delivery(queued.id).attempts,1);
+  assert.equal(f.continuations(),1);
+});
+
 test('Claude 可证周额度暂停保留新原文与旧回执，到期前也接受同会话真实成功',async t=>{
   const f=setup(t),runtime=brokerRuntime(f),now=Date.now();
   const earlier=f.send(f.x,'previous-attempt',f.c);
@@ -1087,6 +1133,26 @@ test('真实 Codex 注入等待连接时撤销授权，未出线的原文可以�
   resume.resolve();
   await assert.rejects(operation,{code:'room_route_changed',uncertain:false});
   assert.equal(wireCalls,0);
+});
+
+test('房间 Claude 的原生设置进行时暂缓收件箱写入，主动取件仍可用，回执缺报也会恢复投递',async t=>{
+  const f=setup(t),runtime=brokerRuntime(f),peer=f.store.updatePeer(f.c.id,{owner:'nxbridge'});
+  const release=deferred<void>(),entered=deferred<void>();
+  f.broker.profiles.set(peer,{model:'new',effort:'high'});
+  f.broker.adapters.claude.setProfile=async(_peer,_ep,_profile,_guard,options)=>{
+    options?.beforeSubmit?.();entered.resolve();await release.promise;return {model:'new'};
+  };
+  const change=f.broker['profileCoordination'].synchronize(peer.id);
+  await entered.promise;
+  const original=f.send(f.x,'settings',peer);
+  try{
+    runtime.poll({only:peer.id});await settle(runtime);
+    assert.equal(f.delivery(original.id,peer).attempts,0);
+    assert.equal(runtime.hasPickup(peer),true);assert.equal(f.claude.delivered.length,0);
+  }finally{release.resolve();await change;}
+  await settle(runtime);
+  assert.equal(f.broker.profiles.intent(peer)?.submitting,true);
+  assert.equal(f.delivery(original.id,peer).attempts,1);assert.equal(f.claude.delivered.length,1);
 });
 
 test('Claude 回执地址冲突发生在领取前，只向本次发件人说明原编号和位置，送达后撤销',async t=>{

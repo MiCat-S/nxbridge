@@ -24,7 +24,14 @@ export function memberToolName(store:Store,viewer:Peer|undefined,name:PartnerToo
   return viewer?.host==='codex'?codexTool(currentMemberEndpoint(store,viewer),name):name;
 }
 
-export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:(peer:Peer,endpoint:Endpoint)=>ModelProfile|undefined):RoomMemberFacts{
+type AgyProfile=(peer:Peer,endpoint:Endpoint)=>ModelProfile|undefined;
+
+export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:AgyProfile):RoomMemberFacts{
+  return observeRoomMember(store,peer,agyProfile).facts;
+}
+
+
+export function observeRoomMember(store:Store,peer:Peer,agyProfile?:AgyProfile){
   const endpoint=currentMemberEndpoint(store,peer);
   let model:string|null=null;
   let user_window:RoomMemberFacts['user_window']='unknown';
@@ -43,6 +50,7 @@ export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:(peer:Peer
     if(foreground||remote)user_window='here';
     else if(endpoint.managedSessionId===peer.sessionId)user_window='background';
   }
-  return{model,model_family:classifyModelFamily(model),user_window,
+  const facts:RoomMemberFacts={model,model_family:classifyModelFamily(model),user_window,
     ...(endpoint?.neutralRulesGap?{rules_gap:endpoint.neutralRulesGap}:{})};
+  return{endpoint,facts};
 }

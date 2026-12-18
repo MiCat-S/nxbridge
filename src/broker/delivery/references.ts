@@ -2,12 +2,12 @@ import {BridgeError} from '../../shared/errors.js';
 import {pairMemberIds,type Message,type Peer} from '../../types.js';
 import type {RoomMessage} from '../../shared/room-model.js';
 import type { Store } from '../../storage/store.js';
+import {agentReferenceName as agentId} from '../../storage/agent-references.js';
 import {resolvePairMessageId,resolveVisibleRoomMessageId} from '../rooms/message-ids.js';
 import {ambiguousMessageError} from '../../shared/message-ids.js';
 import {REFERENCE_BYTES} from '../../shared/message-content.js';
 import {markdownInline,markdownProse,trimTrailingPunctuation} from './markdown-spans.js';
 
-const agentId=/^\/?[\w-]+(?:\/[\w-]+)*$/;
 interface Reference {start:number;end:number;kind:'msg'|'agent';id:string}
 function* referencesIn(text:string):Generator<Reference>{
   const bare=function*(start:number,end:number):Generator<Reference>{
@@ -32,19 +32,14 @@ export class References {
   constructor(private store:Store){}
   capture(peer:Peer,id:string,text:string):void{
     if(!agentId.test(id)||!text.trim())throw new BridgeError('agent_incomplete','子代理最终答案不可用。');
-    this.check(text);this.store.setSetting(`ref:agent:${peer.id}:${id}`,text);
+    this.check(text);
+    if(!this.store.agentReferences.replace(peer,id,undefined,text))throw new BridgeError('unverified_identity','无法核验子代理所属的原生根会话。');
   }
 
   captureCompletion(peer:Peer,id:string,path:unknown,text:unknown):void{
     if(!agentId.test(id))return;
-    const available=typeof text==='string'&&Buffer.byteLength(text)<=REFERENCE_BYTES&&text.trim();
-    this.store.transaction(()=>{
-      for(const name of typeof path==='string'&&agentId.test(path)?[id,path]:[id]){
-        const key=`ref:agent:${peer.id}:${name}`;
-        if(available)this.store.setSetting(key,text);
-        else this.store.deleteSetting(key);
-      }
-    });
+    const answer=typeof text==='string'&&Buffer.byteLength(text)<=REFERENCE_BYTES&&text.trim()?text:undefined;
+    this.store.agentReferences.replace(peer,id,typeof path==='string'&&agentId.test(path)?path:undefined,answer);
   }
   message(message:Message):string{
     return this.roomMessage(message);
@@ -59,6 +54,7 @@ export class References {
   }
   expand(peer:Peer,text:string):string{
     const parts:string[]=[],ancestors=new Set<string>(),values=new Map<string,string>();
+    let agents:ReadonlyMap<string,string|undefined>|undefined;
     let bytes=0,inspected=0;
 
     const frame=(text:string,key?:string)=>{inspected+=Buffer.byteLength(text);this.checkBytes(inspected);return{text,key,offset:0,references:referencesIn(text)};};
@@ -76,14 +72,18 @@ export class References {
       if(ancestors.has(key))throw new BridgeError('ref_cycle','nxref 引用存在循环。');
       append(`[nxref ${key}]\n`);
       let value=values.get(key);
-      if(value===undefined){value=this.referenced(peer,kind,id);values.set(key,value);}
+      if(value===undefined){
+        if(kind==='agent')agents??=this.store.agentReferences.keys(peer);
+        value=this.referenced(peer,kind,id,agents);values.set(key,value);
+      }
       ancestors.add(key);stack.push(frame(value,key));
     }
     return parts.join('');
   }
-  private referenced(peer:Peer,kind:Reference['kind'],id:string):string{
+  private referenced(peer:Peer,kind:Reference['kind'],id:string,agents?:ReadonlyMap<string,string|undefined>):string{
     if(kind==='agent'){
-      const text=this.store.setting<string>(`ref:agent:${peer.id}:${id}`);if(text!==undefined)return text;
+      const key=agents?.get(id),text=key&&this.store.setting<unknown>(key);
+      if(typeof text==='string')return text;
     }else{
       const room=this.store.cooperationFor(peer.id);
       if(room?.kind==='room'){

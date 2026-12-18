@@ -15,6 +15,7 @@ import {observeDaemonContext} from '../hosts/codex/daemon-wake.js';
 import {queueCodexWake,type CodexQueueParams} from '../hosts/codex/queue-wake.js';
 import {RpcClient} from '../ipc/rpc.js';
 import {normalizedHome} from '../integration/hooks/session-bindings.js';
+import type {StatusProblem} from '../integration/room-copy.js';
 import {processIdentity} from '../process/process.js';
 import {hookClockMs} from '../shared/time-budget.js';
 import {ROOM_WAKE_NOTICE,HEALTH_WAKE_NOTICE,ownChildrenWakeId,wakeReservationId,type Actor} from '../types.js';
@@ -477,6 +478,60 @@ async function pollRoom(f:ReturnType<typeof setup>){
   while(!runtime.handoffReady()&&performance.now()<deadline)await delay(5);
   assert.ok(runtime.handoffReady());
 }
+
+function childWait(f:ReturnType<typeof setup>){
+  const observer:Actor={host:'claude',sessionId:f.c.sessionId!,memberId:f.c.id,callId:'child-status',binding:f.store.bindings.current(f.c.id)};
+  return()=>(f.broker.status(observer) as {problems:StatusProblem[]}).problems
+    .find(problem=>problem.member_id===f.x.id&&problem.code==='child_completion');
+}
+
+test('Codex 同一根会话退房重入后不再显示旧资格的子结果等待原因',t=>{
+  const f=setup(t,'claude',true),waiting=childWait(f),ledger=f.broker.subagentCompletions;
+  const current=f.store.updatePeer(f.x.id,{state:'paused',pauseReason:'interrupted'});
+  ledger.record(current,'child','old-turn',undefined,undefined);
+  (f.broker as unknown as {runtimeHealth:BrokerHealthCoordinator}).runtimeHealth.refreshRoomNotices();
+  assert.match(waiting()?.zh??'',/中断/);
+  f.store.rooms.leave(f.room.id,f.x.id,f.store.rooms.room(f.room.id)!.revision);
+  f.store.rooms.join(f.room.id,f.x.id,f.store.rooms.room(f.room.id)!.revision);
+  assert.equal(waiting(),undefined);
+  const rejoined=f.store.updatePeer(f.x.id,{state:'ready'});
+  ledger.record(rejoined,'child','new-turn',undefined,undefined);
+  assert.equal(ledger.status(rejoined)?.awaitingContext,1);
+  assert.equal(waiting(),undefined);
+});
+
+for(const promoted of [true,false])test((promoted?'配对升房':'直接建房')+'后 Claude 看到当前子结果的等待原因，Codex 领取后撤销且不重放',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=setup(t,'claude',false,promoted,true),pump=f.broker.pump.bind(f.broker),{sent,consume}=nativeQueue(f);
+  const waiting=childWait(f);
+  await f.broker.dispatch('hook',{session_id:f.x.sessionId,actor:f.actor,hook_event_name:'SubagentStop',agent_id:'child',turn_id:'child-turn'});
+  if(promoted){
+    f.store.updatePeer(f.x.id,{state:'paused',pauseReason:'interrupted'});
+    await pump();
+    assert.match(waiting()?.zh??'',/中断/);
+    f.store.rooms.adoptPair(f.room.id,f.store.rooms.room(f.room.id)!.revision);
+    f.store.updatePeer(f.x.id,{state:'ready'});
+  }
+
+  await pump();await pollRoom(f);
+  assert.equal(sent.length,1);
+  assert.equal(waiting(),undefined);
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS+1);
+  const previous=f.store.setting('integration:'+f.x.id);
+  assert.match(waiting()?.zh??'',/已入队/);
+  assert.deepEqual(f.store.setting('integration:'+f.x.id),previous,'状态核对不能改写巡检记录');
+  await pump();
+  assert.match(waiting()?.zh??'',/已入队/);
+  consume();
+  const accepted=await f.prompt(sent[0]!.input[0].text);
+  assert.match(accepted.hookSpecificOutput!.additionalContext,/own_subagents_completed/);
+  assert.equal(waiting(),undefined,'领取后无需等下次巡检才撤销提示');
+  await pump();await pollRoom(f);
+  assert.equal(f.broker.subagentCompletions.status(f.x)?.awaitingContext,0);
+  assert.equal(waiting(),undefined);
+  assert.equal(sent.length,1);
+  assert.equal(f.claude.delivered.length,0);
+});
 
 test('空闲旁观 Codex 只收到一条原文时，达到年龄阈值也会进入原生队列并可取件',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.now()});

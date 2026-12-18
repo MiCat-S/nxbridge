@@ -14,10 +14,14 @@ interface Subject {roomId:string;membershipId:string}
 type PermissionSubject=Subject&{kind?:'pair'|'room'};
 interface Recipient {id:string;pairId:string;membershipId?:string|null}
 interface RecoveryRecord extends RecoveryScope {claudeStopExpiresAt?:number;claudeStopRetryUntil?:number;claudeStopRequest?:unknown}
-interface ProfileRecord {
-  at?:number;
+interface ProfileAuthority {
+  at?:number;serial?:number;effectiveAtRequest?:object;
   authorization?:Subject&{issuer?:{id:string;membershipId:string}};
-  lastApplied?:{status:string};status:string;submitting?:boolean;blocked?:boolean;error?:{code:string};
+}
+interface ProfileRecord extends ProfileAuthority {
+  status:string;sessionId?:string;submitting?:boolean;attemptId?:string;blocked?:boolean;catalogMiss?:boolean;error?:{code:string};
+  lastApplied?:ProfileRecord;queued?:ProfileAuthority;reference?:boolean;
+  warnings?:string[];context?:string;foreground?:{at:number};tier?:unknown;unknownAt?:number;
 }
 interface PermissionChoice {
   error?:string;firstSeenAt?:number;at?:number;authorization?:string;
@@ -46,7 +50,7 @@ export function windowRecoveryBlocked(store:Store,id:string):boolean{
 }
 
 
-const families=['partnerProfile','takeover','takeoverPermission','managedSessionConflict','transportMigration','communicationTips','roomFormationActivation',
+const families=['partnerProfile','partnerProfileEvidence','takeover','takeoverPermission','managedSessionConflict','transportMigration','communicationTips','roomFormationActivation',
   'roomDeliveryStatus','codexWake','roomCodexWake','codexDirect','codexIdentityConsent','codexInput','roomReplyIdle',
   'roomReplyCompletion','roomPassiveWake','functionalDeliveryScope','managedRecovery','runtimeIncident','pairIssues','pairChange','pairLoss','groupHealthFacts','agyForegroundTurn'];
 export function membershipRepairCandidates(db:DatabaseSync):string[]{
@@ -63,16 +67,56 @@ function record<T>(store:Store,key:string):T|undefined{
 }
 
 type LegacyCurrent=(key:string,at?:number,roomId?:string)=>boolean;
-function revokeProfile(store:Store,id:string,room:CooperationMembership|undefined,legacyCurrent:LegacyCurrent){
-  const key='partnerProfile:'+id,value=record<ProfileRecord>(store,key);
-  if(!value||!['pending','unknown','failed'].includes(value.status)||value.error?.code==='profile_verification_failed')return;
-  const scope=value.authorization,issuer=scope?.issuer;
-  if(scope?room?.id===scope.roomId&&room?.membershipId===scope.membershipId&&
-    (!issuer||store.cooperationFor(issuer.id)?.membershipId===issuer.membershipId):legacyCurrent(key,value.at))return;
+function revokeProfile(store:Store,id:string,room:CooperationMembership|undefined,legacyCurrent:LegacyCurrent,lease?:WindowLease){
+  const key='partnerProfile:'+id,evidenceKey='partnerProfileEvidence:'+id;
+  const value=record<ProfileRecord>(store,key),evidence=record<ProfileRecord>(store,evidenceKey);
+  if(!value&&!evidence)return;
+  const peer=store.getPeer(id);
 
-  if(value.submitting||value.status==='unknown'||value.status==='failed'&&value.blocked!==false)
-    store.setSetting('partnerProfileEvidence:'+id,value);
-  store.setSetting(key,value.lastApplied?.status==='applied'?value.lastApplied:null);
+
+  const preflight=(entry:ProfileRecord)=>peer?.host==='agy'&&entry.catalogMiss===true&&!entry.submitting&&
+    (entry.status==='unknown'||entry.status==='failed');
+  if(evidence&&preflight(evidence))store.deleteSetting(evidenceKey);
+  if(!value)return;
+  if(!peer||peer.owner!=='nxbridge'||value.sessionId&&value.sessionId!==peer.sessionId){
+    store.deleteSetting(key);
+    store.deleteSetting(evidenceKey);
+    return;
+  }
+  const target=({authorization:scope,at}:ProfileAuthority)=>scope
+    ?room?.id===scope.roomId&&room.membershipId===scope.membershipId:legacyCurrent(key,at);
+  const issuer=({authorization}:ProfileAuthority)=>!authorization?.issuer||
+    store.cooperationFor(authorization.issuer.id)?.membershipId===authorization.issuer.membershipId;
+
+  const same=target(value.reference&&!value.authorization&&value.foreground?value.foreground:value);
+  const queued=value.queued&&target(value.queued)&&issuer(value.queued)?value.queued:undefined;
+  const foreground=same?value.foreground:undefined;
+  const custody=!!foreground||same&&!!room&&!!lease?.profileBefore&&!lease.detached&&lease.sessionId===peer.sessionId&&
+    lease.pairId===room.id&&lease.membershipId===room.membershipId;
+
+  const order=!queued&&value.queued?value.queued:value,serial=order.serial??value.serial;
+  if(value.reference||same&&issuer(value)){
+    const detached=!same&&(value.authorization||value.foreground||value.context);
+    if(queued!==value.queued||detached)
+      store.setSetting(key,{...value,queued,foreground,serial:value.submitting&&!custody?value.serial:serial,
+
+        ...(custody&&order!==value?{effectiveAtRequest:{...order.effectiveAtRequest,at:order.at}}:{}),
+        ...(detached?{authorization:undefined,context:undefined}:{})});
+    return;
+  }
+
+  if(!preflight(value)&&(value.submitting||value.status==='unknown'||value.status==='failed'&&(value.attemptId||value.blocked!==false)))
+    store.setSetting(evidenceKey,{...value,queued:undefined,foreground:undefined,lastApplied:undefined});
+  const last=value.status==='applied'||value.error?.code==='profile_verification_failed'?value:value.lastApplied;
+
+  if(!peer.sessionId||!last&&!custody&&!queued)return store.setSetting(key,queued??null);
+  const saved=last??{requested:{},source:'defaults',at:value.at,sessionId:peer.sessionId};
+
+  store.setSetting(key,{...saved,status:'applied',reference:true,serial,at:custody?order.at:saved.at,
+    ...(custody?{effectiveAtRequest:order.effectiveAtRequest}:{}),
+    authorization:custody&&room?.membershipId?{roomId:room.id,membershipId:room.membershipId}:undefined,
+    lastApplied:undefined,queued,context:undefined,submitting:undefined,attemptId:undefined,foreground,tier:undefined,tierCheckpoint:undefined,
+    warnings:undefined,blocked:undefined,error:undefined,unknownAt:undefined,failedAt:undefined,catalogMiss:undefined});
 }
 
 function revokePermission(store:Store,id:string,room:CooperationMembership|undefined,legacyCurrent:LegacyCurrent){
@@ -149,6 +193,7 @@ function revokePermission(store:Store,id:string,room:CooperationMembership|undef
 
 interface WindowLease {
   pairId:string;membershipId?:string|null;sessionId:string;cooperationKind?:string;
+  profileBefore?:{serial:number};
   adopted?:unknown;endpoint?:Endpoint;detached?:{since:number};foreignSince?:number;
   assertedAt?:number;resumeRevoked?:true;foreignConfirmed?:true;archivedConflict?:true;
   agy?:{release?:true;releaseVersion?:number};wait?:{token?:string};
@@ -233,9 +278,11 @@ export function renewAdoptedWindow(store:Store,peer:Peer,endpoint:Endpoint):void
 
 
 export function revokeAgyTurn(store:Store,id:string,membershipId?:string|null){
-  const key='agyForegroundTurn:'+id,turn=record<{id:string;membershipId:string|null}>(store,key);
-  if(turn?.id&&(membershipId===undefined||membershipId!==turn.membershipId))
-    store.setSetting(key,{...turn,id:randomUUID(),membershipId:membershipId===undefined?turn.membershipId:membershipId,wait:undefined});
+  const key='agyForegroundTurn:'+id,turn=record<{id:string;membershipId:string|null;ended?:string}>(store,key);
+  if(!turn?.id||membershipId!==undefined&&membershipId===turn.membershipId)return;
+  if(turn.ended&&membershipId!==undefined)return store.deleteSetting(key);
+  store.setSetting(key,{...turn,id:randomUUID(),membershipId:membershipId===undefined?turn.membershipId:membershipId,wait:undefined,
+    ...(membershipId!==undefined&&turn.membershipId?{anchor:undefined,root:undefined}:{})});
 }
 
 
@@ -330,7 +377,7 @@ export function reconcileMembershipEffects(store:Store,peerId:string):void{
     if(permit.holder.membershipId!==room?.membershipId||store.cooperationFor(permit.caller.id)?.membershipId!==permit.caller.membershipId||
       store.getPeer(permit.caller.id)?.sessionId!==permit.caller.sessionId)store.deleteSetting(key);
   }
-  revokeProfile(store,peerId,room,legacyCurrent);
+  revokeProfile(store,peerId,room,legacyCurrent,lease);
   revokePermission(store,peerId,room,legacyCurrent);
   const key='communicationTips:'+peerId,tips=record<{membershipId?:string|null;calls:unknown[]}>(store,key);
   const current=room?.membershipId??null;

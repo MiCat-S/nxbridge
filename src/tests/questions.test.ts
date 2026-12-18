@@ -330,7 +330,8 @@ test('无 Mod 立即结束提问，同代次已观测答题支持不被 MCP 覆�
   const register=(support:boolean,epoch=endpoint.epoch)=>store.register(registration('claude','c',{endpoint:{...endpoint,epoch,questionSupport:support}}));
   register(false);
   const absent:any=await broker.dispatch('question.create',{actor:cx,questions});assert.equal(absent.status,'needs_user');assert.equal(store.questions(true).length,0);assert.equal(store.question(absent.request_id).fallback,'mod_unavailable');
-  assert.match(absent.message,/answer tool unavailable.*reload\/enable/);assert.doesNotMatch(absent.message,/2-4 options/);
+  assert.match(absent.message,/answer tool unavailable.*enabled and loaded in the original window.*re-ask/);
+  assert.doesNotMatch(absent.message,/2-4 options|\/reload-plugins|reload\/enable/);
   const status:any=await broker.dispatch('status',{actor:cx,model_view:true});assert.equal(status.questions[0].status,'needs_user');assert.equal(status.questions[0].questions,undefined);
   store.register(registration('claude','c',{endpoint}));assert.equal(store.endpoint(c.id)!.questionSupport,false);
   register(true);register(false);assert.equal(store.endpoint(c.id)!.questionSupport,true);

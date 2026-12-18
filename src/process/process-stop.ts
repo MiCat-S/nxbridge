@@ -1,4 +1,4 @@
-import { compareGeneration, liveProcess, probeProcesses, processAncestry, processGeneration, type ProcessIdentity, type ProcessAncestry } from './process.js';
+import { compareGeneration, pidPresence, probeProcesses, processAncestry, processGeneration, type ProcessIdentity, type ProcessAncestry } from './process.js';
 import {delay} from '../shared/time.js';
 import { stopWindowsProcess } from './windows/windows-hook-identity.js';
 import { execFile } from 'node:child_process';
@@ -39,7 +39,8 @@ async function probeOwnedProcess(identity:OwnedIdentity,deadline?:number):Promis
   if(!Number.isSafeInteger(identity.pid)||identity.pid<=0)return'unknown';
   try{
     remainingTime(deadline,10000);
-    if(!liveProcess(identity.pid))return'dead';
+    const presence=pidPresence(identity.pid);
+    if(presence!=='alive')return presence;
     if(process.platform==='win32'&&identity.pid!==process.pid){
       const [state]=await probeProcesses([{pid:identity.pid,procStart:identity.startedAt,generationFormat:identity.generationFormat}],10000,deadline);
       remainingTime(deadline,10000);return state!;

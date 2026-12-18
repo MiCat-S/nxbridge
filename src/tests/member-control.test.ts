@@ -141,6 +141,27 @@ test('同一个原生会话的两个窗口，关闭一个成员不会影响另�
   assert.equal((f.broker as any).disabledRegistration(input(202)),undefined);
 });
 
+test('同会话 App Server 的旧进程不能借已启用成员登记，当前代次登记保留暂停',t=>{
+  const {store,codex,x}=fixture(t);
+  store.updatePeer(x.id,{enabled:false});
+  const input=registration('codex','x',{state:'busy'});
+  const native={pid:process.pid,procStart:'current'};
+  input.endpoint={...input.endpoint,address:'unix://other',epoch:'other',native};
+  const other=store.register(input);
+  assert.notEqual(other.id,x.id);
+  store.updatePeer(other.id,{owner:'nxbridge',state:'paused',pauseReason:'interrupted'});
+  const before=store.peer(other.id);
+
+  codex.emit('register',{...input,name:'旧回读',endpoint:{...input.endpoint,native:{...native,procStart:'old'}}},other.id);
+  assert.deepEqual(store.peer(other.id),before);
+  codex.emit('register',{...input,name:'当前回读'},other.id);
+  const current=store.peer(other.id);
+  assert.equal(current.name,'当前回读');
+  assert.equal(current.state,'paused');
+  assert.equal(current.pauseReason,'interrupted');
+  assert.equal(store.peer(x.id).enabled,false);
+});
+
 test('关闭期间不结束问题或改写问题消息，开启后才恢复时限处理',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),who=actor('codex','x');
   const result=f.broker.questions.create(pair,f.x,who,{questions:[{id:'one',header:'确认',question:'保留这个问题吗？'}]}) as any;

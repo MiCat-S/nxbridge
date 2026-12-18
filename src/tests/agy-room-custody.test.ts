@@ -1,7 +1,7 @@
 import {embeddedSource} from "../shared/embedded-source.js";
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {existsSync,readFileSync,writeFileSync} from 'node:fs';
+import {appendFileSync,existsSync,readFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -25,19 +25,33 @@ import {temporarySocketDirectory} from './support/temporary.js';
 import {requireIndependentWindows} from './support/windows-job.js';
 
 const native=                                 embeddedSource("javascript", `
-import {appendFileSync,watch} from 'node:fs';
+import {appendFileSync,statSync} from 'node:fs';
 import {createInterface} from 'node:readline';
 const [,,log,gate,mode]=process.argv,sessionId='isolated-room';
 const send=value=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...value})+'\\n');
+const profile=currentValue=>mode.startsWith('profile')?{configOptions:[{id:'model',type:'select',category:'model',currentValue,
+  options:[{value:'a',name:'A'},{value:'b',name:'B'}]}]}:{};
+
+function onFinish(reply){
+  const prior=statSync(gate).size;
+  const wait=setInterval(()=>{
+    if(statSync(gate).size<=prior)return;
+    clearInterval(wait);
+    reply();
+  },20);
+}
 createInterface({input:process.stdin}).on('line',line=>{
-  const {id,method,result}=JSON.parse(line);
+  const {id,method,result,params}=JSON.parse(line);
   if(method==='initialize')send({id,result:{protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{close:{}}}}});
-  if(method==='session/new'||method==='session/load')send({id,result:{sessionId}});
+  if(method==='session/new'||method==='session/load')send({id,result:{sessionId,...profile('a')}});
+  if(method==='session/set_config_option'&&mode==='profile')send({id,result:profile(params.value)});
+  if(method==='session/set_config_option'&&mode==='profile-late'){
+    onFinish(()=>send({id,result:profile(params.value)}));
+  }
   if(method==='session/prompt'){
     if(mode==='approval')send({id:'ask',method:'session/request_permission',params:{sessionId,toolCall:{title:'模拟确认'},
       options:[{optionId:'once',name:'仅本次允许',kind:'allow_once'}]}});
-    const stop=watch(gate,()=>{
-      stop.close();
+    onFinish(()=>{
       send({method:'session/update',params:{sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'完成'}}}});
       send({id,result:mode==='held'?{}:{stopReason:'end_turn'}});
     });
@@ -61,7 +75,7 @@ async function fixture(t:TestContext,mode='normal'){
   const owner=await acquireBrokerOwner(home);
   owner.update('serving');
   const script=path.join(home,'模拟原生.mjs'),gate=path.join(home,'结束轮次'),log=path.join(home,'方法');
-  writeFileSync(script,native,'utf8');writeFileSync(gate,'等待','utf8');
+  writeFileSync(script,native,'utf8');writeFileSync(gate,'','utf8');
   const methods=()=>existsSync(log)?readFileSync(log,'utf8').trim().split('\n'):[];
   const store=new Store(':memory:');
   const config={...DEFAULT_CONFIG,agyBinary:process.execPath,agyCommand:[process.execPath,script,log,gate,mode]};
@@ -117,7 +131,7 @@ async function fixture(t:TestContext,mode='normal'){
     return id;
   };
   return{...active,store,room,peer,sender,actor,first,copy,send,generation,pickup,methods,replace,completed,held,
-    finish:()=>writeFileSync(gate,'结束','utf8')};
+    finish:()=>appendFileSync(gate,'结束\n','utf8')};
 }
 
 test('接管运行中的提示和轮中取件，只保留同代同批的原始认领，未证实的取件不再投递',{timeout:45000},async t=>{
@@ -316,6 +330,57 @@ test('旧回执已落库但还未确认时不领取新任务，解除失联后�
   assert.deepEqual(f.held,[]);
 });
 
+test('持有端设置占号后仅本次写入可复核空闲，不放行其他设置或重连',{timeout:45000},async t=>{
+  if(!await requireIndependentWindows(t))return;
+  const f=await fixture(t,'profile'),{adapter,runtime,generation}=f;
+  f.finish();
+  await until(()=>f.completed.length===1&&runtime.profileReady(f.peer.id));
+  const {route}=f.custody.command(generation)!,peer=f.store.peer(f.peer.id);
+  const endpoint={peerId:peer.id,active:true,mode:'agy-acp' as const,address:'agy:'+generation,
+    epoch:generation,runtimeId:generation,pid:null,procStart:null,seenAt:Date.now()};
+  let checks=0;
+  const owner=():void=>{
+    checks++;
+    assert.equal(runtime.profileReady(peer.id,owner),true);
+    assert.equal(runtime.profileReady(peer.id,()=>{}),false);
+    assert.equal(adapter.reconnectReady(route),false);
+    assert.equal(adapter.rearmReady(route),false);
+  };
+  const change=adapter.setProfile(peer,endpoint,{model:'b'},owner);
+  await assert.rejects(adapter.setProfile(peer,endpoint,{model:'a'},()=>{}),{code:'agy_profile_busy'});
+  assert.equal((await change).model,'b');assert.ok(checks>0);
+  assert.equal(runtime.profileReady(peer.id),true);
+  await until(()=>f.methods().includes('session/set_config_option'));
+  assert.equal(f.methods().filter(method=>method==='session/set_config_option').length,1);
+});
+
+test('接管前的 Gemini 设置只供当前连接读回，接管后每次设置只发布一次', {timeout:45000},async t=>{
+  if(!await requireIndependentWindows(t))return;
+  const f=await fixture(t,'profile-late'),{generation}=f;
+  f.finish();
+  await until(()=>f.completed.length===1&&f.runtime.profileReady(f.peer.id));
+  const peer=f.store.peer(f.peer.id),endpoint={peerId:peer.id,active:true,mode:'agy-acp' as const,address:'agy:'+generation,
+    epoch:generation,runtimeId:generation,pid:null,procStart:null,seenAt:Date.now()};
+  assert.equal(peer.model,'a');
+  const stale=assert.rejects(f.adapter.setProfile(peer,endpoint,{model:'b'},()=>{}),{uncertain:true});
+  await until(()=>f.methods().includes('session/set_config_option'));
+  const next=f.replace();
+  f.finish();await stale;
+  await until(()=>{
+    next.runtime.recoverHolders();
+    return next.runtime.profileReady(peer.id)&&next.adapter.readProfile(peer,endpoint)?.model==='b';
+  });
+  assert.equal(f.store.peer(peer.id).model,'a');
+  const observe=next.runtime.events.profileObserved!;
+  let reports=0;
+  next.runtime.events.profileObserved=(route,value)=>{reports++;observe(route,value);};
+  const change=next.adapter.setProfile(peer,endpoint,{model:'a'},()=>{});
+  await until(()=>f.methods().filter(method=>method==='session/set_config_option').length===2);
+  f.finish();assert.equal((await change).model,'a');
+  await until(()=>next.custody.read(generation)?.host.options.some(option=>option.current==='a')===true);
+  assert.equal(reports,1);
+});
+
 test('关闭占号前失联，新协调器在暂停期间核实原持有端未受理，恢复后只发送新消息',{timeout:45000},async t=>{
   if(!await requireIndependentWindows(t))return;
   const f=await fixture(t),{store,generation,adapter:{home}}=f;
@@ -351,6 +416,7 @@ test('关闭占号前失联，新协调器在暂停期间核实原持有端未�
   const second=f.send();
   await until(()=>{runtime.poll();return f.methods().filter(method=>method==='session/prompt').length===2;});
   assert.equal(await adapter.stopNotReceived(stop),false);
+  assert.equal(f.completed.length,1);
   f.finish();
   await until(()=>f.completed.length===2);
   assert.equal(f.copy(f.first).state,'contextObserved');

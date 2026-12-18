@@ -1,4 +1,5 @@
 import { modelMessage } from './errors.js';
+import { observeFormOutcome } from './mod-control.js';
 
 let pending;
 
@@ -25,6 +26,9 @@ export async function nativeForm($, questions, { timeoutMs, plainSingle = false 
     try{answer=await $.ui.ask(first.question,{header:first.header,options:first.options?.map(option=>option.label),...(first.multiSelect?{multiSelect:true}:{})});}
     catch(error){if(state.claimed&&!state.result)throw error;}
     if(pending!==state&&!state.result)throw Error('origin context changed');
+
+    if(state.claimed||typeof answer==='string')observeFormOutcome(true);
+    else if(!state.result)observeFormOutcome(false);
     const rejected=hostRejection(state.result);
     if(rejected!==undefined)throw Object.assign(new Error('native form rejected by host'),{code:'native_form_rejected',model_message:rejected});
 

@@ -1,5 +1,6 @@
 import {statusBarMore,statusNamesMember,type StatusBarLines,type StatusProblem} from '../../integration/room-copy.js';
 import {statusAge,visibleStatusProblems} from '../../shared/status-visibility.js';
+import {statusMemberName} from '../../shared/host-metadata.js';
 import {hostLabel,type Peer} from '../../types.js';
 import type {CarrierStatus} from './status-carrier.js';
 
@@ -11,18 +12,19 @@ const order=[
   'mod_action','claude_context_hold','class_mismatch','inbound_refused','permission_change','blocked_terminal_wake',
   'continuation','pair_lost','window_closed','disabled','mode_blocked','completion_limited','config_error','runtime_duplicates',
   'launch_failure','replacement_blocked','runtime_blocked','upgrade_blocked','detached_permission_hold',
-  'turn_failed','mod_failed','tier_notice','profile_warning','profile_warnings','history_recovery','retirements',
-  'profile_failed','expired','ai_recovery','network_retrying','provider_retry','waiting_tool','silent','progress_unobserved',
+  'turn_failed','mod_failed','history_recovery','retirements',
+  'expired','ai_recovery','network_retrying','provider_retry','waiting_tool','silent','progress_unobserved',
   'hooks_refresh_pending','mod_stale','mcp_cleanup','sender_unknown','claude_auto_mode','managed_recovery','hosting',
-  'held_unsent','context_changing','waiting_native_interaction','runtime_incident','member_offline','profile_pending',
+  'held_unsent','context_changing','waiting_native_interaction','runtime_incident','member_offline',
+  'tier_notice','profile_warning','profile_warnings','profile_pending','profile_unknown','AGY_PROFILE_UNKNOWN',
   'replacement','startup','completion_pending','child_completion','broker_upgrade_pending','agy_plugin_sync_pending',
   'formation','launch_pending','agy_enrollment',
 ];
 const rank=new Map(order.map((code,index)=>[code,index]));
 const custody=['session_conflict','legacy_takeover_unverified','daemon_offline','window_closed','member_offline'];
 const tiedToWindow=new Set([...custody,'needs_human','inbound_held','tier_notice','profile_pending',
-  'profile_failed','profile_warning','waiting_native_input']);
-export interface StatusSubject {member_id:string;name:string;host:Peer['host'];enabled?:boolean;carrier_exit?:CarrierStatus;takeover_wait?:{reason:string}}
+  'profile_failed','profile_warning','profile_unknown','AGY_PROFILE_UNKNOWN','waiting_native_input']);
+export interface StatusSubject {member_id:string;name:string;host:Peer['host'];enabled?:boolean;owner?:string;label?:string;carrier_exit?:CarrierStatus;takeover_wait?:{reason:string}}
 export interface StatusGroup {id:string;kind?:'room'|'pair';paused:boolean}
 
 export function statusReason(problem:StatusProblem){
@@ -36,7 +38,12 @@ export function statusReason(problem:StatusProblem){
 }
 
 function compare(a:StatusProblem,b:StatusProblem){
-  const ranking=(problem:StatusProblem)=>problem.owner==='user'&&statusReason(problem)==='mod_stale'?'mod_action':statusReason(problem);
+  const ranking=(problem:StatusProblem)=>{
+    const reason=statusReason(problem);
+    if(problem.owner==='user'&&reason==='mod_stale')return 'mod_action';
+
+    return reason==='profile_failed'?'profile_warning':reason;
+  };
   const left=ranking(a),right=ranking(b);
   return Number(!!a.quiet)-Number(!!b.quiet)||Number(b.owner==='user')-Number(a.owner==='user')||
     (rank.get(left)??order.length)-(rank.get(right)??order.length)||
@@ -101,7 +108,7 @@ export function statusBar(problems:readonly StatusProblem[],members:readonly Sta
     const group=shown.filter(problem=>problem.owner===owner||owner==='auto'&&problem.owner==='ai'),p=group[0];
     if(!p)continue;
     const member=p.member_id&&members.find(value=>value.member_id===p.member_id);
-    const text=member&&member.member_id!==selfId&&!statusNamesMember(p.zh,member)?member.name+'：'+p.zh:p.zh;
+    const text=member&&member.member_id!==selfId&&!statusNamesMember(p.zh,member)?statusMemberName(member)+'：'+p.zh:p.zh;
     const more=owner==='user'?shown.length-1:group.length-1;
     lines[owner==='user'?'user':'info']=text+(more?statusBarMore(more):'');
   }

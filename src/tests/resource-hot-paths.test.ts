@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import { statement } from '../storage/sql-statements.js';
+import {storeWork} from '../shared/workload.js';
 import { fixture } from './support/broker-fixture.js';
 import { IdleNotices } from '../broker/health/idle-notices.js';
 import { PairAnomalies } from '../broker/pairing/pair-anomalies.js';
@@ -105,6 +106,52 @@ test('代表性长历史的空闲监控只读取元数据，保留未回复和�
   const used=process.cpuUsage(cpu);
   assert.equal(f.store.message(protectedId).body,'尚未答复的近期任务');assert.equal(f.store.message(originalId).body,large);
   t.diagnostic(JSON.stringify({historyRows:1026,largeBodyBytes:Buffer.byteLength(large),sweeps:50,wallMs:performance.now()-began,cpuMs:(used.user+used.system)/1000,fullHistoryBodyReads:0,scope:'isolated repeated idle/anomaly observers; SQLite retains full bodies; no model or OS process query'}));
+});
+
+test('原生事件复制量不随停用端点增加，已登记但来源不明的线程不能当作新线程',t=>{
+  const {store,codex,broker,c,x}=fixture(t),sender=store.endpoint(x.id)!;
+  store.pair(c.id,x.id);
+  t.mock.method(broker.providerPauses,'codexAccountPeers',()=>[x.id]);
+  const accounts=t.mock.method(broker.providerPauses,'observeCodexAccount');
+  const emit=(threadId=x.sessionId!,address=sender.address)=>{
+    broker.health.forget(address);
+    codex.emit('native',{address,sender,message:{method:'hook/completed',params:{threadId,turnId:'本轮',run:{source:'user'}}}});
+    return broker.health.get(address,threadId)?.turnId;
+  };
+  const copies=()=>{
+    const before=storeWork.copyJson;
+    assert.equal(emit(),'本轮');
+    for(const method of ['account/updated','account/rateLimits/updated'])
+      codex.emit('native',{address:sender.address,message:{method,params:{authMode:'apikey'}}});
+    return storeWork.copyJson-before;
+  };
+  const baseline=copies();
+  for(let i=0;i<16;i++)store.saveEndpoint({...sender,epoch:'停用-'+i,active:false});
+  assert.equal(copies(),baseline);
+  assert.deepEqual(accounts.mock.calls.map(call=>call.arguments[2].map(row=>row.endpoint.epoch)),Array(4).fill([sender.epoch]));
+  const sessions=t.mock.method(store,'peersForSession');
+  assert.equal(emit('尚未登记'),'本轮');
+  assert.equal(emit(x.sessionId!,'unix://另一地址'),undefined);
+  assert.equal(sessions.mock.callCount(),2);
+
+  const db=(store as unknown as {db:DatabaseSync}).db;
+  db.prepare('INSERT INTO endpoints(peer_id,epoch,data) VALUES(?,?,?)').run(x.id,'旧记录',
+    JSON.stringify({...sender,epoch:'旧记录'}).replace('{','{"active":false,'));
+  assert.equal(emit(),undefined);
+});
+
+test('状态事件只选一次活动端点，异址歧义和旧代次不能改写现任状态',t=>{
+  const {store,codex,x}=fixture(t),sender=store.endpoint(x.id)!;
+  store.updatePeer(x.id,{state:'ready'});
+  const active=t.mock.method(store,'activeEndpoints');
+  const pause=(route=sender)=>codex.emit('state',x.sessionId,'paused',sender.address,route);
+  pause({...sender,epoch:'旧代次'});
+  assert.equal(active.mock.callCount(),1);
+  assert.equal(store.peer(x.id).state,'ready');
+  store.saveEndpoint({...sender,epoch:'另一端点',address:'unix://另一地址'});
+  pause();assert.equal(store.peer(x.id).state,'ready');
+  store.deactivate(x.id,'另一端点');
+  pause();assert.equal(store.peer(x.id).state,'paused');
 });
 
 test('连续原生文本增量不查询成员 SQL，轮次与 hook 完成仍更新集成证据',async t=>{

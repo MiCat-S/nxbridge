@@ -320,7 +320,15 @@ export class SubagentCompletions {
         this.save(peer,value);
       }
     }
-    return{...this.describe(peer,value),exhausted:!!value.batchId&&value.exhaustedBatchId===value.batchId,
+    return this.describeHold(peer,value);
+  }
+
+  holdStatus(peer:Peer){
+    const value=this.get(peer);
+    if(value?.pending.length)return this.describeHold(peer,value);
+  }
+  private describeHold(peer:Peer,value:Ledger){
+    return{children:this.describe(peer,value),scope:value.scope,exhausted:!!value.batchId&&value.exhaustedBatchId===value.batchId,
       unnotified:value.pending.some(item=>!item.notified)};
   }
 

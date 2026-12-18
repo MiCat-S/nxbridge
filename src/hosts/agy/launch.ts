@@ -93,7 +93,7 @@ export type AgyHostDiagnostic=
 
 
 export async function inspectAgyHost(config:BridgeConfig,home:string,cwd:string,
-  execute:typeof executeContainedCommand=executeContainedCommand,purpose:'host'|'plugin'='host'):Promise<AgyHostDiagnostic>{
+  execute:typeof executeContainedCommand=executeContainedCommand,purpose:'host'|'plugin'='host',timeout=5000):Promise<AgyHostDiagnostic>{
   let launch:AgyLaunch,env:NodeJS.ProcessEnv;
   try{
     env=discoveryEnvironment(config,process.env);
@@ -111,7 +111,7 @@ export async function inspectAgyHost(config:BridgeConfig,home:string,cwd:string,
     if(!executable||purpose==='host'&&(launch.prefix.length||!matchesExecutableImage(launch.executable,executable)))
       return {state:'unverified',reason:'custom_command',executable:launch.executable};
     const {stdout,stderr}=await execute(executable,['--version'],{
-      role:'version',cwd,home,env:prependWindowsSystem32(env),timeout:5000,maxBuffer:16*1024,
+      role:'version',cwd,home,env:prependWindowsSystem32(env),timeout,maxBuffer:16*1024,
     });
     const diagnostics=commandDiagnostics([...launch.prefix,...launch.args],env,Object.keys(config.agyEnv??{}));
     const version=diagnostics.text((stdout.trim()||stderr.trim()).split(/\r?\n/,1)[0]??'').slice(0,160);

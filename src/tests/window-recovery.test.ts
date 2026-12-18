@@ -5,7 +5,8 @@ import { Store } from '../storage/store.js';
 import { WindowRecovery } from '../broker/recovery/window-recovery.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {type Actor,type Host} from '../types.js';
-import { fixture } from './support/broker-fixture.js';
+import type { CodexAdapter } from '../hosts/codex/adapter.js';
+import { fixture, lifecycle } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 import { temporaryAlias,temporaryDirectory } from './support/temporary.js';
 import { pairLoss } from '../broker/pairing/pair-loss.js';
@@ -326,6 +327,57 @@ for(const host of ['codex','claude'] as const)test(host+' 临时采用只允许�
   assert.equal(returnRemoteCustody(store,lease,store.peer(id)),true);
   assert.equal(store.peer(id).owner,'nxbridge');assert.equal(store.pairFor(id)?.id,pair.id);
   assert.equal(store.setting('managedAdopted:'+id),undefined);assert.equal(store.bindings.current(second.id)?.procStart,'reused-pid');
+});
+
+for(const outcome of ['不透明窗口','前台退出','前台换代','释放异常'] as const)
+test('Codex 临时接管回收旧后台时，同租约重报和巡检不得提前归还窗口（'+outcome+'）',async t=>{
+  const {store,broker,c,codex}=fixture(t),life=lifecycle(broker),input=window('codex','adopted-release',90102);
+
+  if(outcome==='不透明窗口')input.endpoint={...input.endpoint,mode:'app-server',address:'unix://user'};
+  const {id}=store.register(registration('codex',input.sessionId,{endpoint:{
+    mode:'app-server',address:'unix://old',epoch:'old',runtimeId:'old-runtime',pid:90101,procStart:'old',configHome:input.endpoint.configHome,
+  }}));
+  store.updatePeer(id,{owner:'nxbridge'});store.pair(c.id,id);
+  const lease=()=>store.setting<Takeover>('takeover:'+id),takeovers=(broker as any).takeovers;
+  (broker as any).windowRecovery=new WindowRecovery(store,async()=>['alive','dead']);
+  let exited=false;
+  const probe=t.mock.method(takeovers,'probe',async(rows:{pid:number}[])=>rows.map(row=>
+    row.pid===input.endpoint.pid&&!exited?'alive':'dead'));
+  t.mock.method(takeovers,'verify',async()=>undefined);
+  const release:CodexAdapter['releaseRuntime']=async(_refs,address,_retired,options)=>{
+    const saved=lease()!;
+    assert.ok(saved.adopted?.retirementChecked);
+    assert.equal(address,'unix://old');assert.equal(options?.runtimeId,'old-runtime');assert.ok(options?.guard);
+
+    const next=outcome==='前台换代'?{...input,endpoint:{...input.endpoint,epoch:'reloaded'}}:input;
+    const duplicate=await broker.dispatch('register',next) as {id:string};
+    assert.equal(duplicate.id,id);assert.equal(lease()?.id,saved.id);
+    assert.equal(lease()?.endpoint?.epoch,next.endpoint.epoch);
+
+    exited=true;
+    assert.equal(await life.returnTakeover(id,saved.id),false);
+    assert.equal(probe.mock.callCount(),0);assert.equal(lease()?.wait,undefined);
+    assert.equal(store.peer(id).owner,'user');
+    if(outcome==='释放异常')throw new Error('模拟回收异常');
+    options.guard();
+    return undefined;
+  };
+  const releasing=t.mock.method(codex,'releaseRuntime',release);
+  const pending=broker.dispatch('register',input);
+  if(outcome==='释放异常'){
+    await assert.rejects(pending,/模拟回收异常/);
+    const saved=lease()!;
+    assert.ok(saved.adopted?.retirementChecked);assert.equal(probe.mock.callCount(),0);
+    assert.equal(await life.returnTakeover(id,saved.id),true);
+  }else await pending;
+  assert.equal(releasing.mock.callCount(),1);
+  assert.equal(store.events().some(event=>event.type==='takeover.old_runtime_retained'),outcome==='前台换代');
+  if(outcome==='不透明窗口'){
+    assert.equal(lease()?.wait?.reason,'opaque');assert.equal(store.peer(id).owner,'user');
+  }else{
+    assert.ok(probe.mock.callCount()>0,'归还托管权前应重新核实前台退出');
+    assert.equal(lease(),undefined);assert.equal(store.peer(id).owner,'nxbridge');
+  }
 });
 
 for(const outcome of ['原窗口接续','原进程仍活','新窗口退出','资格变更','其他窗口活跃','等待到期'] as const)

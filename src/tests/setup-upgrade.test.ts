@@ -225,7 +225,7 @@ test('确定的协调器更新阻塞给出对应操作，不重复相同更新�
   ] as const){
     const failure=brokerUpdateFailure('prepare',Object.assign(Error(raw),{code}));
     const view=updateGuidance({claude:true,codex:true},true,undefined,true,{reason:failure.message,nextStep:failure.nextStep,serving:'old'});
-    assert.deepEqual(view.next,[step,'另外，Codex 里 nxbridge 的 hook 需要重新信任才会生效：在使用同一配置目录的任意一个 Codex 窗口里打开 /hooks 确认一次即可；用了别的配置目录的 Codex 要分别确认。']);assert.ok(!view.notice.includes(raw));
+    assert.deepEqual(view.next,[step,'另外，Codex 里 nxbridge 的 hook 需要重新信任才会生效：新开一个 Codex 窗口，在 /hooks 里信任 nxbridge（已经开着的窗口里信任可能无效）；用了别的配置目录的 Codex 要分别信任。']);assert.ok(!view.notice.includes(raw));
     assert.doesNotMatch(view.next[0]!,/协调器切换结果还没确认/);
     assert.equal((JSON.stringify(view).match(/nxbridge update/g)??[]).length,code==='handoff_descriptor_invalid'?0:1);
   }

@@ -4,11 +4,12 @@ import {appendFileSync,mkdirSync,realpathSync,symlinkSync,utimesSync,writeFileSy
 import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import {Broker} from '../broker/coordinator.js';
+import {PartnerProfiles} from '../broker/profiles/partner-profile.js';
 import {authorizeAgyForegroundResume} from '../broker/recovery/agy-resume.js';
 import {settlementDirectory} from '../broker/recovery/takeover-resume.js';
 import type {Takeover,Takeovers} from '../broker/recovery/takeover.js';
 import {AgyForegroundBindings} from '../broker/rooms/agy-foreground.js';
-import {AgyRuntimeRecords} from '../hosts/agy/runtime-record.js';
+import {AgyRuntimeRecords,decodeTranscriptRoot} from '../hosts/agy/runtime-record.js';
 import {sameWindowProcess,type WindowProcess} from '../hosts/window-evidence.js';
 import type {verifiedWindowProcess} from '../hosts/window-identity.js';
 import {generationFormat,type probeProcesses} from '../process/process.js';
@@ -53,6 +54,21 @@ function setup(t:TestContext){
   t.mock.method(system,'probe',probe);
   t.mock.method(system,'verify',verify);
   const closed=t.mock.method(store.rooms,'recordClosedGeneration'),follow=t.mock.method(broker.profiles,'foregroundReturned');
+  const settled=t.mock.method(store.rooms,'recordSettlement');
+
+  const assertNoReturn=(expected?:ReturnType<typeof broker.profiles.intent>)=>{
+    assert.equal(closed.mock.callCount(),0);
+    assert.equal(settled.mock.callCount(),0);
+    assert.equal(store.events().some(e=>e.type==='takeover.returned'||e.type==='partner.profile.foreground_adopted'),false);
+    assert.deepEqual(store.setting('partnerProfile:'+id),expected);
+  };
+  const observeModel=()=>{
+    const transcriptRoot=decodeTranscriptRoot(record.transcriptRoot)!,edited={model:'gemini-next'};
+    broker.profiles.adoptObserved(peer,edited,Date.now(),false,undefined,transcriptRoot);
+    const intent=broker.profiles.intent(peer)!;
+    assert.deepEqual(intent.foreground?.change,edited);
+    return{transcriptRoot,edited,intent};
+  };
   takeovers.agyBound=()=>assert.fail('外窗不能取得托管权');
   let now=Math.ceil(performance.now());
   t.mock.method(performance,'now',()=>now);
@@ -74,7 +90,7 @@ function setup(t:TestContext){
     await observe();
   };
   return{store,broker,home,c,x,id,peer,sessionId,room,scope,file,input,lease,takeovers,endpoint,binding,
-    records,record,windows,probe,closed,follow,poll,observe,declare};
+    records,record,windows,probe,closed,follow,assertNoReturn,observeModel,poll,observe,declare};
 }
 
 test('Gemini 声明前另一同会话窗口登记使原令牌失效，退出后才能重新确认',async t=>{
@@ -119,11 +135,13 @@ test('Gemini 运行时持有的未决操作同时约束关窗提示和已签发�
 });
 
 for(const stage of ['原声明前','原声明后','已接回'] as const)test('Gemini '+stage+'的外窗失联，重新确认后从头观察，绝不重复归还',async t=>{
-  const {store,id,input,takeovers,windows,poll,observe,declare,closed,follow,record}=setup(t);
+  const {store,broker,peer,id,input,takeovers,windows,poll,observe,declare,assertNoReturn,observeModel,record}=setup(t);
+  observeModel();
   if(stage==='原声明前'){await poll(0);await poll(300_000);}
   else await declare();
   if(stage==='已接回')assert.equal(await poll(15_000),true);
   const marker=store.setting('takeoverResumed:'+id),permit=store.setting('agyForegroundResume:'+id);
+  const profile=broker.profiles.intent(peer);
   const other:typeof windows[number]={pid:52308,procStart:'另一个窗口',generationFormat,state:'alive'};
   windows.push(other);
   const register=()=>assert.rejects(takeovers.registration(input(other)),{code:'foreground_active'});
@@ -154,7 +172,28 @@ for(const stage of ['原声明前','原声明后','已接回'] as const)test('Ge
     assert.deepEqual(store.setting('agyForegroundResume:'+id),permit);
   }
   assert.ok(authorizeAgyForegroundResume(store,record));
-  assert.equal(closed.mock.callCount(),0);assert.equal(follow.mock.callCount(),0);
+  assertNoReturn(profile);
+});
+
+test('Gemini 静默接续只保留原窗口的模型凭据，新后台登记并读回后才能采纳',async t=>{
+  const {store,broker,id,peer,scope,sessionId,declare,poll,observeModel,assertNoReturn}=setup(t);
+  const {transcriptRoot,edited,intent}=observeModel();
+  await declare();
+  assertNoReturn(intent);
+  assert.equal(await poll(15_000),true);
+  assertNoReturn({...intent,foreground:{...intent.foreground!,returned:true}});
+
+  const profiles=new PartnerProfiles(store,broker.home,broker.config,undefined,
+    (_peer,requested)=>({available:true,resolved:requested}));
+  const generation=randomUUID(),route={...scope,sessionId,generation};
+  store.saveEndpoint({peerId:id,mode:'agy-acp',epoch:generation,runtimeId:generation,address:'agy:'+generation,
+    pid:null,procStart:null,active:true,seenAt:Date.now()});
+  profiles.agyResumed(peer,{route,transcriptRoot});
+  assert.equal(profiles.intent(peer)?.foreground?.context,profiles.context(peer));
+  assert.deepEqual(profiles.requested(peer),{});
+  assert.ok(profiles.readback(peer,edited));
+  assert.deepEqual(profiles.requested(peer),edited);
+  assert.equal(store.events().filter(e=>e.type==='partner.profile.foreground_adopted').length,1);
 });
 
 test('成员资格撤销后等待独立证据，换会话后只移除旧拦截',async t=>{
@@ -394,7 +433,7 @@ test('关窗声明后重试失败，重新观察期间保留次数与经核实�
 });
 
 test('Gemini 未知投递须等原回执，原生记录最后一轮又写入后重新静默两分钟才接续',async t=>{
-  const {store,c,id,peer,room,scope,file,lease,takeovers,records,record,closed,follow,poll,observe,declare}=setup(t);
+  const {store,c,id,peer,room,scope,file,lease,takeovers,records,record,assertNoReturn,poll,observe,declare}=setup(t);
   await declare();
   const {message}=store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:c.id,
     callId:randomUUID(),body:'旧提示已提交',addressees:[{peerId:id,replyRequired:true}]});
@@ -417,8 +456,7 @@ test('Gemini 未知投递须等原回执，原生记录最后一轮又写入后�
   assert.equal(store.peer(id).state,'offline');
   assert.equal(store.peer(id).owner,'nxbridge');
   assert.equal(store.peer(id).permission,peer.permission);
-  assert.equal(closed.mock.callCount(),0);
-  assert.equal(follow.mock.callCount(),0);
+  assertNoReturn();
   assert.deepEqual(records.get(scope),record);
   assert.equal(store.rooms.delivery(delivery)?.state,'contextObserved');
   assert.equal(store.setting('roomPastDelivery:'+message.id),undefined);
@@ -452,7 +490,7 @@ test('Gemini 静默期满时'+change+'，不能签发原窗口接续许可',asyn
 
 for(const order of ['先登记','后登记'] as const)
 test('Gemini 接续后'+order+'的外窗先退出，核实另一窗口也退出才恢复原许可',async t=>{
-  const {store,broker,home,id,input,takeovers,records,record,windows,probe,closed,follow,poll,declare}=setup(t);
+  const {store,broker,home,id,input,takeovers,records,record,windows,probe,assertNoReturn,poll,declare}=setup(t);
   await declare();
   assert.equal(await poll(15_000),true);
   const permit=store.setting('agyForegroundResume:'+id),marker=store.setting('takeoverResumed:'+id);
@@ -483,7 +521,6 @@ test('Gemini 接续后'+order+'的外窗先退出，核实另一窗口也退出�
   assert.deepEqual(store.setting('agyForegroundResume:'+id),permit);
   assert.deepEqual(store.setting('takeoverResumed:'+id),marker);
   assert.deepEqual(records.get(record.scope),record);
-  assert.equal(closed.mock.callCount(),0);
-  assert.equal(follow.mock.callCount(),0);
+  assertNoReturn();
   guard();
 });

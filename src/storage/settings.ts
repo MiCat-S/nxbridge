@@ -26,7 +26,7 @@ const peerFamilies=[
   'subagentCompletions','transportMigration','turnEndFact','turnEndForeground','turnEndIntervention',
   'turnEndOrigins','turnEndStop','roomDeliveryStatus','roomCodexWake','roomBatchHookBoundary','roomPassiveWake',
 ] as const;
-const cachedPeerFamilies=['receive','ref:agent','subagentCompletionSeen','agyOpeningReceipt','agyRecreation',
+const cachedPeerFamilies=['receive','ref:agent','ref:agent-local','subagentCompletionSeen','agyOpeningReceipt','agyRecreation',
   'detachedArchive','detachedResult'] as const;
 const pairFamilies=['brokerDegraded','daemonWakeConsent','turnHealthIncident','explicitPairChoice','roomCompletionBudget','roomLeftHosts'] as const;
 export const explicitPairChoiceKey=(pairId:string)=>'explicitPairChoice:'+pairId;

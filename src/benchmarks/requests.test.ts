@@ -7,7 +7,7 @@ import {withWindowsIdentitySession} from '../process/windows/windows-identity-se
 import {Store} from '../storage/store.js';
 import {coordinator,seed} from './roster.js';
 import {measure} from './metrics.js';
-import {modWindow,runLiveShape} from './workload.js';
+import {modWindow,runLiveShape,runOfflineRoster} from './workload.js';
 
 
 
@@ -75,4 +75,42 @@ test('隔离测量巡检与前台各类请求的单位开销',async t=>{
       try{await broker.stop();}finally{store.close();}
     }
   });
+});
+
+
+
+test('offline-roster 固定活动负载，离线成员从 50 增至 2000 后巡检、并发请求和开轮登记不读取无关历史',async t=>{
+  assert.ok(process.env.NXBRIDGE_PROCESS_REGISTRY,'请通过 tools/run-tests.mjs 运行');
+  const key=process.platform==='win32'?'USERPROFILE':'HOME',prior=process.env[key],clock=globalThis.performance;
+  const instrumented=process.env.NXBRIDGE_BENCH==='profile',rates=!instrumented&&['win32','linux'].includes(process.platform);
+  const results=[];
+  try{
+    for(const offline of [50,2000]){
+      const home=temporary(t);
+      process.env[key]=home;
+      let elapsed=0;
+      const now=()=>clock.now()+elapsed;
+      t.mock.timers.enable({apis:['Date'],now:Date.now()});
+      globalThis.performance=new Proxy(clock,{get:(target,key)=>key==='now'?now:Reflect.get(target,key,target)});
+      try{
+        const advance=(ms:number)=>{t.mock.timers.tick(ms);elapsed+=ms;};
+        const phases=await withWindowsIdentitySession(home,()=>runOfflineRoster(home,offline,advance,
+          work=>measure(home,instrumented,work,rates)));
+        for(const row of phases)t.diagnostic(JSON.stringify({os:process.platform,node:process.version,...row}));
+        results.push(...phases);
+      }finally{globalThis.performance=clock;t.mock.timers.reset();}
+    }
+  }finally{if(prior===undefined)delete process.env[key];else process.env[key]=prior;}
+
+  assert.deepEqual(results.filter(row=>row.phase==='offlineRosterRegister').map(row=>[row.offline,row.registrations]),
+    [[50,10],[2000,10]],'两档应分别采纳两台 Codex 每轮的线程登记');
+  for(const {phase,offline,turns,reads} of results){
+    const label=phase+' 离线成员 '+offline+' 人';
+    assert.ok(reads.hookRoutes.calls>0,label+' 未检查用户钩子路由');
+    if(phase!=='offlineRoster'){
+      assert.deepEqual(turns,{started:10,completed:10},label+' 两台 Codex 应各完成五轮');
+      assert.ok(reads.hookRoutes.windowQueries>0,label+' 未重建钩子窗口候选');
+    }
+    assert.equal(reads.retiredVisited,0,label+' 读取了无关历史 '+JSON.stringify(reads.violations));
+  }
 });

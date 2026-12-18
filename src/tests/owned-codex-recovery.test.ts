@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import {writeFileSync} from 'node:fs';
+import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import {Broker,type Adapters} from '../broker/coordinator.js';
+import {restoreState} from '../broker/pairing/pair-restore.js';
 import type {StartupRoutes} from '../broker/startup-routes.js';
 import {deliveryHealthKey,type RuntimeNotice} from '../broker/health/contracts.js';
 import {managedRecoveryKey,type ManagedIncident} from '../broker/recovery/managed-recovery.js';
@@ -148,6 +151,44 @@ test('房间有来信和普通巡检共用托管历史的复核期限，文件�
   assert.equal(restored.id,incident.id);assert.equal(restored.state,'ready');assert.equal(restored.attempts.length,1);
   assert.equal(f.codex.ensured,1);assert.equal(peer().sessionId,f.x.sessionId);
   assert.deepEqual(f.store.rooms.deliveryFor(message.id,f.x.id),pending);noTaskReplay(f);
+});
+
+test('房间旧 Codex 仅恢复磁盘历史后巡检接回原成员，未送达原文可取一次，未知投递不重放',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=setup(t),{broker,store,x,c,home,codex}=f,life=lifecycle(broker),unknown=uncertainCopy(f);
+  const room=store.rooms.room(f.membership.id)!,peer=()=>store.peer(x.id);
+  const {message}=store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:c.id,callId:'等待找回',body:'继续原任务',
+    addressees:[{peerId:x.id,replyRequired:true}]});
+  const pending=store.rooms.deliveryFor(message.id,x.id),ensure=codex.ensureEndpoint.bind(codex);
+  t.mock.method(life,'nativeSessionState',async()=>'dead' as const);
+  t.mock.method(codex,'ensureEndpoint',async(...args:Parameters<typeof ensure>)=>{
+    if(await restoreState(peer(),home)!=='resumable')throw new BridgeError('session_not_found','原配置目录找不到会话');
+    return ensure(...args);
+  });
+  await assert.rejects(life.prepareRoomMember(peer()),{code:'session_not_found'});
+  const incident=broker.managedRecovery.get(x.id)!;
+  await broker.deletedSessions.sweep(true);assert.equal(life.roomLaunchHeld(peer()),true);
+  assert.equal(broker.deletedSessions.availability.view(peer())?.state,'missing');
+  const original=store.setting<{runtimeId:string}>('managedLaunchProof:'+x.id)!;
+  store.setSetting('managedLaunchProof:'+x.id,{...original,runtimeId:'another-generation'});
+  assert.equal(broker.deletedSessions.availability.view(peer()),undefined);
+  store.setSetting('managedLaunchProof:'+x.id,original);
+  writeFileSync(path.join(home,'sessions',x.sessionId+'.jsonl'),JSON.stringify({type:'session_meta',payload:{id:x.sessionId}})+'\n','utf8');
+  t.mock.timers.tick(30_000);await broker.deletedSessions.sweep(true);
+  assert.equal(life.roomLaunchHeld(peer()),false);
+  await patrol(f);
+  const resumed=broker.managedRecovery.get(x.id)!;
+  assert.equal(resumed.id,incident.id);assert.equal(resumed.state,'ready');assert.equal(resumed.attempts.length,1);
+  assert.equal(codex.ensured,1);assert.equal(peer().sessionId,x.sessionId);
+  assert.deepEqual(store.rooms.deliveryFor(message.id,x.id),pending);
+  noTaskReplay(f);
+  Object.assign(broker.adapters,{agy:new AgyAdapter(home,{},async()=>{throw new Error('恢复测试不启动原生模型。');})});
+  broker.installRoomSupport();
+  const pickup=async(callId:string)=>(await broker.dispatch('receive',{host:x.host,memberId:x.id,sessionId:x.sessionId,callId}) as
+    {messages:{message_id:string}[]}).messages.map(m=>m.message_id);
+  assert.deepEqual(await pickup('原会话取件'),[message.id]);
+  assert.deepEqual(await pickup('再次取件'),[]);
+  assert.deepEqual(store.rooms.deliveryFor(unknown.messageId,x.id),unknown);
 });
 
 for(const traffic of ['没有来信','只有未知副本'] as const)test('房间巡检无需新任务即可接回原有 Codex：'+traffic,async t=>{

@@ -226,7 +226,7 @@ test('AGY 转录只为已知回执留下有限拒绝类别，忽略残行、正�
   const line=(i:number,extra:object={})=>JSON.stringify({...base,content:raw(i),...extra});
   const last=ids.at(-1)!,trailing=line(cases.length);
   writeFileSync(f.transcriptPath,[
-    line(0).slice(0,-1),line(1,{step_index:Number.MAX_SAFE_INTEGER+1}),line(2,{content:[{type:'text',text:raw(2)}]}),
+    line(0).slice(0,-1),line(1,{step_index:Number.MAX_SAFE_INTEGER+1}),line(2,{content:[{type:'tool_input',text:raw(2)}]}),
     line(3,{type:'私密类型'}),line(4,{source:'私密来源'}),line(5,{status:'私密状态'}),line(6,{content:raw(6).slice(0,-1)}),
     line(7,{step_index:step+1}),line(8,{content:JSON.stringify({...packet(ids[8]!),messages:[]})}),
     line(9,{content:JSON.stringify(packet(ids[9]!,'私密锚点'))}),line(0,{content:JSON.stringify(packet(randomUUID()))}),
@@ -282,7 +282,7 @@ test('AGY 回执扫描结束前已替换的批次不能为新尝试留下诊断'
     if(++checked===2)f.store.setSetting(key,{[membershipId]:{...old,id:randomUUID()}});
     return undefined;
   };
-  assert.equal(await f.runtime.reconcile(f.peer),true);
+  assert.equal(await f.runtime.reconcile(f.peer),false);
   assert.equal(checked,2);
   assert.equal(copy().state,'unknown');
   assert.deepEqual(f.rejected(),[]);

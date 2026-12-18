@@ -85,12 +85,13 @@ test('相同记录连续故障进入有上限的退避，其他记录及恢复�
 
 test('原生事件同步异常和异步登记拒绝均不逃出宿主回调，正常投递继续',async t=>{
   const {store,broker,c,x,codex,claude}=fixture(t),pair=store.pair(c.id,x.id),message=store.accept(pair,x,'继续服务','isolated-event');
-  const peer=(broker as any).runtimePeer.bind(broker);(broker as any).runtimePeer=()=>{throw Error('事件记录故障');};
+
+  t.mock.method(store,'peersForSession',()=>{throw Error('事件记录故障');},{times:1});
   assert.doesNotThrow(()=>codex.emit('state','bad','ready'));
-  (broker as any).runtimePeer=peer;(broker as any).windowRecovery.register=async()=>{throw Error('异步登记故障');};
+  (broker as any).windowRecovery.register=async()=>{throw Error('异步登记故障');};
   assert.doesNotThrow(()=>codex.emit('register',registration('codex','new')));
   await broker.pump();assert.equal(store.message(message.id).state,'runtimeQueued');assert.equal(claude.delivered.length,1);
-  assert.ok(store.faults.status().some(row=>row.stage.startsWith('event:state:')));
+  assert.ok(store.faults.status().some(row=>row.stage==='event:state:bad'));
   assert.ok(store.faults.status().some(row=>row.stage.startsWith('event:register:')));
 });
 

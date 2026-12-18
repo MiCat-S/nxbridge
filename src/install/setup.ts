@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { homedir, tmpdir } from 'node:os';
@@ -22,6 +23,7 @@ import {BridgeError,describeError} from '../shared/errors.js';
 import {type BridgeConfig,type PluginHost as Host} from '../types.js';
 import { commandKey, homeKey, launchDiagnostics, launchMetadata, selectHostLaunch } from '../hosts/host-launch.js';
 import {installedCodexNamespace} from '../hosts/codex/codex-registration.js';
+import {trustStepZh} from '../hosts/codex/codex-hook-text.js';
 import { chooseUserProfile } from '../hosts/launch-profiles.js';
 import { managedRuntimes, managedRuntimeState } from '../hosts/managed-runtimes.js';
 import { ensureConfiguration, writeConfiguration } from '../config/configuration.js';
@@ -31,8 +33,10 @@ import { pruneProcessOwnership, releaseOwnedOfflineStatus, type OfflineLedgerIss
 import { brokerCall } from '../ipc/ipc.js';
 import { removeInstalledWrappers, updateInstalledWrappers } from '../hosts/shell.js';
 import { agyHookDirectory } from '../hosts/agy/hook-bundle.js';
-import { nativeAgyPlugin, preflightAgyPlugin, installAgyPlugin, uninstallAgyPlugin } from './agy-plugin.js';
-import {agyPluginDirectory} from '../hosts/agy/plugin.js';
+import { configuredAgyDirectory, nativeAgyPlugin, preflightAgyPlugin, installAgyPlugin, uninstallAgyPlugin } from './agy-plugin.js';
+import {AgyPluginTicket,agyInstallLimit,agyPluginIssue,deferAgyPlugin,pluginChanged,sameAgySetup,type AgySyncState} from './agy-plugin-ticket.js';
+import {agyPluginInstallCommand,preparePrivateAgyPlugin,privateAgyPlugin,removeAgyDirectory} from './agy-plugin-files.js';
+import {agyPluginAccessText,agyPluginText} from '../shared/agy-plugin-text.js';
 import { hostEnabled } from '../config/host-enabled.js';
 import { cacheBelongsTo, installedCacheDirectories, inside, markMarketplace, ownsMarketplace, planShim, recoverManagedFiles, removeManagedFiles, type ManagedFile } from './installation.js';
 import { processIdentity } from '../process/process.js';
@@ -52,7 +56,6 @@ import { platformCompatibility, versionCompatibility, requireCodexVersion } from
 import { hostControlFailure } from '../hosts/host-control.js';
 import { redactDiagnosticText } from '../shared/diagnostic-redaction.js';
 import { commitActivation, commitCache, recoverSetup, repairCodexCache, withSetupRecoveryLock } from './setup-journal.js';
-import type {AgySyncState} from './agy-plugin-sync.js';
 import { pruneRetainedCodexCaches, recoverRetainedCaches, withRetainedCodexCaches } from './plugin-cache-retention.js';
 import { atomicWriteFile } from '../storage/atomic-file.js';
 import { processRegistryDirectory } from '../process/owned-processes.js';
@@ -328,9 +331,9 @@ function codexReloadSteps(targets?:CodexUpdateTargets,trustPending=true,pluginCh
 export type ServiceNotSwitched={reason:string;log?:string;serving:'old'|'new'|'unchanged'|'unknown';nextStep?:string};
 export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequired?:boolean,codexTargets?:CodexUpdateTargets,codexPluginChanged=true,serviceNotSwitched?:ServiceNotSwitched,waiting?:'busy'|'unconfirmed'|'recheck'):{next:string[];notice:string}{
   const trust=hookTrustRequired===true?(serviceNotSwitched
-    ?'另外，Codex 里 nxbridge 的 hook 需要重新信任才会生效：在使用同一配置目录的任意一个 Codex 窗口里打开 /hooks 确认一次即可；用了别的配置目录的 Codex 要分别确认。'
-    :'先做这一步：Codex 里 nxbridge 的 hook 需要重新信任才会生效。在使用同一配置目录的任意一个 Codex 窗口里打开 /hooks 确认一次即可；用了别的配置目录的 Codex 要分别确认。')
-    :hookTrustRequired===undefined&&reloadRequired.codex&&codexPluginChanged?'先做这一步：如果 Codex 的 /hooks 里 nxbridge 的 hook 显示内容已变更，需要重新信任才会生效。在使用同一配置目录的任意一个 Codex 窗口里确认一次即可；用了别的配置目录的 Codex 要分别确认。':undefined;
+    ?'另外，Codex 里 nxbridge 的 hook 需要重新信任才会生效：'+trustStepZh()+'；用了别的配置目录的 Codex 要分别信任。'
+    :'先做这一步：Codex 里 nxbridge 的 hook 需要重新信任才会生效。'+trustStepZh()+'；用了别的配置目录的 Codex 要分别信任。')
+    :hookTrustRequired===undefined&&reloadRequired.codex&&codexPluginChanged?'先做这一步：新开一个 Codex 窗口，打开 /hooks；如果 nxbridge 的 hook 显示内容已变更，就在这个窗口里信任它（已经开着的窗口里看到的可能不准，信任也可能无效）；用了别的配置目录的 Codex 要分别检查。':undefined;
   if(waiting)return{
     notice:waiting==='busy'?'新版本已安装，等成员手头的操作完成后会自动切换，不需要你操作。':
       waiting==='recheck'?'新版文件已安装，切换结果还没确认。下次使用 nxbridge 时会自动核对当前服务。':'新版本已安装，切换结果还没确认，会自动继续，不需要你操作。',
@@ -343,7 +346,7 @@ export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequ
   const next=serviceNotSwitched
     ?[serviceNotSwitched.nextStep??'协调器切换结果还没确认，请重新运行 nxbridge update 完成切换；会话和消息记录都保留着。',...(hookTrustRequired===true&&trust?[trust]:[])]
     :[
-    ...(reloadRequired.claude?['已打开的 Claude 窗口会在确认空闲后尝试自动加载新版插件。想马上换，可在空闲时输入 /reload-plugins。如在用 codex MCP 备用入口，再到 /mcp 重新连接。']:[]),
+    ...(reloadRequired.claude?['支持自动重载的 Claude 窗口会在空闲时尝试加载新版插件。若窗口提供 /reload-plugins 命令，也可在空闲时手动执行。请以宿主实际加载的版本为准。如在用 codex MCP 备用入口，再到 /mcp 重新连接。']:[]),
     ...(trust?[trust]:[]),
     ...(reloadRequired.codex?codexReloadSteps(codexTargets,hookTrustRequired!==false,codexPluginChanged):[]),
   ];
@@ -355,9 +358,9 @@ export function updateGuidance(reloadRequired:Record<Host,boolean>,hookTrustRequ
     ?`更新没有全部完成：新版运行文件和插件已经装好，但协调器的切换还没确认。${serviceNotSwitched.reason.replace(/[。.]+$/,'')}。${serving}`
     :'更新完成，运行文件已复制到 nxbridge 私有目录，原工程目录可以移走或删除。';
   const notice=serviceNotSwitched?base:reloadRequired.claude||reloadRequired.codex?base+(hookTrustRequired===true
-    ?'插件内容有变化。Codex 里 nxbridge 的 hook 需要你重新信任一次，操作步骤见下方。'+(reloadRequired.claude?'已打开的 Claude 窗口会在空闲时尝试自动加载新版。':'')
-    :reloadRequired.claude&&reloadRequired.codex?'插件内容有变化。已打开的 Claude 窗口会在空闲时尝试自动加载新版，Codex 会在下次启动时加载新版。想马上更新或遇到问题时，可查看下面的提示。'
-    :reloadRequired.claude?'已打开的 Claude 窗口会在空闲时尝试自动加载新版插件，一般不用操作。'
+    ?'插件内容有变化。Codex 里 nxbridge 的 hook 需要你重新信任一次，操作步骤见下方。'+(reloadRequired.claude?'支持自动重载的 Claude 窗口会在空闲时尝试加载新版。':'')
+    :reloadRequired.claude&&reloadRequired.codex?'插件内容有变化。支持自动重载的 Claude 窗口会在空闲时尝试加载新版，Codex 会在下次启动时加载新版。想马上更新或遇到问题时，可查看下面的提示。'
+    :reloadRequired.claude?'支持自动重载的 Claude 窗口会在空闲时尝试加载新版插件。'
     :'Codex 会在下次启动时加载新版插件。想马上更新或遇到问题时，可查看下面的提示。')
     :trust?base+'插件内容没有变化，但 Codex 里 nxbridge 的 hook 还没有重新信任，请按下面的步骤确认。'
 
@@ -509,7 +512,14 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
     source.directory,sourceManifest.files,controlHome);
   const actions=[`把 ${source.directory} 复制到 nxbridge 私有目录；保留当前版和上一版，仍在被运行中进程使用的旧版稍后再清理`,`准备 ${root} 下的插件文件`,`同步两端已安装插件；保留已有启用状态，不代为批准 hooks`,shim.directory?`安装自有命令 ${shim.files[0]!.file}`:shim.notice!,direct?`将 Codex 中本插件的工具命名空间设为 ${namespace}`:'保留 Codex 命名空间配置',`平滑重启 broker；现有会话和 App Server 不受影响`];
   if(needsTokenRepair)actions.unshift('修复损坏的本地 IPC 令牌并重新连接协调器');
-  if(agy)actions.push('通过 agy 同步 Gemini 的 nxbridge 插件，保留启用状态');
+  if(agy){
+    if(agy.denied)runtimeNotes.push(agySetupDenied(agy.directory));
+    else{
+      const unavailable=!agy.listed&&agyPluginIssue(state,agy.unlisted?'unlisted':'absent');
+      if(unavailable&&unavailable!=='unlisted')runtimeNotes.push(agyPluginText(unavailable,agySetupCommand(home,state)).zh);
+      else actions.push('通过 Antigravity CLI 同步 Gemini 的 nxbridge 插件，保留启用状态');
+    }
+  }
   if(options.dryRun){assertRuntimeLedgerCompatibility(home,verifyPublish(source.directory));return{dryRun:true,actions,bin:binPlan,launches,runtimeLaunches,notes:runtimeNotes,preflight,claudeBackground:background,versions:versionViews,notice:'仅预览，没有写入文件、配置或停止进程。'};}
   const previousRuntime=activeRuntime(home),previousManifest=previousRuntime?runtimeManifest(previousRuntime.directory):undefined;
   if(pending&&!options.from&&sourceManifest.buildId!==pending.buildId)throw new BridgeError('setup_recovery_conflict',`${pending.runtimeDirectory} 的发布版本已改变，未切换中断前选定的运行时。请恢复原版本后再运行一次同样的命令。`);
@@ -530,7 +540,16 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
   shim=planShim(home,{directories:options.binDirectory?[options.binDirectory]:services.binDirectories,pathValue:services.pathValue,entry:candidate.entry,runtime:pointerDetails(home,candidate)});
   state.pendingSetup={runtimeDirectory:candidate.directory,buildId:candidate.buildId,source:candidate.source,binDirectory:shim.directory,commands:options.commands,hostHomes:state.hostHomes,requestedHomes:options.hostHomes};
 
-  if(state.agySync||state.claudeInstalled)await withSetupRecoveryLock(home,async()=>atomicJson(statePath,state));
+  if(state.agyInstalled||state.agySync||state.claudeInstalled)await withSetupRecoveryLock(home,async()=>{
+
+    const current=readJson<SetupState>(statePath);
+    if(current.disabled!==state.disabled||current.agyDirectory!==state.agyDirectory||
+      !isDeepStrictEqual(current.pendingSetup,pending))throw pluginChanged();
+    state.agySync=current.agySync;
+    state.agyPluginStatus=current.agyPluginStatus;
+    state.agyPluginVerified=current.agyPluginVerified;
+    atomicJson(statePath,state);
+  });
   else atomicJson(statePath,state);
   services.checkpoint?.('plan');
   if(options.commands||options.hostHomes)writeConfiguration(home,(['codex','claude'] as const).flatMap(host=>[...(options.commands?.[host]!==undefined?[{key:`hosts.${host}.command`,value:options.commands[host]??undefined}]:[]),...(options.hostHomes?.[host]?[{key:`hosts.${host}.home`,value:path.resolve(options.hostHomes[host]!)}]:[])]),'setup');
@@ -670,19 +689,26 @@ interface PluginSetupPlanV1 {
   notes:string[];
 }
 
+const agySetupCommand=(home:string,state:AgySyncState)=>state.agyPrivateUnavailable?undefined:agyPluginInstallCommand(home);
+const agySetupDenied=(directory:string,pending?:AgySyncState['agySync'])=>
+  pending&&!pending.attempted&&(pending.failures??0)<agyInstallLimit?agyPluginAccessText(directory).zh:
+    '没有权限读取 '+directory.replace(/[\x00-\x1f\x7f]/g,' ')+'，无法核验 Gemini 的 nxbridge 插件，已保留原目录。请恢复读取权限后重新运行 nxbridge setup。';
+
 async function planAgyPlugin(plan:Pick<PluginSetupPlanV1,'home'|'state'|'services'|'installationConfig'|'preflight'|'notes'>,
   directory:string,files:RuntimeCandidate['manifest']['files'],controlHome=plan.home){
   const {home,state,services,installationConfig}=plan;
   if(!files['plugins/agy/plugin.json']||!hostEnabled(installationConfig,'agy'))return;
   const agy=await (services.agy??nativeAgyPlugin)(installationConfig,controlHome);
   if(!agy)return;
-  if(state.agyDirectory&&!sameDirectory(state.agyDirectory,agy.directory))
+  if(state.agyDirectory&&path.relative(state.agyDirectory,agy.directory)!=='')
     throw new BridgeError('launch_home_changed','Gemini 插件目录与原安装记录不同，未更换安装位置。');
   try{
     const control={...agy,previouslyInstalled:!!state.agyInstalled&&!!state.agyDirectory};
-    Object.assign(plan.preflight,{agy:await preflightAgyPlugin(control,home,directory)});
-    return control;
+    const checked=await preflightAgyPlugin(control,home,directory);
+    Object.assign(plan.preflight,{agy:checked});
+    return {...control,listed:checked.installed,unlisted:checked.unlisted,denied:false as const};
   }catch(error){
+    if(error instanceof BridgeError&&error.code==='agy_plugin_access_denied')return {directory:agy.directory,denied:true as const};
 
     if(!(error instanceof BridgeError)||!['agy_plugin_invalid','agy_plugin_unverified'].includes(error.code))throw error;
     plan.notes.push(error.message+' 本次未改动 Gemini 插件。');
@@ -808,19 +834,59 @@ async function setupPlugins(plan:PluginSetupPlanV1,codexInitiallyInstalled:boole
     updates.push({host,mode,paths:activeDirectories,contentChanged:reloadRequired[host],cacheVersions:cacheInventory.map(value=>({...value,cacheVersion:targetVersion,nativeInventoryLag:value.nativeVersion!==null&&value.nativeVersion!==targetVersion})),...(host==='codex'?{retainedCaches:directories.filter(directory=>!activeDirectories.includes(directory))}:{})});state[installedKey]=true;state.cacheInventory=[...(state.cacheInventory??[]).filter(value=>value.host!==host),...cacheInventory];state.cacheDirectories=[...(state.cacheDirectories??[]).filter(value=>value.host!==host),...directories.map(directory=>({host,directory}))];atomicJson(statePath,state);
     services.checkpoint?.('cache-state:'+host);
   }
-  if(agy){
+  const hasGemini=!!candidate.manifest.files['plugins/agy/plugin.json'];
+  if(hasGemini&&hostEnabled(plan.installationConfig,'agy')){
+    const unavailable=state.agyPrivateUnavailable;
+    try{
+      preparePrivateAgyPlugin(home,candidate.directory);
+      delete state.agyPrivateUnavailable;
+    }catch(error){
+      state.agyPrivateUnavailable=true;
+      notes.push(error instanceof BridgeError&&error.code==='agy_plugin_conflict'
+        ?'Gemini 的私有插件副本目录内有其他文件，已原样保留。本次没有生成手动安装命令。'
+        :'这次没能更新 Gemini 的私有插件副本，已跳过手动安装命令。下次运行 nxbridge setup 时会重新准备。');
+    }
 
-    state.agyInstalled=true;state.agyDirectory=agy.directory;atomicJson(statePath,state);
-    const update=await installAgyPlugin(agy,home,candidate.directory);
+    if(unavailable!==state.agyPrivateUnavailable)atomicJson(statePath,state);
+  }
+  if(!agy||agy.denied){
+    if(state.agyDirectory&&hasGemini){
+
+      if(state.agySync)state.agySync={...state.agySync,id:randomUUID(),buildId:candidate.buildId};
+      else if(agy&&state.agyInstalled&&state.agyPluginVerified&&state.agyPluginStatus!=='removed')
+        deferAgyPlugin(state,state.agyDirectory,candidate.buildId,false);
+      if(state.agySync){
+        if(agy&&(state.agySync.failures??0)<agyInstallLimit)state.agySync.denied=true;
+        atomicJson(statePath,state);
+      }
+    }
+    if(agy){
+      updates.push({host:'agy',mode:'deferred',reason:'denied',paths:[agy.directory],contentChanged:false});
+      notes.push(agySetupDenied(agy.directory,state.agySync));
+    }else{
+      const issue=agyPluginIssue(state);
+      if(issue&&hostEnabled(plan.installationConfig,'agy'))notes.push(agyPluginText(issue,agySetupCommand(home,state)).zh);
+    }
+  }else{
+
+    const update=await withSetupRecoveryLock(home,async()=>{
+      const current=readJson<SetupState>(statePath);
+      if(current.disabled||JSON.stringify(current.pendingSetup)!==JSON.stringify(state.pendingSetup)||
+        !sameAgySetup(current,state))throw pluginChanged();
+      deferAgyPlugin(state,agy.directory,candidate.buildId,agy.listed,agy.unlisted);
+      atomicJson(statePath,state);
+      const ticket=new AgyPluginTicket(home,state,()=>hostEnabled(plan.installationConfig,'agy')&&
+        state.pendingSetup?.runtimeDirectory===candidate.directory&&state.pendingSetup?.buildId===candidate.buildId);
+      return installAgyPlugin(agy,home,candidate.directory,ticket);
+    });
     updates.push(update);
     if(update.mode==='deferred'){
-      state.agySync={buildId:candidate.buildId,since:pendingBuildSince(candidate.buildId,state.agySync),installed:update.enabled!==undefined};
-      notes.push('Gemini 插件目录正在使用，协调器会在目录释放后自动完成更新。');
-    }else{
-      delete state.agySync;
-      if(!update.enabled)notes.push('Gemini 的 nxbridge 插件保持停用，暂不启动这个成员。');
+      if(update.reason==='denied')notes.push(agySetupDenied(agy.directory,state.agySync));
+      else if(update.reason==='retry')notes.push('Gemini 的 nxbridge 插件这次没装好，协调器会自动重试。');
+      else if(update.reason!=='busy')notes.push(agyPluginText(update.reason,agySetupCommand(home,state)).zh);
+      else if(update.enabled!==false)notes.push('Gemini 插件目录正在使用，协调器会在目录释放后自动完成更新。');
     }
-    atomicJson(statePath,state);
+    if(update.enabled===false)notes.push(agyPluginText('disabled').zh);
   }
 
   const deferred=state.pendingReloadGuidance;
@@ -880,7 +946,13 @@ export async function uninstall(home=bridgeHome(),options:{dryRun?:boolean;purge
   const save=()=>atomicJson(filename,state);
   if(recorded||ownedRoot||existsSync(path.join(home,'run','token'))){
     state.disabled=true;delete state.pendingSetup;
-    if(state.agySync||recorded)await withSetupRecoveryLock(home,async()=>{delete state.agySync;save();});
+    if(state.agySync||recorded)await withSetupRecoveryLock(home,async()=>{
+      const latest=readJson<SetupState>(filename);
+      state.agySync=latest.agySync;
+      state.agyPluginStatus=latest.agyPluginStatus;
+      state.agyPluginVerified=latest.agyPluginVerified;
+      save();
+    });
     else save();
   }
   let contacted=false,stopped=true,shutdown:{notes:string[];nativeRetirementNotes?:unknown}|undefined;
@@ -936,14 +1008,17 @@ export async function uninstall(home=bridgeHome(),options:{dryRun?:boolean;purge
     }
   }
   if(state.agyInstalled)try{
-    if(!state.agyDirectory||lstatSync(state.agyDirectory,{throwIfNoEntry:false})){
+    await withSetupRecoveryLock(home,async()=>{
+      const current=readJson<SetupState>(filename);
+      if(!current.disabled||current.pendingSetup||!sameAgySetup(current,state))throw pluginChanged();
       const agy=await (services.agy??nativeAgyPlugin)(config,home);
-      if(state.agyDirectory&&!sameDirectory(state.agyDirectory,agy?.directory??agyPluginDirectory(process.env)))
-        throw new BridgeError('launch_home_changed','Gemini 插件目录与原安装记录不同，未操作其他用户目录。');
-      await uninstallAgyPlugin(agy&&{...agy,previouslyInstalled:!!state.agyDirectory},home);
-    }
-    state.agyInstalled=false;delete state.agyDirectory;save();
+      await uninstallAgyPlugin(agy,home,state.agyDirectory?{directory:state.agyDirectory,configured:agy?.directory??configuredAgyDirectory(config)}:undefined);
+      state.agyInstalled=false;delete state.agyDirectory;delete state.agySync;delete state.agyPluginStatus;delete state.agyPluginVerified;save();
+    });
   }catch(error){failures.push('卸载 Gemini 的 nxbridge 插件失败：'+describeError(error));}
+  if(!state.agyInstalled&&recorded)try{
+    removeAgyDirectory(privateAgyPlugin(home),home,false);
+  }catch(error){failures.push('清理 Gemini 插件私有副本失败：'+describeError(error));}
   if(absent.has('codex')&&state.changes.length)notes.push('找不到 Codex 命令，保留原有命名空间配置。');
   else if(!state.codexInstalled&&state.changes.length){
     try{

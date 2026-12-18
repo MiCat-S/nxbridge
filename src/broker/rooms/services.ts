@@ -41,10 +41,11 @@ import type {AgyTurnFailure} from './agy-provider-state.js';
 import type {ProviderPauses} from '../health/provider-pause.js';
 import {readAgyUsage} from '../../hosts/agy/launch.js';
 
-export interface RoomServicePorts extends Omit<RoomRuntimePorts,'renderCodex'>,Pick<AgyRoomPorts,'syncTip'|'usage'|'compacted'> {
+export interface RoomServicePorts extends Omit<RoomRuntimePorts,'renderCodex'>,Pick<AgyRoomPorts,'syncTip'|'usage'|'compacted'|'historyMissing'> {
   ownedBroker?:boolean;
   profileSource?(peer:Peer):AgyTurnFailure['profileSource'];
   modelObserved?(peer:Peer,model:string|undefined):void;
+  agyProfileResumed?(peer:Peer,open:Pick<AgyOpenResult,'route'|'transcriptRoot'>):void;
   modelSelectionProtected?(peer:Peer):boolean;
   profilePending?(peer:Peer):boolean;
   wakeWork(work:readonly RoomPendingActivity[]):readonly RoomPendingActivity[];
@@ -135,7 +136,7 @@ export class RoomServices {
     const custody=ports.ownedBroker?new AgyRoomCustody(store):undefined;
     pruneStaleAgyHookBundles(home,custody?.launchIds());
     this.agy=new AgyRoomRuntime(store,config,adapters.agy,{
-      home,custody,
+      home,custody,historyMissing:ports.historyMissing,
       wakeAdmission:ports.wakeAdmission,
       syncTip:ports.syncTip,usage:ports.usage,compacted:ports.compacted,
       wakeWork:ports.wakeWork,wake:ports.wake,
@@ -150,7 +151,11 @@ export class RoomServices {
       pluginRevision:()=>agyPluginRevision(process.env),
       hookConfig:()=>({entry:CLI_PATH,home,node:resolveHookNode(home)}),
       renderMidturn:(open,originals,batchId)=>renderAgyMidturn(store,ports.body,open.route.roomId,originals,batchId),
-      registered:(open,peer)=>{const current=this.registerAgy(open,peer);ports.modelObserved?.(current,current.model??undefined);},
+      registered:(open,peer)=>{
+        const current=this.registerAgy(open,peer);
+        ports.agyProfileResumed?.(current,open);
+        ports.modelObserved?.(current,current.model??undefined);
+      },
       rulesSubmitting:(route,rules)=>this.instructions.submitAgy(route,rules),
       rulesSettled:(route,rules,observed)=>this.instructions.settleAgy(route,rules,observed),
       completed:(route,turnId)=>{

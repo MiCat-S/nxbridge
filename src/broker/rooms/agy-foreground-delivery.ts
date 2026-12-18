@@ -4,7 +4,7 @@ import type {Endpoint} from '../../types.js';
 import {createTranscriptCursor,initTranscriptCursorAtEnd,scanAgyTranscriptBatches,type AgyTranscriptCursor} from '../../hosts/agy/hook-bundle.js';
 import {memberEnabled} from '../member-control.js';
 import type {AgyForegroundContext} from './agy-foreground.js';
-import {admitAgyHook,currentAgyTicket} from './agy-foreground-turn.js';
+import {admitAgyHook,currentAgyTicket,finishAgyStop} from './agy-foreground-turn.js';
 import {agyPickupNotice,renderAgyMidturn,selectAgyBatch} from './agy-midturn.js';
 import {recordTipOmission} from './completion-tip.js';
 import type {RoomInstructions} from './instructions.js';
@@ -75,7 +75,7 @@ export class AgyForegroundDelivery {
     this.evidence(context);
     const finish=()=>{
       if(input.event==='Stop'&&peer.state==='busy'){
-        this.store.updatePeer(peer.id,{state:'ready'});
+        finishAgyStop(this.store,peer.id,input.transcript_path);
         if(input.stop_reason==='NO_TOOL_CALL')this.duties?.ended(peer);
       }
       return{};

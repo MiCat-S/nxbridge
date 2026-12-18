@@ -144,7 +144,9 @@ export class RoomFormationService {
     }
     if(method==='room.formation.release'){
       const input=leaseInput.extend({unanswered:z.literal(true).optional()}).parse(raw);
-      return this.formation.release(input.actor,input,input.unanswered);
+      const verify=input.actor.host==='claude'&&input.source==='mcp'?
+        await this.ports.authorizeNative(input.actor,input,'release',input):undefined;
+      return this.formation.release(input.actor,input,input.unanswered,verify?.());
     }
     throw new BridgeError('unknown_method','未知的组队操作。');
   }

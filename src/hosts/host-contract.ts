@@ -1,4 +1,5 @@
 import type { Endpoint, Message, ModelProfile, Peer } from '../types.js';
+import type { RolloutPosition } from './codex/codex-rollout.js';
 
 
 export interface HostRuntimeProbe {
@@ -13,7 +14,19 @@ export interface HostRuntimeProbe {
 }
 
 export type RecommendedProfileField='model'|'effort';
-export interface ProfileApplyOptions {optionalRecommendations?:readonly RecommendedProfileField[]}
+
+export interface CodexTierCheckpoint {
+  sessionId:string;
+  file:string;
+  position:RolloutPosition;
+}
+export interface ProfileApplyOptions {
+  optionalRecommendations?:readonly RecommendedProfileField[];
+
+  beforeSubmit?(checkpoint?:CodexTierCheckpoint):void;
+
+  unsubmitted?():void;
+}
 export type EffectiveModelProfile=Omit<ModelProfile,'serviceTier'>&{requestedModel?:string;serviceTier?:string|null;unavailableRecommendations?:RecommendedProfileField[]};
 export type CodexFunctionOutput=string|readonly (
   | {type:'input_text';text:string}

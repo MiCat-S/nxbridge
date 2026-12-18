@@ -56,6 +56,14 @@ else{
       fs.writeFileSync(path.join(home,'profile-request'),JSON.stringify(message.request.settings));
       if(message.request.settings.effortLevel==='host-rejected'){process.stdout.write(JSON.stringify({type:'control_response',response:{subtype:'error',request_id:message.request_id,error:'unsupported'}})+'\n');return;}
       currentEffort=message.request.settings.effortLevel??currentEffort;
+      if(next==='missing-profile-model')fs.writeFileSync(mode,next);
+      if(next==='hold-profile'){
+        const wait=setInterval(()=>{
+          if(!fs.existsSync(mode))return;
+          clearInterval(wait);fs.rmSync(mode);process.stdout.write(reply(message.request_id));
+        },10);
+        return;
+      }
       process.stdout.write(reply(message.request_id));return;
     }
     if(message.request?.subtype==='get_settings'){
@@ -162,8 +170,32 @@ test('真实 Claude worker 采用原生回读，支持宿主强度并保留实�
   assert.deepEqual(JSON.parse(readFileSync(path.join(f.configHome,'profile-request'),'utf8')),{model:'requested-alias',effortLevel:'max',ultracode:false});
   assert.deepEqual(claudeChild(f.home,f.peer.id)?.modelProfile,{model:'host-actual-model',effort:'max'});
   f.next('missing-profile-model');assert.deepEqual(await childCall(f.home,active,'profile.get'),{effort:'max'});
+  f.next('missing-profile-model');
+  assert.deepEqual(await childCall(f.home,active,'profile',{model:'unverified-alias',effort:'high'}),{effort:'high'});
+  assert.deepEqual(claudeChild(f.home,f.peer.id)?.modelProfile,{model:'host-actual-model',effort:'high'});
   await assert.rejects(childCall(f.home,active,'profile',{effort:'host-rejected'}),{code:'claude_control_rejected'});
   await stopClaudeChild(f.home,claudeChild(f.home,f.peer.id)!);
+});
+
+test('Claude 原生写入期间不能抢先回读，交接后的旧 worker 不能再改设置',linux,async t=>{
+  const f=await managedWorker(t),active=await f.start();
+  const file=claudeChildFile(f.home,f.peer.id),request=path.join(f.configHome,'profile-request');
+  f.next('hold-profile');
+  const pending=childCall(f.home,active,'profile',{model:'first'});
+  await until(()=>existsSync(request),'等待原生进程收到设置');
+  await assert.rejects(childCall(f.home,active,'profile.get'),{code:'session_busy'});
+  const released={...active,phase:'released' as const};
+  atomicJson(file,released);
+  try{
+    f.next('release-profile');
+    await assert.rejects(pending,{code:'session_changed',uncertain:true,phase:'enqueue'});
+    await assert.rejects(childCall(f.home,active,'profile',{model:'second'}),{code:'session_busy',uncertain:false,phase:'prepare'});
+    assert.deepEqual(JSON.parse(readFileSync(request,'utf8')),{model:'first'});
+    assert.deepEqual(claudeChild(f.home,f.peer.id),released);
+  }finally{
+    atomicJson(file,active);
+    await stopClaudeChild(f.home,active);
+  }
 });
 
 test('托管 Claude 仅在 -p 会话应用一次附加参数，命令前缀和成员设置按层合并',linux,async t=>{

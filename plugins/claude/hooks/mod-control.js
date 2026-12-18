@@ -151,6 +151,28 @@ export function observeInteractive($,value){
   windowUserSurface=windowInteractive?'composer':undefined;
   if(active)applySessionFacts(active);
 }
+
+let windowManualReload;
+export function observeManualReload(value){if(typeof value==='boolean')windowManualReload=value;}
+
+
+
+let formEverShown=false,formFailed=false,sdkOnlyInput=false;
+export function observeFormOutcome(shown){if(shown===true){formEverShown=true;formFailed=false;}else formFailed=true;}
+export function observeUserTurn(){formFailed=false;}
+
+export const formsShown=()=>formEverShown&&!formFailed;
+export function observeSdkInput(){sdkOnlyInput=true;}
+
+export const sdkInputOnly=()=>sdkOnlyInput;
+const formationForm=()=>formFailed?false:formEverShown?true:windowInteractive===true?true:sdkOnlyInput?false:undefined;
+export function resetWindowCapabilities(){windowManualReload=undefined;formEverShown=formFailed=sdkOnlyInput=false;}
+
+const CAPABILITY_OPERATIONS=new Set(['register','context-start','status','state','prompt','send','formation-prepare','formation-get','formation-refresh','formation-form','reload-attempt']);
+export function windowCapabilities(){
+  const form=formationForm();
+  return{...(windowManualReload!==undefined?{manual_reload:windowManualReload}:{}),...(form!==undefined?{formation_form:form}:{})};
+}
 export function observeUserSurface(surface){
 
   windowUserSurface=surface;
@@ -524,7 +546,8 @@ const COMPOSER_OPERATIONS=new Set(['config','switch','pair-code-commit']);
 
 
 const NATIVE_USER_OPERATIONS=new Set(['formation-form','formation-commit','formation-cancel','native-user-status','native-user-claim','native-user-answer','native-user-release']);
-const needsComposer=(operation,input)=>operation==='prompt'?!!input.human_turn_id:NATIVE_USER_OPERATIONS.has(operation)||COMPOSER_OPERATIONS.has(operation)&&input.origin==='composer';
+
+const needsComposer=(operation,input)=>operation==='prompt'?!!input.human_turn_id&&input.sdk_user_prompt!==true:NATIVE_USER_OPERATIONS.has(operation)||COMPOSER_OPERATIONS.has(operation)&&input.origin==='composer';
 
 async function callInner($,operation,payload,deadline){
   try{return await callOnce($,operation,payload,deadline);}
@@ -549,7 +572,8 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
     finally{closeRead(context);}
   }
 
-  if(returningOperation(operation,input))return unpackContext(await processCall($,operation,context,input,deadline),context);
+
+  if(returningOperation(operation,input))return unpackContext(await processCall($,operation,context,operation==='reload-attempt'&&windowManualReload!==undefined?{...input,manual_reload:windowManualReload}:input,deadline),context);
   const open=()=>processCall($,'control-open',context,{},deadline);
 
   let state=registrationCurrent?{}:await prepareRead($,context,open,{retry:!deadline});
@@ -564,7 +588,7 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
   const readSent=READ_DIAGNOSTIC_OPERATIONS.has(operation)?readDiagnostics.get(context):undefined;
   if(stale())return;
   const {room_credential:roomObserveCredential,...cleanInput}=input;
-  const extra={...cleanInput,...(registration?{...ROOM_REGISTRATION,...(imageReceiver?{image_receiver:imageReceiver}:{})}:{}),...(sent?{mod_diagnostics:sent}:{}),...(readSent?{mod_read_diagnostics:readSent}:{}),...(credential&&(operation==='monitor'||operation==='context-recovery-check'||operation==='image-capture'||operation==='observe'&&(cleanInput.room_receipt||cleanInput.item_id||cleanInput.receipt_token||roomObserveCredential)||NATIVE_USER_OPERATIONS.has(operation)||!state.transport&&['register','context-start','status'].includes(operation))?{read_credential:credential}:{}),...(context.contextStart===true&&state.composer&&credential?{context_recovery_credential:credential}:{}),...(composer&&state.composer&&credential?{composer_credential:credential}:{})};
+  const extra={...cleanInput,...(CAPABILITY_OPERATIONS.has(operation)?windowCapabilities():{}),...(registration?{...ROOM_REGISTRATION,...(imageReceiver?{image_receiver:imageReceiver}:{})}:{}),...(sent?{mod_diagnostics:sent}:{}),...(readSent?{mod_read_diagnostics:readSent}:{}),...(credential&&(operation==='monitor'||operation==='context-recovery-check'||operation==='image-capture'||operation==='observe'&&(cleanInput.room_receipt||cleanInput.item_id||cleanInput.receipt_token||roomObserveCredential)||NATIVE_USER_OPERATIONS.has(operation)||!state.transport&&['register','context-start','status'].includes(operation))?{read_credential:credential}:{}),...(context.contextStart===true&&state.composer&&credential?{context_recovery_credential:credential}:{}),...(composer&&state.composer&&credential?{composer_credential:credential}:{})};
   let sentRulesRevision=ruleReport(context);
   if(onTurnScope||['register','context-start','status','state','prompt'].includes(operation))extra.latchProtocol=1;
   const order=beginScopeRead();

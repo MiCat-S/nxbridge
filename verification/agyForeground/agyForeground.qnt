@@ -57,7 +57,7 @@ module agyForeground {
     issued: Identity, requested: Packet, row: Packet, evidence: Identity, copy: str, notice: str, active: bool,
     read: Scan, cached: Scan, fault: bool, pass: bool, proven: int,
     viewer: str, wake: bool, interactive: bool, busy: bool, invocation: int, stop: int,
-    anchor: bool, end: bool, sample: bool, stable: bool, waiting: bool, overdue: bool, anchorOnly: bool
+    stepKnown: bool, anchor: bool, end: bool, sample: bool, stable: bool, waiting: bool, overdue: bool, anchorOnly: bool
   }
   pure def initial(req: Packet): Book = {
     identity: current, version: 1, endpoint: "foreground", record: "absent", enabled: true, paused: false, joined: true,
@@ -66,7 +66,7 @@ module agyForeground {
     notice: if (req.notices == []) "" else "unknown", active: req == prompt,
     read: idle, cached: idle, fault: true, pass: false, proven: 0,
     viewer: "self", wake: false, interactive: true, busy: false, invocation: 0, stop: -1,
-    anchor: false, end: false, sample: false, stable: false, waiting: false, overdue: false, anchorOnly: false
+    stepKnown: false, anchor: false, end: false, sample: false, stable: false, waiting: false, overdue: false, anchorOnly: false
   }
   pure val base = initial(message)
   pure val records = Set("live","disk","absent","badRecord","recordRootChanged","recordSidChanged")
@@ -130,13 +130,18 @@ module agyForeground {
     if (e == "wake") { ...s, wake: true }
     else if (viewers.contains(e)) { ...s, viewer: e }
     else if (e == "headless") { ...s, interactive: false }
+    // 在途只认原调用，结束后只有对应日志仍可核实时才排除旧步。换文件或换窗后宿主可以复用步号。
+    else if (e == "rotateTranscript")
+      invalidate({ ...s, stepKnown: s.busy and s.stepKnown, anchor: false, end: false, sample: false, stable: false })
     else if (not(bound(s))) s
-    else if (e == "pre" or e == "legacyBusy")
-      { ...s, invocation: s.invocation+1, busy: true, anchor: e == "pre", end: false, sample: false, stable: false,
+    else if (e == "sameStep" and s.stepKnown) s
+    else if (e == "pre" or e == "sameStep" or e == "legacyBusy")
+      { ...s, invocation: s.invocation+1, busy: true, stepKnown: e != "legacyBusy", anchor: e != "legacyBusy",
+        end: false, sample: false, stable: false,
         waiting: false, overdue: false }
     else if (not(s.busy)) s
     else if (e == "captureStop") { ...s, stop: s.invocation }
-    else if (e == "stop" and s.stop == s.invocation) { ...s, busy: false }
+    else if (e == "stop" and s.stop == s.invocation) { ...s, busy: false, stepKnown: s.anchor }
     else if (e == "nativeEnd" or e == "tailMoved")
       { ...s, end: e == "nativeEnd", sample: false, stable: false }
     else if (e == "budget" and s.sample) { ...s, stable: true }
@@ -150,14 +155,14 @@ module agyForeground {
     "start","apply","readError","batchError","restart","active","release","leave","pause","resume","disable","enable",
     "wake","headless","pre","legacyBusy","captureStop","stop","nativeEnd","tailMoved","budget","patrol","status",
     "sessionStart","post","silence","wrongEnd","clockBack","limited","reissue","oldToken",
-    "fiveMinutes","anchorOnly","wholeIds"))
+    "fiveMinutes","anchorOnly","wholeIds","sameStep","rotateTranscript"))
   // 日志内容、尝试编号改变使回执游标失效，不能顺带抹掉当前轮次的终态观察。
   pure def invalidate(s: Book): Book = { ...s, version: s.version+1, pass: false }
   // 同一窗口停用后重新启用，已持久化的调用下界仍有效。旧 Stop 和文件尾采样必须重新取得。
   pure def discardTickets(s: Book): Book =
     invalidate({ ...s, stop: -1, end: false, sample: false, stable: false })
   pure def unbind(s: Book): Book =
-    discardTickets({ ...s, anchor: false, waiting: false, overdue: false })
+    discardTickets({ ...s, stepKnown: false, anchor: false, waiting: false, overdue: false })
   pure def issue(s: Book, i: Identity): Book =
     invalidate({ ...s, identity: i, issued: i, requested: { ...s.requested, batch: s.requested.batch+1 } })
   pure def renew(s: Book,e: str): Book =
@@ -217,6 +222,7 @@ module agyForeground {
         (e == "stop" and s.stop == s.invocation or e == "patrol" and s.end and s.sample and s.stable and s.anchor)),
       (checkWindow(t)) implies (t.busy and not(visible(t))),
       (s.anchor and Set("disable","enable").contains(e)) implies t.anchor,
+      (s.stepKnown and e == "sameStep") implies t == s,
       visible(t) implies (allowed(t) and t.interactive and not(t.busy or t.paused) and t.wake),
       (e == "status") implies t == s,
     }
@@ -334,6 +340,26 @@ module agyForeground {
       }),
     }
   })
+  run repeatedStepTest = init(message,"message").expect({
+    val activeTurn = path(base,["wake","pre","captureStop","nativeEnd","patrol","budget"])
+    Set("stop","patrol").forall(e => {
+      val ready = advance(activeTurn,e)
+      val restored = path(ready,["restart","sameStep"])
+      val rotated = advance(activeTurn,"rotateTranscript")
+      and {
+        advance(activeTurn,"sameStep") == activeTurn, visible(ready), visible(restored),
+        visible(path(ready,["disable","enable","sameStep"])),
+        path(ready,["disable","rotateTranscript","enable","sameStep"]).busy,
+        visible(path(rotated,["sameStep","stop"])), path(rotated,["sameStep","stop","sameStep"]).busy,
+        path(rotated,["pre","stop"]).busy,
+        restored.invocation == ready.invocation, advance(restored,"pre").busy,
+        Set("rotateTranscript","rebind","generation","rejoin").forall(change => {
+          val fresh = path(restored,[change,"sameStep"])
+          fresh.busy and fresh.invocation > restored.invocation
+        }),
+      }
+    })
+  })
   run wakeTest = init(message,"message").expect({
     val busy = path(base,["wake","pre","captureStop","pre","stop","sessionStart","post","silence","budget","patrol"])
     val sampled = path(busy,["nativeEnd","patrol"])
@@ -407,6 +433,15 @@ module agyForeground {
     .then(take("pre")).then(take("captureStop")).then(take("pre")).then(take("stop")).expect(state.busy)
     .then(take("captureStop")).then(take("stop")).expect(state.wakeVisible)
     .then(take("outside")).expect(not(state.wakeVisible))
+  run repeatedStepReplayTest = init(message,"message").then(take("wake")).then(take("pre")).then(take("captureStop"))
+    .then(take("sameStep")).then(take("stop")).then(take("sameStep")).expect(state.wakeVisible)
+    .then(take("restart")).then(take("sameStep")).expect(not(state.busy))
+    .then(take("rotateTranscript")).then(take("sameStep")).expect(state.busy)
+    .then(take("nativeEnd")).then(take("patrol")).then(take("budget")).then(take("patrol"))
+    .then(take("sameStep")).expect(state.wakeVisible).then(take("pre")).expect(state.busy)
+    .then(take("captureStop")).then(take("rotateTranscript")).then(take("sameStep")).then(take("stop"))
+    .expect(state.wakeVisible).then(take("sameStep")).expect(state.busy)
+    .then(take("captureStop")).then(take("rotateTranscript")).then(take("pre")).then(take("stop")).expect(state.busy)
   run missingStopReplayTest = init(message,"message").then(take("wake")).then(take("pre")).then(take("post"))
     .then(take("silence")).then(take("patrol")).then(take("budget")).then(take("patrol")).expect(state.busy)
     .then(take("nativeEnd")).then(take("patrol")).then(take("budget")).then(take("patrol")).then(take("roomPeer"))

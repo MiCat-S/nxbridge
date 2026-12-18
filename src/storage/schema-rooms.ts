@@ -27,7 +27,11 @@ export const codexWindowCandidate=`NOT json_valid(data) OR instr(data,'\\u') OR
 export const uncertainEndpointPeer=`CASE WHEN json_valid(data) THEN
   json_extract(data,'$.peerId') IS NOT peer_id OR instr(data,'\\u') OR data GLOB '*"peerId"*"peerId"*' ELSE 1 END`;
 
-const runtimeAddress=`CASE WHEN NOT json_valid(data) OR instr(data,'\\u00') THEN 0
+export const hookEndpointHome=`instr(data,'"configHome"')`;
+export const uncertainPeerId=`CASE WHEN json_valid(data) THEN
+  json_extract(data,'$.id') IS NOT id OR instr(data,'\\u00') OR data GLOB '*"id"*"id"*' ELSE 1 END`;
+
+export const runtimeAddress=`CASE WHEN NOT json_valid(data) OR instr(data,'\\u00') THEN 0
   WHEN data GLOB '*"address"*"address"*' AND json_type(json_remove(data,'$.address'),'$.address') IS NOT NULL THEN 0
   ELSE json_extract(data,'$.address') END`;
 
@@ -40,6 +44,8 @@ const routeIndexes=`
   CREATE INDEX IF NOT EXISTS endpoint_daemon ON endpoints(peer_id) WHERE ${daemonCandidate};
   CREATE INDEX IF NOT EXISTS endpoint_pending_context ON endpoints(peer_id) WHERE ${pendingContextCandidate};
   CREATE INDEX IF NOT EXISTS endpoint_uncertain_peer ON endpoints(peer_id) WHERE ${uncertainEndpointPeer};
+  CREATE INDEX IF NOT EXISTS endpoint_hook_home ON endpoints(peer_id) WHERE ${hookEndpointHome};
+  CREATE INDEX IF NOT EXISTS peer_uncertain_id ON peers(id) WHERE ${uncertainPeerId};
   CREATE INDEX IF NOT EXISTS peer_codex_window ON peers(id) WHERE ${codexWindowCandidate};`;
 
 export const patrolState="CASE WHEN json_valid(data) THEN json_extract(data,'$.state') ELSE 'invalid' END";

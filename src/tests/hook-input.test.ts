@@ -129,10 +129,10 @@ test('超大命令保留经核实的上下文，完整答案可引用，过大�
   const answer='中'.repeat(87381)+'!';
   const first=await read('{"tool_input":{"agent_id":"foreign","extra":"','"},"session_id":"x","agent_id":"child","turn_id":"one","hook_event_name":"SubagentStop","last_assistant_message":"'+answer+'"}');
   await broker.dispatch('hook',first);
-  assert.equal(store.setting('ref:agent:'+x.id+':child'),answer);
+  assert.deepEqual(store.referenceCandidates(x.id),[{kind:'agent',id:'child',text:answer}]);
   const next=await read('{"last_assistant_message":"','","session_id":"x","turn_id":"two","agent_id":"child","hook_event_name":"SubagentStop"}');
   await broker.dispatch('hook',next);
-  assert.equal(store.setting('ref:agent:'+x.id+':child'),undefined);
+  assert.deepEqual(store.referenceCandidates(x.id),[]);
   assert.deepEqual(store.events().filter(row=>row.type==='subagent.completed').map(row=>(row.data as any).childTurnId),['one','two']);
   const permission=await read('{"tool_input":{"message":"','"},"session_id":"x","tool_use_id":"call","hook_event_name":"PermissionRequest"}');
   assert.deepEqual(permission,{session_id:'x',tool_use_id:'call',hook_event_name:'PermissionRequest'});

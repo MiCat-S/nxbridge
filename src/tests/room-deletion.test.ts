@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {mkdirSync} from 'node:fs';
+import {randomBytes} from 'node:crypto';
+import {copyFileSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
+import {constants,zstdCompressSync} from 'node:zlib';
 import {roomDeletionFixture} from './support/room-deletion-fixture.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
@@ -33,6 +35,153 @@ test('仅有找不到历史的线索时不建空白会话，五分钟后说明�
   assert.deepEqual(f.launches,[]);
   f.observe();
   assert.equal(f.service.held(f.old.id),false);
+});
+
+test('旧房间成员没有落盘凭据时，原路径找回同一 Claude 会话即可解除等待，无需先重新登记',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:300_000});
+  const f=roomDeletionFixture(t,'claude'),id=f.old.id;
+  f.store.deactivate(id);f.store.updatePeer(id,{state:'offline'});
+  f.holder('dead');f.investigate();await f.tick();
+  assert.ok(f.service.held(id));
+
+  f.restoreFile('another-session');t.mock.timers.tick(600_000);await f.tick();
+  assert.ok(f.service.held(id),'同名文件属于其他会话时仍须等待');
+  f.restoreFile();t.mock.timers.tick(600_000);await f.tick();
+  assert.equal(f.service.held(id),false);
+  assert.equal(f.store.cooperationFor(id)?.id,f.room.id);
+  assert.deepEqual(f.launches,[]);
+});
+
+for(const host of ['claude','codex'] as const)test(host+' 旧端点没有历史路径时只认原配置里唯一的根会话，查找命中不授予删除资格',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:300_000});
+  const f=roomDeletionFixture(t,host),{store,old}=f,file=f.endpoint().nativeSession!.transcriptPath!;
+  store.setSetting('managedLaunchProof:'+old.id,{sessionId:old.sessionId,configHome:f.home});
+  store.saveEndpoint({...f.endpoint(),nativeSession:undefined,configHome:undefined});
+  f.holder('dead');f.investigate();f.restoreFile();
+  const other=path.join(path.dirname(file),'..','other',path.basename(file));
+  mkdirSync(path.dirname(other));copyFileSync(file,other);
+  await f.tick();assert.ok(f.service.held(old.id),'不能任选一个副本');
+  unlinkSync(other);t.mock.timers.tick(30_000);
+  await f.tick();assert.equal(f.op(),undefined);
+  f.holder('alive');await f.tick();assert.equal(f.op(),undefined,'旧错误不能重新拦截已恢复的投递');
+  assert.equal(store.setting('sessionHistory:'+old.id),undefined);
+  f.ports.blocked=()=>true;unlinkSync(file);await f.tick();
+  assert.equal(f.op(),undefined,'原生接回尚未结束时不要根据旧错误重开调查');
+  f.ports.blocked=()=>false;f.holder('dead');await f.tick();t.mock.timers.tick(600_000);await f.tick();
+  assert.equal(f.op()?.phase,'pending');
+  assert.deepEqual(f.launches,[]);
+});
+
+for(const host of ['claude','codex'] as const)test(host+' 旧路径消失后只认原配置的唯一迁移记录，原路径重现使缓存失效',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:300_000});
+  const f=roomDeletionFixture(t,host),file=f.endpoint().nativeSession!.transcriptPath!;
+  f.holder('dead');f.investigate();f.restoreFile();
+  const directory=host==='codex'?path.join(f.home,'archived_sessions'):path.join(f.home,'projects','moved');
+  const moved=path.join(directory,path.basename(file)),duplicate=path.join(path.dirname(file),'..','other',path.basename(file));
+  mkdirSync(directory);renameSync(file,moved);
+  mkdirSync(path.dirname(duplicate));copyFileSync(moved,duplicate);
+  await f.tick();assert.ok(f.service.held(f.old.id),'迁移后的副本仍须唯一');
+  unlinkSync(duplicate);t.mock.timers.tick(30_000);
+  await f.service.sweep(async()=>assert.fail('未登记历史'),{claim(bytes){f.restoreFile('different');return bytes;}});
+  assert.ok(f.service.held(f.old.id),'核验期间旧路径重现，不能提交迁移样本');
+  unlinkSync(file);
+  await f.tick();assert.equal(f.op(),undefined);
+  assert.equal(f.store.setting('sessionHistory:'+f.old.id),undefined);
+  f.restoreFile('different');await f.tick();
+  assert.ok(f.service.held(f.old.id),'旧路径重新出现时不能继续采用迁移样本');
+  assert.deepEqual(f.launches,[]);
+});
+
+test('消失的登记路径不在原历史库时不能凭同名会话解除调查',async t=>{
+  for(const host of ['claude','codex'] as const){
+    const f=roomDeletionFixture(t,host),endpoint=f.endpoint();
+    const transcriptPath=path.join(f.home,'foreign','room',path.basename(endpoint.nativeSession!.transcriptPath!));
+    f.store.saveEndpoint({...endpoint,nativeSession:{transcriptPath}});
+    f.holder('dead');f.investigate();f.restoreFile();await f.tick();
+    assert.ok(f.service.held(f.old.id));
+    assert.deepEqual(f.launches,[]);
+  }
+});
+
+test('查找期间的原生删除、持有者复活、路由变更和文件撤回使本次候选失效',async t=>{
+  for(const change of ['deleted','alive','route','file']){
+    const f=roomDeletionFixture(t);
+    f.holder('dead');f.investigate();f.restoreFile();
+    const op=f.op();
+    let read=false;
+    await f.service.sweep(async()=>assert.fail('没有登记删除凭据'),{claim(bytes){
+      read=true;
+      if(change==='deleted')f.deleted();
+      else if(change==='alive')f.holder('alive');
+      else if(change==='route')f.store.saveEndpoint({...f.endpoint(),address:'unix://new-route'});
+      else f.restoreFile('new-owner');
+      return bytes;
+    }});
+    assert.ok(read);
+    assert.deepEqual(f.op(),op,change);
+    assert.deepEqual(f.launches,[]);
+    if(change==='deleted'){
+      unlinkSync(f.endpoint().nativeSession!.transcriptPath!);
+      await f.tick();f.restart();f.holder('dead');f.restoreFile();await f.tick();
+      assert.equal(f.op()?.phase,'unknown');
+      assert.equal(f.launches.length,1);
+    }
+  }
+});
+
+for(const host of ['claude','codex'] as const)test(host+' 旧历史的身份跨巡检读取，每轮只领取可用额度',async t=>{
+  const f=roomDeletionFixture(t,host),id=f.old.sessionId,padding='x'.repeat(96*1024);
+  const record=host==='codex'?{type:'session_meta',payload:{padding,id}}:{type:'user',padding,sessionId:id};
+  writeFileSync(f.endpoint().nativeSession!.transcriptPath!,JSON.stringify(record)+'\n','utf8');
+  f.holder('dead');f.investigate();
+  const tick=()=>{
+    let remaining=64*1024;
+    return f.service.sweep(async()=>assert.fail('未登记历史'),{claim(bytes){
+      if(bytes>remaining)return 0;
+      remaining-=bytes;return bytes;
+    }});
+  };
+  await tick();assert.equal(f.op()?.phase,'pending');
+  await tick();assert.equal(f.op(),undefined);
+});
+
+test('冷存档必须在巡检额度内完整核验，暂缓读取不会解除调查',async t=>{
+  const f=roomDeletionFixture(t),file=f.endpoint().nativeSession!.transcriptPath!;
+  f.holder('dead');f.investigate();f.restoreFile();
+  writeFileSync(file+'.zst',zstdCompressSync(readFileSync(file)));unlinkSync(file);
+  await f.service.sweep(async()=>assert.fail('未登记历史'),{claim:()=>0});
+  assert.equal(f.op()?.phase,'pending');
+  await f.tick();assert.equal(f.op(),undefined);
+  assert.deepEqual(f.launches,[]);
+});
+
+test('大冷存档按块跨轮核验，坏校验尾和换代都不能沿用已读首行',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:300_000});
+  const f=roomDeletionFixture(t),file=f.endpoint().nativeSession!.transcriptPath!,archive=file+'.zst';
+  f.holder('dead');f.investigate();f.restoreFile();
+  const row=JSON.stringify({type:'response_item',payload:{text:randomBytes(2304*1024).toString('base64')}});
+  const data=zstdCompressSync(readFileSync(file,'utf8')+row+'\n',{params:{[constants.ZSTD_c_checksumFlag]:1}});
+  const budget=2*1024*1024;
+  assert.ok(data.length>budget);
+  const damaged=Buffer.from(data);damaged[damaged.length-1]=damaged.at(-1)!^1;
+  unlinkSync(file);writeFileSync(archive,damaged);
+  const tick=async()=>{
+    let claimed=0;
+    await f.service.sweep(async()=>assert.fail('未登记历史'),{claim(bytes){
+      if(bytes>64*1024)return 0;
+      claimed+=bytes;return bytes;
+    }});
+    assert.ok(claimed>0&&claimed<=budget);
+  };
+  await tick();assert.ok(f.service.held(f.old.id));
+  await tick();assert.ok(f.service.held(f.old.id),'尾部校验失败');
+  t.mock.timers.tick(600_000);writeFileSync(archive,data);
+  await tick();assert.ok(f.service.held(f.old.id));
+  renameSync(archive,archive+'.old');writeFileSync(archive,data);
+  await tick();assert.ok(f.service.held(f.old.id),'新文件必须从头核验');
+  await tick();assert.equal(f.op(),undefined);
+  assert.equal(f.store.setting('sessionHistory:'+f.old.id),undefined);
+  assert.deepEqual(f.launches,[]);
 });
 
 test('创建提交前后资格与路由失效均撤销换人，晚到登记只回收原候选',async t=>{

@@ -8,8 +8,11 @@ import {BridgeError} from '../../shared/errors.js';
 import {ownedCreationWasAbsent} from '../../hosts/owned-launch-policy.js';
 import {memberEnabled} from '../member-control.js';
 import {hostingRecord} from '../recovery/session-hosting.js';
+import {preconditionRecheckAt} from '../recovery/managed-recovery.js';
+import {recoveredTranscript} from '../recovery/takeover-transcript.js';
+import type {HistoryAvailability} from '../recovery/unavailable-history.js';
 import {recordSessionHistory,roomHistoryRecorded,sessionHistoryNeedsVerification,sessionHistoryState,
-  sessionHistoryStillMissing,type SessionHistoryState} from '../recovery/session-history.js';
+  sessionHistoryStillMissing,type HistoryDiscovery,type SessionHistoryPatrol,type SessionHistoryState} from '../recovery/session-history.js';
 import type {PartnerProfiles} from '../profiles/partner-profile.js';
 import {deletionBoundary,deletionCustody,deletionCustodyKey,deletionEndpoint,deletionKey,deletionRoute,deletionSource,
   deletionStage,deletionStageKey,roomDeletionHeld,stageReleasable,stageTransferred,type DeletionStage,type RoomDeletion} from './deleted-session-state.js';
@@ -31,13 +34,15 @@ export interface RoomDeletionPorts {
 }
 type Holder=(peer:Peer)=>Promise<'alive'|'dead'|'unknown'>;
 type Verify=(peer:Peer,endpoint:Endpoint,fresh?:boolean)=>Promise<SessionHistoryState|'deferred'>;
+interface HistorySearch extends HistoryDiscovery {op:RoomDeletion;nextAt?:number;current?:()=>boolean}
 const changed=()=>new BridgeError('session_changed','删除恢复期间房间、原生代次或启动预约已改变。');
 const eligible=(peer:Peer)=>!!peer.sessionId&&['root','fork'].includes(peer.kind)&&['claude','codex'].includes(peer.host);
 
 
 export class RoomDeletedSessions {
   private evidence=new Map<string,'event'|'missing'>();
-  constructor(private store:Store,private ports:RoomDeletionPorts,private holder:Holder){
+  private searches=new Map<string,HistorySearch>();
+  constructor(private store:Store,private ports:RoomDeletionPorts,private holder:Holder,private availability?:HistoryAvailability){
     for(const key of store.settingKeys('roomDeletion'))store.faults.sync('room_deletion_restart:'+key,()=>{
       const op=store.setting<RoomDeletion>(key);
       if(op?.phase==='launching')store.setSetting(key,{...op,phase:'unknown'});
@@ -45,6 +50,16 @@ export class RoomDeletedSessions {
   }
 
   held(id:string){return roomDeletionHeld(this.store,id);}
+
+  authorizedDeletion(id:string){
+    const op=this.read(id);
+    return !!op&&(this.evidence.has(op.id)||op.phase!=='pending'||!!op.stage);
+  }
+
+  private forgetSearch(id:string,search=this.searches.get(id)){
+    search?.paused?.compressed?.close();
+    if(this.searches.get(id)===search)this.searches.delete(id);
+  }
 
   private read(id:string){return this.store.setting<RoomDeletion>(deletionKey(id));}
   private same(op:RoomDeletion){
@@ -80,7 +95,7 @@ export class RoomDeletedSessions {
 
   deleted(peer:Peer,ep:Endpoint){
     const op=this.start(peer,ep);
-    if(op)this.evidence.set(op.id,'event');
+    if(op){this.forgetSearch(peer.id);this.evidence.set(op.id,'event');}
   }
 
   investigate(peer:Peer,ep:Endpoint){
@@ -120,12 +135,20 @@ export class RoomDeletedSessions {
     });
   }
 
-  private work(peer:Peer,membership:string){
+  work(peer:Peer,membership?:string){
     const {store}=this;
-    return store.rooms.hasReplacementWork(membership)||this.ports.occupied(peer)||
-      store.questions(true).some(q=>q.from===peer.id||q.to===peer.id)||
-      store.peers().some(child=>child.kind==='subagent'&&['busy','starting','needsHuman','unknown'].includes(child.state)&&
-        (child.rootPeerId===peer.id||child.host===peer.host&&child.parentId===peer.sessionId));
+    const group=store.cooperationFor(peer.id);
+    if(!group)return false;
+    const seat=membership??group.membershipId;
+    if(seat?store.rooms.hasReplacementWork(seat):store.pairPendingCount(group.id)>0||store.cooperationMembers(group.id).some(id=>store.expectedReplyFacts(group.id,id).length>0))return true;
+    try{if(this.ports.occupied(peer))return true;}
+    catch(error){
+
+      if(membership||!(error instanceof BridgeError&&error.code==='ambiguous_endpoint'))throw error;
+    }
+    return (membership?store.questions(true):store.pendingQuestionsInRoom(group.id,true)).some(q=>q.from===peer.id||q.to===peer.id)||
+      store.peers(child=>child.kind==='subagent'&&['busy','starting','needsHuman','unknown'].includes(child.state)&&
+        (child.rootPeerId===peer.id||!!peer.sessionId&&child.host===peer.host&&child.parentId===peer.sessionId)).length>0;
   }
 
   private owner(peer:Peer){
@@ -159,6 +182,7 @@ export class RoomDeletedSessions {
   private cancel(op:RoomDeletion,failed=false){
     this.store.transaction(()=>{
       if(!this.same(op))return;
+      this.forgetSearch(op.old);
       const stage=op.stage&&deletionStage(this.store,op.stage);
       if(stage&&stage.id===op.id){
         if(stage.runtimeId&&!stageTransferred(this.store,stage)){
@@ -329,11 +353,44 @@ export class RoomDeletedSessions {
     if(current?.id===stage.id&&stageReleasable(store,current))this.ports.retire(id);
   }
 
-  private async check(id:string,verify:Verify){
+
+  private async search(op:RoomDeletion,peer:Peer,endpoint:Endpoint,reads?:SessionHistoryPatrol['reads']){
+    const {store}=this,id=op.old,prior=this.searches.get(id);
+    const search:HistorySearch=prior?.op.id===op.id?prior:{op};
+    if(search.nextAt&&search.nextAt>Date.now())return;
+    const pending=()=>{
+      const source=deletionSource(store,op);
+      return source&&this.same(op)&&!this.evidence.has(op.id)&&!source.current.paused&&
+        store.rooms.room(op.room)?.revision===op.revision&&this.ports.enabled(id)&&!this.ports.blocked(source.peer)&&
+        !roomHistoryRecorded(store,source.peer,source.endpoint);
+    };
+    if(await this.holder(peer)!=='dead'||!pending())return;
+    search.resume=search.paused;search.paused=undefined;
+    const current=await recoveredTranscript(store,peer,endpoint,search,reads);
+    if(!search.paused)search.resume?.compressed?.close();
+    search.resume=undefined;
+    if(!current){
+      if(search.paused&&!pending()){this.forgetSearch(id,search);return;}
+
+      if(!search.paused){
+        const code=peer.launchFailure?.code??'session_not_found';
+        search.nextAt=preconditionRecheckAt(code,search.nextAt?code:undefined,search.nextAt??0,Date.now());
+      }
+      this.searches.set(id,search);
+      return;
+    }
+
+    if(await this.holder(peer)!=='dead'||!pending()||!current())return;
+    this.cancel(op);
+    this.searches.set(id,{op,current});
+  }
+
+  private async check(id:string,verify:Verify,reads?:SessionHistoryPatrol['reads'],fresh=false){
     const {store}=this;
     let op=this.read(id);
     if(op&&!deletionSource(store,op)){this.cancel(op);op=undefined;}
     const peer=store.getPeer(id);
+    if(peer?.host==='agy'){await this.availability?.review(peer,reads,fresh);return;}
     if(!peer||!eligible(peer)||!this.ports.enabled(id))return;
     const member=store.cooperationFor(id);
     if(member?.kind!=='room'||member.paused)return;
@@ -342,7 +399,23 @@ export class RoomDeletedSessions {
     if(!endpoint)return;
     const recorded=roomHistoryRecorded(store,peer,endpoint);
     if(!op){
-      if(!this.ports.investigation(peer)&&!(recorded&&sessionHistoryNeedsVerification(store,peer,endpoint)))return;
+      const investigating=this.ports.investigation(peer);
+      if(!investigating||recorded)this.forgetSearch(id);
+      if(!investigating&&!(recorded&&sessionHistoryNeedsVerification(store,peer,endpoint))){
+        if(!recorded)await this.availability?.review(peer,reads,fresh);
+        return;
+      }
+
+      if(!recorded&&this.ports.blocked(peer)){
+
+        this.availability?.view(peer);
+        return;
+      }
+
+      const found=this.searches.get(id);
+      if(found?.current&&deletionSource(store,found.op)&&store.rooms.room(member.id)?.revision===found.op.revision&&
+        !this.availability?.held(id)&&found.current())return;
+      this.forgetSearch(id);
       op=this.investigate(peer,endpoint);
       if(!op)return;
     }
@@ -364,6 +437,18 @@ export class RoomDeletedSessions {
     if(sessionHistoryState(store,peer,endpoint)==='present'){this.cancel(op);return;}
     if(op.phase==='transferred'||op.phase==='failed')return;
     if(op.phase==='launching'&&Date.now()-op.since>=QUIET_MS)this.save(op,{phase:'unknown'});
+    if(!recorded&&!this.evidence.has(op.id)){
+      if(op.phase==='pending'&&!op.stage){
+        const sample=await this.availability?.review(peer,reads,fresh);
+        if(!sample)await this.search(op,peer,endpoint,reads);
+        else if(sample.current&&this.same(op)&&!this.evidence.has(op.id)&&deletionSource(store,op)&&
+          store.rooms.room(op.room)?.revision===op.revision&&!this.ports.blocked(peer)&&sample.current()){
+          this.cancel(op);
+          this.searches.set(id,{op,current:sample.current});
+        }
+      }
+      return;
+    }
     if(await this.holder(peer)!=='dead'||!this.same(op)||!deletionSource(store,op))return;
     if(recorded){
       const history=await verify(peer,endpoint);
@@ -384,10 +469,11 @@ export class RoomDeletedSessions {
     else if(stage.runtimeId)await this.reconcile(stage,false);
   }
 
-  async sweep(verify:Verify){
+  async sweep(verify:Verify,reads?:SessionHistoryPatrol['reads'],fresh=false){
     const {store}=this;
     const ids=new Set([...store.activeGroupMembers(),...store.settingKeys('roomDeletion').map(k=>k.split(':')[1]!)]);
-    await Promise.all([...ids].map(id=>store.faults.run('room_deletion:'+id,()=>this.check(id,verify))));
+    for(const id of this.searches.keys())if(!ids.has(id))this.forgetSearch(id);
+    await Promise.all([...ids].map(id=>store.faults.run('room_deletion:'+id,()=>this.check(id,verify,reads,fresh))));
     for(const key of store.settingKeys('roomDeletionCustody'))await store.faults.run('room_deletion_release:'+key,()=>this.release(key.split(':')[1]!));
   }
 

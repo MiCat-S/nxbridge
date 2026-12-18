@@ -92,6 +92,8 @@ export interface AgyOpenInput {
 
   authorize?: () => void;
 
+  resumeRejected?: (original:AgyRuntimeRecord) => void;
+
   authorizeForegroundResume?: (record:AgyRuntimeRecord) => (()=>void)|undefined;
 
   authorizeEmptyRetry?: (previousGeneration:string) => void;
@@ -239,7 +241,7 @@ export interface AgyHostOps {
   recoverHeld(route:AgyRoute,authorize:()=>void,extra?:boolean):Promise<boolean>;
   disconnectOwned(route: AgyRoute): Promise<void>;
 
-  reconnectReady?(route:AgyRoute):boolean;
+  reconnectReady?(route:AgyRoute,profileOwner?:()=>void):boolean;
   heldTools?(route:AgyRoute):{count:number;lastAt:number;stale:boolean}|undefined;
   rearmReady?(route:AgyRoute):boolean;
   verifyHeldIdle?(route:AgyRoute,authorize:()=>boolean):Promise<boolean>;

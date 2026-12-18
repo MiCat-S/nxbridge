@@ -4,11 +4,12 @@ import path from 'node:path';
 import {resolveSafeAgyTranscriptPath} from '../../hosts/agy/hook-bundle.js';
 import {rolloutHeader,rolloutPathKey,rolloutReads,sameRolloutVersion} from '../../hosts/codex/codex-rollout.js';
 import {handoffSessionFile} from '../../hosts/codex/codex-session-profile.js';
-import {historyStores,zstdRolloutPath} from '../../hosts/history-layout.js';
+import {codexRolloutPath,historyStores,zstdRolloutPath} from '../../hosts/history-layout.js';
 import type {Store} from '../../storage/store.js';
 import type {Endpoint,Peer} from '../../types.js';
 import {sameNativeEndpoint} from '../lifecycle/closed-generation.js';
-import {matchesClaudeHistory,sessionHistoryKey,type HistoryProof} from './session-history.js';
+import {matchesClaudeHistory,matchesDiscoveredHistory,sessionHistoryKey,type HistoryDiscovery,type HistoryProof,type SessionHistoryPatrol} from './session-history.js';
+import {currentRecoveryScope,managedRecoveryKey,type ManagedIncident} from './managed-recovery.js';
 import type {Takeover} from './takeover.js';
 import {resumedSource} from './takeover-foreign.js';
 import {legacyClaudeEndpoints} from './takeover-custody.js';
@@ -59,6 +60,11 @@ async function optionalFile(file:string){
   try{return await lstat(file,{bigint:true});}catch(error){if(!missing(error))throw error;}
 }
 
+function claudeProjectFile(projects:string,file:string,sessionId:string){
+  const relative=path.relative(projects,file),parts=relative.split(path.sep);
+  return !path.isAbsolute(relative)&&parts.length===2&&parts[0]!=='..'&&samePath(file,path.join(projects,parts[0]!,sessionId+'.jsonl'));
+}
+
 
 export async function claudeFile(projects:string,sessionId:string,pinned?:string){
   const name=sessionId+'.jsonl';
@@ -74,13 +80,16 @@ export async function claudeFile(projects:string,sessionId:string,pinned?:string
     }
   }
   if(!file)return;
-  const actual=await realpath(file),relative=path.relative(projects,actual),parts=relative.split(path.sep);
-  if(!path.isAbsolute(relative)&&parts.length===2&&parts[0]!=='..'&&samePath(actual,path.join(projects,parts[0]!,name)))return actual;
+  const actual=await realpath(file);
+  if(claudeProjectFile(projects,actual,sessionId))return actual;
 }
 
-async function fileVersion(store:Store,peer:Peer,file:string,sessionId:string){
+type Probe=(file:string,stat:BigIntStats)=>Promise<boolean>;
+
+async function fileVersion(store:Store,peer:Peer,file:string,sessionId:string,probe?:Probe){
   const before=await lstat(file,{bigint:true});
   if(!before.isFile()||!before.ino||!before.size||!Number.isSafeInteger(Number(before.size)))return;
+  if(probe)return await probe(file,before)?version(before):undefined;
   const handle=await open(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
   try{
     if(!sameRolloutVersion(before,await handle.stat({bigint:true})))return;
@@ -143,9 +152,43 @@ export async function detachedClaudeTranscript(store:Store,peer:Peer,sessionId:s
   return observeTranscript(store,peer,sessionId,{homes,paths,proof});
 }
 
-async function observeTranscript(store:Store,peer:Peer,sessionId:string,source:NonNullable<ReturnType<typeof origins>>,agyHome?:string){
+
+export function historyHomeKey(recovery?:ManagedIncident,launch?:{configHomeKey?:string}):string|false|undefined{
+  const keys=[launch?.configHomeKey,recovery?.proof.configHomeKey,recovery?.configHome].filter((key):key is string=>!!key);
+  if(keys.some(key=>!path.isAbsolute(key)||path.relative(keys[0]!,key)))return false;
+  return keys[0];
+}
+
+
+export async function recoveredTranscript(store:Store,peer:Peer,endpoint:Endpoint,discovery:HistoryDiscovery,reads?:SessionHistoryPatrol['reads']){
+  const {id,host,sessionId}=peer;
+  if(!sessionId||!/^[a-zA-Z0-9_-]+$/.test(sessionId)||endpoint.peerId!==id||
+    endpoint.managedSessionId&&endpoint.managedSessionId!==sessionId)return;
+  const origins=()=>{
+    const launch=store.setting<{sessionId:string;configHome?:string;configHomeKey?:string}>('managedLaunchProof:'+id);
+    const incident=store.setting<ManagedIncident>(managedRecoveryKey(id));
+    const recovery=incident?.sessionId===sessionId&&incident.host===host&&currentRecoveryScope(incident,store.cooperationFor(id))?incident:undefined;
+    const known=host==='codex'?store.setting<{sessionId:string;file:string}>('codexTranscript:'+id):undefined;
+    const homes=[endpoint.configHome,launch?.sessionId===sessionId?launch.configHome:undefined,recovery?.configHome];
+    const paths=[endpoint.nativeSession?.transcriptPath,known?.sessionId===sessionId?known.file:undefined];
+    const unique=(values:(string|undefined)[])=>[...new Set(values.filter((p):p is string=>!!p))];
+    const physicalHome=historyHomeKey(recovery,launch?.sessionId===sessionId?launch:undefined);
+    return {homes:unique(homes),physicalHome,paths:unique(paths),proof:undefined,incident:recovery?.id,nextAt:recovery?.nextAt,
+      failure:store.getPeer(id)?.launchFailure?.at};
+  };
+  const source=origins();
+  if(source.physicalHome===false||!source.homes.length||![...source.homes,...source.paths].every(absolute))return;
+  const scope=JSON.stringify(source);
+  const result=await observeTranscript(store,peer,sessionId,source,source.physicalHome,(file,stat)=>matchesDiscoveredHistory(peer,file,stat,discovery,reads));
+  if(!result)return;
+  return ()=>{
+    try{return scope===JSON.stringify(origins())&&result.current();}catch{return false;}
+  };
+}
+
+async function observeTranscript(store:Store,peer:Peer,sessionId:string,source:NonNullable<ReturnType<typeof origins>>,expectedHome?:string,probe?:Probe){
   try{
-    const {homes,paths,proof}=source;
+    const {homes,proof}=source,paths:string[]=[],absent:string[]=[];
     const roots=new Map<string,string>();
     const root=async(directory:string,name?:string)=>{
       const actual=await realpath(directory),info=await stat(actual,{bigint:true});
@@ -155,19 +198,33 @@ async function observeTranscript(store:Store,peer:Peer,sessionId:string,source:N
       roots.set(directory,identity(info));return actual;
     };
     const home=await root(homes[0]!);
-    if(proof&&!samePath(proof.realHome,home)||agyHome!==undefined&&!samePath(agyHome,home))return;
+    if(proof&&!samePath(proof.realHome,home)||expectedHome!==undefined&&!samePath(expectedHome,home))return;
     for(const dir of homes.slice(1))if(!samePath(await root(dir),home))return;
-    for(const p of paths)if(!(await lstat(p)).isFile())return;
+
+    for(const p of source.paths){
+      const logical=probe&&peer.host==='codex'?codexRolloutPath(p):p;
+      let candidate=logical,info=await optionalFile(candidate);
+      if(!info&&probe&&peer.host==='codex'&&logical.endsWith('.jsonl')){
+        candidate=logical+'.zst';info=await optionalFile(candidate);
+      }
+      if(!info&&probe&&peer.host!=='agy'){absent.push(logical);continue;}
+      if(!info?.isFile())return;
+      paths.push(candidate);
+    }
+    const pinned=absent.length?undefined:paths[0];
     let file:string|undefined,other:string|undefined,modifiedAt=0;
     if(peer.host==='agy'){
       const agy=await agySource(home,sessionId,paths);
       if(!agy)return;
       ({file,other,modifiedAt}=agy);
     }else if(peer.host==='claude'){
-      file=await claudeFile(await root(path.join(home,'projects'),'projects'),sessionId,paths[0]);
+      const projects=await root(path.join(home,'projects'),'projects');
+      const aliases=[projects,...[home,...homes].map(dir=>path.join(dir,'projects'))];
+      if(absent.some(p=>!aliases.some(dir=>claudeProjectFile(dir,p,sessionId))))return;
+      file=await claudeFile(projects,sessionId,pinned);
     }else{
-      file=await handoffSessionFile(home,sessionId,AbortSignal.timeout(4000),paths[0]);
-      if(!file||zstdRolloutPath(file))return;
+      file=await handoffSessionFile(home,sessionId,AbortSignal.timeout(4000),pinned,absent);
+      if(!file||!probe&&zstdRolloutPath(file))return;
       let located=false;
       for(const name of historyStores.codex){
         const directory=path.join(home,name);
@@ -178,7 +235,7 @@ async function observeTranscript(store:Store,peer:Peer,sessionId:string,source:N
       if(!located)return;
     }
     if(!file)return;
-    const stamp=await fileVersion(store,peer,file,sessionId);
+    const stamp=await fileVersion(store,peer,file,sessionId,probe);
     if(!stamp)return;
     if(peer.host==='agy'){
       const again=await agySource(home,sessionId,paths);
@@ -192,6 +249,8 @@ async function observeTranscript(store:Store,peer:Peer,sessionId:string,source:N
 
     const current=()=>{
       for(const [directory,id] of roots)if(identity(statSync(directory,{bigint:true}))!==id)return false;
+      for(const p of absent)if(lstatSync(p,{throwIfNoEntry:false})||peer.host==='codex'&&lstatSync(p+'.zst',{throwIfNoEntry:false}))return false;
+      if(zstdRolloutPath(sample.file)&&lstatSync(codexRolloutPath(sample.file),{throwIfNoEntry:false}))return false;
       return paths.every(p=>samePath(realpathSync.native(p),sample.file))&&version(lstatSync(sample.file,{bigint:true}))===stamp;
     };
     return{sample,current};

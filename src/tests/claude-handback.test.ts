@@ -216,6 +216,20 @@ for(const reason of ['unknown','switch','reset','fork'] as const)test('Claude �
   assert.equal(broker.profiles.requested(store.peer(peer.id)).effort,returned?'medium':undefined);
 });
 
+for(const newer of [false,true])test('Claude 子进程归还文件保留待提交的模型选择：'+(newer?'前台随后改强度':'同毫秒未排序'),t=>{
+  const f=foreground(t),{store,peer,broker,window}=f;
+  t.mock.timers.enable({apis:['Date'],now:f.lease.startedAt+1});
+  const current=store.updatePeer(peer.id,{model:window.nativeProfile.model,effort:'low'});
+  broker.profiles.set(current,{model:'后台选择',effort:'max'});
+  if(newer)t.mock.timers.tick(1);
+  store.saveEndpoint({...window,nativeProfile:{...window.nativeProfile,runtimeEffort:'medium',observedAt:Date.now()}});
+  assert.equal(f.commit(),true);
+  const expected={model:'后台选择',effort:newer?'medium':'max'};
+  assert.deepEqual(broker.profiles.requested(store.peer(peer.id)),expected);
+  assert.equal(broker.profiles.intent(store.peer(peer.id))?.status,'pending');
+  assert.deepEqual(f.read().modelProfile,expected);
+});
+
 test('同窗 Mod 重载刷新租约快照，退出时一并结算原收件端点与已登记的 MCP',async t=>{
   const f=foreground(t,false,process.pid),{store,broker,lease,leases,peer,window}=f;
   const close=t.mock.method(store.rooms,'recordClosedGeneration');

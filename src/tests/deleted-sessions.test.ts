@@ -8,10 +8,11 @@ import { PatrolReads } from '../hosts/codex/codex-patrol-reads.js';
 import { sessionHistoryState, verifySessionHistory } from '../broker/recovery/session-history.js';
 import { Store } from '../storage/store.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {DeliveryError} from '../shared/errors.js';
+import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {otherHost,type Peer,type Host} from '../types.js';
-import { pairLoss } from '../broker/pairing/pair-loss.js';
-import { pairLossView } from '../broker/pairing/pair-restore.js';
+import { pairLoss, type PairLoss } from '../broker/pairing/pair-loss.js';
+import { pairLossView, restoreState } from '../broker/pairing/pair-restore.js';
+import type {StatusProblem} from '../integration/room-copy.js';
 import { FakeAdapter } from './support/fake-adapter.js';
 import {fixture, lifecycle} from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
@@ -84,11 +85,78 @@ test('普通离线、缺少持久化证据、外部归档不触发删除恢复',
   assert.equal(f.store.pairFor(f.survivor.id)?.id,f.pair.id);
 });
 
-test('没有原生历史落盘凭据时巡检不额外连接用户运行时',async t=>{
-  const f=setup(t);let probes=0;
+for(const pending of [false,true])test('旧配对后台 Claude 离线且原历史不可用，'+(pending?'保留待办直到原会话找回':'空闲时保留事实但不要求用户处理'),async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const configHome=temporary(t),projects=path.join(configHome,'projects');mkdirSync(projects);
+  const {broker,store,c,x,claude}=fixture(t,{claudeHome:configHome,implicit:'on-demand'}),members=lifecycle(broker);
+  const pair=store.pair(c.id,x.id),task=store.accept(pair,x,'原任务','old-task');
+  if(!pending)store.transition(task.id,'responded');
+
+  store.setSetting('managedLaunchProof:'+c.id,{sessionId:c.sessionId,configHome,executable:process.execPath});
+  store.saveEndpoint({...store.endpoint(c.id)!,configHome,managedSessionId:c.sessionId!,pid:2147483647,procStart:'old'});
+  store.updatePeer(c.id,{owner:'nxbridge'});
+  for(const id of [c.id,x.id]){store.deactivate(id);store.updatePeer(id,{state:'offline'});}
+  const peer=()=>store.peer(c.id),wake=claude.wake.bind(claude);
+  claude.wake=async(target,endpoint,signal,beforeLaunch)=>{
+    if(await restoreState(target,endpoint?.configHome)==='gone')throw new BridgeError('session_not_found','原配置目录中没有该 Claude 会话');
+    return wake(target,endpoint,signal,beforeLaunch);
+  };
+  assert.equal(await members.recover(peer()),false);
+  assert.equal(broker.managedRecovery.get(c.id)?.preconditionCode,'session_not_found');
+  t.mock.timers.tick(600_000);await broker.deletedSessions.sweep(true);
+  const status=broker.status() as {peers:(Peer&{recovery?:{precondition?:string}})[];lostPairs:PairLoss[];problems:StatusProblem[]};
+  assert.equal(store.message(task.id).state,pending?'accepted':'responded');
+  assert.deepEqual(claude.created,[]);
+  if(!pending){
+    const old=status.peers.find(row=>row.id===c.id);
+    assert.ok(old?.recovery?.precondition==='session_not_found'||old?.launchFailure?.code==='session_not_found'||
+      status.lostPairs.some(loss=>loss.pair_id===pair.id&&loss.partner_id===c.id));
+    assert.deepEqual(status.problems.filter(row=>row.owner==='user'&&(row.member_id===c.id||row.member_id===x.id)),[]);
+    return;
+  }
+  assert.ok(status.problems.some(row=>row.member_id===c.id&&!row.quiet));
+  assert.equal(store.pairFor(c.id)?.id,pair.id);
+  const project=path.join(projects,'original'),discover=claude.discover.bind(claude);
+  mkdirSync(project);
+  writeFileSync(path.join(project,c.sessionId+'.jsonl'),JSON.stringify({type:'user',sessionId:c.sessionId})+'\n','utf8');
+  claude.discover=async id=>{
+    const input=await discover(id);
+    if(input)input.endpoint.configHome=configHome;
+    return input;
+  };
+  assert.equal(await members.recover(peer()),true);
+  assert.deepEqual(claude.woken.map(row=>row.sessionId),[c.sessionId]);
+  assert.equal(store.message(task.id).state,'accepted');
+  assert.equal(peer().launchFailure,undefined);
+});
+
+test('没有原生历史落盘凭据时巡检不读取完整配对范围或连接用户运行时',async t=>{
+  const f=setup(t),scopeReads=t.mock.method(f.store,'pairById');let probes=0;
   f.deps.holder=async()=>{probes++;return'dead' as const;};
   await f.manager.sweep(true);await f.manager.sweep(true);
+  assert.equal(scopeReads.mock.callCount(),0);
   assert.equal(probes,0);assert.equal(f.store.pairFor(f.survivor.id)?.id,f.pair.id);
+});
+
+test('历史存在时跳过完整配对核验，首次检查持有者时端点变化则保留配对',async t=>{
+  const f=setup(t),home=temporary(t),dir=path.join(home,'sessions');mkdirSync(dir);
+  const file=path.join(dir,f.dead.sessionId+'.jsonl');
+  writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:f.dead.sessionId}})+'\n','utf8');
+  const endpoint={...f.store.endpoint(f.dead.id)!,configHome:home,nativeSession:{transcriptPath:file}};
+  f.store.saveEndpoint(endpoint);f.manager.observe(f.dead,endpoint);
+  const scopeReads=t.mock.method(f.store,'pairById');
+  await f.manager.sweep();assert.equal(scopeReads.mock.callCount(),0);
+  unlinkSync(file);
+  const survivor=f.store.endpoint(f.survivor.id)!,holder=f.deps.holder;
+  f.deps.holder=async()=>{
+    await Promise.resolve();
+    f.store.deactivate(f.survivor.id,survivor.epoch);f.store.saveEndpoint({...survivor,epoch:'reconnected'});
+    f.deps.holder=holder;return'dead' as const;
+  };
+  await f.manager.sweep(true);
+  assert.equal(f.store.endpoint(f.survivor.id)?.epoch,'reconnected');
+  assert.equal(f.store.pairFor(f.survivor.id)?.id,f.pair.id);
+  await f.manager.sweep(true);assert.equal(f.store.pairFor(f.survivor.id),undefined);
 });
 
 test('旧删除通知已消费且绑定原配对，不解除后来显式恢复的配对',async t=>{

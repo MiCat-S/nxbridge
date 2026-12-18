@@ -96,7 +96,7 @@ test('子代理答案恰好 256 KiB 可完整保留，超限仍登记完成，�
   await submit(first);
   assert.equal(Object.hasOwn(first,'extension'),false);
   await broker.dispatch('hook',{...stop,context_key:'foreign',turn_id:'foreign',last_assistant_message:answer+'!'});
-  for(const id of [agent_id,agent_path])assert.equal(store.setting('ref:agent:'+x.id+':'+id),answer);
+  assert.deepEqual(store.referenceCandidates(x.id),[agent_id,agent_path].map(id=>({kind:'agent',id,text:answer})));
   for(const [turn_id,project] of [['two',true],['three',false]] as const){
     const next={...stop,turn_id,last_assistant_message:answer+'!'};
     if(project)await submit(next);else await broker.dispatch('hook',{...next,context_key,agent_path});
@@ -175,4 +175,196 @@ test('深层引用可以正常展开，反复引用同一份子树全程共用�
     broker.references.capture(c,id,child+' '+child);previous=id;
   }
   assert.throws(()=>broker.references.expand(c,'nxref:agent:'+previous),code('ref_too_large'));
+});
+
+function referenceWindow(host:'claude'|'codex',sessionId:string,pid:number,configHome:string){
+  return registration(host,sessionId,{contextStart:true,endpoint:{mode:host==='claude'?'claude-inbox':'embedded',
+    address:'window-'+pid,epoch:pid+':'+sessionId,pid,procStart:'generation-'+pid,configHome}});
+}
+
+test('未组队的 Claude 原会话换进程后仍能引用子代理答案，复用提示和过期策略一致',async t=>{
+  const {store,broker,c}=fixture(t),first=store.bindings.current(c.id)!;
+  await broker.dispatch('ref.capture',{actor:{...cc,binding:first},agent_id:'child',text:'原会话结论'});
+  store.deactivate(c.id);store.updatePeer(c.id,{state:'offline'});
+  const resumed=store.register(referenceWindow('claude','c',first.pid+1,first.configHome));
+  assert.notEqual(resumed.id,c.id);
+  const actor={...cc,binding:store.bindings.current(resumed.id)!};
+  store.register({...referenceWindow('claude','c#child',first.pid+1,first.configHome),kind:'subagent',parentId:'c',expectedBinding:actor.binding});
+  await assert.rejects(broker.dispatch('ref.capture',{actor:{...actor,sessionId:'c#child',via:'child'},agent_id:'child',text:'越权改写'}),code('subagent_denied'));
+  const expand=()=>broker.dispatch('ref.expand',{actor,text:'nxref:agent:child'});
+  assert.deepEqual(await expand(),{text:wrap('agent:child','原会话结论')});
+  assert.deepEqual(store.referenceCandidates(resumed.id),[{kind:'agent',id:'child',text:'原会话结论'}]);
+  store.maintain({referenceMaxAgeMs:1},Date.now()+10);
+  await assert.rejects(expand(),code('ref_missing'));
+});
+
+test('Codex 同窗切换原生会话隔离重名子代理，切回后编号与路径仍指向各自答案',t=>{
+  const {store,broker}=fixture(t),refs=broker.references;
+  const open=(id:string)=>store.register(referenceWindow('codex',id,41,broker.home));
+  const first=open('first'),names=['child','/root/check'];
+  refs.captureCompletion(first,'child','/root/check','第一份');
+  const other=open('other');assert.equal(other.id,first.id);
+  for(const name of names)assert.throws(()=>refs.expand(other,'nxref:agent:'+name),code('ref_missing'));
+  assert.deepEqual(store.referenceCandidates(other.id),[]);
+  refs.captureCompletion(other,'child','/root/check','第二份');
+  const back=open('first');
+  for(const name of names)assert.equal(refs.expand(back,'nxref:agent:'+name),wrap('agent:'+name,'第一份'));
+});
+
+test('Codex 结束会话后拒绝有无租约的迟到完成，原会话恢复后仅核验通过的空答案撤销引用',async t=>{
+  const {store,broker}=fixture(t),input=referenceWindow('codex','moving',63,broker.home);
+  const {sessionId:session_id,endpoint:{pid,procStart}}=input,context_key=`${pid}:${procStart}:${session_id}`;
+  const open=()=>store.register({...input,hookContextKey:context_key});
+  const root=open(),actor={...cx,sessionId:session_id,binding:store.bindings.current(root.id)!};
+  const stop={session_id,context_key,hook_event_name:'SubagentStop',agent_id:'child',agent_path:'/root/check'};
+  await broker.dispatch('hook',{...stop,actor,last_assistant_message:'已核验答案'});
+  await broker.dispatch('hook',{session_id,context_key,actor,hook_event_name:'SessionEnd'});
+  assert.deepEqual(await broker.dispatch('context.lookup',{host:'codex',configHome:broker.home,pid,procStart,session_id,boundary_started_at:Date.now()}),{});
+  await assert.rejects(broker.dispatch('hook',{...stop,actor}),code('stale_context'));
+  await assert.rejects(broker.dispatch('hook',{...stop,last_assistant_message:'迟到答案'}),code('stale_context'));
+  await assert.rejects(broker.dispatch('ref.capture',{actor,agent_id:'child',text:'迟到答案'}),code('stale_context'));
+  assert.deepEqual(store.referenceCandidates(root.id),[]);
+
+  const resumed=open(),current={...actor,binding:store.bindings.current(resumed.id)!};
+  for(const id of [stop.agent_id,stop.agent_path])
+    assert.deepEqual(await broker.dispatch('ref.expand',{actor:current,text:'nxref:agent:'+id}),{text:wrap('agent:'+id,'已核验答案')});
+  await broker.dispatch('hook',{...stop,actor:current});
+  assert.deepEqual(store.referenceCandidates(resumed.id),[]);
+});
+
+test('同号原生会话不能跨宿主或配置目录引用，接续原成员编号也不例外',t=>{
+  const {store,broker,c,x}=fixture(t),first=store.bindings.current(c.id)!;
+  store.pair(c.id,x.id);broker.references.capture(c,'child','原配置私有答案');
+  store.setSetting('ref:agent:'+c.id+':legacy','原配置旧答案');
+  const codex=store.register(referenceWindow('codex','c',42,first.configHome));
+  const moved=store.register(referenceWindow('claude','c',43,temporary(t)),{peerId:c.id,previousKey:first.key});
+  assert.equal(moved.id,c.id);
+  for(const peer of [codex,moved]){
+    assert.throws(()=>broker.references.expand(peer,'nxref:agent:child'),code('ref_missing'));
+    assert.deepEqual(store.referenceCandidates(peer.id),[]);
+  }
+  const original=store.register(referenceWindow('claude','c',44,first.configHome));
+  assert.equal(broker.references.expand(original,'nxref:agent:legacy'),wrap('agent:legacy','原配置旧答案'));
+});
+
+test('首次维护前同窗切换会话，旧成员键仍只归原会话',t=>{
+  const {store,broker}=fixture(t);
+  const open=(id:string)=>store.register(referenceWindow('codex',id,45,broker.home));
+  const first=open('first');
+  store.setSetting('ref:agent:'+first.id+':child','原会话');
+  const other=open('other');
+  assert.equal(other.id,first.id);
+  assert.throws(()=>broker.references.expand(other,'nxref:agent:child'),code('ref_missing'));
+  assert.equal(broker.references.expand(open('first'),'nxref:agent:child'),wrap('agent:child','原会话'));
+});
+
+test('启动合并临时窗口前按各自会话迁移旧键，迟到登记回滚，重名来源不能复活',t=>{
+  const {store,broker,c}=fixture(t),now=Date.now();
+  t.mock.timers.enable({apis:['Date'],now});
+  const window=(id:string,pid:number)=>referenceWindow('codex',id,pid,broker.home);
+  const old=store.register(window('before',46)),input={...window('after',47),boundaryStartedAt:now};
+  store.rooms.create([c.id,old.id]);
+  store.deactivate(old.id);store.updatePeer(old.id,{state:'offline'});
+  const fresh=store.register(input),other=store.register(window('after',48));
+  const key='ref:agent:'+fresh.id+':child';
+  store.setSetting('ref:agent:'+old.id+':child','原会话');
+  store.setSetting(key,'接续会话');
+  for(const peer of [fresh,other])store.setSetting('ref:agent:'+peer.id+':duplicate','归属冲突');
+  t.mock.timers.tick(10);
+  assert.throws(()=>store.adopt(old.id,{...input,boundaryStartedAt:now-1},fresh.id),{code:'stale_context'});
+  assert.equal(store.setting(key),'接续会话');
+  const joined=store.adopt(old.id,input,fresh.id,{continuation:true});
+  assert.deepEqual(store.referenceCandidates(joined.id),[{kind:'agent',id:'child',text:'接续会话'}]);
+  assert.equal(store.settingUpdatedAt(store.agentReferences.keys(joined).get('child')!),now);
+  const original=store.register(window('before',49));
+  assert.equal(broker.references.expand(original,'nxref:agent:child'),wrap('agent:child','原会话'));
+});
+
+test('旧成员键只接续归属唯一的答案，本轮缺少答案时不能回退到旧值',t=>{
+  const {store,broker}=fixture(t),refs=broker.references;
+  const open=(id:string,pid:number)=>store.register(referenceWindow('codex',id,pid,broker.home));
+  const original=open('same',51),mixed=open('before',52);
+  const switched=open('after',52);assert.equal(switched.id,mixed.id);
+  store.setSetting('ref:agent:'+mixed.id+':child','不明归属');
+  store.setSetting('ref:agent:'+original.id+':child','唯一归属');
+  assert.throws(()=>refs.expand(switched,'nxref:agent:child'),code('ref_missing'));
+  assert.deepEqual(store.referenceCandidates(switched.id),[]);
+  const resumed=open('same',53);
+  assert.equal(refs.expand(resumed,'nxref:agent:child'),wrap('agent:child','唯一归属'));
+  refs.captureCompletion(resumed,'child',undefined,undefined);
+  assert.throws(()=>refs.expand(resumed,'nxref:agent:child'),code('ref_missing'));
+});
+
+test('同根子代理路径冲突时只认各自编号，更新和撤销同步移除旧路径',t=>{
+  const {store,broker}=fixture(t),refs=broker.references;
+  const root=store.register(referenceWindow('codex','private-root',54,broker.home));
+  const read=(name:string)=>refs.expand(root,'nxref:agent:'+name);
+  refs.captureCompletion(root,'a','/root/check','甲');
+  refs.captureCompletion(root,'b','/root/check','乙');
+  assert.throws(()=>read('/root/check'),code('ref_missing'));
+  assert.equal(read('a'),wrap('agent:a','甲'));assert.equal(read('b'),wrap('agent:b','乙'));
+  assert.deepEqual(store.referenceCandidates(root.id).map(row=>row.id),['b','a']);
+  const keys=store.settingKeys('ref:agent-session');
+  assert.equal(keys.length,2);
+  for(const key of keys)assert.ok(!key.includes(root.sessionId!)&&!key.includes(broker.home)&&!key.includes(root.id));
+  refs.captureCompletion(root,'a','/root/other','甲改');
+  assert.equal(read('/root/check'),wrap('agent:/root/check','乙'));
+  refs.captureCompletion(root,'b',undefined,'乙改');
+  refs.captureCompletion(root,'a',undefined,undefined);
+  for(const name of ['a','/root/check','/root/other'])assert.throws(()=>read(name),code('ref_missing'));
+  assert.deepEqual(store.referenceCandidates(root.id),[{kind:'agent',id:'b',text:'乙改'}]);
+});
+
+test('无配置证据只在原成员原进程引用，独立服务按唯一配置归属接续',async t=>{
+  const {store,broker,x}=fixture(t),refs=broker.references;
+  const open=(pid:number,configHome?:string)=>store.register(registration('codex','x',{endpoint:{
+    mode:'app-server',address:'unix://server-'+pid,epoch:'server-'+pid,pid,procStart:'test-'+pid,configHome}}));
+  refs.capture(x,'child','仅限原进程');
+  const other=open(55);assert.notEqual(other.id,x.id);
+  assert.throws(()=>refs.expand(other,'nxref:agent:child'),code('ref_missing'));
+  const first=open(56,broker.home);refs.capture(first,'child','可接续');
+  const resumed=open(57,broker.home);
+  assert.equal(refs.expand(resumed,'nxref:agent:child'),wrap('agent:child','可接续'));
+  store.saveEndpoint({...store.endpoint(resumed.id)!,epoch:'foreign',configHome:temporary(t)});
+  await assert.rejects(broker.dispatch('ref.capture',{actor:{...cx,memberId:resumed.id},agent_id:'child',text:'归属不明'}),code('unverified_identity'));
+  assert.throws(()=>refs.expand(resumed,'nxref:agent:child'),code('ref_missing'));
+  assert.deepEqual(store.referenceCandidates(resumed.id),[]);
+  store.deactivate(resumed.id,'foreign');
+  assert.equal(refs.expand(resumed,'nxref:agent:child'),wrap('agent:child','可接续'));
+  assert.equal(refs.expand(x,'nxref:agent:child'),wrap('agent:child','仅限原进程'));
+});
+
+test('失效根绑定、冒用根身份与同号旧进程的回调不能改写当前答案',async t=>{
+  const {store,broker,x}=fixture(t),refs=broker.references;
+  const first=store.register(referenceWindow('codex','switched',58,broker.home));
+  const stale={...cx,sessionId:first.sessionId!,binding:store.bindings.current(first.id)!};
+  const next=store.register(referenceWindow('codex','next',58,broker.home));
+  await assert.rejects(broker.dispatch('ref.capture',{actor:stale,agent_id:'child',text:'过期'}),code('stale_context'));
+  refs.captureCompletion(first,'child',undefined,'过期');assert.deepEqual(store.referenceCandidates(next.id),[]);
+  refs.capture(x,'child','原答案');
+  const via={...cx,via:'fake'},old='59:old:x';
+  store.setSetting('hookContext:'+old,'x');
+  await assert.rejects(broker.dispatch('ref.capture',{actor:via,agent_id:'child',text:'冒用'}),code('subagent_denied'));
+  for(const extra of [{actor:via},{context_key:old},{actor:cx,session_id:'other'}])
+    await broker.dispatch('hook',{session_id:'x',hook_event_name:'SubagentStop',agent_id:'child',last_assistant_message:'冒用',...extra});
+  assert.equal(refs.expand(x,'nxref:agent:child'),wrap('agent:child','原答案'));
+});
+
+test('维护先处理旧键归属，再裁剪沿袭；迁移不延期，重复来源和混用记录不能复活',t=>{
+  const {store,broker}=fixture(t),refs=broker.references;
+  const open=(id:string,pid:number)=>store.register(referenceWindow('codex',id,pid,broker.home));
+  const a=open('same',60),b=open('same',61),mixed=open('previous',62),next=open('next',62);
+  const single='ref:agent:'+a.id+':single';
+  store.setSetting(single,'唯一');
+  const updatedAt=store.settingUpdatedAt(single)!;
+  for(const peer of [a,b,mixed])store.setSetting('ref:agent:'+peer.id+':child','无法区分');
+  store.setSetting('ref:agent:'+a.id+':/root/old','关联编号未知');
+  assert.deepEqual(store.referenceCandidates(b.id),[{kind:'agent',id:'single',text:'唯一'}]);
+  store.maintain({historyMaxAgeMs:1},Date.now()+10);
+  assert.equal(store.settingUpdatedAt(store.agentReferences.keys(b).get('single')!),updatedAt);
+  assert.equal(store.setting(single),undefined);
+  assert.deepEqual(store.bindings.lineage(next.id).map(row=>row.sessionId),['next']);
+  for(const peer of [a,b,next])assert.throws(()=>refs.expand(peer,'nxref:agent:child'),code('ref_missing'));
+  store.maintain({referenceMaxAgeMs:1},Date.now()+20);
+  assert.deepEqual(store.referenceCandidates(b.id),[]);
 });

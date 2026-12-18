@@ -7,7 +7,7 @@ import {codexPackageImage} from './codex/codex-package.js';
 import {readDarwinApplication} from '../process/posix/darwin-native.js';
 import {codexDedicatedEndpointArguments,codexOptionsWithValues,compareGeneration,generationFormat,processArguments,processIdentity,type ProcessIdentity} from '../process/process.js';
 import type {Host} from '../types.js';
-import {agyProcessMode} from './agy/foreground-process.js';
+import {agyProcessMode} from './agy/process-mode.js';
 import type {WindowLease,WindowProcess} from './window-evidence.js';
 
 export function windowProcess(identity:ProcessIdentity):WindowProcess{

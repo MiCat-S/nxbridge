@@ -1,5 +1,5 @@
 {
-  "specHash": "72eaf5cbe6f14e8354f86e8a54f10be0e1b81530012b7a9b1d2ab976970673db",
+  "specHash": "6b64ad70d7e985b71d68f06ced03373cabfc5ceda668f7a84caeb401bbb0f219",
   "runs": {
     "active": [
       {
@@ -2195,6 +2195,450 @@
           "notice": "observed",
           "pass": true,
           "proven": 1,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      }
+    ],
+    "repeatedStep": [
+      {
+        "event": "message",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": false,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": false,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": true
+        }
+      },
+      {
+        "event": "pre",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "captureStop",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "sameStep",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": false,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": true
+        }
+      },
+      {
+        "event": "sameStep",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": false,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": false,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": true
+        }
+      },
+      {
+        "event": "sameStep",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": false,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": true
+        }
+      },
+      {
+        "event": "rotateTranscript",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": false,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": true
+        }
+      },
+      {
+        "event": "sameStep",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "nativeEnd",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "budget",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": false,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": true
+        }
+      },
+      {
+        "event": "sameStep",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": false,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": true
+        }
+      },
+      {
+        "event": "pre",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "captureStop",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "rotateTranscript",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "sameStep",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": false,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": true
+        }
+      },
+      {
+        "event": "sameStep",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "captureStop",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "rotateTranscript",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "pre",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
+          "reading": false,
+          "source": "endpoint",
+          "wakeVisible": false
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "authorized": true,
+          "batch": 1,
+          "busy": true,
+          "checkWindow": false,
+          "copy": "unknown",
+          "fault": true,
+          "notice": "",
+          "pass": false,
+          "proven": 0,
           "reading": false,
           "source": "endpoint",
           "wakeVisible": false

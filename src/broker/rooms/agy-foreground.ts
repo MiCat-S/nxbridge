@@ -236,9 +236,12 @@ export class AgyForeground {
     for(const id of ids)turn.messages.add(id);
   }
 
-  currentTasks(peer:Peer,actor:Actor):string[]{
+  currentUserTurn(peer:Peer,actor:Actor):boolean{
     const turn=this.turns.get(peer.id);
-    return turn&&turn.epoch===actor.binding?.epoch&&turn.id===actor.turnId?[...turn.messages]:[];
+    return !!turn&&turn.epoch===actor.binding?.epoch&&turn.id===actor.turnId;
+  }
+  currentTasks(peer:Peer,actor:Actor):string[]{
+    return this.currentUserTurn(peer,actor)?[...this.turns.get(peer.id)!.messages]:[];
   }
 
   async hook(raw:unknown,connected?:()=>boolean):Promise<AgyForegroundContext|undefined>{
@@ -278,7 +281,8 @@ export class AgyForeground {
     const context={...current,input,transcriptRoot,claimDeadline:verifiedClaim(started)};
     const ticket=admitAgyHook(this.store,context);
     if(!ticket)return;
-    const explicitInput=this.observeTurn(input,current.actor,transcriptRoot,interactive);
+
+    const explicitInput=ticket.repeated?undefined:this.observeTurn(input,current.actor,transcriptRoot,interactive);
     if(input.model_name)this.store.observeRuntimeModel(current.peer,input.model_name,boundaryStartedAt);
     return{...context,ticket,explicitInput};
   }

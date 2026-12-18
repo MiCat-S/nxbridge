@@ -424,7 +424,7 @@ export function sessionFile(home:string,sessionId:string):string|undefined{
 }
 
 
-export async function handoffSessionFile(home:string,sessionId:string,signal:AbortSignal,pinned?:string):Promise<string|undefined>{
+export async function handoffSessionFile(home:string,sessionId:string,signal:AbortSignal,pinned?:string,absent:readonly string[]=[]):Promise<string|undefined>{
   if(!home||!path.isAbsolute(home))return;
   const patterns=sessionPatterns(sessionId);
   signal.throwIfAborted();
@@ -485,6 +485,8 @@ export async function handoffSessionFile(home:string,sessionId:string,signal:Abo
     throw new BridgeError('handoff_native_unverified','原生历史不在对应配置目录中。');
   };
   signal.throwIfAborted();
+
+  for(const file of absent)if(!await sourceStore(file))throw new BridgeError('handoff_native_unverified','原生历史不在对应配置目录中。');
   if(pinned){
     try{const file=await resolveFile(pinned);if(file)return file;}
     catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}

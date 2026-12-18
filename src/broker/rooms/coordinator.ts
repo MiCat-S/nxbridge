@@ -8,7 +8,7 @@ import {IMAGE_CODEX_MCP_LIMIT,IMAGE_LEGACY_MCP_LIMIT,IMAGE_LIMITS,IMAGE_ROUTE_LI
 import {hostLabel,type Actor,type Host,type Peer} from '../../types.js';
 import {requireMemberEnabled} from '../member-control.js';
 import {roomImageSelection,type PreparedRoomImages} from './images.js';
-import {roomAddressRank,roomAlias,roomMemberName,type RoomRouteMember} from './presentation.js';
+import {roomAddressRank,roomAlias,roomMemberAddress,roomMemberName,type RoomRouteMember} from './presentation.js';
 import {resolveRoomMessageId,resolveVisibleRoomMessageId} from './message-ids.js';
 import {ambiguousMessageError} from '../../shared/message-ids.js';
 import {observedMemberFacts} from './member-facts.js';
@@ -77,7 +77,7 @@ export interface RoomCoordinatorPorts {
 }
 
 
-type RosterDetails=boolean|((peer:Peer)=>Pick<RoomMemberView,'provider_pause'|'turn_failure'|'health_issues'|'unavailable_recommendations'>);
+type RosterDetails=boolean|((peer:Peer)=>Pick<RoomMemberView,'provider_pause'|'turn_failure'|'health_issues'|'unavailable_recommendations'>&{observed?:RoomMemberFacts});
 
 interface RoomMemberObservation extends RoomMemberFacts {sessionId:string|null}
 export interface RoomMemberFactChange {
@@ -188,7 +188,7 @@ export class RoomCoordinator {
   private readonly factSnapshots=new Map<string,RoomMemberObservation>();
   constructor(private store:Store,private ports:RoomCoordinatorPorts){}
 
-  get capabilities(){return{room:true,...(this.ports.formation?{formation:1 as const,formation_queue:true as const}:{}),images:!!this.ports.imageAttachments,...(this.ports.imageAttachments?{imageLimits:{
+  get capabilities(){return{room:true,...(this.ports.formation?{formation:1 as const,formation_queue:true as const,claude_mcp_formation:1 as const}:{}),images:!!this.ports.imageAttachments,...(this.ports.imageAttachments?{imageLimits:{
     per_image_bytes:IMAGE_LIMITS.originalBytes,total_bytes:IMAGE_LIMITS.aggregateBytes,count:IMAGE_LIMITS.count,
     inline_raw_bytes:IMAGE_LIMITS.inlineBytes,inline_by_host:IMAGE_ROUTE_LIMITS,
     codex_mcp:IMAGE_CODEX_MCP_LIMIT,codex_mcp_legacy:IMAGE_LEGACY_MCP_LIMIT}}:{})};}
@@ -219,13 +219,17 @@ export class RoomCoordinator {
   memberViews(roomId:string,viewerHost?:Host,withHealth:RosterDetails=true,statusPeers?:ReadonlyMap<string,Peer>):RoomMemberView[]{
     const members=this.store.rooms.members(roomId);
 
-    const partial=statusPeers&&members.some(member=>!statusPeers.has(member.peerId));
+    const peers=statusPeers??new Map(members.map(({peerId})=>[peerId,this.store.peer(peerId)]));
+
+    const partial=statusPeers&&members.some(member=>!peers.has(member.peerId));
+    const roster=()=>members,lookup=(id:string)=>peers.get(id)!;
     return members.flatMap(member=>{
-      const current=statusPeers?statusPeers.get(member.peerId):this.store.peer(member.peerId);
+      const current=peers.get(member.peerId);
       if(!current)return [];
-      const address=partial?current.id:roomAlias(this.store,roomId,current.id);
+      const address=partial?current.id:roomMemberAddress(current,roster,lookup);
       const hostEnabled=this.ports.hostEnabled?.(current.host)??true;
       const details=typeof withHealth==='function'?withHealth(current):undefined;
+      const {observed,...provider}=details??{};
       const unavailable=details?undefined:this.ports.unavailableRecommendations?.(current);
       const health=withHealth===true?this.ports.memberHealth?.(current):undefined;
 
@@ -236,13 +240,13 @@ export class RoomCoordinator {
       return{member_id:current.id,membership_id:member.id,name:roomMemberName(current),host:current.host,state:current.state,enabled:current.enabled!==false&&hostEnabled,
         ...(unavailable?.length?{unavailable_recommendations:unavailable}:{}),
         ...(health?{health}:{}),
-        ...(details??this.ports.providerFacts?.(current)),
+        ...(details?provider:this.ports.providerFacts?.(current)),
         ...(this.ports.hostEnabled?{host_enabled:hostEnabled}:{}),
         ...(failure?{launch_failure:{code:failure.code??'launch_failed',at:failure.at,
           ...(nextAt?{next_at:nextAt}:{}),
           ...(failure.entry?{entry:failure.entry}:{}),
           ...(failure.claude?{claude:failure.claude}:{})}}:{}),
-        ...this.memberFacts(current),address,reply_syntax:viewerHost==='claude'?`nxbridge:${address}#<id8>`:`to=${address}, in_reply_to=<message_id>`};
+        ...(observed??this.memberFacts(current)),address,reply_syntax:viewerHost==='claude'?`nxbridge:${address}#<id8>`:`to=${address}, in_reply_to=<message_id>`};
     });
   }
 

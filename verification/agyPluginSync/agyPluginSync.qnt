@@ -4,28 +4,29 @@
 // 在等锁、原生命令及回写期间可能改变。同版本、同时间戳未必是同一安装。
 module agyPluginSync {
   pure val quiet = 300000
+  pure val inspectionInterval = 240000
   type Sync = {
     platform: str, directory: str, listed: bool, pluginEnabled: bool, managed: bool,
     cli: bool, envMatches: bool, busy: str, runtime: bool, host: bool,
     pendingSetup: bool, disabled: bool, build: int, broker: int, version: int, installed: bool, attempted: bool,
     since: int, cache: int, stage: str, ticket: int, now: int, due: int, delay: int,
-    writes: int, removals: int, viewer: str, hasAgy: bool
+    writes: int, removals: int, viewer: str, hasAgy: bool, failures: int, repair: bool
   }
   pure def initial(platform: str): Sync = {
     platform: platform, directory: "owned", listed: true, pluginEnabled: true, managed: true,
     cli: true, envMatches: true, busy: "", runtime: true, host: true,
-    pendingSetup: false, disabled: false, build: 0, broker: 1, version: 0, installed: false, attempted: false,
+    pendingSetup: false, disabled: false, build: 0, broker: 1, version: 0, installed: true, attempted: false,
     since: -1, cache: 0, stage: "", ticket: 0, now: 0, due: 0, delay: 15000,
-    writes: 0, removals: 0, viewer: "room", hasAgy: true
+    writes: 0, removals: 0, viewer: "room", hasAgy: true, failures: 0, repair: false
   }
   pure val win = initial("win32")
-  pure val fresh = { ...win, managed: false, directory: "empty", listed: false }
+  pure val fresh = { ...win, managed: false, directory: "empty", listed: false, installed: false }
   pure val platforms = Set("win32","drvfs","linux","darwin")
   pure val views = Set("room","global","pair","unpaired")
   pure val locks = Set("rootSharing","childSharing","accessDenied","drvfsBusy","unknownError")
   pure val unsafe = Set("foreign","symlink","extraFiles","otherMarker","listedElsewhere")
   pure def owned(s: Sync): bool =
-    s.envMatches and (Set("owned","current").contains(s.directory) or
+    s.envMatches and (Set("owned","current","incomplete").contains(s.directory) or
     not(s.listed) and Set("absent","empty").contains(s.directory))
   pure def current(s: Sync): bool =
     s.build == s.broker and s.managed and s.host and not(s.disabled) and s.since >= 0
@@ -36,9 +37,12 @@ module agyPluginSync {
   // 仅锁内首次调用的拥有者可越过刚写下的标记。中断后若原生清单缺失，无法区分
   // “标记后未调用”和“已生效后用户卸载”，保留原时间和待办。继续低频核对，不能自动重装。
   pure def removed(s: Sync): bool = s.installed and not(s.listed)
-  pure def ambiguous(s: Sync): bool = s.attempted and not(s.installed or s.listed) and s.stage != "marked"
+  pure def needsReceipt(s: Sync): bool = s.attempted and not(s.installed) and s.stage != "marked"
+  pure def ambiguous(s: Sync): bool = needsReceipt(s) and not(s.listed)
   pure def userStep(s: Sync): str =
-    if (current(s) and s.hasAgy and ambiguous(s)) "checkPlugin" else ""
+    if (not(current(s) and s.hasAgy)) ""
+    else if (ambiguous(s)) "checkPlugin"
+    else if (s.failures >= 3 and owned(s)) "manual" else ""
   pure def reset(s: Sync): Sync = { ...s, stage: "", ticket: 0, due: s.now, delay: 15000 }
   // 仍持有同一待办，且能确定未调用或已明确拒绝。换代后不能撤销新一代的标记。
   pure def unwritten(s: Sync): Sync =
@@ -46,26 +50,47 @@ module agyPluginSync {
   pure def backoff(s: Sync): Sync =
     { ...unwritten(s), stage: "", ticket: 0, due: s.now+s.delay, delay: if (s.delay < 150000) s.delay*2 else quiet }
   pure def complete(s: Sync): Sync =
-    reset({ ...s, build: 0, since: -1, cache: 0, installed: false, attempted: false })
+    // 核销待办时保留曾经安装过的证据。只有卸载本安装才一并移除登记。
+    reset({ ...s, build: 0, since: -1, cache: 0, installed: s.managed, attempted: false, failures: 0, repair: false })
   pure def defer(s: Sync, build: int): Sync =
     if (s.disabled or not(s.host and owned(s))) s
-    else { ...s, version: s.version+1, build: build, since: if (s.since < 0) s.now else s.since,
-      directory: if (s.directory == "current" and build != s.build) "owned" else s.directory,
-      managed: true, installed: if (s.since >= 0) s.installed or s.listed else s.listed }
+    else if (not(s.cli) or s.busy == "accessDenied")
+      (if (s.since < 0) s else { ...s, version: s.version+1, build: build })
+    else {
+      val legacy = s.managed and s.since < 0 and not(s.installed)
+      val unlisted = not(s.listed) and Set("owned","current","incomplete").contains(s.directory)
+      { ...s, version: s.version+1, build: build, since: if (s.since < 0) s.now else s.since,
+        directory: if (s.directory == "current" and build != s.build) "owned" else s.directory,
+        managed: true, failures: 0, installed: s.installed or s.listed,
+        attempted: (s.attempted or legacy) and not(s.listed),
+        repair: unlisted and not(s.installed or s.attempted) and (not(s.managed) or s.repair) }
+    }
   // 定时读取安装文件或收到变更通知只刷新内存。无待办不启动 CLI，也不枚举进程。
   pure def tick(s: Sync): Sync =
     if (s.stage != "" or s.now < s.due) s
     else if (not(current(s))) { ...s, cache: 0, due: s.now+15000 }
+    // 失去首次回执或耗尽次数后只读清单，不进入安装预检。已列出的旧版可以恢复正常更新。
+    else if (s.failures >= 3 or needsReceipt(s)) {
+      val verified = s.runtime and s.cli and owned(s) and not(s.pendingSetup)
+      if (verified and (removed(s) or s.listed and (s.directory == "current" or not(s.pluginEnabled)))) complete(s)
+      else if (verified and s.listed and s.failures < 3) { ...s, installed: true, attempted: false, due: s.now+15000 }
+      else { ...s, cache: 0, due: s.now+inspectionInterval }
+    }
     else if (s.pendingSetup or not(s.runtime)) backoff({ ...s, cache: s.version })
     else { ...s, cache: s.version, stage: "inspect", ticket: s.version }
   pure def pulse(s: Sync): Sync =
     if (s.stage == "") tick(s)
     else if (not(applies(s))) reset({ ...unwritten(s), cache: 0 })
+    else if (s.busy == "unknownError" and owned(s) and Set("inspect","install","marked").contains(s.stage))
+      backoff({ ...s, failures: s.failures+1 })
     else if (s.stage == "inspect")
       (if (s.busy != "") backoff(s) else { ...s, stage: "lock" })
     else if (s.stage == "lock") { ...s, stage: "preflight" }
     else if (not(s.cli and owned(s)) or s.busy != "") backoff(s)
     else if (removed(s)) complete(s)
+    else if (not(s.listed or s.repair) and Set("owned","current","incomplete").contains(s.directory))
+      (if (s.stage == "marked") backoff(s) else backoff({ ...s, attempted: true }))
+    else if (s.repair and s.listed and (not(s.pluginEnabled) or s.directory != "incomplete")) complete(s)
     else if (ambiguous(s)) backoff(s)
     else if (s.stage == "preflight")
       { ...s, stage: if (s.listed and s.directory == "current") "verify" else "install",
@@ -85,11 +110,17 @@ module agyPluginSync {
   pure val events = cuts.union(locks).union(views).union(unsafe).union(times.keys()).union(Set(
     "defer","newBuild","newBroker","pulse","poll","due","setup","finishSetup","disable","disableHost","enable",
     "userUninstall","userEmpty","unlist","disablePlugin","free","cliGone","cliBack","wrongEnv","correctEnv",
-    "runtimeGone","runtimeBack","uninstall","withoutAgy","withAgy","status","moveBusy","validateFailed","lostAck","listedAgain"))
+    "runtimeGone","runtimeBack","uninstall","withoutAgy","withAgy","status","moveBusy","validateFailed","lostAck","listedAgain",
+    "incomplete","repair","cleanFailure"))
   pure def advance(s: Sync, e: str): Sync =
     if (times.keys().contains(e)) { ...s, now: s.now+times.get(e) }
     else if (e == "due" and s.due > s.now) { ...s, now: s.due }
     else if (e == "defer") defer(s,1)
+    else if (e == "incomplete" and s.listed and owned(s)) { ...s, directory: "incomplete" }
+    // 只为登记过、启用中且仍有缺件的自有插件生成待办。真实写入前再查清单和目录。
+    else if (e == "repair" and s.build == 0 and s.managed and s.listed and s.pluginEnabled and
+      s.directory == "incomplete" and s.cli and s.runtime and s.host and s.envMatches and not(s.disabled or s.pendingSetup))
+      { ...defer(s,s.broker), repair: true }
     else if (e == "newBuild") defer(s,2)
     else if (e == "newBroker" or cuts.contains(e)) reset({ ...s, broker: if (e == "newBroker") 2 else s.broker, cache: 0 })
     else if (e == "pulse") pulse(s)
@@ -102,7 +133,7 @@ module agyPluginSync {
     else if (e == "userUninstall" or e == "userEmpty")
       { ...s, directory: if (e == "userEmpty") "empty" else "absent", listed: false }
     else if (e == "unlist") { ...s, listed: false }
-    else if (e == "listedAgain" and owned(s) and ambiguous(s))
+    else if (e == "listedAgain" and owned(s) and (ambiguous(s) or s.repair or s.failures >= 3))
       { ...s, listed: true, directory: "current" }
     // 原生命令生效后、收到成功回报前中断。写前标记依旧未决，命令不能据此再次发出。
     else if (e == "lostAck" and s.stage == "marked" and applies(s) and s.cli and owned(s) and s.busy == "")
@@ -118,6 +149,11 @@ module agyPluginSync {
     // 仅在同一次调用明确报告未写入时撤回首次写前标记。
     else if (e == "moveBusy" and applies(s) and (s.stage == "install" or s.stage == "marked"))
       backoff({ ...s, busy: "childSharing" })
+    else if (e == "cleanFailure" and applies(s) and owned(s) and s.cli and s.busy == "" and
+      (s.stage == "marked" and not(s.listed) and (Set("absent","empty").contains(s.directory) or
+        s.repair and Set("owned","incomplete").contains(s.directory)) or
+       s.stage == "install" and s.installed and s.listed))
+      backoff({ ...s, failures: s.failures+1 })
     else if (e == "validateFailed" and s.stage == "preflight") backoff(s)
     else s
   pure def path(s: Sync, es: List[str]): Sync = es.foldl(s,(a,e) => advance(a,e))
@@ -140,7 +176,10 @@ module agyPluginSync {
       (ambiguous(s) and e != "uninstall") implies (t.writes == s.writes and t.since == s.since),
       (t.removals > s.removals) implies (e == "uninstall" and s.managed and owned(s) and s.busy == ""),
       (s.since >= 0 and t.since < 0 and e != "uninstall") implies
-        (applies(s) and (removed(s) or s.stage == "verify" and s.directory == "current" and s.listed)),
+        (applies(s) and (removed(s) or s.stage == "verify" and s.directory == "current" and s.listed
+          or s.repair and s.listed and (not(s.pluginEnabled) or s.directory != "incomplete"))
+          or (s.failures >= 3 or needsReceipt(s)) and current(s) and s.cli and s.runtime and owned(s) and not(s.pendingSetup)
+            and (removed(s) or s.listed and (s.directory == "current" or not(s.pluginEnabled)))),
       (not(s.pluginEnabled)) implies not(t.pluginEnabled),
       (not(owned(s)) or s.busy != "") implies (t.writes == s.writes and t.removals == s.removals),
       (s.stage != "" and e == "poll" or e == "status") implies s == t,
@@ -183,10 +222,65 @@ module agyPluginSync {
   run userUninstallTest = init(win,"win32").expect(stages.forall(s =>
     Set("userUninstall","userEmpty","unlist").forall(e => {
       val t = flush(advance(s,e))
-      t.writes == s.writes and t.build == 0 and not(t.listed)
+      val upgrade = flush(path(t,["newBuild","newBroker"]))
+      val afterSuccess = flush(path(flush(s),[e,"newBuild","newBroker"]))
+      t.writes == s.writes and t.build == 0 and not(t.listed) and
+        upgrade.writes == s.writes and upgrade.build == 0 and not(upgrade.listed) and
+        afterSuccess.writes == 1 and afterSuccess.build == 0 and not(afterSuccess.listed)
     })))
   pure val prepared = path(fresh,["defer","poll","pulse","pulse","pulse"])
   pure val marked = pulse(prepared)
+  pure def failedAttempt(s: Sync): Sync =
+    path(s,["due","poll","pulse","pulse","pulse","pulse","cleanFailure"])
+  run observationTest = init(fresh,"fresh").expect({
+    val unknown = path(marked,["restart","poll"])
+    val residue = { ...fresh, directory: "owned" }
+    val legacy = flush(defer({ ...fresh, managed: true },1))
+    val residualFailure = failedAttempt(defer(residue,1))
+    val lateResidue = flush({ ...marked, directory: "owned" })
+    val blocked = 1.to(3).fold(advance(residue,"defer"),(s,_) =>
+      path(s,["due","poll","unknownError","pulse","restart"]))
+    and {
+      unknown.stage == "", unknown.due == unknown.now+inspectionInterval, tick(unknown) == unknown,
+      legacy.writes == 0, userStep(legacy) == "checkPlugin",
+      residualFailure.failures == 1, not(residualFailure.attempted), flush(residualFailure).writes == 1,
+      lateResidue.writes == 0, flush(lateResidue).writes == 0,
+      unsafe.union(Set("wrongEnv")).forall(e => path(deferred,[e,"unknownError","poll","pulse"]).failures == 0),
+      flush(advance(residue,"defer")).writes == 1,
+      blocked.failures == 3, userStep(blocked) == "manual", flush(advance(blocked,"free")).writes == 0,
+      flush(path(blocked,["cliGone","newBuild","newBroker","cliBack","free"])).writes == 0,
+      Set(prepared,marked).forall(s => {
+        val third = path({ ...s, failures: 2 },["unknownError","pulse","free","restart"])
+        third.failures == 3 and not(third.attempted) and flush(third).writes == 0
+      }),
+      flush(path(blocked,["free","defer"])).writes == 1,
+      flush(path(unknown,["listedAgain","incomplete"])).installed,
+    }
+  })
+  run retryLimitTest = init(fresh,"fresh").expect({
+    val first = failedAttempt(defer(fresh,1))
+    val second = failedAttempt(advance(first,"restart"))
+    val third = failedAttempt(advance(second,"handoff"))
+    val stopped = flush(advance(third,"reboot"))
+    val incomplete = advance(win,"incomplete")
+    val repair = advance(incomplete,"repair")
+    val damaged = 1.to(3).fold(repair,(s,_) => path(s,["due","poll","pulse","pulse","pulse","cleanFailure"]))
+    and {
+      first.failures == 1, not(first.attempted), second.failures == 2, flush(second).writes == 1,
+      stopped.writes == 0, stopped.since == 0, userStep(stopped) == "manual",
+      flush(advance(stopped,"defer")).writes == 1,
+      flush(repair).writes == 1, flush(damaged).writes == 0, userStep(damaged) == "manual",
+      advance(win,"repair") == win, advance(advance(marked,"cliGone"),"cleanFailure").failures == 0,
+      flush(advance(repair,"listedAgain")).writes == 0, flush(advance(repair,"disablePlugin")).writes == 0,
+      flush(path(damaged,["listedAgain","restart"])).build == 0,
+      flush(path(damaged,["userUninstall","restart"])).build == 0,
+      flush(path(damaged,["disablePlugin","restart"])).build == 0,
+      path(marked,["lostAck","userUninstall","cleanFailure"]).attempted,
+      Set("userUninstall","unlist","disablePlugin","foreign","setup").forall(e =>
+        flush(path(incomplete,[e,"repair"])).writes == 0),
+      advance(advance(marked,"handoff"),"cleanFailure").attempted,
+    }
+  })
   run firstInstallTest = init(fresh,"fresh").expect({
     val blocked = advance(marked,"moveBusy")
     and {
@@ -282,15 +376,25 @@ module agyPluginSync {
   run freshReplayTest = init(fresh,"fresh").then(take("defer")).then(take("poll")).then(take("pulse"))
     .then(take("pulse")).then(take("pulse")).then(take("pulse")).then(take("pulse")).then(take("pulse"))
     .expect(state.writes == 1 and state.build == 0)
+  run cleanFailureReplayTest = init(fresh,"fresh").then(take("defer")).then(take("poll")).then(take("pulse"))
+    .then(take("pulse")).then(take("pulse")).then(take("pulse")).then(take("cleanFailure"))
+    .expect(state.userStep == "" and state.writes == 0).then(take("restart"))
+    .then(take("poll")).then(take("pulse")).then(take("pulse")).then(take("pulse"))
+    .then(take("pulse")).then(take("pulse")).then(take("pulse")).expect(state.writes == 1 and state.build == 0)
+  run retryLimitReplayTest = init(fresh,"fresh").then(take("defer")).then(take("poll")).then(take("pulse"))
+    .then(take("pulse")).then(take("pulse")).then(take("pulse")).then(take("cleanFailure")).then(take("restart"))
+    .then(take("poll")).then(take("pulse")).then(take("pulse")).then(take("pulse")).then(take("pulse"))
+    .then(take("cleanFailure")).then(take("handoff")).then(take("poll")).then(take("pulse")).then(take("pulse"))
+    .then(take("pulse")).then(take("pulse")).then(take("cleanFailure")).then(take("restart")).then(take("poll"))
+    .expect(state.userStep == "manual" and state.writes == 0)
   run firstCutReplayTest = init(fresh,"fresh").then(take("defer")).then(take("poll")).then(take("pulse"))
     .then(take("pulse")).then(take("pulse")).then(take("pulse")).expect(state.stage == "marked" and state.writes == 0)
-    .then(take("handoff")).then(take("poll")).then(take("pulse")).then(take("pulse")).then(take("pulse"))
+    .then(take("handoff")).then(take("poll")).then(take("poll"))
     .then(take("quiet")).expect(state.build == 1 and state.writes == 0 and state.visible and state.userStep == "checkPlugin")
-    .then(take("listedAgain")).then(take("poll")).then(take("pulse")).then(take("pulse")).then(take("pulse"))
-    .then(take("pulse")).expect(state.build == 0 and state.userStep == "" and state.writes == 0)
+    .then(take("listedAgain")).then(take("poll")).expect(state.build == 0 and state.userStep == "" and state.writes == 0)
   run lostAckReplayTest = init(fresh,"fresh").then(take("defer")).then(take("poll")).then(take("pulse"))
     .then(take("pulse")).then(take("pulse")).then(take("pulse")).then(take("lostAck")).then(take("userUninstall"))
-    .then(take("restart")).then(take("quiet")).then(take("poll")).then(take("pulse")).then(take("pulse")).then(take("pulse"))
+    .then(take("restart")).then(take("quiet")).then(take("poll"))
     .expect(state.writes == 1 and state.since == 0 and state.userStep == "checkPlugin")
     .then(take("uninstall")).expect(state.userStep == "" and state.build == 0)
   run firstBusyReplayTest = init(fresh,"fresh").then(take("defer")).then(take("poll")).then(take("pulse"))

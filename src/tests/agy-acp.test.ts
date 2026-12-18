@@ -17,7 +17,7 @@ import {listenBroker} from '../ipc/ipc.js';
 import {runAgyHook} from '../integration/hooks/agy-hook.js';
 import {encodePeerMessage} from '../hosts/claude/claude-inbox.js';
 import {inboundAdmission} from '../hosts/claude/claude-inbound.js';
-import type {Endpoint, Message, Peer, PermissionClass} from '../types.js';
+import type {Endpoint, Message, ModelProfile, Peer, PermissionClass} from '../types.js';
 import {processIdentity} from '../process/process.js';
 import {processStartWallClock} from '../process/process-wall-time.js';
 import {hookBudget,hookClockMs} from '../shared/time-budget.js';
@@ -41,7 +41,7 @@ import {PartnerProfiles} from '../broker/profiles/partner-profile.js';
 import {Broker,type Adapters} from '../broker/coordinator.js';
 import type {RoomDelivery,RoomMessage} from '../shared/room-model.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {DeliveryError} from '../shared/errors.js';
+import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {registration} from './support/registration.js';
 import {FakeAdapter} from './support/fake-adapter.js';
 import {fixture as brokerFixture} from './support/broker-fixture.js';
@@ -64,6 +64,11 @@ if(mode==='future-options')for(const option of configOptions)option.type='future
 if(mode==='current-only')configOptions[0].options=[];
 if(mode==='full-label')configOptions[0].options.push({value:'complete',name:'Gemini B (High)'});
 if(mode==='duplicate-label')configOptions[1].options.push({value:'another',name:'High'});
+if(mode==='unknown-effort')configOptions[1].options=[];
+if(mode==='display-labels')configOptions[0].options.push(...[
+  'Bearer private','sk-hidden','https://u:p@example.test','token=private','换\n行','反\u202e转','名称 '.repeat(32)+'长',
+  'Shared','SHARED','中文模型 (高)','Gemini 3.1 Pro (Preview)','C++','Flash Lite','Overflow',
+].map((name,index)=>({value:'internal-'+index,name})));
 if(mode==='empty-options')configOptions.length=0;
 if(mode==='partial-options')configOptions[0].options.push({futureValue:'gemini-c'});
 const profileReply=()=>mode==='snake-options'?{config_options:configOptions.map(({currentValue,...option})=>({...option,current_value:currentValue}))}:{configOptions};
@@ -350,6 +355,8 @@ createInterface({input:process.stdin}).on('close',cleanupAll).on('line', line =>
       if(mode==='reject-profile'){send({id:request.id,error:{code:-32602,message:'rejected'}});break;}
       configOptions.find(option=>option.id===request.params.configId).currentValue=request.params.value;
       if(mode==='recommended-dynamic-effort'&&request.params.configId==='model')configOptions.splice(1,1);
+      if(mode==='dynamic-unknown-effort'&&request.params.configId==='model')configOptions[1].options=[];
+      if(mode==='no-model-echo'&&request.params.value==='gemini-b'){reply({});break;}
       if(mode==='empty-profile-reply'){reply({configOptions:[]});break;}
       reply(profileReply());
       break;
@@ -1264,6 +1271,82 @@ test('原生已确认当前模型时，目录没有可选列表也无需再次�
   assert.equal(f.count('session/set_config_option'),0);await adapter.closeOwned(route);
 });
 
+test('Gemini 选项只列可唯一选回的安全显示名，隐藏凭据、控制字符、超长项和内部编号',async t=>{
+  const f=fixture(t,['display-labels']),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  try{
+    assert.deepEqual(adapter.profileChoices(peer,endpoint,{model:'Missing'}),{
+      model:['Gemini A','Gemini B','中文模型 (高)','Gemini 3.1 Pro (Preview)','C++','Flash Lite'],effort:['Low','High'],issue:'missing',
+    });
+  }finally{await adapter.closeOwned(route);}
+});
+
+test('Gemini 未核实的旧读数不能免去下一次明确设置，完整回执到达后再确认',async t=>{
+  const f=fixture(t,['no-model-echo']),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  try{
+    await assert.rejects(adapter.setProfile(peer,endpoint,{model:'gemini-b'},()=>{}),{code:'agy_profile_unverified',uncertain:true});
+    assert.equal(adapter.readProfile(peer,endpoint),undefined);
+    assert.equal(adapter.profileChoices(peer,endpoint,{}),undefined);
+    await adapter.setProfile(peer,endpoint,{model:'gemini-a'},()=>{});
+    assert.equal(f.count('session/set_config_option'),2);
+    assert.equal(adapter.readProfile(peer,endpoint)?.model,'gemini-a');
+  }finally{await adapter.closeOwned(route);}
+});
+
+for(const [mode,missing,request,canonical] of [
+  ['unknown-effort','effort',{model:'Gemini B'},{model:'gemini-b'}],
+  ['current-only','model',{effort:'High'},{effort:'high'}],
+] as const)test('Gemini 单项设置按可核实的显示名保存原生值，涉及未知目录时整次等待：'+missing,async t=>{
+  const {f,adapter,broker,store,agy,route,selector,sync}=await profileFixture(t,mode);
+  const peer=store.peer(agy.id),endpoint=store.endpoint(peer.id)!;
+  try{
+    const choice={model:'Gemini B',effort:'high'},previous={model:'gemini-a',effort:'low'};
+    for(const optionalRecommendations of [[],[missing]] as const){
+      assert.equal(adapter.profilePlan(peer,endpoint,choice,false,optionalRecommendations),undefined);
+      await assert.rejects(adapter.setProfile(peer,endpoint,choice,()=>{},{optionalRecommendations,
+        beforeSubmit:()=>assert.fail('预检尚未通过')}),{code:'agy_profile_unverified',uncertain:true,phase:'prepare',catalogMiss:true});
+    }
+    assert.equal(f.count('session/set_config_option'),0);
+    assert.deepEqual(adapter.readProfile(peer,endpoint),previous);
+    assert.deepEqual(adapter.profilePlan(peer,endpoint,request)?.resolved,canonical);
+    await broker.dispatch('partner.profile',{...selector,action:'set',...request});
+    await sync();
+    const intent=broker.profiles.intent(store.peer(agy.id))!;
+    assert.equal(intent.status,'applied');
+    assert.deepEqual(intent.requested,request);
+    assert.deepEqual(intent.resolved,canonical);
+    assert.equal(intent.warnings,undefined);
+    assert.deepEqual(adapter.readProfile(peer,endpoint),{...previous,...canonical});
+    assert.equal(f.count('session/set_config_option'),1);
+  }finally{await adapter.closeOwned(route);}
+});
+
+for(const mode of ['recommended-dynamic-effort','dynamic-unknown-effort'])test('Gemini 切换模型后强度目录才改变，保留部分生效证据且不再补交：'+mode,async t=>{
+  const f=fixture(t,[mode]),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  try{
+    const choice={model:'Gemini B (High)',effort:'low'},optionalRecommendations=['effort'] as const;
+    assert.deepEqual(adapter.profilePlan(peer,endpoint,choice,false,optionalRecommendations)?.combined,{model:'gemini-b',effort:'high'});
+    await assert.rejects(adapter.setProfile(peer,endpoint,choice,()=>{},{optionalRecommendations}),(error:unknown)=>{
+      assert.ok(error instanceof DeliveryError);
+      assert.ok('catalogMiss' in error&&error.catalogMiss===false);
+      assert.equal('phase' in error,false);
+      if(mode==='recommended-dynamic-effort'){
+        assert.equal(error.code,'agy_profile_unsupported');
+        assert.ok('effectiveProfile' in error);
+        assert.deepEqual(error.effectiveProfile,{model:'gemini-b',effort:undefined});
+      }else{
+        assert.equal(error.code,'agy_profile_unverified');
+        assert.ok('lastObservedProfile' in error);
+        assert.deepEqual(error.lastObservedProfile,{model:'gemini-b',effort:'low'});
+      }
+      return true;
+    });
+    assert.equal(f.count('session/set_config_option'),1);
+  }finally{await adapter.closeOwned(route);}
+});
+
 test('snake_case 模型目录及设置回执沿用同会话，成功核对实际模型',async t=>{
   const f=fixture(t,['snake-options']),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
   const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
@@ -1290,18 +1373,68 @@ test('运行时模型和思考级别取自原生选项与已生效回执', async
   const guard = () => {};
   assert.deepEqual(a.modelProfile(peer), {model:'gemini-a',effort:'low'});
   assert.deepEqual(a.roomProfile(peer,endpoint),{model:'gemini-a',effort:'low'});
+  assert.deepEqual(a.readProfile(peer,endpoint),{model:'gemini-a',effort:'low'});
+  assert.equal(a.readProfile(peer,{...endpoint,active:false}),undefined);
+  assert.equal(a.readProfile(peer,{...endpoint,runtimeId:'other-generation'}),undefined);
   assert.equal(a.roomProfile(peer,{...endpoint,runtimeId:'other-generation'}),undefined);
-  await assert.rejects(a.setProfile(peer, endpoint, {model:'gemini-a',effort:'missing'}, guard), {code:'agy_profile_unsupported'});
+  let writes=0;
+  const submit={beforeSubmit:()=>{writes++;}};
+  await assert.rejects(a.setProfile(peer, endpoint, {model:'gemini-a',effort:'missing'}, guard,submit), {code:'agy_profile_unsupported'});
   assert.equal(f.count('session/set_config_option'), 0);
-  assert.deepEqual(await a.setProfile(peer, endpoint, {model:'Gemini B',effort:'High'}, guard), {model:'gemini-b',effort:'high'});
+  assert.equal(writes,0);
+  const choice={model:'Gemini B',effort:'High'};
+  assert.deepEqual(a.profilePlan(peer,endpoint,choice)?.resolved,{model:'gemini-b',effort:'high'});
+  await assert.rejects(a.setProfile(peer,endpoint,choice,guard,{beforeSubmit:()=>{throw new BridgeError('session_changed','已换代');}}),
+    {code:'session_changed'});
+  assert.equal(f.count('session/set_config_option'),0);
+  assert.deepEqual(await a.setProfile(peer,endpoint,choice,guard,submit),{model:'gemini-b',effort:'high'});
+  await a.setProfile(peer,endpoint,choice,guard,submit);
+  assert.equal(writes,2);
   assert.equal(f.count('session/set_config_option'), 2);
   assert.deepEqual(a.modelProfile(peer), {model:'gemini-b',effort:'high'});
   assert.deepEqual(a.roomProfile(peer,endpoint),{model:'gemini-b',effort:'high'});
-  await assert.rejects(a.setProfile(peer, endpoint, {model:'gemini-a',effort:'missing'}, guard), {
-    code:'agy_profile_unsupported',effectiveProfile:{model:'gemini-a',effort:'high'},
+  await assert.rejects(a.setProfile(peer, endpoint, {model:'gemini-a',effort:'missing'}, guard,submit), {
+    code:'agy_profile_unsupported',catalogMiss:true,
   });
+  assert.equal(writes,2);
+  assert.equal(f.count('session/set_config_option'),2);
+  assert.deepEqual(a.readProfile(peer,endpoint),{model:'gemini-b',effort:'high'});
   await a.closeOwned(route);
   assert.equal(a.roomProfile(peer,endpoint),undefined);
+});
+
+test('Gemini 分步写入时逐项登记，第二步失去提交资格后只回读第一步的实际结果',async t=>{
+  const f=fixture(t,['normal']),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  let steps=0;
+  try{
+    await assert.rejects(adapter.setProfile(peer,endpoint,{model:'gemini-b',effort:'high'},()=>{},{
+      beforeSubmit:()=>{if(++steps===2)throw new BridgeError('session_changed','原设置已失效');},
+    }),{code:'session_changed',uncertain:true});
+    assert.equal(steps,2);
+    assert.deepEqual(f.messages().filter(m=>m.method==='session/set_config_option').map(m=>m.params.configId),['model']);
+    assert.deepEqual(adapter.readProfile(peer,endpoint),{model:'gemini-b',effort:'low'});
+  }finally{await adapter.closeOwned(route);}
+});
+
+for(const mode of ['normal','reject-profile'])test('Gemini 提交后撤权，迟到的设置回执不能改写成员或继续写强度：'+mode,async t=>{
+  const observed:ModelProfile[]=[],f=fixture(t,[mode],{profileObserved:(_route,profile)=>observed.push(profile)});
+  const adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  const prior={model:'gemini-a',effort:'low'};
+  let current=true;
+  try{
+    adapter.activateOwned(route);
+    assert.deepEqual(observed,[prior]);
+    const pending=adapter.setProfile(peer,endpoint,{model:'gemini-b',effort:'high'},()=>{
+      if(!current)throw new BridgeError('session_changed','原成员已离房');
+    });
+    current=false;
+    await assert.rejects(pending,{code:'session_changed',uncertain:true});
+    assert.equal(f.count('session/set_config_option'),1);
+    assert.deepEqual(observed,[prior]);
+    assert.deepEqual(adapter.readProfile(peer,endpoint),mode==='normal'?{model:'gemini-b',effort:'low'}:prior);
+  }finally{await adapter.closeOwned(route);}
 });
 
 test('AGY 只在实际来信的 ACP 提示中携带当前成员事实',async t=>{
@@ -1602,6 +1735,7 @@ for(const mode of ['normal','duplicate-label','full-label'])test('组合设置�
     if(mode==='normal')await assert.rejects(apply('Gemini B (High)','low'),{code:'agy_profile_unsupported'});
     assert.equal(f.count('session/set_config_option'),0);
     if(mode==='duplicate-label'){
+      await assert.rejects(apply('Gemini B','High'),{code:'agy_profile_unsupported',catalogMiss:true});
       await assert.rejects(apply('Gemini B (High)'),{code:'agy_profile_unsupported'});
       assert.equal(f.count('session/set_config_option'),0);
     }else assert.deepEqual(await apply('Gemini B (High)'),mode==='normal'?{model:'gemini-b',effort:'high'}:{model:'complete',effort:'low'});
@@ -1632,9 +1766,9 @@ for(const mode of ['normal','future-options','reject-profile','empty-profile-rep
         error:{code:'agy_profile_unsupported',message:'AGY 当前会话未提供所请求的模型设置。'},blocked:false});
       await sync();
       const notice=broker.profiles.view(peer());
-      assert.match(notice.failure_text!.zh,/Gemini B .*XHigh.*没有对应的选项.*可选模型.*gemini-b.*推理强度 low \/ high/);
-      assert.match(notice.failure_text!.en,/No matching option.*gemini-b.*low \/ high/);
-      assert.ok(notice.failed_at!>2);await sync();assert.equal(intent().failedAt,notice.failed_at);
+      assert.match(notice.failure_text!.zh,/Gemini B .*XHigh.*没有对应的选项.*可选模型.*Gemini B.*推理强度 Low \/ High/);
+      assert.match(notice.failure_text!.en,/No matching option.*Gemini B.*Low \/ High/);
+      assert.equal(notice.failed_at,2);await sync();assert.equal(intent().failedAt,notice.failed_at);
     }else{
       await broker.dispatch('partner.profile',{...selector,action:'set',model:mode==='future-options'?'Gemini B (XHigh)':'gemini-b'});
       assert.equal(intent().status,mode==='reject-profile'?'failed':'unknown');
@@ -1668,7 +1802,9 @@ test('Codex 通过成员设置操作核验同一个 AGY 会话的生效设置',a
     const failed=await broker.dispatch('partner.profile',{...selector,action:'set',model:'gemini-a',effort:'没有此选项'}) as typeof result;
     assert.equal(failed.status,'failed');
     assert.equal(failed.delivery_held,false);
-    assert.deepEqual(failed.effective,{model:'gemini-a',effort:'high'});
+
+    assert.deepEqual(failed.effective,{model:'gemini-b',effort:'high'});
+    assert.equal(f.count('session/set_config_option'),2);
     const next=await broker.dispatch('partner.profile',{...selector,action:'set',model:'Gemini B (Low)'}) as typeof result;
     assert.deepEqual(next.effective,{model:'gemini-b',effort:'low'});
   }finally{await adapter.closeOwned(route);}

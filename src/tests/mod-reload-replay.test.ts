@@ -56,7 +56,7 @@ test('Claude 用户窗口重载回放 '+name,async t=>{
   input.endpoint.configHome=process.cwd();
   const {id}=store.register(input),sender=store.register(registration('codex','other')),group=store.pair(id,sender.id);
   const peer=()=>store.peer(id),endpoint=()=>store.endpoint(id)!;
-  store.saveEndpoint({...endpoint(),questionSupport:true});
+  store.saveEndpoint({...endpoint(),questionSupport:true,manualReload:true});
   const key='modReload:'+id,ledger=()=>store.setting<ModReloadRecord>(key);
   const actor=()=>{
     const {key,epoch}=store.bindings.current(id)!;
@@ -293,7 +293,7 @@ test('Claude 用户窗口重载回放 '+name,async t=>{
         break;
       case'rebind':
         store.bindings.activate({host:'claude',configHome:process.cwd(),...native},id,input.sessionId,'reset');
-        store.register({...input,contextStart:true,endpoint:{...input.endpoint,questionSupport:true,...old}});
+        store.register({...input,contextStart:true,endpoint:{...input.endpoint,questionSupport:true,manualReload:true,...old}});
         clean=false;localUsed=0;beat();break;
       default:assert.fail('未处理的重载事件 '+event);
     }

@@ -176,7 +176,62 @@ test('Gemini 重放同一首步不会覆盖已追加的终态或跨校时重置�
   assert.equal(f.status().length,1);
   await f.patrol();f.tick(stopWindow);await f.patrol();
   assert.equal(f.peer().state,'ready');assert.equal(f.status().length,0);
+  await f.hook('PreInvocation',{invocation_num:0,initial_num_steps:1});
+  assert.equal(f.peer().state,'ready');
   await assert.rejects(f.native.foreground.mcp(f.session.call),{code:'agy_mcp_unverified'});
+});
+
+test('Gemini 首步重放保留在途工具和用户来源，Stop 及交接后不能重开原轮',async t=>{
+  const f=await setup(t);
+  const repeat=()=>f.hook('PreInvocation',{invocation_num:0,initial_num_steps:1});
+  const tool=async(step:number)=>{
+    const value=await f.broker.dispatch('agy.foreground.mcp',{...f.session.call,progress_token:'trajectory:'+step});
+    return (value as {actor:{turnId?:string}}).actor.turnId;
+  };
+  await f.pre();
+  assert.equal(await tool(3),'user:0');
+  await repeat();
+  assert.equal(await tool(2),'user:0');
+  await assert.rejects(tool(3),{code:'agy_mcp_unverified'});
+  await f.hook('PreInvocation',{invocation_num:1,initial_num_steps:4});
+  await f.stop();
+  const check=async()=>{
+    await repeat();
+    assert.equal(f.peer().state,'ready');
+    await assert.rejects(tool(4),{code:'agy_mcp_unverified'});
+  };
+  await check();await f.restart();await check();
+  await f.pre();
+  assert.equal(f.peer().state,'busy');
+  assert.equal(await tool(5),'user:1');
+});
+
+test('Gemini 同窗停用重开仍排除旧步，写入新日志或切换会话后可以复用首步号',async t=>{
+  const f=await setup(t),first={invocation_num:0,initial_num_steps:1};
+  const enable=(enabled:boolean)=>f.broker.store.updatePeer(f.id,{enabled});
+  await f.pre();await f.stop();
+  enable(false);enable(true);
+  await f.hook('PreInvocation',first);
+  assert.equal(f.peer().state,'ready');
+  enable(false);
+  writeFileSync(f.session.transcript,JSON.stringify({step_index:0,type:'USER_INPUT',source:'USER_EXPLICIT',status:'DONE',content:'重新开始'})+'\n');
+  enable(true);
+  await f.hook('PreInvocation',first);
+  assert.equal(f.peer().state,'busy');
+  await f.stop();
+  const next=f.native.session('new-conversation');
+  await f.broker.dispatch('agy.foreground.hook',next.event('PreInvocation',first));
+  assert.equal(f.peer().state,'busy');
+  assert.equal((await f.native.foreground.mcp(next.call)).actor.sessionId,'new-conversation');
+});
+
+test('Gemini 未入房时结束的调用不会排除入房后同一步号的新调用',async t=>{
+  const f=await setup(t),{store}=f.broker;
+  store.rooms.leave(f.room.id,f.id);
+  await f.pre();await f.stop();
+  store.rooms.join(f.room.id,f.id);
+  await f.hook('PreInvocation',{invocation_num:0,initial_num_steps:1});
+  assert.equal(f.peer().state,'busy');
 });
 
 test('Gemini 首步暂时读不到文件时，重放不会重计五分钟或从后来文件补建原轮下界',async t=>{
@@ -198,6 +253,8 @@ test('Gemini 首步暂时读不到文件时，重放不会重计五分钟或从�
   f.append(answer);await f.patrol();f.tick(stopWindow);await f.patrol();
   assert.equal(f.peer().state,'busy');
   await f.stop();assert.equal(f.peer().state,'ready');
+  await f.hook('PreInvocation',{invocation_num:0,initial_num_steps:1});
+  assert.equal(f.peer().state,'busy');
 });
 
 test('Gemini 工具、审批、残行、旧记录和未核实的模型输出都不能证明空闲',async t=>{
@@ -274,4 +331,16 @@ test('Gemini 文件核验共用巡检额度，读到终态后资格更换须重�
   f.tick(stopWindow);await f.patrol();assert.equal(f.peer().state,'busy');
   await f.patrol();f.tick(stopWindow);await f.patrol();
   assert.equal(grants,3);assert.equal(f.peer().state,'ready');
+});
+
+test('Gemini 已采样的尾部缩短后不可沿用旧调用下界，仍等待新 Stop',async t=>{
+  const f=await setup(t);
+  await f.pre();
+  f.append({...answer,content:'长'.repeat(1000)});
+  await f.patrol();
+  writeFileSync(f.session.transcript,JSON.stringify({step_index:0,type:'USER_INPUT',source:'USER_EXPLICIT',status:'DONE',content:'请处理'})+'\n'+
+    JSON.stringify({...answer,step_index:1})+'\n');
+  await f.patrol();f.tick(stopWindow);await f.patrol();
+  assert.equal(f.peer().state,'busy');
+  await f.stop();assert.equal(f.peer().state,'ready');
 });

@@ -36,8 +36,8 @@ async function connect(t:TestContext,oldBroker=false){
     const action:ReloadAction=(await status()).integrationAction;
     assert.equal(action?.leaseProtocol,1);
     const completed_at=Date.now();
-    return (kind:string,lease_id?:string)=>invoke('reload-attempt',{binding,attempt_id:action.attemptId,
-      target_revision:action.targetRevision,update:{kind,completed_at,lease_id,...(kind==='reserve'?{lease_protocol:1}:{})}});
+    return (kind:string,lease_id?:string,extra:object={})=>invoke('reload-attempt',{binding,attempt_id:action.attemptId,
+      target_revision:action.targetRevision,update:{kind,completed_at,lease_id,...(kind==='reserve'?{lease_protocol:1}:{})},...extra});
   }
   return {...f,pair,compact,clock,offer,record,calls,status,binding,invoke};
 }
@@ -115,6 +115,30 @@ test('离线压缩结果可按原绑定补记，重复与迟到回执不覆盖�
   assert.equal(clock(),'fresh');
 });
 
+for(const manual_reload of [false,true])test('空闲回执只更新原窗口的手动重载能力：'+manual_reload,async t=>{
+  const {offer,store,c,calls}=await connect(t);
+  const report=await offer(),{leaseId}=await report('reserve');
+  assert.ok((await report('invoke',leaseId)).recorded);
+  const kind=manual_reload?'force_required':'unavailable';
+  await assert.rejects(report(kind,leaseId,{manual_reload,agentId:'child'}),{code:'subagent_denied'});
+  await assert.rejects(report(kind,leaseId,{manual_reload,attempt_id:randomUUID()}),{code:'reload_attempt_stale'});
+  assert.equal(store.endpoint(c.id)?.manualReload,undefined);
+  calls.length=0;
+  assert.ok((await report(kind,leaseId,{manual_reload})).recorded);
+  assert.deepEqual(calls,['mod.reload.attempt']);
+  assert.equal(store.endpoint(c.id)?.manualReload,manual_reload);
+});
+
+test('同一个窗口换过插件后旧修订只归还命令，不覆盖后继能力',async t=>{
+  const {offer,store,c}=await connect(t);
+  const report=await offer(),{leaseId}=await report('reserve');
+  await report('invoke',leaseId);
+  store.saveEndpoint({...store.endpoint(c.id)!,modRevision:'f'.repeat(16),manualReload:true});
+  assert.ok((await report('unavailable',leaseId,{manual_reload:false})).recorded);
+  assert.equal(store.endpoint(c.id)?.manualReload,true);
+  assert.equal(reloadCommand(store,c.id),undefined);
+});
+
 test('停用且会话切换后，旧重载回执只解除原进程占用，不改写已到期结果',async t=>{
   const {offer,store,c,record,calls}=await connect(t);
   const report=await offer(),{leaseId}=await report('reserve');
@@ -126,7 +150,8 @@ test('停用且会话切换后，旧重载回执只解除原进程占用，不�
   await assert.rejects(report('executed',leaseId),{code:'stale_context'});
   assert.equal(reloadCommand(store,c.id)?.leaseId,leaseId);
   record.procStart=proc;calls.length=0;
-  assert.ok((await report('executed',leaseId)).recorded);
+  assert.ok((await report('executed',leaseId,{manual_reload:true})).recorded);
+  assert.equal(store.endpoint(c.id)?.manualReload,undefined);
   assert.deepEqual(calls,['mod.reload.attempt']);
   assert.equal(reloadCommand(store,c.id),undefined);
   assert.equal(reloadRecord(store,c.id,Date.now())?.progress?.kind,'unknown');

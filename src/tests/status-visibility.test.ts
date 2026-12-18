@@ -188,8 +188,9 @@ test('模型重试同轮改变错误类型不重置计时，安静问题不计�
   assert.equal(later.problems[0]?.since,now);assert.equal(later.problems[0]?.quiet,false);assert.match(later.problems[0]!.zh,/已持续 5 分钟/);
   show(now+QUIET_MS+10,{...health,state:'ready',modelRequest:undefined});
   assert.equal(show(now+QUIET_MS+20,health).problems[0]?.quiet,true);
-  const mixed=projectStatus({room:{id:'r',paused:true},members:[{...member,enabled:false,member_id:'off'},{...member,host:'agy',partner_profile:{status:'unknown',delivery_held:false,at:now}}]},now);
+  const mixed=projectStatus({room:{id:'r',paused:true},members:[{...member,enabled:false,member_id:'off'},{...member,host:'agy',owner:'nxbridge',partner_profile:{status:'unknown',delivery_held:false,at:now}}]},now);
   assert.equal(mixed.problems.length,3);
+  assert.equal(mixed.problems.find(row=>row.code==='AGY_PROFILE_UNKNOWN')?.quiet,true);
   assert.equal(visibleStatusProblems(mixed.problems).length,2);
   assert.match(mixed.status_bar.user??'',/另有 1 项/);
 });

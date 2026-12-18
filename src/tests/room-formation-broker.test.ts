@@ -6,8 +6,10 @@ import {mkdirSync} from 'node:fs';
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import test,{type TestContext} from 'node:test';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {Broker,type Adapters} from '../broker/coordinator.js';
-import {roomAdminArgs,runRoomAdmin} from '../app/commands/room-command.js';
+import {roomAdminArgs,roomCommandArgs,runRoomAdmin,runRoomCommand} from '../app/commands/room-command.js';
 import {RoomFormationHosts} from '../broker/rooms/formation-hosts.js';
 import {registerPendingCodex} from '../broker/pending-windows.js';
 import type {CodexHooks} from '../broker/lifecycle/codex-hooks.js';
@@ -22,6 +24,8 @@ import {requireClaudeBypassConsent} from '../hosts/claude/claude-autonomy.js';
 import {codexResumeCommand} from '../hosts/codex/codex-hook-text.js';
 import {configurationStatus,writeConfiguration} from '../config/configuration.js';
 import {normalizedHome} from '../integration/hooks/session-bindings.js';
+import {hook} from '../integration/hooks/hook-control.js';
+import {serveMcp} from '../integration/mcp/server.js';
 import {mod,type ModExecution} from '../integration/mod/mod-control.js';
 import {hostEnabled} from '../config/host-enabled.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
@@ -31,6 +35,8 @@ import {runtimeFor,saveManagedRuntime} from '../hosts/managed-runtimes.js';
 import {startOwnedCodex} from '../hosts/owned-launch-policy.js';
 import {managedMarker} from '../install/installation.js';
 import type {RpcClient} from '../ipc/rpc.js';
+import {ensureHome} from '../ipc/home.js';
+import {BrokerSession,connectBroker,listenBroker} from '../ipc/ipc.js';
 import {processIdentity} from '../process/process.js';
 import {atomicJson} from '../shared/files.js';
 import {BridgeError,DeliveryError} from '../shared/errors.js';
@@ -48,6 +54,8 @@ import {modelStatus} from '../integration/mcp/model-output.js';
 import type {AgyEnrollmentView,StatusProblem} from '../integration/room-copy.js';
 import {FakeAdapter} from './support/fake-adapter.js';
 import {lifecycle} from './support/broker-fixture.js';
+import {modelTraces} from './support/model-traces.js';
+import {differentGeneration} from './support/process-generation.js';
 import {registration} from './support/registration.js';
 import {temporaryDirectory} from './support/temporary.js';
 import {retirementAdapter,unregisteredCodex} from './support/unregistered-codex.js';
@@ -1183,6 +1191,340 @@ for(const originHost of ['claude','codex'] as const)test(`${originHost} 只有�
   assert.equal('lease_id' in (await f.broker.dispatch('room.formation.get',{actor,plan_id:form.plan_id}) as object),false);
 });
 
+function claudeFormRegistration(f:Awaited<ReturnType<typeof setup>>){
+  const input=registration('claude',f.origin.sessionId!,{cwd:f.home,state:'ready'});
+  return(capabilities:Pick<RegisterInput['endpoint'],'bridge'|'mcpForm'>={})=>f.store.register({...input,
+    endpoint:{...input.endpoint,procStart:f.native.startedAt,configHome:f.home,...capabilities}});
+}
+
+
+const concurrentFormBridge=(bridge:{pid:number;procStart:string})=>({...bridge,pid:bridge.pid+1});
+
+const attachSelections=(plan:RoomFormationPlan)=>Object.fromEntries(plan.slots.filter(slot=>slot.mode==='choose')
+  .map(slot=>[slot.slot_id,slot.candidates.find(candidate=>candidate.kind==='attach')!.key]));
+
+type FormationLeaseView={status:string;version:number;terminal:boolean;deliveries:number};
+for(const [name,frames] of modelTraces<FormationLeaseView>('formationLease'))test('Quint 组队表单租约逐帧回放 '+name,async t=>{
+  const f=await setup(t,'claude'),target=f.add('codex','已打开的 Codex'),actor=f.actor(f.origin,'首信');
+  const noForm={...actor,formationForm:false},request={actor,message:'A'};
+  const register=claudeFormRegistration(f);
+  let bridge={pid:process.pid,procStart:f.native.startedAt};
+  const connect=(mcpForm:boolean,step:string)=>{
+    register({bridge,mcpForm});
+    const endpoint=f.store.endpoint(f.origin.id)!;
+    assert.deepEqual(endpoint.bridge,bridge,step);
+    assert.equal(endpoint.mcpForm,mcpForm,step);
+    return endpoint.mcpFormEpoch;
+  };
+  const firstEpoch=connect(true,name);
+  assert.ok(firstEpoch,name);
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  type Choice=RoomFormationChoice&{actor:Actor;source:'mcp'|'terminal';credential?:{bridge:typeof bridge}};
+  let plan:RoomFormationPlan|undefined,lease:Choice|undefined,stale:Choice|undefined,receipt:RoomFormationReceipt|undefined;
+  for(const [index,{event,state}] of frames.entries()){
+    const step=name+' '+index+' '+event;
+    switch(event){
+      case 'init':break;
+      case 'send':
+        plan=(await f.broker.dispatch('send',request) as {plan:RoomFormationPlan}).plan;
+        break;
+      case 'terminal':
+      case 'mcp':{
+        const ref={actor,source:event,plan_id:plan!.plan_id,version:plan!.version,...(event==='mcp'?{credential:{bridge}}:{})} as const;
+        const form=await f.broker.dispatch('room.formation.form',ref) as RoomFormationForm;
+        assert.notEqual(form.lease_id,lease?.lease_id,step);
+        lease={...ref,lease_id:form.lease_id,selections:attachSelections(form.plan)};
+        break;
+      }
+      case 'refresh':
+        await f.broker.dispatch('room.formation.refresh',{actor:noForm,plan_id:plan!.plan_id,version:plan!.version});
+        break;
+      case 'retry':{
+        const result=await f.broker.dispatch('send',request) as {plan?:RoomFormationPlan;message_id?:string};
+        if(receipt)assert.equal(result.message_id,receipt.draft_message_id,step);
+        else assert.equal(result.plan?.plan_id,plan!.plan_id,step);
+        break;
+      }
+      case 'second':{
+        const other=f.broker.dispatch('send',{actor:{...actor,callId:'另一次调用'},message:'B'});
+        if(plan?.terminal_command){
+          const result=await other as {plan:RoomFormationPlan;pending_draft:boolean};
+          assert.equal(result.pending_draft,true,step);
+          assert.equal(result.plan.plan_id,plan.plan_id,step);
+        }else await assert.rejects(other,{code:'formation_pending'},step);
+        break;
+      }
+      case 'disconnect':
+
+        if(lease?.source==='mcp')stale=lease;
+        bridge=concurrentFormBridge(bridge);
+        assert.equal(connect(false,step),undefined,step);
+        break;
+      case 'reconnect':
+      case 'back':{
+        if(event==='back')bridge=stale!.credential!.bridge;
+        const epoch=connect(true,step);
+        assert.ok(epoch,step);
+        assert.notEqual(epoch,firstEpoch,step);
+        break;
+      }
+      case 'rewrap':
+        await assert.rejects(f.broker.dispatch('room.formation.commit',{...stale,credential:{bridge}}),
+          {code:'formation_lease_changed'},step);
+        break;
+      case 'stale':{
+        const old=stale!.credential!.bridge;
+        const sameBridge=old.pid===bridge.pid&&old.procStart===bridge.procStart;
+        await assert.rejects(f.broker.dispatch('room.formation.commit',stale),
+          {code:stale===lease&&!sameBridge?'formation_human_required':'formation_lease_changed'},step);
+        break;
+      }
+      case 'release':
+        await f.broker.dispatch('room.formation.release',lease);
+        break;
+      case 'commit':{
+        const commit=f.broker.dispatch('room.formation.commit',lease);
+        if(plan!.status==='expired')await assert.rejects(commit,{code:'formation_expired'},step);
+        else{
+          const result=await commit as RoomFormationReceipt;
+          if(receipt)assert.deepEqual(result,receipt,step);
+          else{
+            receipt=result;
+            assert.ok(receipt.draft_message_id,step);
+            assert.ok(f.store.rooms.membership(receipt.room_id,target.id),step);
+          }
+        }
+        break;
+      }
+      case 'expire':
+        t.mock.timers.tick(plan!.expires_at-Date.now());
+        break;
+      default:assert.fail('未处理的组队事件 '+step);
+    }
+    const draft=f.store.roomFormationPlans.draftByCall(f.origin.id,actor.sessionId,actor.binding?.epoch,actor.callId);
+    assert.equal(draft?.id,plan?.plan_id,step);
+    if(draft)plan=await f.broker.dispatch('room.formation.get',{actor:noForm,plan_id:draft.id}) as RoomFormationPlan;
+    if(plan?.terminal_command)assert.equal(plan.terminal_command,'nxbridge room form --member '+f.origin.id+' --plan '+plan.plan_id,step);
+    const history=f.store.rooms.list().flatMap(room=>f.store.rooms.history(room.id));
+    assert.deepEqual(history.map(row=>row.body),receipt?['A']:[],step);
+    assert.equal(history[0]?.id,receipt?.draft_message_id,step);
+    assert.deepEqual({status:plan?.status??'none',version:plan?.version??0,terminal:!!plan?.terminal_command,deliveries:history.length},state,step);
+  }
+});
+
+for(const mode of ['form','grow'] as const)test('Claude 无表单时只保留原计划，终端接续 '+mode,async t=>{
+  const f=await setup(t,'claude'),target=f.add('codex','已打开的 Codex');
+  if(mode==='grow')f.store.rooms.create([f.origin.id,f.add('agy','已入房').id]);
+  const actor={...f.actor(f.origin,'首次'),formationCapability:2 as const,formationForm:false};
+  const send=async(callId:string)=>f.broker.dispatch('send',{actor:{...actor,callId},message:'只送达一次'}) as
+    Promise<{plan:RoomFormationPlan;pending_draft?:true;message_id?:string}>;
+  const plan=mode==='form'?(await send(actor.callId)).plan:
+    await f.broker.dispatch('room.formation.prepare',{actor,mode}) as RoomFormationPlan;
+  const command='nxbridge room '+mode+' --member '+f.origin.id+' --plan '+plan.plan_id;
+  assert.equal(plan.terminal_command,command);
+  assert.equal(plan.reason_code,'formation_form_unavailable');
+  assert.equal(plan.status,'pending');
+  assert.ok(plan.status_text?.zh.includes(command)&&plan.status_text.en.includes(command));
+  assert.equal(f.store.rooms.roomFor(target.id),undefined);
+  if(mode==='form'){
+    assert.equal(plan.draft_pending,true);
+    assert.equal((await send(actor.callId)).plan.terminal_command,command);
+    const other=await send('另一次调用');
+    assert.equal(other.pending_draft,true);assert.equal(other.plan.plan_id,plan.plan_id);
+  }
+  let prompted=0,display='';
+  await runRoomCommand(roomCommandArgs(command.split(' ').slice(2)),{
+    call:async<T>(method:string,params:unknown)=>await f.broker.dispatch(method,params) as T,
+    terminal:{write:value=>{display+=value;},read:async()=>{
+      assert.equal(++prompted,1);
+      assert.equal(display.includes('之前有一条消息'),mode==='form');
+      const current=await f.broker.dispatch('room.formation.prepare',{actor:{...actor,callId:'无表单窗口再次打开'},mode}) as RoomFormationPlan;
+      assert.equal(current.version,plan.version);
+      assert.equal(current.terminal_command,undefined);
+      assert.match(current.status_text!.zh,/原表单/);
+      await assert.rejects(f.broker.dispatch('room.formation.form',{
+        actor,plan_id:plan.plan_id,version:current.version,source:'mod'}),{code:'formation_human_required'});
+      return '1';
+    }},
+  });
+  const group=f.store.rooms.roomFor(f.origin.id)!;
+  assert.equal(prompted,1);assert.ok(f.store.rooms.membership(group.id,target.id));
+  const history=f.store.rooms.history(group.id);
+  assert.deepEqual(history.map(row=>row.body),mode==='form'?['只送达一次']:[]);
+  if(mode==='form')assert.equal((await send(actor.callId)).message_id,history[0]!.id);
+});
+
+test('Claude 普通登记保留 MCP 表单，换桥或停用表单后重登不恢复旧租约，终端能接续原稿',async t=>{
+  const f=await setup(t,'claude'),target=f.add('codex','已打开的 Codex'),actor=f.actor(f.origin,'首信');
+  const register=claudeFormRegistration(f);
+  const bridge={pid:process.pid,procStart:f.native.startedAt};
+  register({bridge,mcpForm:true});
+  const {plan:{plan_id,version}}=await f.broker.dispatch('send',{actor,message:'A'}) as {plan:RoomFormationPlan};
+  const ref={actor,plan_id,version,source:'mcp',credential:{bridge}};
+  const claim=()=>f.broker.dispatch('room.formation.form',ref) as Promise<RoomFormationForm>;
+  const noForm={...f.actor(f.origin,'另一次调用'),formationForm:false};
+  const inspect=()=>f.broker.dispatch('room.formation.get',{actor:noForm,plan_id}) as Promise<RoomFormationPlan>;
+  const command='nxbridge room form --member '+f.origin.id+' --plan '+plan_id;
+  const rejectOld=async({lease_id,plan}:RoomFormationForm)=>{
+    assert.equal((await inspect()).terminal_command,command);
+    const selections=attachSelections(plan);
+    await assert.rejects(f.broker.dispatch('room.formation.commit',{...ref,lease_id,selections}),{code:'formation_lease_changed'});
+  };
+  const first=await claim();
+  register();
+  assert.equal(f.store.endpoint(f.origin.id)?.mcpForm,true);
+  assert.equal((await inspect()).terminal_command,undefined);
+
+
+  register({bridge,mcpForm:false});
+  register({bridge,mcpForm:true});
+  await rejectOld(first);
+
+  const second=await claim(),next=concurrentFormBridge(bridge);
+  register({bridge:next});
+  const other=await f.broker.dispatch('send',{actor:noForm,message:'B'}) as {plan:RoomFormationPlan;pending_draft:boolean};
+  assert.equal(other.pending_draft,true);
+  assert.equal(other.plan.terminal_command,command);
+  register({bridge:next,mcpForm:true});
+  for(const proof of [{source:'terminal'},{source:'mcp',credential:{bridge:next}}])
+    for(const method of ['room.formation.cancel','room.formation.release'])
+      await assert.rejects(f.broker.dispatch(method,{actor,plan_id,lease_id:second.lease_id,...proof}),{code:'formation_lease_changed'},proof.source+' '+method);
+  register({bridge,mcpForm:true});
+  await rejectOld(second);
+
+  const third={...next,procStart:differentGeneration(next.procStart)};
+  let prompts=0;
+  await runRoomCommand(roomCommandArgs(command.split(' ').slice(2)),{
+    call:async<T>(method:string,params:unknown)=>await f.broker.dispatch(method,params) as T,
+    terminal:{write:()=>{},read:async()=>{
+      assert.equal(++prompts,1);
+      register({bridge:third});
+      assert.deepEqual(f.store.endpoint(f.origin.id)?.bridge,third);
+      assert.equal((await inspect()).terminal_command,undefined);
+      return '1';
+    }},
+  });
+  assert.equal(prompts,1);
+  const room=f.store.rooms.roomFor(f.origin.id)!;
+  assert.ok(f.store.rooms.membership(room.id,target.id));
+  assert.deepEqual(f.store.rooms.history(room.id).map(message=>message.body),['A']);
+});
+
+test('Claude 旧桥迟到登记时不能覆盖仍在运行的新桥及其已打开的表单',async t=>{
+  const f=await setup(t,'claude'),target=f.add('codex','目标'),actor=f.actor(f.origin,'组队');
+  const register=claudeFormRegistration(f),bridge={pid:process.pid,procStart:'134000000000000002'};
+  register({bridge,mcpForm:true});
+  const {plan_id,version}=await f.broker.dispatch('room.formation.prepare',{actor}) as RoomFormationPlan;
+  const ref={actor,plan_id,version,source:'mcp',credential:{bridge}};
+  const {lease_id,plan}=await f.broker.dispatch('room.formation.form',ref) as RoomFormationForm;
+  await assert.rejects(f.broker.dispatch('room.formation.form',{
+    ...ref,actor:{...actor,formationForm:false}}),{code:'formation_human_required'});
+  register({bridge:{pid:process.pid+1,procStart:'134000000000000001'},mcpForm:false});
+  const receipt=await f.broker.dispatch('room.formation.commit',{...ref,lease_id,selections:attachSelections(plan)}) as RoomFormationReceipt;
+  assert.ok(f.store.rooms.membership(receipt.room_id,target.id));
+});
+
+test('Claude MCP 表单要求当前根窗口、同一连接和真实协商，选项核对期间换代也不提交',async t=>{
+  const f=await setup(t,'claude'),target=f.add('codex','目标');
+  const actor=f.actor(f.origin,'MCP 组队'),bridge={pid:process.pid,procStart:f.native.startedAt};
+  const ping=await f.broker.dispatch('ping',{}) as {capabilities:{claude_mcp_formation?:number}};
+  assert.equal(ping.capabilities.claude_mcp_formation,1);
+  const register=claudeFormRegistration(f);
+  assert.ok(actor.binding);
+  register({mcpForm:false,bridge});
+  const {plan_id,version}=await f.broker.dispatch('room.formation.prepare',{actor}) as RoomFormationPlan;
+  const ref={actor,source:'mcp',plan_id,version,credential:{bridge}};
+  const claim=(args:object={})=>f.broker.dispatch('room.formation.form',{...ref,...args}) as Promise<RoomFormationForm>;
+  await assert.rejects(claim(),{code:'formation_human_required'});
+  register({mcpForm:true,bridge});
+  const replaced={...bridge,procStart:differentGeneration(bridge.procStart)};
+  await assert.rejects(claim({credential:{bridge:replaced}}),{code:'formation_human_required'});
+  const {lease_id,plan}=await claim();
+  const selections=Object.fromEntries(plan.slots.filter(s=>s.mode==='choose').map(s=>[s.slot_id,s.candidates[0]!.key]));
+  const observe=f.hosts.observe.bind(f.hosts);
+  t.mock.method(f.hosts,'observe',async(input:RoomFormationInventoryRequest)=>{
+    register({mcpForm:true,bridge:replaced});
+    return observe(input);
+  });
+  await assert.rejects(f.broker.dispatch('room.formation.commit',{...ref,lease_id,selections}),{code:'formation_human_required'});
+  assert.equal(f.store.rooms.roomFor(target.id),undefined);
+  await assert.rejects(f.broker.dispatch('room.formation.release',{...ref,lease_id}),{code:'formation_human_required'});
+  const next={...ref,credential:{bridge:replaced}},lease=await claim(next);
+  const receipt=await f.broker.dispatch('room.formation.commit',{...next,lease_id:lease.lease_id,selections}) as RoomFormationReceipt;
+  assert.ok(f.store.rooms.membership(receipt.room_id,target.id));
+});
+
+test('Claude MCP 组队凭证只在原始工具、参数和根调用中消费一次',async t=>{
+  const f=await setup(t,'claude'),origin={sessionId:f.origin.sessionId,pid:process.pid,procStart:f.native.startedAt};
+  for(const tool of ['choose_partner','send_message']){
+    const tool_use_id=randomUUID(),input=tool==='choose_partner'?{mode:'form'}:{message:'首信'};
+    const issue={origin,input:{tool_use_id,tool_name:'mcp__plugin_nxbridge_bridge__'+tool,tool_input:input}};
+    assert.deepEqual(await f.broker.dispatch('claude.mcp.authorize',{origin,input:{...issue.input,agent_id:'child'}}),{authorized:false});
+    await f.broker.dispatch('claude.mcp.authorize',issue);
+    const consume=()=>f.broker.dispatch('claude.mcp.consume',{origin,tool_use_id,tool,input});
+    assert.deepEqual(await consume(),{authorized:true});
+    await assert.rejects(consume(),{code:'root_tool_unverified'});
+  }
+});
+
+test('Claude MCP 在已有房间也只投递本次根调用签过的原文，缺票或共享窗口的子代理不能借用主会话',async t=>{
+  const f=await setup(t,'claude'),target=f.add('codex','收件成员'),room=f.store.rooms.create([f.origin.id,target.id]);
+  const home=f.home,address=f.store.endpoint(f.origin.id)!.address,sessionId=f.origin.sessionId!;
+  const identity={pid:process.pid,native:f.native,record:{sessionId,cwd:home,procStart:f.native.startedAt}};
+  await ensureHome(home);
+
+  const listener=await listenBroker(home,async(method,params)=>method==='launch.capture'?{captured:false}:f.broker.dispatch(method,params));
+  const connection=new BrokerSession(home,()=>connectBroker(home)),[local,remote]=InMemoryTransport.createLinkedPair();
+  const client=new Client({name:'claude-room-test',version:'1'});
+  const before={NXBRIDGE_HOME:process.env.NXBRIDGE_HOME,CLAUDE_CONFIG_DIR:process.env.CLAUDE_CONFIG_DIR,
+    CLAUDE_CODE_MESSAGING_SOCKET:process.env.CLAUDE_CODE_MESSAGING_SOCKET};
+  Object.assign(process.env,{NXBRIDGE_HOME:home,CLAUDE_CONFIG_DIR:home,CLAUDE_CODE_MESSAGING_SOCKET:address});
+  let server:Awaited<ReturnType<typeof serveMcp>>|undefined;
+  try{
+    server=await serveMcp('claude',{connection,transport:remote,claudeRuntime:async()=>identity});
+    await client.connect(local);
+    const input={to:target.name,message:'已在房间的原文'};
+    const authorize=(tool_use_id:string,child=false)=>hook('claude',{
+      hook_event_name:'PreToolUse',session_id:sessionId,tool_name:'mcp__plugin_nxbridge_bridge__send_message',
+      tool_use_id,tool_input:input,...(child?{agent_id:'child'}:{}),
+    },()=>{},{home,claude:{identity,address,configHome:home},call:(method,params)=>connection.request(method,params)});
+    const send=async(id?:string,args=input)=>{
+      const result=await client.callTool({name:'send_message',arguments:args,
+        _meta:{callId:randomUUID(),...(id?{'claudecode/toolUseId':id}:{})}}) as {isError?:boolean;content:{text:string}[]};
+      return{error:result.isError,reply:JSON.parse(result.content[0]!.text)};
+    };
+    const denied=async(id?:string,args=input)=>{
+      const {error,reply}=await send(id,args);
+      assert.equal(error,true);
+      assert.equal(reply.code,'root_tool_unverified');
+      assert.equal(reply.send_outcome,'rejected');
+      assert.equal(reply.persisted,false);
+      assert.match(reply.message,/root session.*hooks.*reload plugins/i);
+    };
+    await authorize('lost-meta');
+    await denied();
+    await denied('no-hook');
+    assert.deepEqual(await authorize('modified'),{});
+    await denied('modified',{...input,message:'签票后更改的正文'});
+    const child=await authorize('child',true) as {hookSpecificOutput:{permissionDecision:string}};
+    assert.equal(child.hookSpecificOutput.permissionDecision,'deny');
+    await denied('child');
+    assert.deepEqual(f.store.rooms.history(room.id),[]);
+
+    await authorize('root');
+    const {error,reply}=await send('root');
+    assert.notEqual(error,true);
+    assert.equal(reply.send_outcome,'accepted');
+    await denied('root');
+    assert.deepEqual(f.store.rooms.history(room.id).map(message=>[message.id,message.senderId,message.body]),
+      [[reply.message_id,f.origin.id,input.message]]);
+    assert.deepEqual(f.store.rooms.deliveries(reply.message_id).filter(copy=>copy.addressed).map(copy=>copy.peerId),[target.id]);
+  }finally{
+    for(const [key,value] of Object.entries(before))if(value===undefined)delete process.env[key];else process.env[key]=value;
+    await client.close();await server?.close();connection.close();await listener.close();
+  }
+});
+
 test('清单不完整时只提供明确新建，刷新后仍保留原选择和草稿',async t=>{
   const f=await setup(t),actor=f.actor(f.origin,'blocked');
   t.mock.method(f.hosts,'observe',async()=>({complete:false,candidates:[],reasonCode:'inventory_unverified'}));
@@ -1399,6 +1741,46 @@ test('旧版等待规则的首信在升级后只提交原草稿一次',async t=>
   const plan=await f.broker.dispatch('room.formation.get',{actor,plan_id:sent.plan.plan_id}) as RoomFormationPlan;
   assert.equal(plan.status,'committed');
   assert.deepEqual(f.store.rooms.history(plan.receipt!.room_id).map(message=>message.body),['原始首信']);
+});
+
+test('无表单窗口按原计划在终端保留或取消，管理表单打开时不再提供命令',async t=>{
+  const f=await setup(t,'codex',true);
+  const {roomFormation}=f.broker as unknown as {roomFormation:RoomFormationService};
+  legacyFormationWait(t,roomFormation.formation);
+  const actor={...f.actor(f.origin,'original'),formationCapability:2 as const};
+  const {plan}=await f.broker.dispatch('send',{actor,message:'原草稿'}) as {plan:RoomFormationPlan};
+  const inspect=()=>f.broker.dispatch('room.formation.get',{actor:{...actor,formationForm:false},plan_id:plan.plan_id}) as Promise<RoomFormationPlan>;
+  const command='nxbridge room form --member '+f.origin.id+' --plan '+plan.plan_id;
+  const manage=async(input:string)=>{
+    const before=await inspect();
+    assert.equal(before.form_unavailable,true);
+    assert.equal(before.terminal_command,command);
+    assert.equal(before.draft_pending,true);
+    let display='';
+    await runRoomCommand(roomCommandArgs(command.split(' ').slice(2)),{
+      call:async<T>(method:string,params:unknown)=>await f.broker.dispatch(method,params) as T,
+      terminal:{write:value=>{display+=value;},read:async()=>{
+        const during=await inspect();
+        assert.equal(during.form_unavailable,true);
+        assert.equal(during.terminal_command,undefined);
+        assert.equal(during.reason_code,before.reason_code);
+        await assert.rejects(f.broker.dispatch('room.formation.form',{
+          actor:{...actor,formationForm:false},plan_id:plan.plan_id,version:during.version,source:'mcp'}),
+          {code:'formation_human_required'});
+        return input;
+      }},
+    });
+    assert.match(display,/输入 q 取消计划.*输入 r 重新核对成员.*按回车保留计划/);
+  };
+  assert.equal(plan.status,'queued');assert.equal(plan.terminal_command,undefined);
+  await manage('');
+  assert.equal((await inspect()).status,'queued');
+  f.config.enabledHosts={claude:false};roomFormation.poll(()=>true);await roomFormation.drain();
+  assert.equal((await inspect()).status,'blocked');
+  await manage('q');
+  const cancelled=await inspect();
+  assert.equal(cancelled.status,'cancelled');assert.equal(cancelled.terminal_command,undefined);
+  assert.equal(f.store.rooms.list().length,0);
 });
 
 test('默认组队入口可以重新处理被挡住的原草稿，后续首信不会替换它',async t=>{
@@ -1848,7 +2230,9 @@ test('Mod 只有收到新原生发信能力时才声明可处理组队结果',as
   const send={operation:'send',sessionId:f.origin.sessionId,inbox:'fixture',message:'首信',room_capability:1};
   await mod(send,execution);
   await mod({...send,formation_capability:1},execution);
-  assert.deepEqual(payloads.map(value=>(value as Actor).formationCapability),[undefined,1]);
+  await mod({...send,formation_capability:2,formation_form:false},execution);
+  assert.deepEqual(payloads.map(value=>(value as Actor).formationCapability),[undefined,1,2]);
+  assert.deepEqual(payloads.map(value=>(value as Actor).formationForm),[undefined,undefined,false]);
 });
 
 test('已离开房间的 AGY 不因发信能力提示而另开房间',async t=>{

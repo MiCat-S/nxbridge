@@ -65,7 +65,7 @@ export interface PartnerQuestion {
   taskUser?:TaskUserProvenance;
   userAudience?:UserQuestionDestination['mode'];
   inlineExpiresAt?:number;
-  userRouting?:{state:'held'|'routed';lease:string;origin?:UserWindowOrigin;reason?:UserQuestionHold;resumeOnHuman?:number;toolOnly?:true;toolTurnId?:string;surface?:'claude'|'mcp';mod?:'missing'|'stale'|'loaded';plainTextRelay?:true};
+  userRouting?:{state:'held'|'routed';lease:string;origin?:UserWindowOrigin;reason?:UserQuestionHold;resumeOnHuman?:number;toolOnly?:true;toolTurnId?:string;surface?:'claude'|'mcp';mod?:'missing'|'stale'|'loaded';manualReload?:boolean;plainTextRelay?:true};
 }
 export interface QuestionUserPort {
   capture(peer:Peer,taskMessageId?:string):UserWindowOrigin|undefined;
@@ -104,7 +104,7 @@ export function questionResult(q:PartnerQuestion):Record<string,unknown>{
   const answers=q.answers&&(q.format!=='claude'?q.answers:Object.fromEntries(q.items.map(item=>[item.question,q.answers![item.id]!.answers.join(', ')])));
 
 
-  const needsUser=q.format==='claude'?'user must decide; ask user natively with saved questions':q.fallback==='mod_unavailable'?'claude answer tool unavailable; tell user to reload/enable nxbridge Mod, then re-ask; native ask only if user typed task in your window':'user must decide: re-ask claude w/ 2-4 options per q; native ask only if user typed task in your window';
+  const needsUser=q.format==='claude'?'user must decide; ask user natively with saved questions':q.fallback==='mod_unavailable'?'claude answer tool unavailable; ask the user to check nxbridge Mod is enabled and loaded in the original window, then re-ask; native ask only if user typed task in your window':'user must decide: re-ask claude w/ 2-4 options per q; native ask only if user typed task in your window';
   const feedback=q.status==='timed_out'&&q.replaces?
     {model_text:'The replacement expired unanswered. No more re-offers. Withdraw it if no longer needed. Never infer approval.'}:
     q.userAudience==='forward'&&q.userRouting?.toolOnly&&q.userRouting.state==='routed'&&active(q)?
@@ -118,7 +118,7 @@ export function questionResult(q:PartnerQuestion):Record<string,unknown>{
     ...(q.userAudience?{audience:'user',...(q.userAudience==='forward'?{forwarding_member_id:q.to}:{})}:{}),
     ...(feedback?{...feedback,message:feedback.model_text}:{}),...(q.userRouting?.reason?{reason:q.userRouting.reason}:{}),
     ...(q.terminalReason?{reason:q.terminalReason}:{}),...(answers?{answers,source:q.source,...(q.rationale===undefined?{}:{rationale:q.rationale}),...(q.annotations?{annotations:q.annotations}:{})}:{}),...(q.status==='timed_out'&&!q.replaces?{message:q.terminalReason==='user_routing_timed_out'?(userWindow(q)?"no user answer in time. Wait for the user’s return notice before re-asking. Never decide for the user.":"no user answer in time. No verified window. Ask again when the user is back. Never decide for the user."):'no partner answer; if needed re-ask the responsible member'}:{}),...(q.status==='needs_user'?{rationale:q.rationale,...(!q.userRouting?{message:needsUser}:{})}:{}),
-    ...(q.userRouting?{user_routed:q.userRouting.state==='routed',user_routing:{state:q.userRouting.state,...(q.userRouting.origin?{member_id:q.userRouting.origin.peerId}:{}),...(q.userRouting.reason?{reason:q.userRouting.reason}:{}),...(q.userRouting.resumeOnHuman?{same_window:true}:{}),...(q.userAudience==='forward'&&q.userRouting.toolOnly?{tool_only:true}:{}),...(q.userRouting.surface?{surface:q.userRouting.surface}:{}),...(q.userRouting.mod?{mod:q.userRouting.mod}:{}),...(q.userRouting.plainTextRelay?{plain_text_relay:true}:{})}}:{}),expires_at:new Date(q.expiresAt).toISOString()};
+    ...(q.userRouting?{user_routed:q.userRouting.state==='routed',user_routing:{state:q.userRouting.state,...(q.userRouting.origin?{member_id:q.userRouting.origin.peerId}:{}),...(q.userRouting.reason?{reason:q.userRouting.reason}:{}),...(q.userRouting.resumeOnHuman?{same_window:true}:{}),...(q.userAudience==='forward'&&q.userRouting.toolOnly?{tool_only:true}:{}),...(q.userRouting.surface?{surface:q.userRouting.surface}:{}),...(q.userRouting.mod?{mod:q.userRouting.mod}:{}),...(q.userRouting.manualReload!==undefined?{manual_reload:q.userRouting.manualReload}:{}),...(q.userRouting.plainTextRelay?{plain_text_relay:true}:{})}}:{}),expires_at:new Date(q.expiresAt).toISOString()};
 }
 
 
@@ -177,7 +177,7 @@ export class Questions {
     const plainTextRelay=!!forwardIssue&&!!q.userOrigin&&this.canRelayText(q,q.userOrigin);
     return this.store.transaction(()=>{
       const target=q.userOrigin&&this.store.peer(q.userOrigin.peerId);
-      const surface=presentation?.surface,mod=presentation?.mod;
+      const surface=presentation?.surface,mod=presentation?.mod,manualReload=presentation?.manualReload;
       const toolOnly=presentation?.toolOnly;
       const desktopTool=target?.host==='claude'&&questionPresentationSurface(this.store,target)==='mcp';
 
@@ -190,14 +190,17 @@ export class Questions {
       if(!userOnly&&!waitForHuman&&!waitForPresentation&&!plainTextRelay)q.messageId=this.sendQuestion(q,route);
       if(destination?.mode==='held'){
         q.status='needs_user';q.userRouting={state:'held',lease:randomUUID(),reason:destination.reason,origin:destination.origin,
-          surface,mod};
-        if(destination.reason==='window_form_unavailable'&&destination.origin?.peerId===sender.id&&q.userRouting.surface==='claude'){
+          surface,mod,manualReload};
+        if(destination.reason==='window_form_unavailable'&&destination.origin?.peerId===sender.id){
 
-          q.userAudience='forward';
-          if(toolOnly)q.userRouting.toolOnly=true;
+          if(destination.inlineText)q.userAudience='inline';
+          else if(surface==='claude'){
+            q.userAudience='forward';
+            if(toolOnly)q.userRouting.toolOnly=true;
+          }
         }
       }else if(waitForPresentation){
-        q.status='needs_user';q.userRouting={state:'held',lease:randomUUID(),origin:q.userOrigin,reason:waitForPresentation,surface,mod,
+        q.status='needs_user';q.userRouting={state:'held',lease:randomUUID(),origin:q.userOrigin,reason:waitForPresentation,surface,mod,manualReload,
           ...(toolOnly?{toolOnly:true}:{})};
       }else if(waitForHuman){
         q.status='needs_user';q.userRouting={state:'held',lease:randomUUID(),origin:q.userOrigin,reason:'user_window_unavailable',resumeOnHuman:now,
@@ -213,7 +216,7 @@ export class Questions {
       if(destination?.mode==='held'){
 
         if(destination.origin?.peerId===sender.id&&(destination.reason==='form_shape_unsupported'||
-          destination.reason==='window_form_unavailable'&&q.userRouting?.surface!=='claude'))
+          destination.reason==='window_form_unavailable'&&q.userAudience!=='forward'))
           return this.finish(q,'cancelled',undefined,undefined,false);
         return questionResult(q);
       }
@@ -539,20 +542,23 @@ export class Questions {
     const localTool=!!candidate&&candidate.peerId===toolMemberId;
     const presentation=candidate&&this.userPort?.presentation(q,candidate,localTool),issue=presentation?.issue;
     const origin=issue?undefined:candidate,reason=issue??'user_window_unavailable';
-    const surface=presentation?.surface??previous?.surface,mod=presentation?.mod,toolOnly=presentation?.toolOnly;
+    const surface=presentation?.surface??previous?.surface,mod=presentation?.mod,manualReload=presentation?.manualReload,toolOnly=presentation?.toolOnly;
     const savedOrigin=candidate??previous?.origin??q.userOrigin;
     const plainTextRelay=!!issue&&!!candidate&&this.canRelayText(q,candidate);
     if(previous?.resumeOnHuman&&!onHumanBoundary)return questionResult(q);
     if(previous&&isDeepStrictEqual(previous.origin,savedOrigin)&&
       (previous.state==='held'&&!origin&&previous.reason===reason||previous.plainTextRelay&&plainTextRelay||q.status==='awaiting_user'&&this.userForms.has(q.id))){
-      const metadata={...previous,surface,mod,toolOnly:toolOnly?true as const:undefined};
-      if(!isDeepStrictEqual(metadata,previous)){q.userRouting=metadata;this.store.saveQuestion(q);this.changed(q.id);}
+
+      if(previous.surface!==surface||previous.mod!==mod||previous.manualReload!==manualReload||!!previous.toolOnly!==!!toolOnly){
+        q.userRouting={...previous,surface,mod,manualReload,toolOnly:toolOnly?true:undefined};
+        this.store.saveQuestion(q);this.changed(q.id);
+      }
       return questionResult(q);
     }
     const lease=randomUUID();
     return this.saveUserRoute(q,plainTextRelay?{state:'routed',lease,origin:candidate,reason:issue,surface,plainTextRelay:true}:
       origin?{state:'routed',lease,origin,surface,...(toolOnly?{toolOnly:true}:{})}:
-        {state:'held',lease,origin:savedOrigin,reason,surface,mod,...(toolOnly?{toolOnly:true}:{})});
+        {state:'held',lease,origin:savedOrigin,reason,surface,mod,manualReload,...(toolOnly?{toolOnly:true}:{})});
   }
   private canRelayText(q:PartnerQuestion,origin:UserWindowOrigin):boolean{
 

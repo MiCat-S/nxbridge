@@ -12,6 +12,16 @@ export function memberDisplayName({host,name,owner}:{host:Host;name?:string|null
 }
 
 
+export function statusMemberName({host,name,label,owner}:{host?:string;name?:string;label?:string;owner?:string}):string{
+  return host==='codex'||host==='claude'||host==='agy'?memberDisplayName({host,name:label??name,owner}):label??name??host??'成员';
+}
+
+
+export function memberIsForeground(member:{in_foreground?:boolean;user_window?:string;worker?:{phase?:string}}):boolean{
+  return Boolean(member.in_foreground||member.user_window==='here'||member.worker?.phase==='user'||member.worker?.phase==='handoff');
+}
+
+
 export const CLAUDE_RULE_CARRIER_MIN_VERSION='2.1.332';
 
 type HostMetadata={

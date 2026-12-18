@@ -4,8 +4,9 @@
 
 
 import {launchEntryText,type LaunchEntryIssue} from '../shared/launch-entry.js';
+import {memberIsForeground,statusMemberName} from '../shared/host-metadata.js';
 import type {AgyRecoveryBlock,AgyTurnProgress} from '../hosts/agy/contracts.js';
-import type {ProviderPause} from '../broker/rooms/agy-provider-state.js';
+import {agyReconfigurationPending,type ProviderPause} from '../broker/rooms/agy-provider-state.js';
 import type {ProfileSources} from '../broker/profiles/frozen-profile.js';
 import {codexNamespace,type Endpoint,type Host} from '../types.js';
 import type {MemberRulesGap} from '../shared/member-rule-capability.js';
@@ -13,11 +14,14 @@ import type {RoomMemberView} from '../shared/room-model.js';
 import {providerCause} from '../shared/provider-cause.js';
 import {AI_GUIDANCE_TEXT_TABLE} from './ai-guidance-text.js';
 import {AGY_RECREATION_USED} from '../shared/agy-launch-text.js';
+import {agyPluginText} from '../shared/agy-plugin-text.js';
 import {CLAUDE_LAUNCH_DIAGNOSTICS,claudeLaunchGuidance,claudeReplacementStep,claudeRootDiagnostic,isClaudeCreationDiagnostic} from '../shared/claude-launch-text.js';
 import {LAUNCH_VERSION_PROBE_TEXT} from '../hosts/launch-failure.js';
 import {exitWaitingStep,type RecoveryExit} from '../shared/recovery-exit.js';
-import {QUIET_MS,visibleStatusProblems,type StatusVisibility} from '../shared/status-visibility.js';
+import {launchIdentityWait,launchUnconfirmed,QUIET_MS,visibleStatusProblems,type StatusVisibility} from '../shared/status-visibility.js';
 import {formationStatusProblem} from './room-formation-view.js';
+import {legacyProfileLines,type ProfileStatus} from './profile-status.js';
+import {claudeQuestionHint} from './mcp/question-audience.js';
 
 
 const CONTROL=/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
@@ -58,6 +62,8 @@ export interface RoomErrorParams {
   room_id?:string;member_id?:string;
 
   chooseTool?:string;
+
+  agyPluginInstall?:string;
 
   name?:string;ref?:string;
 
@@ -102,7 +108,7 @@ const membersZh=(p:RoomErrorParams)=>p.members?.length?'当前成员：'+listZh(
 
 const GEMINI='Gemini';
 export const AGY_PROFILE_UNKNOWN={
-  zh:'Gemini 还没确认是否已换成指定的模型设置，可能仍在用原来的设置。消息照常投递。',
+  zh:'Gemini 还没确认是否已换成指定的模型设置，可能仍在用原来的设置。消息照常收发。',
   en:"Gemini hasn't confirmed the requested model setting and may still be using the previous one. Delivery continues.",
 };
 
@@ -219,7 +225,7 @@ export const AGY_REASONS:Record<string,AgyReason>={
   agy_unavailable:{en:'agy not found or failed to start; user checks install / hosts.agy.binary',zh:'找不到 agy 程序或没能启动：请确认已安装，或在 nxbridge 配置里填写 hosts.agy.binary'},
   agy_plugin_disabled:{en:'nxbridge plugin disabled in Gemini. To reconnect, the user can run agy plugin enable nxbridge',zh:'nxbridge 插件已停用，如需恢复连接，请在终端运行 agy plugin enable nxbridge'},
   agy_plugin_unverified:{en:'plugin state unverified, rechecked on the next launch attempt',zh:'无法确认 nxbridge 插件状态，下次尝试启动时会重新检查'},
-  agy_plugin_missing:{en:'nxbridge will try to install the missing Gemini plugin on the next update. To install now, run nxbridge setup',zh:'缺少 nxbridge 插件，下次更新 nxbridge 时会尝试自动安装，如需立即安装，可在终端运行 nxbridge setup'},
+  agy_plugin_missing:{en:'Gemini foreground windows and handoff require the nxbridge plugin. To prepare it, run `nxbridge setup`',zh:'缺少 Gemini 的 nxbridge 插件，前台窗口和后台转前台暂时用不了。需要的话运行 `nxbridge setup` 准备插件。'},
   agy_login_required:{en:'authentication temporarily unavailable',zh:'认证暂时不可用'},
 
   agy_quota:{en:'out of quota',zh:'的额度暂时用完了'},
@@ -306,6 +312,10 @@ export function roomErrorCodes():string[]{return Object.keys(ERRORS);}
 
 
 export function roomErrorText(code:string,params:RoomErrorParams={}):RoomErrorText|undefined{
+  if(code==='agy_plugin_missing'&&params.agyPluginInstall){
+    const copy=agyPluginText('missing',params.agyPluginInstall);
+    return {model:copy.en,user:copy.zh};
+  }
   const entry=ERRORS[code];
   if(entry)return entry(params);
 
@@ -507,6 +517,14 @@ export function agyRefusalVisible(at:number|undefined,now:number){
   return at!==undefined&&Number.isFinite(at)&&at>=0&&now>=at&&now-at<QUIET_MS;
 }
 
+export function agyReconfigurationText(member:string,memberId?:string):{zh:string;en:string}{
+  const command='nxbridge on agy'+(memberId?' --member '+memberId:'');
+  return{
+    zh:`启动设置变更后，${member} 找不到原会话，消息已保留。如有缺失的历史文件，请放回原处。请恢复原来的账号、启动命令、参数和环境。若仍暂停，请运行 ${command} 重试原会话。`,
+    en:`${member} could not find the original session after a launch settings change. Messages held. Ask the user to put any missing history files back in place and restore the original account, command, arguments and environment. If still paused, run ${command} only on the user's request to retry the same session.`,
+  };
+}
+
 export function agyStatusText(input:AgyStatusInput,profileTool='partner_profile'):{zh:string;en:string}|undefined{
   const {state,code,nextAt,now,member='Gemini',host='agy',recoveryPossible,retryIncidentId,progress,turnFailure,providerPause,recommendedModel,memberId,rearmPending,modelSelectionProtected}=input;
 
@@ -549,6 +567,7 @@ export function agyStatusText(input:AgyStatusInput,profileTool='partner_profile'
       const reason=agyReason(failure.code);
       return{zh:member+' '+reason.zh+'。消息先留着，恢复后自动接着送。',en:member+': '+reason.en+'. Messages held until available.'};
     }
+    if(agyReconfigurationPending(failure,providerPause))return agyReconfigurationText(member,memberId);
 
     const pause=providerPause&&(failure.at===undefined||providerPause.observedAt===failure.at)?providerPause:undefined;
 
@@ -704,11 +723,12 @@ export function agyEnrollmentStatusText(members:readonly {name:string;host:strin
 const STATE_ZH:Record<string,string>={ready:'就绪',busy:'工作中',needsHuman:'等待用户',offline:'离线',unknown:'未知',paused:'已暂停',starting:'启动中'};
 const HOST_LABEL:Record<string,string>={claude:'Claude',codex:'Codex',agy:'Gemini'};
 const hostName=(host:unknown)=>typeof host==='string'?HOST_LABEL[host]??host:'成员';
-interface MemberView {partner_profile?:{tier_notice?:{message:string}};member_id?:string;name?:string;label?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;user_window?:string;in_foreground?:boolean;backgroundMode?:string;takeoverCommand?:string;takeover_wait?:unknown;worker?:{phase?:string};launch_failure?:Partial<RoomMemberView['launch_failure']>;launchFailure?:{code?:string;at?:number};mod_reload_restart?:{quiet?:boolean;status_text?:{zh:string}};model?:string;unavailable_recommendations?:readonly string[];claude_context_hold?:{zh:string;en:string};recovery?:MemberRecoveryView;hosting?:MemberHostingView}
+interface MemberView {history_unavailable?:boolean;partner_profile?:ProfileStatus;member_id?:string;name?:string;label?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;user_window?:string;in_foreground?:boolean;backgroundMode?:string;takeoverCommand?:string;takeover_wait?:unknown;worker?:{phase?:string};launch_failure?:Partial<RoomMemberView['launch_failure']>;launchFailure?:{code?:string;at?:number};mod_reload_restart?:{quiet?:boolean;status_text?:{zh:string}};model?:string;unavailable_recommendations?:readonly string[];claude_context_hold?:{zh:string;en:string};recovery?:MemberRecoveryView;hosting?:MemberHostingView}
 interface MemberRecoveryView {state?:string;precondition?:string;error?:string;user_step?:string;next_at?:number;since?:number;action?:string;recycle?:{status_text?:string;action?:string};
   confirmed_stop?:string|{minutes:number;evidence_revision:string};quiet?:boolean;status_text?:{zh:string;en:string}}
 interface MemberHostingView {phase?:string;history_recovery?:{fragments?:number};reason?:string;user_step?:string;since?:number;held_unsent?:number;delivery_hold?:{code?:string;status?:string;model?:string;since?:number}}
 export interface OpenCandidateMember {
+  history_unavailable?:boolean;
   claude_context_hold?:{zh:string;en:string};claude_auto_mode?:{status_text?:{zh:string;en:string}};
   id?:string;member_id?:string;host?:string;owner?:string;state?:string;enabled?:boolean;host_enabled?:boolean;sessionId?:string|null;
   takeover_ready?:boolean;launch_retry_ready?:boolean;interactive?:boolean;session_verified?:boolean;account_verified?:boolean;
@@ -739,10 +759,7 @@ export const STATUS_EN={
 };
 export const roomPauseStatusText=(id:string)=>`房间已暂停（在终端运行 nxbridge room resume --room ${id} 恢复）`;
 export const statusBarMore=(count:number)=>`（另有 ${count} 项见 /nxbridge）`;
-
-export function memberIsForeground(member:OpenCandidateMember):boolean{
-  return Boolean(member.in_foreground||member.user_window==='here'||member.worker?.phase==='user'||member.worker?.phase==='handoff');
-}
+export {memberIsForeground};
 
 export function roomMemberWindow(member:OpenCandidateMember):'fg'|'bg'|undefined{
   if(memberIsForeground(member))return 'fg';
@@ -751,7 +768,7 @@ export function roomMemberWindow(member:OpenCandidateMember):'fg'|'bg'|undefined
 
 export function memberOpenCommand(member:OpenCandidateMember,options:{paused?:boolean;retryLaunch?:boolean}={}):string|undefined{
   const id=member.id??member.member_id;
-  if(!id||options.paused||member.enabled===false||member.host_enabled===false||member.takeover_wait||memberIsForeground(member))return undefined;
+  if(!id||member.history_unavailable||options.paused||member.enabled===false||member.host_enabled===false||member.takeover_wait||memberIsForeground(member))return undefined;
 
   const first=options.retryLaunch&&member.launch_retry_ready&&member.host==='codex'&&member.sessionId===null;
   if(!first&&(member.takeover_ready===false||member.sessionId===null||!member.takeover_ready&&!member.takeoverCommand))return undefined;
@@ -884,15 +901,15 @@ const LAUNCH_FAILURE_TEXT:Record<string,{en:string;zh:string}>={
     zh:'启动中：权限设置变严了，nxbridge 会按更严的设置自动重试'},
   autonomous_policy_unavailable:{en:"Codex refused the background settings. No work submitted. The user can check policy or update Codex.",
     zh:'没有启动：Codex 不接受后台运行设置。请核对管理策略或更新 Codex。'},
-  creation_evidence_missing:{en:"start result can't be proven: the ownership or exit proof this start needs is missing or can't be verified (eg records from an older nxbridge); its work is kept and nxbridge won't create another; only the original session reappearing or its verified exit clears this (no forced clear); other windows are unaffected",
-    zh:'启动结果无法证明：这次启动所需的归属或退出证据缺失或无法核实（比如旧版本 nxbridge 留下的记录）；它的工作保留着，nxbridge 不会另建一个；只有原来的会话重新出现或确认它已退出才能解除（不能强制解除）；其他窗口不受影响'},
+  creation_evidence_missing:{en:'The launch is unconfirmed. nxbridge cannot verify process ownership or exit yet. Work is saved. It will wait for the original session to reappear or its exit to be verified without starting a duplicate. Other windows are unaffected.',
+    zh:'还没确认后台是否已启动，暂时无法核实进程归属或退出情况。工作已保留，等原会话重新出现或确认它已退出，不会重复启动。其他窗口不受影响。'},
   session_unverified:{en:"Launch unverified. Waiting for native session evidence. Work kept. No duplicate launch.",
     zh:'启动结果不明：还没核验到原会话，工作已保留，nxbridge 不会另建一个。'},
 };
 
 export function pairLaunchFailureText(code:string,command:string,detail?:string,claude?:NonNullable<RoomMemberView['launch_failure']>['claude']){
   const known=claudeLaunchGuidance(code,claude)??(Object.hasOwn(LAUNCH_FAILURE_TEXT,code)?LAUNCH_FAILURE_TEXT[code]:undefined);
-  if(claudeRootDiagnostic(code)||isClaudeCreationDiagnostic(code))return known!;
+  if(claudeRootDiagnostic(code)||isClaudeCreationDiagnostic(code)||launchUnconfirmed(code))return known!;
   const reason=detail?.trim().replace(/^启动失败[：:]\s*/,'').replace(/[。.]+$/,'');
   const zh=known?.zh??(reason?'启动失败：'+reason+'。':'启动失败，未能取得具体原因。');
   const en=known?.en??`Launch failed (${code}).`;
@@ -922,19 +939,19 @@ export function launchFailureText(code:string|undefined,roomId?:string,member?:P
     const step=claudeReplacementStep(code,exit);
     return{zh:copy.zh+step.zh,en:copy.en+' '+step.en};
   }
-  if(!['claude_start_pending','claude_launch_unverified','process_identity_unknown'].includes(code))return copy;
+  if(!launchIdentityWait(code))return copy;
   const name=hostName(member.host),next=exit.kind==='room'?{zh:`之后再加一个新的 ${name} 成员。`,en:` Then add a new ${name} member.`}:undefined;
   return{zh:copy.zh+'要结束等待，'+exitWaitingStep(exit)+(next?.zh??''),en:copy.en+' To end the wait, '+exitWaitingStep(exit,false)+'.'+(next?.en??'')};
 }
 interface NativeRequestView {kind?:string;expires_at?:number;label?:string;tool_only?:boolean}
 
-const memberName=(member:MemberView)=>{const name=member.label??member.name??hostName(member.host),host=hostName(member.host);return name.toLowerCase()===host.toLowerCase()?name:`${name}（${host}）`;};
+const memberName=(member:MemberView)=>{const name=statusMemberName(member),host=hostName(member.host);return name.toLowerCase()===host.toLowerCase()?name:`${name}（${host}）`;};
 const memberRoleLabel=(member:MemberView,self:boolean)=>{
   if(self)return '本窗口';
   const window=roomMemberWindow(member);
   return window==='fg'?'成员（窗口）':window==='bg'?'成员（后台）':'成员';
 };
-const memberLine=(member:MemberView,agy:string|undefined,self:boolean,roomId?:string,projected=false)=>{const failure=projected||recoveryOwnsLaunchStep(member.recovery)?undefined:launchFailureText(member.launch_failure?.code,roomId,member)?.zh,refresh=projected||member.mod_reload_restart?.quiet?undefined:member.mod_reload_restart?.status_text?.zh;return`${memberRoleLabel(member,self)}：${memberName(member)} · ${STATE_ZH[member.state??'']??member.state??'未知'}${member.enabled===false?' · nxbridge 已关闭':''}${agy?' · '+agy:''}${refresh?' · '+refresh:failure?' · '+failure:''}${fallbackText(member)?' · '+fallbackText(member):''}${!projected&&member.partner_profile?.tier_notice?' · '+member.partner_profile.tier_notice.message:''}`;};
+const memberLine=(member:MemberView,agy:string|undefined,self:boolean,roomId?:string,projected=false)=>{const failure=projected||recoveryOwnsLaunchStep(member.recovery)?undefined:launchFailureText(member.launch_failure?.code,roomId,member)?.zh,refresh=projected||member.mod_reload_restart?.quiet?undefined:member.mod_reload_restart?.status_text?.zh;return`${memberRoleLabel(member,self)}：${memberName(member)} · ${STATE_ZH[member.state??'']??member.state??'未知'}${member.enabled===false?' · nxbridge 已关闭':''}${agy?' · '+agy:''}${refresh?' · '+refresh:failure?' · '+failure:''}${fallbackText(member)?' · '+fallbackText(member):''}`;};
 const agyText=(agy:any,member:MemberView,now:number)=>agy&&member.host==='agy'&&(!agy.memberId||agy.memberId===member.member_id)?agyStatusText({
   state:agy.state,code:agy.code,nextAt:agy.nextAt,now,member:member.label??member.name??'Gemini',host:member.host,
   recoveryPossible:agy.recoveryPossible,progress:agy.progress,
@@ -948,10 +965,10 @@ export function nativeRequestLines(requests:readonly NativeRequestView[]|undefin
   return[...counts].map(([name,count])=>`${name} 有 ${count} 个请求等你在本窗口确认`);
 }
 
-interface QuestionRow {user_routing?:{state?:string;member_id?:string;same_window?:boolean;reason?:string;tool_only?:boolean;surface?:string;plain_text_relay?:boolean;mod?:string};expires_at?:string;userAudience?:string;userRouting?:{state?:string;origin?:{peerId?:string};resumeOnHuman?:number;reason?:string;toolOnly?:boolean;surface?:string;plainTextRelay?:boolean;mod?:string};expiresAt?:number}
+interface QuestionRow {user_routing?:{state?:string;member_id?:string;same_window?:boolean;reason?:string;tool_only?:boolean;surface?:string;plain_text_relay?:boolean;mod?:string;manual_reload?:boolean};expires_at?:string;userAudience?:string;userRouting?:{state?:string;origin?:{peerId?:string};resumeOnHuman?:number;reason?:string;toolOnly?:boolean;surface?:string;plainTextRelay?:boolean;mod?:string;manualReload?:boolean};expiresAt?:number}
 
 export function questionRoutingLines(questions:readonly QuestionRow[]|undefined,members:readonly MemberView[],now:number,selfId?:string):string[]{
-  const held=new Map<string,{reason:string;where:string;toolOnly:boolean;surface?:string;mod?:string;plainTextRelay:boolean;dates:number[]}>(),routed=new Map<string,number>(),fullForms=new Set<string>();
+  const held=new Map<string,{reason:string;where:string;toolOnly:boolean;surface?:string;mod?:string;manualReload?:boolean;plainTextRelay:boolean;dates:number[]}>(),routed=new Map<string,number>(),fullForms=new Set<string>();
   for(const q of questions??[]){
     const state=q.user_routing?.state??q.userRouting?.state,expires=typeof q.expiresAt==='number'?q.expiresAt:q.expires_at?Date.parse(q.expires_at):NaN;
     if(Number.isFinite(expires)&&expires<=now)continue;
@@ -966,8 +983,9 @@ export function questionRoutingLines(questions:readonly QuestionRow[]|undefined,
       fullForms.add(where);continue;
     }
     if(state==='held'||plainTextRelay){
-      const key=JSON.stringify([reason,reason==='window_form_unavailable'||plainTextRelay?where:'',toolOnly,surface,mod,plainTextRelay]);
-      const group=held.get(key)??{reason,where,toolOnly,surface,mod,plainTextRelay,dates:[]};
+      const manualReload=surface==='claude'&&(!mod||mod==='missing')?q.user_routing?.manual_reload??q.userRouting?.manualReload:undefined;
+      const key=JSON.stringify([reason,reason==='window_form_unavailable'||plainTextRelay?where:'',toolOnly,surface,mod,manualReload,plainTextRelay]);
+      const group=held.get(key)??{reason,where,toolOnly,surface,mod,manualReload,plainTextRelay,dates:[]};
       group.dates.push(expires);held.set(key,group);
     }
     else if(state==='routed'){
@@ -976,20 +994,14 @@ export function questionRoutingLines(questions:readonly QuestionRow[]|undefined,
   }
   const lines=[...routed].map(([where,count])=>where==='本窗口'?`${count} 个要你决定的问题在本窗口等你回答`:`${count} 个要你决定的问题已转到 ${where}，请在那个窗口里回答`);
   for(const where of fullForms)lines.push(`有问题需要你决定，已保存。在${where==='本窗口'?'这个窗口里':` ${where} 窗口里`}发一句话（比如“继续”），就会弹出完整的问题。`);
-  for(const {reason,where,toolOnly,surface,mod,plainTextRelay,dates} of held.values()){
+  for(const {reason,where,toolOnly,surface,mod,manualReload,plainTextRelay,dates} of held.values()){
     const first=Math.min(...dates.filter(Number.isFinite));
     const until=Number.isFinite(first)?`（${relativeWait(first,now).zh}过期）`:'';
     const prefix=dates.length===1?'问题已保存':`${dates.length} 个问题已保存`;
     if(reason==='window_form_unavailable'||plainTextRelay){
       const beginning=where==='本窗口'?`有 ${dates.length} 个要你决定的问题`:`有 ${dates.length} 个要你决定的问题在等 ${where}`;
       if(surface==='claude'&&!plainTextRelay){
-
-
-        const self=where==='本窗口',window=self?'本窗口':'那个窗口';
-        const typed=`${self?'再':'在那个窗口'}发一句话（比如“继续”），就会弹出完整的问题`;
-        lines.push(mod==='stale'?`${beginning}：${window}的 nxbridge 插件版本旧了，表单弹不出来。插件会在${window}空闲时自动更新，之后${toolOnly?typed:'问题会自动弹出'}；更新不了时${self?'状态栏':'那个窗口'}会提示怎么做${until}`:
-          mod==='loaded'?`${beginning}：${window}暂时弹不出问题表单，${toolOnly?'能弹出时会提示你':'能弹出时会自动弹出'}${until}`:
-          `${beginning}：${window}的 nxbridge 插件没加载，表单弹不出来。${self?'输入':'在那个窗口输入'} /reload-plugins，${toolOnly?'再发一句话（比如“继续”），就会弹出完整的问题':'问题会自动弹出'}${until}`);
+        lines.push(`${beginning}：${claudeQuestionHint(where==='本窗口',mod,toolOnly,manualReload)}${until}`);
       }else lines.push(`${beginning}：那个窗口显示不了问题表单，${plainTextRelay?'已请它在你下次和它说话时直接问你':'暂时没法弹出'}${until}`);
       continue;
     }
@@ -1025,9 +1037,9 @@ export function formatRoomStatus(status:any,now=Date.now()):string{
   };
   return[
     `房间（${members.length} 人${roomId?` · ${roomId}`:''}）${paused&&!problems?` · 已暂停（运行 nxbridge room resume --room ${roomId??'<房间 ID>'} 恢复）`:''}`,
-    ...ordered.map(renderMember),
+    ...ordered.filter(member=>!member.history_unavailable).map(renderMember),
     ...(problems?statusProblemLines(problems,ordered):ordered.flatMap(member=>[
-      ...(member.claude_context_hold?[member.claude_context_hold.zh]:[]),...memberRecoveryHostingLines(member),
+      ...(member.claude_context_hold?[member.claude_context_hold.zh]:[]),...memberRecoveryHostingLines(member),...legacyProfileLines(member,now),
     ])),
     ...nativeRequestLines(status?.native_requests,now),
     ...questionRoutingLines(status?.questions,members,now,selfId),
@@ -1037,8 +1049,9 @@ export function formatRoomStatus(status:any,now=Date.now()):string{
     ...(status?.outbound?.status_text?.zh?[status.outbound.status_text.zh]:[]),
   ].join('\n');
 }
-export function statusNamesMember(text:string,member:Pick<MemberView,'name'|'host'>):boolean{
-  return !!member.name&&(text.includes('「'+member.name+'」')||text.includes(member.name+'（'+hostName(member.host)+'）'));
+export function statusNamesMember(text:string,member:Pick<MemberView,'name'|'host'|'owner'|'label'>):boolean{
+  return [statusMemberName(member),member.name].some(name=>name&&
+    (text.includes('「'+name+'」')||text.includes(name+'（'+hostName(member.host)+'）')));
 }
 export function statusProblemLines(problems:readonly StatusProblem[],members:readonly MemberView[]):string[]{
   const byId=new Map(members.map(member=>[member.member_id,member]));
@@ -1078,7 +1091,7 @@ export function formatGlobalRoomRows(rooms:readonly any[]|undefined,peers:readon
       const agy=!problems?agyText(room?.agy,member,now):undefined;
       return memberLine(combined,agy,false,roomId,Boolean(problems))+id+(open?` · 转前台：${open}`:'');
     };
-    return[`房间 ${index+1}${roomId?`（${roomId}）`:''}${cwd?' · '+cwd:''}${paused&&!problems?` · 已暂停（恢复：nxbridge room resume --room ${roomId??'<房间 ID>'}）`:''}`,...merged.map(roomMemberLine),...(problems?statusProblemLines(problems,members):merged.flatMap(({combined})=>memberRecoveryHostingLines(combined))),...questionRoutingLines(room?.questions,members,now),...(problems?[]:room?.expired_question_notices??[]),...(enrollment&&!enrollment.quiet?[enrollment.zh]:[])].join('\n');
+    return[`房间 ${index+1}${roomId?`（${roomId}）`:''}${cwd?' · '+cwd:''}${paused&&!problems?` · 已暂停（恢复：nxbridge room resume --room ${roomId??'<房间 ID>'}）`:''}`,...merged.filter(({member})=>!member.history_unavailable).map(roomMemberLine),...(problems?statusProblemLines(problems,members):merged.flatMap(({combined})=>[...memberRecoveryHostingLines(combined),...legacyProfileLines(combined,now)])),...questionRoutingLines(room?.questions,members,now),...(problems?[]:room?.expired_question_notices??[]),...(enrollment&&!enrollment.quiet?[enrollment.zh]:[])].join('\n');
   });
 }
 
@@ -1149,6 +1162,10 @@ export function roomReplyHint(recipientHost:string,from:string,reference:string)
   return recipientHost==='claude'?`reply: nxbridge:${from}#${reference}`:`reply: in_reply_to=${reference}`;
 }
 
+export function historyUnavailableDelivery(name:string,checking=false){
+  if(checking)return "Checking the original session history for "+name+". Message kept in its inbox, not delivered. Don't wait for a reply or resend.";
+  return name+" is unreachable because the original session history is missing. Message kept in its inbox. Don't wait for a reply or resend. Reassign its part if needed. The next step is in status.";
+}
 export function roomSendResult(input:{messageId:string;topicId?:string|null;inReplyTo?:string|null;replySource?:'auto'|'explicit';addressees:readonly string[];intent?:string;broadcast?:boolean;unavailable?:readonly string[]}):string{
   const to=input.intent==='operator'?'op':input.broadcast?'all':input.addressees.length?input.addressees.join(', '):'none';
   const topic=input.inReplyTo?input.topicId?id8(input.topicId):'-':'new';

@@ -1,5 +1,5 @@
 {
-  "specHash": "0c3409152c984e46a8606b568caee5eb7643aa1c68ab60f630cdebc98df69650",
+  "specHash": "3c072f3bf3571d5004f821e00076b2068cbe5d75728cf885947775e88b42c245",
   "runs": {
     "confirmation": [
       {
@@ -6741,6 +6741,308 @@
           "task": "",
           "wakes": 1,
           "work": ""
+        }
+      }
+    ],
+    "recoveredHistory": [
+      {
+        "event": "init",
+        "state": {
+          "held": false,
+          "keys": {
+            "op": 0,
+            "receipt": 0,
+            "retire": 0,
+            "stage": 0
+          },
+          "launches": 0,
+          "member": 1,
+          "notices": [],
+          "now": 3600,
+          "other": "",
+          "peer": 1,
+          "phase": "",
+          "retained": 0,
+          "retiredPeer": 0,
+          "retirement": "",
+          "revision": 1,
+          "route": 1,
+          "row": "",
+          "session": 1,
+          "stops": 0,
+          "task": "",
+          "wakes": 0,
+          "work": ""
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "held": false,
+          "keys": {
+            "op": 0,
+            "receipt": 0,
+            "retire": 0,
+            "stage": 0
+          },
+          "launches": 0,
+          "member": 1,
+          "notices": [],
+          "now": 3600,
+          "other": "",
+          "peer": 1,
+          "phase": "",
+          "retained": 0,
+          "retiredPeer": 0,
+          "retirement": "",
+          "revision": 1,
+          "route": 1,
+          "row": "",
+          "session": 1,
+          "stops": 0,
+          "task": "",
+          "wakes": 0,
+          "work": ""
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "held": false,
+          "keys": {
+            "op": 0,
+            "receipt": 0,
+            "retire": 0,
+            "stage": 0
+          },
+          "launches": 0,
+          "member": 1,
+          "notices": [],
+          "now": 3600,
+          "other": "",
+          "peer": 1,
+          "phase": "",
+          "retained": 0,
+          "retiredPeer": 0,
+          "retirement": "",
+          "revision": 1,
+          "route": 1,
+          "row": "",
+          "session": 1,
+          "stops": 0,
+          "task": "",
+          "wakes": 0,
+          "work": "reply"
+        }
+      },
+      {
+        "event": "investigating",
+        "state": {
+          "held": true,
+          "keys": {
+            "op": 0,
+            "receipt": 0,
+            "retire": 0,
+            "stage": 0
+          },
+          "launches": 0,
+          "member": 1,
+          "notices": [],
+          "now": 3600,
+          "other": "",
+          "peer": 1,
+          "phase": "pending",
+          "retained": 0,
+          "retiredPeer": 0,
+          "retirement": "",
+          "revision": 1,
+          "route": 1,
+          "row": "",
+          "session": 1,
+          "stops": 0,
+          "task": "deleted",
+          "wakes": 0,
+          "work": "reply"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "held": true,
+          "keys": {
+            "op": 0,
+            "receipt": 0,
+            "retire": 0,
+            "stage": 0
+          },
+          "launches": 0,
+          "member": 1,
+          "notices": [],
+          "now": 3600,
+          "other": "",
+          "peer": 1,
+          "phase": "pending",
+          "retained": 0,
+          "retiredPeer": 0,
+          "retirement": "",
+          "revision": 1,
+          "route": 1,
+          "row": "",
+          "session": 1,
+          "stops": 0,
+          "task": "deleted",
+          "wakes": 0,
+          "work": "reply"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "held": true,
+          "keys": {
+            "op": 0,
+            "receipt": 0,
+            "retire": 0,
+            "stage": 0
+          },
+          "launches": 0,
+          "member": 1,
+          "notices": [],
+          "now": 3600,
+          "other": "",
+          "peer": 1,
+          "phase": "pending",
+          "retained": 0,
+          "retiredPeer": 0,
+          "retirement": "",
+          "revision": 1,
+          "route": 1,
+          "row": "",
+          "session": 1,
+          "stops": 0,
+          "task": "deleted",
+          "wakes": 0,
+          "work": "reply"
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "held": true,
+          "keys": {
+            "op": 0,
+            "receipt": 0,
+            "retire": 0,
+            "stage": 0
+          },
+          "launches": 0,
+          "member": 1,
+          "notices": [],
+          "now": 3600,
+          "other": "",
+          "peer": 1,
+          "phase": "pending",
+          "retained": 0,
+          "retiredPeer": 0,
+          "retirement": "",
+          "revision": 1,
+          "route": 1,
+          "row": "",
+          "session": 1,
+          "stops": 0,
+          "task": "deleted",
+          "wakes": 0,
+          "work": "reply"
+        }
+      },
+      {
+        "event": "recoveredHistory",
+        "state": {
+          "held": true,
+          "keys": {
+            "op": 0,
+            "receipt": 0,
+            "retire": 0,
+            "stage": 0
+          },
+          "launches": 0,
+          "member": 1,
+          "notices": [],
+          "now": 3600,
+          "other": "",
+          "peer": 1,
+          "phase": "pending",
+          "retained": 0,
+          "retiredPeer": 0,
+          "retirement": "",
+          "revision": 1,
+          "route": 1,
+          "row": "",
+          "session": 1,
+          "stops": 0,
+          "task": "deleted",
+          "wakes": 0,
+          "work": "reply"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "held": false,
+          "keys": {
+            "op": 0,
+            "receipt": 0,
+            "retire": 0,
+            "stage": 0
+          },
+          "launches": 0,
+          "member": 1,
+          "notices": [],
+          "now": 3600,
+          "other": "",
+          "peer": 1,
+          "phase": "",
+          "retained": 0,
+          "retiredPeer": 0,
+          "retirement": "",
+          "revision": 1,
+          "route": 1,
+          "row": "",
+          "session": 1,
+          "stops": 0,
+          "task": "",
+          "wakes": 0,
+          "work": "reply"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "held": false,
+          "keys": {
+            "op": 0,
+            "receipt": 0,
+            "retire": 0,
+            "stage": 0
+          },
+          "launches": 0,
+          "member": 1,
+          "notices": [],
+          "now": 3600,
+          "other": "",
+          "peer": 1,
+          "phase": "",
+          "retained": 0,
+          "retiredPeer": 0,
+          "retirement": "",
+          "revision": 1,
+          "route": 1,
+          "row": "",
+          "session": 1,
+          "stops": 0,
+          "task": "",
+          "wakes": 0,
+          "work": "reply"
         }
       }
     ],

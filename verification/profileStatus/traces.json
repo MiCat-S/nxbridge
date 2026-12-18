@@ -1,10 +1,11 @@
 {
-  "specHash": "adbb925da5b9d6ccc339f7d7a03c3946860f484f9f4965d766ef7d56ffccc424",
+  "specHash": "9016e603106a221ea1f8c41c3b329a3e343ff19655267bd0ac871dfb906fa96f",
   "runs": {
     "absentTier": [
       {
         "event": "codex",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -13,6 +14,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -23,6 +27,7 @@
       {
         "event": "initialTier",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -31,6 +36,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -41,6 +49,7 @@
       {
         "event": "restart",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -49,6 +58,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -59,6 +71,7 @@
       {
         "event": "noReport",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -67,6 +80,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -77,6 +93,7 @@
       {
         "event": "mod",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -85,6 +102,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "",
           "since": -1,
@@ -95,6 +115,7 @@
       {
         "event": "turnEnd",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -103,6 +124,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -113,6 +137,7 @@
       {
         "event": "roomCopy",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -121,6 +146,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -131,6 +159,7 @@
       {
         "event": "startRead",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -139,6 +168,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -149,6 +181,7 @@
       {
         "event": "published",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -157,6 +190,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -169,6 +205,7 @@
       {
         "event": "agy",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -177,6 +214,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -187,6 +227,7 @@
       {
         "event": "set",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -195,6 +236,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": true,
           "row": "",
           "saved": "",
           "since": -1,
@@ -205,6 +249,7 @@
       {
         "event": "five",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -213,6 +258,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": false,
           "row": "profile_pending",
           "saved": "",
           "since": 1000,
@@ -223,6 +271,7 @@
       {
         "event": "unknown",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -231,6 +280,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
           "row": "",
           "saved": "",
           "since": -1,
@@ -241,6 +293,7 @@
       {
         "event": "before",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -249,6 +302,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
           "row": "",
           "saved": "",
           "since": -1,
@@ -259,6 +315,7 @@
       {
         "event": "status",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -267,6 +324,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
           "row": "",
           "saved": "",
           "since": -1,
@@ -277,6 +337,7 @@
       {
         "event": "ms",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -285,6 +346,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
           "row": "AGY_PROFILE_UNKNOWN",
           "saved": "",
           "since": 301000,
@@ -295,6 +359,7 @@
       {
         "event": "failed",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -303,6 +368,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "failed",
+          "queued": false,
+          "quiet": false,
           "row": "profile_failed",
           "saved": "",
           "since": 601000,
@@ -313,6 +381,7 @@
       {
         "event": "before",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -321,6 +390,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "failed",
+          "queued": false,
+          "quiet": false,
           "row": "profile_failed",
           "saved": "",
           "since": 601000,
@@ -331,6 +403,7 @@
       {
         "event": "restart",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -339,6 +412,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "failed",
+          "queued": false,
+          "quiet": false,
           "row": "profile_failed",
           "saved": "",
           "since": 601000,
@@ -349,6 +425,7 @@
       {
         "event": "ms",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -357,6 +434,75 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "failed",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_failed",
+          "saved": "",
+          "since": 601000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "day",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "failed",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_failed",
+          "saved": "",
+          "since": 601000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "failed",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_failed",
+          "saved": "",
+          "since": 601000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -369,6 +515,7 @@
       {
         "event": "claudeChild",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -377,6 +524,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -387,6 +537,7 @@
       {
         "event": "warn",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -395,6 +546,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -405,6 +559,7 @@
       {
         "event": "freeze",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 1,
           "held": false,
@@ -413,6 +568,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -423,6 +581,7 @@
       {
         "event": "mcp",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 1,
           "held": false,
@@ -431,6 +590,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -441,6 +603,7 @@
       {
         "event": "foreign",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 1,
           "held": false,
@@ -449,6 +612,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -459,6 +625,7 @@
       {
         "event": "peer",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 1,
           "held": false,
@@ -467,6 +634,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -477,6 +647,7 @@
       {
         "event": "roomCopy",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 1,
           "held": false,
@@ -485,6 +656,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -495,6 +669,7 @@
       {
         "event": "global",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 1,
           "held": false,
@@ -503,6 +678,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -513,6 +691,7 @@
       {
         "event": "unpaired",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 1,
           "held": false,
@@ -521,6 +700,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -531,6 +713,7 @@
       {
         "event": "self",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 1,
           "held": false,
@@ -539,6 +722,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -549,6 +735,7 @@
       {
         "event": "adopt",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 1,
           "held": false,
@@ -557,6 +744,941 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "autoTier": [
+      {
+        "event": "codex",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "startAuto",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "tierAbsent",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "renewLease",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "startAuto",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "published",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "cause": [
+      {
+        "event": "agy",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "set",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_pending",
+          "saved": "",
+          "since": 1000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "pauseBlocks",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_pending",
+          "saved": "",
+          "since": 1000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "sameFault",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "retryCheck",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "otherFault",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "AGY_PROFILE_UNKNOWN",
+          "saved": "",
+          "since": 301000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "foreground",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "recovered",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "background",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "AGY_PROFILE_UNKNOWN",
+          "saved": "",
+          "since": 301000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "claudeUnknown": [
+      {
+        "event": "claudeChild",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "set",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "foreground",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "background",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_unknown",
+          "saved": "",
+          "since": 1000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_unknown",
+          "saved": "",
+          "since": 1000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "doctor",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_unknown",
+          "saved": "",
+          "since": 1000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "codexUnknown": [
+      {
+        "event": "codex",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "set",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "day",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_pending",
+          "saved": "",
+          "since": 1000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "retryCheck",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_unknown",
+          "saved": "",
+          "since": 86401000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "cli",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_unknown",
+          "saved": "",
+          "since": 86401000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "foreground",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "background",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_unknown",
+          "saved": "",
+          "since": 86401000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -569,6 +1691,7 @@
       {
         "event": "codex",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -577,6 +1700,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -587,6 +1713,7 @@
       {
         "event": "warn",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -595,6 +1722,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -605,6 +1735,7 @@
       {
         "event": "initialTier",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -613,6 +1744,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -623,6 +1757,7 @@
       {
         "event": "oldMod",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -631,6 +1766,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "",
           "since": -1,
@@ -641,6 +1779,7 @@
       {
         "event": "mod",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -649,6 +1788,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "",
           "since": -1,
@@ -659,6 +1801,7 @@
       {
         "event": "roomCopy",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -667,6 +1810,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -677,6 +1823,7 @@
       {
         "event": "barBlocked",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -685,6 +1832,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -695,6 +1845,7 @@
       {
         "event": "oldMod",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -703,6 +1854,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -713,6 +1867,7 @@
       {
         "event": "five",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -721,6 +1876,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -731,6 +1889,7 @@
       {
         "event": "barReady",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -739,6 +1898,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -751,6 +1913,7 @@
       {
         "event": "codex",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -759,6 +1922,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -769,6 +1935,7 @@
       {
         "event": "pair",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -777,6 +1944,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -787,6 +1957,7 @@
       {
         "event": "initialTier",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -795,6 +1966,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -805,6 +1979,7 @@
       {
         "event": "barMissing",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -813,6 +1988,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -823,6 +2001,7 @@
       {
         "event": "oldMod",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -831,6 +2010,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "",
           "since": -1,
@@ -841,6 +2023,7 @@
       {
         "event": "wrong",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -849,6 +2032,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "default",
           "since": -1,
@@ -859,6 +2045,7 @@
       {
         "event": "promote",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -867,6 +2054,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "default",
           "since": -1,
@@ -877,6 +2067,7 @@
       {
         "event": "unmapped",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -885,6 +2076,9 @@
           "noticeSaved": "future",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "future",
           "since": -1,
@@ -895,6 +2089,7 @@
       {
         "event": "setTier",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -903,6 +2098,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "",
           "since": -1,
@@ -913,6 +2111,7 @@
       {
         "event": "turnEnd",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -921,6 +2120,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -931,6 +2133,7 @@
       {
         "event": "restart",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -939,6 +2142,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -949,6 +2155,7 @@
       {
         "event": "setTier",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -957,6 +2164,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "",
           "since": -1,
@@ -967,6 +2177,7 @@
       {
         "event": "five",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -975,6 +2186,387 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "dismissed": [
+      {
+        "event": "codex",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "initialTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "turnEnd",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "initialTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "repeatTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "noReport",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "exact",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "wrong",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "explicitTier": [
+      {
+        "event": "codex",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "startAuto",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "tierAbsent",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "startRead",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "published",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -987,6 +2579,7 @@
       {
         "event": "claudeNative",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -995,6 +2588,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1005,6 +2601,7 @@
       {
         "event": "warn",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1013,6 +2610,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -1023,6 +2623,7 @@
       {
         "event": "observed",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1031,6 +2632,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1041,6 +2645,7 @@
       {
         "event": "legacyVerified",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1049,6 +2654,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1059,6 +2667,7 @@
       {
         "event": "upgrade",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1067,6 +2676,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1077,6 +2689,7 @@
       {
         "event": "set",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1085,6 +2698,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": true,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1095,6 +2711,7 @@
       {
         "event": "five",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1103,6 +2720,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": false,
           "row": "profile_pending",
           "saved": "",
           "since": 1000,
@@ -1113,6 +2733,7 @@
       {
         "event": "ownerUser",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1121,6 +2742,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1133,6 +2757,7 @@
       {
         "event": "agy",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1141,6 +2766,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1151,6 +2779,7 @@
       {
         "event": "set",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1159,6 +2788,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": true,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1169,6 +2801,7 @@
       {
         "event": "day",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1177,6 +2810,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": false,
           "row": "profile_pending",
           "saved": "",
           "since": 1000,
@@ -1187,6 +2823,7 @@
       {
         "event": "legacyUnknown",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1195,6 +2832,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1205,6 +2845,7 @@
       {
         "event": "upgrade",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1213,6 +2854,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1223,6 +2867,7 @@
       {
         "event": "before",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1231,6 +2876,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1241,6 +2889,7 @@
       {
         "event": "retryCheck",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1249,6 +2898,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1259,6 +2911,7 @@
       {
         "event": "ms",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1267,6 +2920,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
           "row": "AGY_PROFILE_UNKNOWN",
           "saved": "",
           "since": 86401000,
@@ -1277,6 +2933,7 @@
       {
         "event": "handoff",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1285,6 +2942,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
           "row": "AGY_PROFILE_UNKNOWN",
           "saved": "",
           "since": 86401000,
@@ -1295,6 +2955,7 @@
       {
         "event": "observed",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1303,6 +2964,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1315,6 +2979,7 @@
       {
         "event": "codex",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1323,6 +2988,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1333,6 +3001,7 @@
       {
         "event": "warn",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1341,6 +3010,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -1351,6 +3023,7 @@
       {
         "event": "initialTier",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1359,6 +3032,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -1369,6 +3045,7 @@
       {
         "event": "ownerUser",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1377,6 +3054,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1387,6 +3067,7 @@
       {
         "event": "restart",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1395,6 +3076,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1405,6 +3089,7 @@
       {
         "event": "oldMod",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1413,6 +3098,275 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "ownerManaged",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "current",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "partition": [
+      {
+        "event": "codex",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "initialTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "freeze",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "configWarning",
+        "state": {
+          "configWarnings": 1,
+          "diagnostic": true,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "doctor",
+        "state": {
+          "configWarnings": 1,
+          "diagnostic": true,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "global",
+        "state": {
+          "configWarnings": 1,
+          "diagnostic": false,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "section",
+        "state": {
+          "configWarnings": 1,
+          "diagnostic": true,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "former",
+        "state": {
+          "configWarnings": 1,
+          "diagnostic": false,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "cli",
+        "state": {
+          "configWarnings": 1,
+          "diagnostic": false,
+          "frozenWarnings": 1,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1425,6 +3379,7 @@
       {
         "event": "codex",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1433,6 +3388,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1443,6 +3401,7 @@
       {
         "event": "pair",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1451,6 +3410,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1461,6 +3423,7 @@
       {
         "event": "setTier",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1469,6 +3432,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1479,6 +3445,7 @@
       {
         "event": "wrong",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1487,6 +3454,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "default",
           "since": -1,
@@ -1497,6 +3467,7 @@
       {
         "event": "promote",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1505,6 +3476,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "default",
           "since": -1,
@@ -1515,6 +3489,7 @@
       {
         "event": "oldMod",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1523,6 +3498,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "default",
           "since": -1,
@@ -1533,6 +3511,7 @@
       {
         "event": "barMissing",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1541,6 +3520,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": true,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "default",
           "since": -1,
@@ -1551,6 +3533,7 @@
       {
         "event": "lostPartner",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1559,6 +3542,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "default",
           "since": -1,
@@ -1569,6 +3555,7 @@
       {
         "event": "barReady",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1577,6 +3564,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "default",
           "since": -1,
@@ -1585,10 +3575,11 @@
         }
       }
     ],
-    "rejoin": [
+    "queue": [
       {
-        "event": "codex",
+        "event": "agy",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1597,6 +3588,163 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "set",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": false,
+          "quiet": false,
+          "row": "AGY_PROFILE_UNKNOWN",
+          "saved": "",
+          "since": 1000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "queueSet",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "unknown",
+          "queued": true,
+          "quiet": false,
+          "row": "AGY_PROFILE_UNKNOWN",
+          "saved": "",
+          "since": 1000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "failed",
+          "queued": true,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "failed",
+          "queued": true,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "set",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": true,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1607,6 +3755,7 @@
       {
         "event": "warn",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1615,6 +3764,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "",
           "since": -1,
@@ -1623,8 +3775,9 @@
         }
       },
       {
-        "event": "leave",
+        "event": "queueReset",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1633,6 +3786,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": true,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1641,8 +3797,9 @@
         }
       },
       {
-        "event": "rejoin",
+        "event": "legacy",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1651,6 +3808,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": true,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1659,8 +3819,9 @@
         }
       },
       {
-        "event": "warn",
+        "event": "reset",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1669,42 +3830,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
-          "row": "",
-          "saved": "",
-          "since": -1,
-          "tierLines": 0,
-          "tierMessage": false
-        }
-      },
-      {
-        "event": "current",
-        "state": {
-          "diagnostic": false,
-          "frozenWarnings": 0,
-          "held": false,
-          "memberWarnings": 1,
-          "noticeReported": "",
-          "noticeSaved": "",
-          "otherWarnings": 0,
-          "partner": false,
-          "row": "profile_warning",
-          "saved": "",
-          "since": -1,
-          "tierLines": 0,
-          "tierMessage": false
-        }
-      },
-      {
-        "event": "issuerLeave",
-        "state": {
-          "diagnostic": false,
-          "frozenWarnings": 0,
-          "held": false,
-          "memberWarnings": 0,
-          "noticeReported": "",
-          "noticeSaved": "",
-          "otherWarnings": 0,
-          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1713,10 +3841,11 @@
         }
       }
     ],
-    "staleTier": [
+    "reconnectTier": [
       {
         "event": "codex",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1725,6 +3854,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1735,6 +3867,7 @@
       {
         "event": "setTier",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1743,6 +3876,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1753,6 +3889,7 @@
       {
         "event": "startRead",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1761,6 +3898,743 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "published",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "startRead",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "published",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "rejoin": [
+      {
+        "event": "codex",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "current",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "issuerLeave",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "renewedTier": [
+      {
+        "event": "codex",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "startRead",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "renewLease",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "published",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "startAuto",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "published",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "selection": [
+      {
+        "event": "codex",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setStandard",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "exact",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setFlex",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "wrong",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "turnEnd",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "noReport",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "standard",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "repeatTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "default",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setCustom",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "exact",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "future",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "future",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      }
+    ],
+    "staleTier": [
+      {
+        "event": "codex",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "startRead",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1771,6 +4645,7 @@
       {
         "event": "endpoint",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1779,6 +4654,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1789,6 +4667,7 @@
       {
         "event": "published",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1797,6 +4676,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1807,6 +4689,7 @@
       {
         "event": "startRead",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1815,6 +4698,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1825,6 +4711,7 @@
       {
         "event": "startRead",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1833,6 +4720,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1843,6 +4733,7 @@
       {
         "event": "priorPublished",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1851,6 +4742,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1861,6 +4755,7 @@
       {
         "event": "published",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1869,6 +4764,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1879,6 +4777,7 @@
       {
         "event": "noReport",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1887,7 +4786,808 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "standing": [
+      {
+        "event": "claudeChild",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "day",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "cached",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "set",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "pending",
+          "queued": false,
+          "quiet": true,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "failed",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_failed",
+          "saved": "",
+          "since": 86401000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "day",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "failed",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_failed",
+          "saved": "",
+          "since": 86401000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "failed",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_failed",
+          "saved": "",
+          "since": 86401000,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "reset",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "oldReport",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "switch": [
+      {
+        "event": "codex",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "startRead",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "setTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "published",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "current",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "current",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      }
+    ],
+    "takeover": [
+      {
+        "event": "codex",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "warn",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": false,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "initialTier",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "foreground",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "mod",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "doctor",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "background",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
+          "saved": "",
+          "since": -1,
+          "tierLines": 1,
+          "tierMessage": true
+        }
+      },
+      {
+        "event": "foreground",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 0,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "",
+          "saved": "",
+          "since": -1,
+          "tierLines": 0,
+          "tierMessage": false
+        }
+      },
+      {
+        "event": "background",
+        "state": {
+          "configWarnings": 0,
+          "diagnostic": true,
+          "frozenWarnings": 0,
+          "held": false,
+          "memberWarnings": 1,
+          "noticeReported": "",
+          "noticeSaved": "",
+          "otherWarnings": 0,
+          "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
+          "row": "profile_warning",
           "saved": "",
           "since": -1,
           "tierLines": 0,
@@ -1899,6 +5599,7 @@
       {
         "event": "codex",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -1907,6 +5608,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1917,6 +5621,7 @@
       {
         "event": "setTier",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1925,6 +5630,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -1935,6 +5643,7 @@
       {
         "event": "unmapped",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1943,6 +5652,9 @@
           "noticeSaved": "future",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "future",
           "since": -1,
@@ -1953,6 +5665,7 @@
       {
         "event": "oldMod",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1961,6 +5674,9 @@
           "noticeSaved": "future",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "future",
           "since": -1,
@@ -1971,6 +5687,7 @@
       {
         "event": "before",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1979,6 +5696,9 @@
           "noticeSaved": "future",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "future",
           "since": -1,
@@ -1989,6 +5709,7 @@
       {
         "event": "handoff",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -1997,6 +5718,9 @@
           "noticeSaved": "future",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "future",
           "since": -1,
@@ -2007,6 +5731,7 @@
       {
         "event": "unmapped",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -2015,6 +5740,9 @@
           "noticeSaved": "future",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "tier_notice",
           "saved": "future",
           "since": -1,
@@ -2025,6 +5753,7 @@
       {
         "event": "ms",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -2033,6 +5762,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "future",
           "since": -1,
@@ -2043,6 +5775,7 @@
       {
         "event": "doctor",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -2051,6 +5784,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "future",
           "since": -1,
@@ -2061,6 +5797,7 @@
       {
         "event": "exact",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -2069,6 +5806,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -2081,6 +5821,7 @@
       {
         "event": "codex",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -2089,6 +5830,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -2099,6 +5843,7 @@
       {
         "event": "setTier",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -2107,6 +5852,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -2117,6 +5865,7 @@
       {
         "event": "wrong",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -2125,6 +5874,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "default",
           "since": -1,
@@ -2135,6 +5887,7 @@
       {
         "event": "warn",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -2143,6 +5896,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "default",
           "since": -1,
@@ -2153,6 +5909,7 @@
       {
         "event": "viewerRejoin",
         "state": {
+          "configWarnings": 0,
           "diagnostic": false,
           "frozenWarnings": 0,
           "held": false,
@@ -2161,6 +5918,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "",
+          "queued": false,
+          "quiet": false,
           "row": "",
           "saved": "",
           "since": -1,
@@ -2171,6 +5931,7 @@
       {
         "event": "refreshViewer",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -2179,6 +5940,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "default",
           "since": -1,
@@ -2189,6 +5953,7 @@
       {
         "event": "noReport",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -2197,6 +5962,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "default",
           "since": -1,
@@ -2207,6 +5975,7 @@
       {
         "event": "five",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -2215,6 +5984,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "default",
           "since": -1,
@@ -2225,6 +5997,7 @@
       {
         "event": "initialTier",
         "state": {
+          "configWarnings": 0,
           "diagnostic": true,
           "frozenWarnings": 0,
           "held": false,
@@ -2233,6 +6006,9 @@
           "noticeSaved": "",
           "otherWarnings": 0,
           "partner": false,
+          "profileState": "applied",
+          "queued": false,
+          "quiet": false,
           "row": "profile_warning",
           "saved": "default",
           "since": -1,

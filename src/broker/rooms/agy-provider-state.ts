@@ -44,6 +44,12 @@ export const agyAuthPending=(pause:ProviderPause|undefined)=>pause?.kind==='auth
 export const agyPauseBlocks=(pause:ProviderPause|undefined,now=Date.now())=>agyAuthPending(pause)||providerPauseWaiting(pause,now);
 
 
+export function agyReconfigurationPending(failure:Partial<AgyTurnFailure>|undefined,pause:ProviderPause|undefined):boolean{
+  return failure?.code==='agy_session_not_found_after_reconfig'&&failure.phase==='open'&&
+    pause?.kind==='unconfirmed'&&pause.observedAt===failure.at&&!pause.released&&pause.resumeAt===undefined;
+}
+
+
 export function agyFailurePause(failure:AgyTurnFailure,fingerprint:string,previous?:ProviderPause,prior?:AgyTurnFailure){
   if(!previous||!agyAuthPending(previous))return providerPauseFor(failure,fingerprint,previous);
   const attempts=previous.attempts+1,observedAt=failure.at;

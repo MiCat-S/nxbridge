@@ -8,6 +8,8 @@ import { registration } from './support/registration.js';
 import { MOD_REVISION } from '../mod-revision.js';
 import { VERSION } from '../version.js';
 import {deliveryHealthKey} from '../broker/health/contracts.js';
+import type {CodexDeliveryGate} from '../broker/delivery/codex-delivery-gate.js';
+import type {ProviderPause} from '../broker/health/provider-pause.js';
 
 test('单次或被成功 hook 清除的超时不冒充信任错误，连续三次才进状态栏（第 1 档，不排队给模型）',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
@@ -60,6 +62,62 @@ test('逐类异常有故障与正常对照：投递、上下文、Mod、hooks、
   assert.equal(pairIssues({...base,health:{...health,state:'ready'}}).some(issue=>issue.kind==='turn_silent'),false,'原生轮次已经结束，不能用旧进展时间报告停滞');
   assert.equal(pairIssues({...base,peer:{...f.x,state:'busy'},endpoint:{...f.store.endpoint(f.x.id)!,mode:'embedded'},health}).some(issue=>issue.kind==='turn_silent'),true,'前台 Codex 没有 App Server 的轮次监测，仍须保留原生进展停滞提醒');
   assert.deepEqual(pairIssues({...base,peer:{...base.peer,state:'offline'},integration:{...base.integration,hookError:'错误',modVersion:'0.1.0',modSeenAt:0}}),[],'关闭的窗口不报告 Mod 或 hooks 缺失');
+});
+
+test('配对只为超时待送消息查询阻塞原因，写锁内重新核对尚未记入额度账本的暂停',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {store,broker,c,x}=fixture(t),pair=store.pair(c.id,x.id);
+  store.updatePeer(x.id,{state:'ready'});
+  store.accept(pair,c,'第一条','first');store.accept(pair,c,'第二条','second');
+  const {codexDelivery}=broker as unknown as {codexDelivery:CodexDeliveryGate};
+  const blocked={code:'pending_user' as const,status:'等待确认',model:'pending'};
+  const verifying={code:'provider_paused' as const,status:'核验额度',model:'checking'};
+  let pause:ProviderPause|undefined,checking=true;
+  t.mock.method(broker.providerPauses,'effective',()=>pause);
+  const hold=t.mock.method(codexDelivery,'hold',()=>checking?verifying:blocked);
+  const check=()=>{
+    broker.pairAnomalies.observe(pair,store.peer(x.id));
+    return broker.pairAnomalies.issues(x.id).find(issue=>issue.kind==='delivery_accepted');
+  };
+  t.mock.timers.tick(119999);
+  assert.equal(check(),undefined);
+  t.mock.timers.tick(1);
+  pause={kind:'quota',attempts:1,observedAt:Date.now(),configFingerprint:'test'};
+  assert.equal(check(),undefined);
+  assert.equal(hold.mock.callCount(),0);
+  pause=undefined;
+  hold.mock.mockImplementationOnce(()=>blocked);
+  assert.equal(check(),undefined,'预检发现阻塞，但写入前已开始核验额度');
+  assert.equal(hold.mock.callCount(),2,'两条消息共用本次观察，写锁内独立重读');
+  checking=false;
+  assert.match(check()!.message,/2 msg\(s\).*pending \[pending_user\]/);
+});
+
+test('配对巡检在需要告警时才核对待答问题，同次耗尽共用结果，回答后重新判断',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {store,broker,c,x}=fixture(t),pair=store.pair(c.id,x.id);
+  const message=store.accept(pair,c,'任务','task');
+  store.updatePeer(x.id,{state:'busy'});
+  const peer=store.peer(x.id),reminder={firedAt:Date.now(),dueAt:Date.now()+60000};
+  const questions=t.mock.method(store,'questions'),seen=t.mock.method(store,'seenSinceLastSendFacts'),last=t.mock.method(store,'lastMessageFacts');
+  const check=()=>{
+    broker.pairAnomalies.observe(pair,peer,undefined,reminder);
+    return broker.pairAnomalies.issues(x.id).filter(issue=>issue.kind==='continuation_failed'||issue.kind==='pickup_exhausted');
+  };
+  check();
+  assert.equal(questions.mock.callCount(),0);
+  assert.equal(seen.mock.callCount(),0,'同步提示还未到期');
+  assert.equal(last.mock.callCount(),0);
+  store.saveQuestion({id:'待答',pairId:pair.id,from:c.id,to:x.id,format:'claude',actorKey:'问答',status:'pending',
+    createdAt:Date.now(),expiresAt:Date.now()+60000,messageId:message.id,items:[],original:[]});
+  store.setSetting('codexDirect:'+x.id,{scope:'direct',attempts:[],continuation:{anchor:message.id,attempts:3}});
+  broker.pairAnomalies.integration(peer,{pickup:{attempts:3,exhausted:true,anchor:message.id,scope:'wake'}});
+  assert.deepEqual(check().map(issue=>issue.terminal),[undefined,undefined]);
+  questions.mock.resetCalls();
+  check();
+  assert.equal(questions.mock.callCount(),1);
+  store.saveQuestion({...store.question('待答'),status:'answered'});
+  assert.deepEqual(check().map(issue=>issue.terminal),[true,true]);
 });
 
 test('原生 hooks 证据按成员和上下文计数，托管旧 Mod 等待期间不唤醒任一窗口',async t=>{
@@ -164,16 +222,26 @@ test('服务拒绝请求本身（4xx，如模型要求更新版本的 Codex）�
   }
 });
 
-test('Claude Mod 无响应时本窗口的提醒包含可用的手动重载步骤',t=>{
+for(const manualReload of [undefined,false,true])test('Claude Mod 无响应时只按原窗口手动重载能力提醒：'+manualReload,t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.peer(f.c.id);
+  f.store.saveEndpoint({...f.store.endpoint(peer.id)!,manualReload});
   f.broker.pairAnomalies.integration(peer,{mcp:true});
   f.broker.pairAnomalies.observe(pair,peer);
   assert.equal(f.broker.deliveryHealth.hasPending(pair.id,peer.id),false,'短暂的纯 MCP 交互不要求用户处理');
   t.mock.timers.tick(QUIET_MS);
   f.broker.pairAnomalies.integration(peer,{mcp:true});f.broker.pairAnomalies.observe(pair,peer);
   const notice=f.broker.deliveryHealth.peek(pair.id,peer.id).find(item=>/Mod registration/.test(item.message));
-  assert.match(notice?.message??'',/Tell the user: type \/reload-plugins in this Claude window/);
+  assert.ok(notice);
+  const copy=f.broker.deliveryHealth.peek(pair.id,f.x.id).find(item=>/Mod registration/.test(item.message));
+  assert.ok(copy);assert.doesNotMatch(copy.message,/reload-plugins/,'只让原窗口给出操作，避免重复提示');
+  if(manualReload===false){
+    assert.match(notice.message,/Keep the current session/);
+    assert.doesNotMatch(notice.message,/reload-plugins|reopen/);
+  }else{
+    assert.equal(notice.message.match(/\/reload-plugins/g)?.length,1);
+    assert.equal(notice.message.includes('If that Claude window supports manual reload'),manualReload===undefined);
+  }
 });
 
 test('忙碌且持续有进展仍可能做错任务：明确要求回复的任务在同步提示后再过一个周期才向委托方报告',async t=>{

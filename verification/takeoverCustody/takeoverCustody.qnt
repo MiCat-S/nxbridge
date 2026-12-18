@@ -354,6 +354,107 @@ module takeoverCustody {
     .then(take("followUp")).expect(state.owner=="managed" and state.offline and state.follow=="applied")
   run raceReplayTest = startAt("remote","room").then(take("verified")).then(take("commit")).then(take("successor"))
     .then(take("followUp")).expect(state.follow=="none")
+  // 显式选择和登记都可能与巡检同时进入 returnTakeover。这里只展开临时采用后的旧 Codex 后台回收。
+  // epoch 表示前台登记代次，image 表示同一窗口补全的观察信息。retirementChecked 随租约落盘。
+  // checking 和 stopping 是同一进程内互斥的两个阶段，分别在不可逆操作之前和之后。calls 只计调用次数。
+  type StopLease = {id:int,epoch:int,image:str,backend:bool,retirementChecked:bool}
+  type Retirement = {lease:StopLease,custody:Custody,checking:Set[int],stopping:Set[int],calls:int}
+  pure def adoption(k:str):Retirement = {
+    lease:{id:1,epoch:1,image:"issued",backend:true,retirementChecked:false},custody:start("adopted",k),
+    checking:Set(),stopping:Set(),calls:0
+  }
+  pure def busy(s:Retirement,id:int):bool = s.checking.contains(id) or s.stopping.contains(id)
+  pure def authorized(s:Retirement):bool = {
+    val c=s.custody
+    c.phase=="active" and c.mode=="adopted" and s.lease.backend and not(c.asserted) and
+      c.writer=="clear" and allowed(c) and handBack(c)
+  }
+  // 只消费本次重新取得的前台证据。旧后台已停止本身不说明前台已退出。
+  pure val observations=Set("enriched","unknown","exited")
+  pure def observe(s:Retirement,e:str):Retirement = {
+    val c=if (e=="exited") drain(s.custody)
+      else advance(s.custody,if (e=="enriched") "nativeBound" else "wrapperOnly")
+    { ...s,lease:s.lease.with("image",e),custody:c }
+  }
+  pure def returnWindow(s:Retirement,id:int,e:str):Retirement =
+    if (id!=s.lease.id or s.custody.phase!="active" or busy(s,id)) s
+    else if (not(s.lease.retirementChecked) and authorized(s))
+      { ...s,lease:s.lease.with("retirementChecked",true),checking:s.checking.union(Set(id)),calls:s.calls+1 }
+    else observe(s,e)
+  // 即使还持有互斥，也要核对整份租约、当前授权、引用和适配器的原代次独占证明。
+  pure def stopOld(s:Retirement,saved:StopLease,referenced:bool,exclusive:bool):Retirement =
+    if (s.checking.contains(saved.id) and saved==s.lease and authorized(s) and not(referenced) and exclusive)
+      { ...s,checking:s.checking.exclude(Set(saved.id)),stopping:s.stopping.union(Set(saved.id)) }
+    else s
+  // releaseRuntime 返回、保留旧后台或捕获 session_changed 后重新观察。其他异常由下次巡检接续。
+  pure def finishStop(s:Retirement,id:int,e:str):Retirement = {
+    val t={ ...s,checking:s.checking.exclude(Set(id)),stopping:s.stopping.exclude(Set(id)) }
+    if (busy(s,id) and id==s.lease.id and e!="throw") observe(t,e) else t
+  }
+  pure def restartStop(s:Retirement):Retirement =
+    { ...s,checking:Set(),stopping:Set(),custody:advance(s.custody,"crash") }
+
+  run adoptedRetirementTest = init.expect(Set("pair","room").forall(k=>{
+    val initial=adoption(k)
+    val held=returnWindow(initial,1,"exited")
+    val sent=stopOld(held,held.lease,false,true)
+    all {
+      held.lease==initial.lease.with("retirementChecked",true) and held.checking==Set(1) and held.calls==1,
+      held.custody==initial.custody and sent.stopping==Set(1) and sent.checking==Set(),
+      // 负例对照：允许嵌套观察补全同一租约会撤销停止，直接消费退出还会提前交还托管权。
+      observations.forall(e=>{
+        val early=observe(held,e)
+        val done=finishStop(sent,1,e)
+        all {
+          early.lease!=held.lease and stopOld(early,held.lease,false,true)==early,
+          (e=="exited") implies early.custody.owner=="managed",
+          returnWindow(held,1,e)==held and returnWindow(sent,1,e)==sent,
+          not(busy(done,1)) and done.calls==1 and done.lease.image==e,
+          done.custody.history==(e=="exited") and done.custody.native==(e=="enriched"),
+          returnWindow(done,1,"exited").calls==1,
+        }
+      }),
+      // 可在停止提交前后任意中断。异常和重启都不能永久挡住巡检，也不能再调用 releaseRuntime。
+      Set(held,sent).forall(s=>Set(finishStop(s,1,"throw"),restartStop(s)).forall(t=>{
+        val waiting=returnWindow(t,1,"unknown")
+        val closed=returnWindow(waiting,1,"exited")
+        all {
+          not(busy(t,1) or t.custody.history) and t.lease==held.lease,
+          stopOld(t,held.lease,false,true)==t and finishStop(t,1,"exited")==t,
+          waiting.lease.image=="unknown" and not(waiting.custody.history),
+          closed.calls==1 and closed.custody.history and closed.custody.owner=="managed",
+        }
+      })),
+    }
+  }))
+  run adoptedStopGuardTest = init.expect({
+    val initial=adoption("room")
+    val held=returnWindow(initial,1,"unknown")
+    val c=initial.custody
+    val changed=drift.union(Set("leave","archive","paused","disabled")).map(e=>advance(c,e))
+      .union(Set(c.with("seat","rejoined"),c.with("asserted",true),withWriter("adopted","room"),start("claudeAdopted","room")))
+    // 同一前台真正换代仍会改写租约，不能按重复登记忽略。
+    val renewed=held.with("lease",held.lease.with("epoch",2))
+    val retained=finishStop(renewed,1,"unknown")
+    val other=held.with("lease",initial.lease.with("id",2))
+    val both=returnWindow(other,2,"unknown")
+    val successor=finishStop(both,1,"exited")
+    all {
+      not(returnWindow(initial.with("lease",initial.lease.with("backend",false)),1,"unknown").lease.retirementChecked),
+      changed.forall(x=>{
+        val moved=held.with("custody",x)
+        returnWindow(initial.with("custody",x),1,"unknown").calls==0 and stopOld(moved,held.lease,false,true)==moved
+      }),
+      stopOld(renewed,held.lease,false,true)==renewed and not(busy(retained,1) or retained.custody.native),
+      retained.lease==renewed.lease.with("image","unknown") and returnWindow(retained,1,"enriched").calls==1,
+      stopOld(held,held.lease,true,true)==held and stopOld(held,held.lease,false,false)==held,
+      // 后继租约可独立开始。旧调用的 finally 只能撤下原编号，不能观察或结清后继。
+      both.checking==Set(1,2) and both.calls==2 and stopOld(both,held.lease,false,true)==both,
+      successor==both.with("checking",Set(2)) and returnWindow(successor,2,"exited")==successor,
+      stopOld(successor,successor.lease,false,true).stopping==Set(2),
+    }
+  })
+
   // 登记只能延续经过核验的前台代次。后台停止中的回调、普通窗口和裸端点更新不能签发前台快照。
   pure def registerChild(s:Custody,issued:Set[str],ready:bool,source:str):Set[str] =
     if (s.phase=="active" and s.native and ready and original(s) and exact(s) and source=="reload")

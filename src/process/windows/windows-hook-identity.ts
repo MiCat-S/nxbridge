@@ -342,9 +342,13 @@ export async function windowsBrokerPipeOwner(address:string|undefined,identity:P
     String(remainingTime(deadline,1000))],deadline);
 }
 
-export async function windowsDirectoryBusy(home:string,directory:string):Promise<boolean>{
+export async function windowsDirectoryBusy(home:string,directory:string,resources:readonly string[]=[]):Promise<boolean>{
   const helper=await windowsHookIdentityHelper(home,10000);
-  return readProcessSnapshot<boolean>(helper,['directory-busy',directory],performance.now()+3000);
+  const code=await readProcessSnapshot<number>(helper,['directory-busy',directory,...resources],performance.now()+3000);
+  if(code===5)throw new BridgeError('agy_plugin_access_denied','没有权限改动 '+directory+'。');
+  if(code===32||code===33)return true;
+  if(code===0)return false;
+  throw new BridgeError('agy_plugin_unverified','无法确认 Gemini 插件目录能否移动，暂缓更新。');
 }
 
 export async function readWindowsFileOwners(filename:string,deadline:number):Promise<{pid:number;startedAt:string}[]>{

@@ -32,6 +32,15 @@ interface Callbacks {
   onProgress?:(flight:AgyHolderFlight)=>void;
 }
 type OnResponse=(result:unknown,error?:AgyRpcError)=>void;
+
+export type AgySubmitGuard=()=>void|(()=>void);
+interface QueuedCommand {
+  id:number;
+  command:AgyWireCommand;
+  prefix?:number;
+  beforeSubmit?:AgySubmitGuard;
+  rollback?:ReturnType<AgySubmitGuard>;
+}
 const lost=()=>new DeliveryError('agy_holder_detached','AGY 持有进程的控制连接已断开。',true);
 const disconnected=()=>new DeliveryError('agy_disconnected','AGY 原生连接已经关闭。',true);
 const refused=()=>new DeliveryError('agy_holder_fenced','AGY 请求的持有权限已改变。');
@@ -81,7 +90,7 @@ export class AgyHolderWire implements AgyWire {
   private readonly requests=new Map<string|number,number>();
   private readonly restored=new Set<number>();
   private readonly calls=new Map<number,ReturnType<typeof pending>>();
-  private readonly queue:{id:number;command:AgyWireCommand;guard?:number}[]=[];
+  private readonly queue:QueuedCommand[]=[];
   private readonly replies=new Map<number,{resolve:(value:unknown)=>void;reject:(error:Error)=>void;timer:NodeJS.Timeout}>();
 
   constructor(private socket:Socket,readonly snapshot:AgyWireSnapshot,pid:number,private timeout:number,
@@ -171,7 +180,11 @@ export class AgyHolderWire implements AgyWire {
     }
     if(event.kind==='exit'){
 
-      for(const {id} of this.queue)if(!event.commands.some(command=>command.id===id))this.failCommand(id,notReceived());
+      for(const {id,rollback} of this.queue){
+        if(!this.calls.has(id)||event.commands.some(command=>command.id===id))continue;
+        rollback?.();
+        this.failCommand(id,notReceived());
+      }
       this.end(this.interrupt??event.value.error??disconnected());
       return;
     }
@@ -243,7 +256,7 @@ export class AgyHolderWire implements AgyWire {
     return call.call;
   }
 
-  private submit(command:AgyWireCommand,onResponse?:OnResponse,guard?:number):AgyRpcCall{
+  private submit(command:AgyWireCommand,onResponse?:OnResponse,prefix?:number,beforeSubmit?:AgySubmitGuard):AgyRpcCall{
     if(this.closed)throw this.failure??lost();
     if(this.snapshot.access!==(command.kind==='withdraw'?'departed':'control'))throw refused();
 
@@ -254,7 +267,7 @@ export class AgyHolderWire implements AgyWire {
     else if(command.kind==='reply')agyFrame({id:command.nativeId,result:command.result,error:command.error});
     const id=++this.lastId,call=pending(onResponse);
     this.calls.set(id,call);
-    this.queue.push({id,command,guard});
+    this.queue.push({id,command,prefix,beforeSubmit});
     this.pump();
     return call.call;
   }
@@ -269,20 +282,27 @@ export class AgyHolderWire implements AgyWire {
     const item=this.queue[0];
     if(!item||this.closed||this.sending||this.waitingFor>this.confirmed||this.head||this.socket.writableNeedDrain)return;
     this.sending=true;
-    const {guard,id,command}=item;
-    const submitted=guard!==undefined&&guard!==this.received?Promise.resolve('not_received' as const):
+    const {prefix,id,command}=item;
+
+    let declined:Error|undefined;
+    if(prefix!==undefined&&prefix!==this.received)declined=notReceived();
+    else try{item.rollback=item.beforeSubmit?.();}
+    catch(error){declined=error instanceof Error?error:refused();}
+    const submitted=declined?Promise.resolve('not_received' as const):
       this.rpc<'accepted'|'refused'|'not_received'|number>({op:'submit',id,command});
     void submitted.then(result=>{
-      this.sending=false;
       if(this.closed)return;
+      const {rollback}=item;
+      item.rollback=undefined;
 
-      if(guard!==undefined&&typeof result==='number')result='not_received';
+      if(prefix!==undefined&&typeof result==='number')result='not_received';
+      if(result==='not_received'||typeof result==='number')rollback?.();
       if(result==='not_received'){
+        this.failCommand(item.id,declined??notReceived());
         if(this.queue.length!==1){this.detach();return;}
 
         this.lastId--;
         if(item.command.kind==='request')this.nextNative--;
-        this.failCommand(item.id,notReceived());
       }
       if(result==='accepted'||result==='not_received'){
         this.queue.shift();
@@ -290,12 +310,13 @@ export class AgyHolderWire implements AgyWire {
       }
       else if(typeof result==='number')this.waitingFor=result;
       else{this.detach();return;}
+      this.sending=false;
       this.pump();
     }).catch(()=>this.detach());
   }
 
-  request(method:string,params:unknown,timeout?:number,onResponse?:OnResponse,handoff?:true):AgyRpcCall{
-    return this.submit({kind:'request',method,params,timeout,handoff},onResponse);
+  request(method:string,params:unknown,timeout?:number,onResponse?:OnResponse,handoff?:true,beforeSubmit?:AgySubmitGuard):AgyRpcCall{
+    return this.submit({kind:'request',method,params,timeout,handoff},onResponse,undefined,beforeSubmit);
   }
   closeSessionIfQuiet(sessionId:string,timeout:number):AgyRpcCall{
     if(!this.quiet)throw notReceived();

@@ -93,7 +93,7 @@ test('实际纯 MCP 交互立即提示缺失 Mod，健康 Mod 和启动发现保
   assert.deepEqual(detect(),[]);
   await broker.dispatch('register',{...registration('claude','c'),mcpInteraction:true});
   assert.equal((broker.status({host:'claude',sessionId:'c',callId:'mcp-status'}) as any).integrationIssues[0]?.code,'mod_missing');
-  assert.equal(detect()[0]?.kind,'mod_missing');assert.match(detect()[0]!.message,/native \/reload-plugins/);
+  assert.equal(detect()[0]?.kind,'mod_missing');assert.match(detect()[0]!.message,/If that Claude window supports manual reload.*native \/reload-plugins/);
   store.saveEndpoint({...store.endpoint(c.id)!,questionSupport:true});broker.pairAnomalies.integration(c,{mod:true,modVersion:VERSION,modRevision:MOD_REVISION});
   assert.deepEqual(detect(),[]);
   await broker.dispatch('register',{...registration('claude','c'),mcpInteraction:true});assert.deepEqual(detect(),[]);
@@ -118,6 +118,33 @@ for(const flap of ['offline','transitioning'] as const)test('短暂离线或上�
   anomalies.observe(pair,current());
   assert.deepEqual(anomalies.evidence(current()),before);
   assert.equal(anomalies.modStale(current())?.issue.kind,'mod_stale');
+});
+
+test('手动重载只采信当前原生窗口的 Mod，换线路、修订或会话后重新核实',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:2_000_000});
+  const {store,broker,c}=fixture(t);
+  const endpoint={...store.endpoint(c.id)!,questionSupport:true,modVersion:VERSION,modRevision:MOD_REVISION};
+  const input={...registration('claude','c',{endpoint}),mod_operation:'register'};
+  const report=(manualReload?:boolean,overrides:Partial<typeof endpoint>={})=>
+    broker.dispatch('register',{...input,endpoint:{...endpoint,...overrides,manualReload}});
+  const current=()=>store.endpoint(c.id)?.manualReload;
+  await report(true);assert.equal(current(),true);
+  await report();assert.equal(current(),true);
+  await report(false);assert.equal(current(),false);
+  const binding=store.bindings.current(c.id)!;
+  await assert.rejects(broker.dispatch('register',{...input,expectedBinding:{key:binding.key,epoch:'stale'},endpoint:{...endpoint,manualReload:true}}),{code:'stale_context'});
+  assert.equal(current(),false,'失效的原生租约不能更新能力');
+  await broker.dispatch('register',{...input,mcpInteraction:true,endpoint:{...endpoint,manualReload:true}});
+  assert.equal(current(),false,'MCP 没有宿主命令的声明权');
+  const old={modRevision:'0'.repeat(16),modVersion:'0.1.0'};
+  await report(true,old);assert.equal(current(),false,'受保护修订拒绝迟到的能力观察');
+  t.mock.timers.tick(120_001);
+  await report(undefined,old);assert.equal(current(),undefined,'真回滚后不沿用先前修订的观察');
+  await report(true);assert.equal(current(),true);
+  await report(undefined,{address:endpoint.address+'-new'});assert.equal(current(),undefined);
+  await report(false);assert.equal(current(),false);
+  const changed=await broker.dispatch('register',{...input,sessionId:'new-context'}) as typeof c;
+  assert.equal(store.endpoint(changed.id)?.manualReload,undefined);
 });
 
 test('问答控制和不带修订的监测不抹去已核验 Mod；真正版本或上下文变化仍会失效',async t=>{

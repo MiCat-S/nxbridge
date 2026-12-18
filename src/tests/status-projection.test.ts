@@ -115,25 +115,28 @@ test('关闭成员时区分房间暂存和旧配对拒收新消息',()=>{
 });
 
 test('Gemini 模型未知仅在持续五分钟后显示信息，不要求用户处理',()=>{
-  const members=[{member_id:'g',name:'Gemini',address:'gemini',host:'agy',state:'ready',enabled:true,
-    partner_profile:{status:'unknown',at:100}}] as const;
-  assert.deepEqual(projectStatus({members},300099).status_bar,{});
-  const view=projectStatus({members},300100);
-  assert.match(view.status_bar.info!,/消息照常投递/);
+  const members=[{member_id:'g',name:'探路',address:'gemini',host:'agy',owner:'nxbridge',state:'ready',enabled:true,
+    partner_profile:{status:'unknown',at:1,unknown_at:100}}] as const,room={id:'r',kind:'room' as const,paused:false};
+  assert.deepEqual(projectStatus({room,members},300099).status_bar,{});
+  const view=projectStatus({room,members},300100);
+  assert.match(view.status_bar.info!,/消息照常收发/);
   assert.equal(view.status_bar.user,undefined);
   assert.match(view.problems[0]!.en,/Delivery continues/);
 });
 
-test('后台设置失败短时显示请求、实际设置与下一步，之后仍可按需查询',t=>{
-  const {store,broker,x}=fixture(t);
+test('后台设置失败持续显示请求、实际设置与下一步，直到选择改变',t=>{
+  const {store,broker,x,c}=fixture(t);
+  const room={...store.pair(c.id,x.id),kind:'pair' as const};
   const peer=store.updatePeer(x.id,{owner:'nxbridge',model:'active',effort:'low'});
   broker.profiles.set(peer,{model:'chosen\nmodel',effort:'high'});
   broker.profiles.failed(peer,new BridgeError('-32602','token=private-value'));
   const profile=broker.profiles.view(peer),members=[{...peer,member_id:x.id,address:x.id,enabled:true,partner_profile:profile}];
-  const current=projectStatus({members},profile.failed_at!);
+  const current=projectStatus({room,members},profile.failed_at!);
   assert.match(current.status_bar.info!,/chosen model.*high.*拒绝.*active.*low.*消息照常收发/);
   assert.doesNotMatch(current.status_bar.info!,/private-value|\n/);
-  assert.equal(projectStatus({members},profile.failed_at!+300000).status_bar.info,undefined);
+  const later=projectStatus({room,members},profile.failed_at!+86400000);
+  assert.equal(later.status_bar.info,current.status_bar.info);
+  assert.equal(later.problems[0]!.since,profile.failed_at);
   assert.deepEqual(broker.profiles.view(peer).failure_text,profile.failure_text);
 });
 
@@ -504,7 +507,7 @@ test('Claude 房间只显示核实过的权限来源或配置目录，旧记录�
 test('组队核验只展示当前预约复核时间，自动等待满五分钟才显示给用户',()=>{
   const now=Date.now(),member={member_id:'c',name:'Claude',address:'claude',host:'claude',state:'offline',enabled:true} as const;
   for(const code of ['claude_policy_unverified','session_unverified']){
-    const view=(since:number,next_at?:number)=>projectStatus({members:[{...member,launch_failure:{code,at:since,next_at}}]},now);
+    const view=(since:number,next_at?:number)=>projectStatus({members:[{...member,launch_work:true,launch_failure:{code,at:since,next_at}}]},now);
     const early=view(now-299_999,now+60_000);
     assert.equal(early.problems[0]?.owner,'auto');assert.equal(early.problems[0]?.quiet,true);
     assert.match(early.problems[0]!.en,/Next eligible check/);
@@ -647,7 +650,7 @@ test('恢复打开的 Codex 会话不是所选的那个：立刻提示按新成�
     assert.match(row.zh,/^这个 Codex 窗口打开的会话和你选择的不同，nxbridge 将两者作为独立成员处理/);assert.doesNotMatch(row.en,/\p{Script=Han}/u);
   }
   assert.match(rows('pair')[0]!.zh,/配对已归档，发给它的消息先保留着/);
-  assert.match(rows('room')[0]!.zh,/已离开房间，还没发出的消息已取消/);
+  assert.match(rows('room')[0]!.zh,/已离开房间，还没发给原会话的消息已取消；房间里之前的记录还在，但这个窗口看不到/);
   assert.match(rows('past')[0]!.zh,/以前的记录仍归原会话/);
   assert.equal(projectStatus({members:[member]},now).problems.filter(p=>p.code==='codex_resume_mismatch').length,0);
 });

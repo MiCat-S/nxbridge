@@ -1,5 +1,6 @@
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 import {displayTimestamp} from '../../shared/time.js';
+import {LAUNCH_WAIT_TEXT} from '../../shared/status-visibility.js';
 import {providerCause} from '../../shared/provider-cause.js';
 import {codexImageNotice} from '../../hosts/codex/codex-model-request.js';
 import type {Peer} from '../../types.js';
@@ -26,12 +27,13 @@ export function pauseText(subject:Peer,pause:ProviderPause,waiting?:boolean):str
 const guidance:Record<string,string>={
   contract_inactive:'Reply tracking is unverified. Use explicit replies and keep the original message IDs.',
   launch_failed:'Background launch failed. Messages are saved. Reassign urgent work without resending the original.',
+  launch_pending:LAUNCH_WAIT_TEXT.en,
   subagent_completion_held:'A subagent finished but the main turn has not confirmed continuation. Do not rerun the subagent. A pause, approval or reconnect clears via its own notice; if waking stopped or its result is unknown and the work matters, send Codex a short continue message (a user-opened window: tell the user to continue there).',
   history_receipt_unverified:'Native history cannot confirm delivery. Wait for a matching tool result before relying on receipt.',
   wake_queue_unverified:'The native wake queue is unverified. Messages remain available for hook pickup. Do not resend.',
   inbound_refuse:'Native permissions refused delivery. Keep the original and do not retry unchanged.',
   inbound_hold:'Native admission is on hold. Allow time for approval and do not resend.',
-  hooks_trust_required:"Updated hooks await the user's trust (/hooks in that Codex home). Until then messages arrive at tool boundaries. Continue independent work; the user already sees this in status.",
+  hooks_trust_required:"Updated hooks await the user's trust (/hooks in a new Codex window on that Codex home). Until then messages arrive at tool boundaries. Continue independent work; the user already sees this in status.",
   hooks_restart_required:'The host has not loaded its new hooks. Allow the current turn to finish before relying on automatic pickup.',
   hooks_blocked:'A hook failed. Do not rely on immediate pickup. Continue independent work.',
   hooks_refresh_unavailable:'Automatic hook refresh is unavailable. Continue independent work.',
@@ -49,8 +51,6 @@ export function roomHealthText(subject:Peer,issue:PairIssue,health:TurnHealth|un
     return prefix+`Your messages (${fact}): ${ids.slice(-5).join(', ')}. Do not resend. Continue independent work.`;
   }
   switch(issue.kind){
-    case 'mod_missing':return prefix+(subject.owner==='nxbridge'?issue.message:
-      `Claude Mod has no verified heartbeat. Ask the user to type /reload-plugins in ${subject.name}'s Claude window.`);
     case 'hooks_idle_hint':return idleHintText(issue);
     case 'provider_retry':
       return prefix+(health?.modelRequest?providerCause(health.modelRequest).en+'. ':'')+
@@ -73,7 +73,7 @@ export function roomHealthText(subject:Peer,issue:PairIssue,health:TurnHealth|un
       if(issue.factKey?.startsWith('wake:'))return prefix+issue.message;
       return prefix+(issue.terminal?'Automatic hook refresh stopped without confirming a restart. Reassign urgent work without replaying messages.':
         'Updated hooks have not loaded yet. Continue independent work without interrupting the current session.');
-    case 'mod_stale':
+    case 'mod_missing':case 'mod_stale':
       return prefix+issue.message;
     default:return guidance[issue.kind]?prefix+guidance[issue.kind]:undefined;
   }

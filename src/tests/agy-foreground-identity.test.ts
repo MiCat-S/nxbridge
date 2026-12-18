@@ -313,6 +313,20 @@ test('Gemini 房间只接受当次明确输入补额，同一步重放、续轮�
   assert.ok(budget.humanInputAt(room)!>first);
 });
 
+test('Gemini 原生轮次结束后迟到的提问不能借用旧输入，已展示的题目仍能由用户回答',async t=>{
+  const {ask,user,hook,broker,foreground,a}=await typedFixture(t);
+  const {saved,actor}=await ask(2);
+  const {typed}=await hook(1,1);
+  assert.ok(typed.marker);
+  await foreground.hook(a.event('Stop'));
+  const late=await broker.dispatch('question.user',{actor:{...actor,callId:'late'},version:1,form_supported:false,
+    questions:[{id:'late',header:'迟到',question:'还要继续吗？',isOther:true}]}) as any;
+  assert.equal(late.reason,'user_turn_unverified');
+  assert.equal(late.inline_form,undefined);
+  await user(5,'2',typed.marker);
+  assert.deepEqual(saved().answers,{pick:{answers:['乙']}});
+});
+
 test('Gemini 组队经主窗口排队、用户输入核验和真实租约提交，重复调用不重新展示',async t=>{
   const {user,hook,broker,ports,foreground,store,start,a}=await typedFixture(t);
   const formation=new RoomFormation(store,{

@@ -39,8 +39,10 @@ import {canResumeAgyAfterAssertion,detachedAgyHolder,pendingAgyEffects} from './
 import {foreignRegistration,checkForeignWindows,coveredWindow,resumedSource} from './takeover-foreign.js';
 import {DetachedWindows,invalidateDetached,type DetachedWindow,type DetachedEvidence} from './detached-window.js';
 import {archiveDetached,inspectDetachedArchive} from './detached-archive.js';
+import type {ProfileBaseline} from '../profiles/profile-return.js';
 
 export interface Takeover {
+  profileBefore?:ProfileBaseline;
   id:string;peerId:string;pairId:string;cooperationKind?:'room'|'pair';membershipId?:string|null;sessionId:string;
   kind:'remote'|'child';startedAt:number;endpoint?:Endpoint;foreground?:WindowProcess;controller?:WindowProcess;
   window?:TakeoverWindow;verifiedNative?:WindowProcess;assertedAt?:number;
@@ -136,6 +138,7 @@ export class Takeovers {
   agyStopNotReceived?:AgyHostOps['stopNotReceived'];
   permissions?:Pick<TakeoverPermissions,'opened'|'foregroundMayHaveOpened'|'returned'>&Partial<Pick<TakeoverPermissions,'blocksControl'|'resumed'>>;
   confirmationBlocked?:(peer:Peer)=>boolean;
+  assertHistoryAvailable?:(id:string)=>void;
   profiles?:Pick<PartnerProfiles,'foregroundReturned'>;
   readonly detached:DetachedWindows;
   constructor(private store:Store,private probe=probeProcesses,private observe=(value:Takeover,host:Peer['host'])=>observeForeground(store,value,host),private verify=verifiedWindowProcess,private alive=liveProcess,private ancestors=processAncestors,private home=bridgeHome()){
@@ -350,8 +353,14 @@ export class Takeovers {
   begin(peer:Peer,endpoint?:Endpoint,handoffId?:string,controller?:Takeover['controller'],handle?:string,permissionBaseline?:TakeoverPermissionEvidence,agy?:Takeover['agy'],gated=false):Takeover{
     const pair=this.store.cooperationFor(peer.id);if(!pair||!peer.sessionId)throw new BridgeError('session_changed','接管目标已改变。');
     if(this.get(peer.id))throw new BridgeError('foreground_active','原接管仍未结束，请返回已经打开的窗口。');
+
+    this.assertHistoryAvailable?.(peer.id);
     const value:Takeover={id:randomUUID(),peerId:peer.id,pairId:pair.id,cooperationKind:pair.kind,membershipId:pair.membershipId,sessionId:peer.sessionId,kind:handoffId||agy?'child':'remote',startedAt:Date.now(),endpoint,handoffId,controller,handle,permissionBaseline,agy};
     if(gated||agy?.gated)value.window={...newTakeoverWindow('gated'),...(!gated?{legacy:true}:{})};
+    if(peer.owner==='nxbridge'){
+      const intent=this.store.setting<{serial?:number;queued?:{serial?:number}}>('partnerProfile:'+peer.id);
+      value.profileBefore={model:peer.model,effort:peer.effort,serviceTier:peer.serviceTier,serial:intent?.queued?.serial??intent?.serial??0};
+    }
     return this.store.transaction(()=>{
       this.permissions?.opened(value,peer);
 
@@ -847,6 +856,7 @@ export class Takeovers {
         }
         this.permissions?.resumed?.(lease,peer);
         resumeAfterAssertion(this.store,this.home,{...lease,window:result.window??lease.window},peer,sample,this.resumeClaude);
+        if(lease.agy)this.profiles?.foregroundReturned(lease,this.store.peer(peerId));
       });
     }catch(error){
       this.noteWaiting(lease,'settleFailed',error);

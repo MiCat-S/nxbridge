@@ -1,8 +1,12 @@
-import type {AgyCustodySnapshot,AgyMemberScope,AgyPromptOrigin,AgyRoute} from '../../hosts/agy/contracts.js';
+import {isDeepStrictEqual} from 'node:util';
+import type {AgyCustodyPrompt,AgyCustodySnapshot,AgyMemberScope,AgyPromptOrigin,AgyRoute} from '../../hosts/agy/contracts.js';
 import {createTranscriptCursor,type AgyLaunchHookBundle,type AgyTranscriptCursor} from '../../hosts/agy/hook-bundle.js';
 import {scopeKey} from '../../hosts/agy/runtime-record.js';
 import {BridgeError} from '../../shared/errors.js';
 import type {Store} from '../../storage/store.js';
+import type {RoomDelivery} from '../../shared/room-model.js';
+import {deliveryHealthKey,type RuntimeNotice} from '../health/contracts.js';
+import {matchesNoticeAttempt,type RetainedNoticeAttempts} from '../health/delivery.js';
 import type {MemberRuleDelivery} from './instructions.js';
 import type {Live} from './agy-runtime.js';
 import type {WakeReservation} from './wake-admission.js';
@@ -51,6 +55,11 @@ export interface AgyPromptCommand {
 const hostKey=(generation:string)=>'agyCustody:'+generation;
 const commandKey=(generation:string)=>'agyPromptCommand:'+generation;
 const changed=()=>new BridgeError('agy_holder_detached','原生连接的交接资格已经改变。');
+const businessPrompt=(prompt?:AgyCustodyPrompt)=>!!(prompt?.origin||prompt?.noticeOnly);
+const sameHost=(host:AgyCustodySnapshot,route:AgyRoute)=>!!host.sessionId&&route?.generation===host.generation&&
+  route.sessionId===host.sessionId&&scopeKey(route)===scopeKey(host.scope);
+const reservedPrompt=(command:Pick<AgyPromptCommand,'commandId'|'origin'>,startedAt=Date.now()):AgyCustodyPrompt=>
+  ({id:command.commandId,origin:command.origin,noticeOnly:command.origin?undefined:true,startedAt});
 
 
 function position(cursor:AgyTranscriptCursor):Position{
@@ -86,7 +95,7 @@ export class AgyRoomCustody {
   constructor(private readonly store:Store){
     for(const key of store.settingKeys('agyCustody')){
       const row=store.setting<AgyRoomCheckpoint>(key);
-      if(row?.version===1)this.generations.set(row.host.generation,row.host.scope);
+      if(row?.version===1&&row.host?.scope&&hostKey(row.host.generation)===key)this.generations.set(row.host.generation,row.host.scope);
     }
   }
 
@@ -115,9 +124,81 @@ export class AgyRoomCustody {
     if(this.sealed)throw changed();
     const {scope,generation}=host,prior=this.read(generation);
     const launch=prior?.launch??this.opening.get(scopeKey(scope));
-    if(!launch||prior&&(scopeKey(prior.host.scope)!==scopeKey(scope)||prior.host.ack>host.ack))throw changed();
-    this.store.setSetting(hostKey(generation),{version:1,host,launch,disconnectedAt:prior?.disconnectedAt} satisfies AgyRoomCheckpoint);
+    if(!launch||prior&&(prior.host.generation!==generation||scopeKey(prior.host.scope)!==scopeKey(scope)||
+      prior.host.sessionId&&prior.host.sessionId!==host.sessionId||prior.host.ack>host.ack))throw changed();
+
+    const merged=this.mergePrompt(host,prior?.host.prompt);
+    if(!merged)throw changed();
+    this.store.setSetting(hostKey(generation),{version:1,host:{...host,prompt:merged.prompt},launch,disconnectedAt:prior?.disconnectedAt} satisfies AgyRoomCheckpoint);
     this.generations.set(generation,scope);
+  }
+
+  notice(command:AgyPromptCommand):RuntimeNotice|undefined{
+    const {route,noticeId,noticeAttemptId}=command;
+    if(!noticeId)return;
+    const key=deliveryHealthKey(route.roomId,route.memberId);
+    const anchor=this.store.setting<{notices:RuntimeNotice[]}>(key)?.notices.find(n=>n.id===noticeId);
+    if(anchor?.state==='unknown'&&matchesNoticeAttempt(anchor,noticeId,noticeAttemptId))return anchor;
+  }
+
+
+  private verifiedBatch(command:AgyPromptCommand,item?:Batch):RoomDelivery[]|undefined{
+    const {route,active,origin,noticeId,noticeAttemptId}=command,{membershipId,sessionId,generation}=route;
+    const parent=active?.promptToken;
+    if(!parent||origin?.messageId!==parent.anchor||active.originMessageId!==parent.anchor)return;
+    const token=item?.token??parent,claims=item?.claims??active.initialClaims;
+    const saved=readVerifiedRoomBatch(this.store,{membershipId,sessionId,epoch:generation,transport:'agy',
+      agyKind:item?item.kind??'midturn':'prompt'},token);
+    if(!saved||saved.claims.length!==claims.length)return;
+    if(item){
+      if(saved.agyPromptId!==parent.id)return;
+    }else if(!claims.length||this.store.rooms.message(parent.anchor)?.senderId!==origin.senderMemberId||
+      (saved.notices?.length??0)!==(noticeId?1:0)||saved.notices?.[0]!==noticeId||
+      noticeId&&noticeAttemptId!==undefined&&saved.noticeAttempts?.[noticeId]!==noticeAttemptId)return;
+    const copies:RoomDelivery[]=[];
+    for(const [index,{id,claim}] of saved.claims.entries()){
+      const expected=claims[index]!,copy=this.store.rooms.delivery({messageId:id,membershipId});
+      if(expected.messageId!==id||expected.attempts!==claim.attempts||expected.epoch!==generation||claim.epoch!==generation||
+        !copy||copy.roomId!==route.roomId||copy.peerId!==route.memberId||copy.epoch!==generation||copy.attempts!==claim.attempts)return;
+      copies.push(copy);
+    }
+    return copies;
+  }
+
+  private mergePrompt(host:AgyCustodySnapshot,prior?:AgyCustodyPrompt,retain=false){
+    const {generation,prompt}=host,command=this.command(generation);
+    if(command&&(!Number.isSafeInteger(command.commandId)||command.commandId<1||!sameHost(host,command.route)))return;
+    if(!command||command.committed){
+
+      for(const candidate of [prior,prompt])if(businessPrompt(candidate)&&command?.commandId!==candidate!.id)return;
+      return{prompt:businessPrompt(prompt)?undefined:prompt};
+    }
+    const {active,origin,noticeId,commandId}=command;
+    if(active?.providerReview&&active.providerReview.sessionId!==command.route.sessionId)return;
+
+    const reviewOnly=active&&!origin;
+    if(reviewOnly){
+      if(!active.providerReview||noticeId||active.promptToken||active.initialClaims.length)return;
+    }else if(active?!origin||origin.messageId!==active.originMessageId:!!origin||!noticeId)return;
+    for(const candidate of [prior,prompt])if(candidate&&(candidate.id!==commandId||
+      !isDeepStrictEqual(candidate.origin,origin)||candidate.noticeOnly!==(origin?undefined:true)))return;
+    const saved=prompt??prior;
+    const claims=active&&origin&&(!saved||retain)?this.verifiedBatch(command):undefined;
+    if(saved)return{command,prompt:saved,claims};
+
+    const notice=active?undefined:this.notice(command);
+    if(!claims&&!notice&&!reviewOnly)return;
+    return{command,prompt:reservedPrompt(command,active?.submittedAt??notice?.claimedAt),claims};
+  }
+
+  restore(row:AgyRoomCheckpoint,retain=false){
+    if(this.sealed)return;
+    const merged=this.mergePrompt(row.host,undefined,retain);
+    if(merged&&merged.prompt!==row.host.prompt){
+      row.host.prompt=merged.prompt;
+      this.store.setSetting(hostKey(row.host.generation),row);
+    }
+    return merged;
   }
 
   disconnected(generation:string,now=Date.now()):number{
@@ -138,28 +219,26 @@ export class AgyRoomCustody {
   }
 
 
-  recoverableClaims(current:(route:AgyRoute)=>boolean,now=Date.now()){
+  recoverableClaims(current:(route:AgyRoute)=>boolean,now=Date.now(),notices?:RetainedNoticeAttempts){
     const retained:{messageId:string;membershipId:string;attempts:number;epoch:string}[]=[];
     for(const generation of this.generations.keys()){
-      const {host}=this.read(generation)!,command=this.command(generation);
-      if(!command?.active||command.committed||command.expired||this.disconnected(generation,now)<=now)continue;
-      const {route,active}=command,{membershipId,sessionId}=route;
-      const prompt=host.prompt,token=active.promptToken;
-      if(!prompt||!token||prompt.id!==command.commandId||prompt.origin?.messageId!==token.anchor||
-        active.originMessageId!==token.anchor||route.generation!==generation||scopeKey(route)!==scopeKey(host.scope)||
-        sessionId!==host.sessionId||!current(route))continue;
-      const target={membershipId,sessionId,epoch:generation,transport:'agy' as const};
-      const batches=[{token,kind:'prompt' as const,claims:active.initialClaims},...active.midturnBatches.filter(b=>!b.settled)];
-      for(const item of batches){
-        const kind=item.kind??'midturn';
-        const saved=readVerifiedRoomBatch(this.store,{...target,agyKind:kind},item.token);
-        if(!saved||kind!=='prompt'&&saved.agyPromptId!==token.id||saved.claims.length!==item.claims.length||
-          !saved.claims.every(({id,claim},i)=>{
-            const copy=item.claims[i]!;
-            return copy.messageId===id&&copy.attempts===claim.attempts&&claim.epoch===generation&&copy.epoch===generation;
-          }))continue;
-        for(const {messageId,attempts} of item.claims)retained.push({messageId,membershipId,attempts,epoch:generation});
+      const row=this.read(generation);
+      if(row?.host.generation!==generation)continue;
+      const {command,claims}=this.restore(row,true)??{};
+      if(!command||command.expired||this.disconnected(generation,now)<=now||!current(command.route))continue;
+      const keep=(copies:RoomDelivery[])=>{
+        const held=copies.filter(copy=>copy.state==='sending'&&copy.eligibility==='ready');
+        for(const {messageId,membershipId,attempts} of held)retained.push({messageId,membershipId,attempts,epoch:generation});
+        return held.length===copies.length;
+      };
+      if(command.active){
+        if(!claims)continue;
+        const complete=keep(claims);
+        for(const batch of command.active.midturnBatches)if(!batch.settled)keep(this.verifiedBatch(command,batch)??[]);
+        if(!complete)continue;
       }
+      if(command.noticeId)notices?.set(deliveryHealthKey(command.route.roomId,command.route.memberId),
+        {id:command.noticeId,attemptId:command.noticeAttemptId});
     }
     return retained;
   }
@@ -170,7 +249,8 @@ export class AgyRoomCustody {
 
     if(prior&&(!prior.committed||prior.commandId>command.commandId))throw changed();
     const row=this.read(command.route.generation)!;
-    row.host.prompt={id:command.commandId,origin:command.origin,noticeOnly:command.origin?undefined:true,startedAt:active?.submittedAt??Date.now()};
+    if(!sameHost(row.host,command.route))throw changed();
+    row.host.prompt=reservedPrompt(command,active?.submittedAt);
     this.store.setSetting(hostKey(command.route.generation),row);
     this.store.setSetting(commandKey(command.route.generation),{...command,active:active&&snapshot(active)});
   }
@@ -178,12 +258,18 @@ export class AgyRoomCustody {
   update(route:AgyRoute,active:Active):void{
     if(this.sealed||!this.has(route.generation))return;
     const command=this.command(route.generation);
-    if(!command?.active||command.committed||active.promptToken?.id!==command.active.promptToken?.id)return;
+    if(!command?.active||command.committed||active.originMessageId!==command.active.originMessageId||
+      active.promptToken?.id!==command.active.promptToken?.id)return;
     this.store.setSetting(commandKey(route.generation),{...command,active:snapshot(active,command.active.start)});
   }
 
   expire(command:AgyPromptCommand):void{
     this.store.setSetting(commandKey(command.route.generation),{...command,grant:undefined,expired:true});
+  }
+
+  expirable(generation:string):AgyPromptCommand|undefined{
+    const command=this.command(generation),host=this.read(generation)?.host;
+    if(!this.sealed&&host&&command&&!command.committed&&!command.expired&&sameHost(host,command.route))return command;
   }
 
 
@@ -200,7 +286,7 @@ export class AgyRoomCustody {
     if(this.sealed)throw changed();
     const command=this.command(route.generation);
     if(!command||commandId!==command.commandId||command.committed||
-      command.route.sessionId!==route.sessionId||scopeKey(command.route)!==scopeKey(route))return;
+      command.route.generation!==route.generation||command.route.sessionId!==route.sessionId||scopeKey(command.route)!==scopeKey(route))return;
     this.store.setSetting(commandKey(route.generation),{route,commandId,committed:true} satisfies AgyPromptCommand);
     return command;
   }

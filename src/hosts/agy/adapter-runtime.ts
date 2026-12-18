@@ -37,11 +37,17 @@ export interface Runtime {
   native: Map<string, PendingNative>;
   options: AgyOption[];
   profileOptionsKnown?:boolean;
+
+  profileStale?:boolean;
+
+  profileRecovery?:Set<number>;
+  reportProfileAfterReplay?:()=>void;
   modelUnverified?:boolean;
   enabled: boolean;
   closing: boolean;
   guardedClose?:boolean;
-  configuring: boolean;
+
+  configuring: false | (()=>void);
   cancelling: boolean;
   attempt?: AgyTurnInput;
   promptSent: boolean;

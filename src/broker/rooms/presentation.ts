@@ -1,4 +1,4 @@
-import type {RoomDelivery,RoomMessage} from '../../shared/room-model.js';
+import type {RoomDelivery,RoomMember,RoomMessage,RoomReplyResolution} from '../../shared/room-model.js';
 import type {Store} from '../../storage/store.js';
 import type {RoomReceiptToken} from '../../hosts/host-contract.js';
 import {roomReplyHint} from '../../integration/room-copy.js';
@@ -22,11 +22,32 @@ export function roomAddressRank(member:RoomRouteMember,alias:string):number{
 }
 
 
-export function roomAlias(store:Store,roomId:string,peerId:string):string{
-  const peer=store.peer(peerId),name=roomMemberName(peer),alias=name.toLowerCase(),rank=roomAddressRank(peer,alias);
+export function roomMemberAddress(peer:Peer,members:()=>readonly RoomMember[],lookup:(id:string)=>Peer):string{
+  const name=roomMemberName(peer),alias=name.toLowerCase(),rank=roomAddressRank(peer,alias);
   return /^[\p{L}\p{N}_-]+$/u.test(name)&&!['all','op'].includes(alias)&&
-    !store.rooms.members(roomId).some(member=>member.peerId!==peerId&&roomAddressRank(store.peer(member.peerId),alias)>=rank)?
+    !members().some(member=>member.peerId!==peer.id&&roomAddressRank(lookup(member.peerId),alias)>=rank)?
     name:peer.id;
+}
+
+export function roomAlias(store:Store,roomId:string,peerId:string):string{
+  return roomMemberAddress(store.peer(peerId),()=>store.rooms.members(roomId),id=>store.peer(id));
+}
+
+type HistoryMessage=RoomMessage&{deliveries:(RoomDelivery&{replyResolution?:RoomReplyResolution})[]};
+
+
+export function modelRoomHistory(history:{room_id:string;messages:HistoryMessage[]}){
+  return{...history,messages:history.messages.map(message=>{
+    const {roomId,callId,senderMembershipId,attachments,via,topicId,inReplyTo,deliveries,...facts}=message;
+    return{...facts,...(topicId?{topicId}:{}),...(inReplyTo?{inReplyTo}:{}),...(via?{via}:{}),
+      ...(attachments.length?{attachments}:{}),
+      deliveries:deliveries.map(({peerId,state,addressed,replyRequired,eligibility,replyResolution,replyMessageId,repliedAt,error})=>({
+        peerId,state,addressed,replyRequired,...(eligibility!=='ready'?{eligibility}:{}),
+        ...(replyResolution?{replyResolution}:{}),...(replyMessageId?{replyMessageId}:{}),
+        ...(repliedAt!==null?{repliedAt}:{}),...(error?{error}:{}),
+      })),
+    };
+  })};
 }
 
 export function roomHeader(store:Store,message:RoomMessage,delivery:RoomDelivery,receipt?:RoomReceiptToken,options:RoomHeaderOptions={}):string{

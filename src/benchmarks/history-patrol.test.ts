@@ -55,15 +55,16 @@ test('长历史巡检覆盖未决唤醒、待核实子结果、工具等待和�
         modelLogs(db,busy.map(row=>row.threadId));
         const walBytes=statSync(logsFile+'-wal').size;
         assert.ok(walBytes>80_000_000);
-        for(const [i,{id,threadId,turnId,runtime}] of busy.entries()){
-          const address=runtime.endpoint,peer=store.peer(id);
+        for(const [i,{id,threadId,turnId,sender}] of busy.entries()){
+          const {address}=sender,peer=store.peer(id);
           const file=history(home,threadId,turnId);
           store.setSetting('codexTranscript:'+id,{sessionId:threadId,file});
-          codex.emit('state',threadId,'busy',address);
-          codex.emit('native',{address,message:{method:'turn/started',params:{threadId,turn:{id:turnId}}}});
+          codex.notifyTurn(threadId,turnId,sender,'started');
+          assert.equal(store.peer(id).state,'busy');
+          assert.equal(broker.health.get(address,threadId)?.turnId,turnId);
           const ledger=broker.subagentCompletions;
           if(i===0){
-            codex.emit('native',{address,message:{method:'item/started',params:{threadId,turnId,item:{id:'tool',type:'commandExecution'}}}});
+            codex.emit('native',{address,sender,message:{method:'item/started',params:{threadId,turnId,item:{id:'tool',type:'commandExecution'}}}});
             store.setSetting('subagentCompletions:'+id,{scope:ledger.context(peer),seen:[],pending:[],
               wake:{id:'first',channel:'queue',own:true,keys:[],state:'submitted',at:Date.now(),turnId}});
           }else{

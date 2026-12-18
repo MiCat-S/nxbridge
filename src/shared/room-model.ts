@@ -52,6 +52,7 @@ export interface RoomMemberFacts {
 }
 
 export interface RoomMemberView extends RoomMemberFacts {
+  history_unavailable?:boolean;
   member_id:string;
   membership_id:string;
   name:string;

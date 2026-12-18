@@ -12,7 +12,7 @@ import {claudeModeStep,claudeLaunchGuidance,claudeNativeWaitStep,claudeReplaceme
 import {QUIET_MS} from '../../shared/status-visibility.js';
 import { codexRecycleCompleted, codexRecycleFenced, partnerRecycleRevision, recycleWaitPhase, type CodexRecycleOperation, type CodexRecycleDecision } from './codex-recycle.js';
 import { memberEnabled } from '../member-control.js';
-import { codexResumeCommand } from '../../hosts/codex/codex-hook-text.js';
+import { codexResumeCommand, trustStepZh } from '../../hosts/codex/codex-hook-text.js';
 import { RECOVER_PARTNER_DESCRIPTION, recycleCleanupUserStep, recycleAmbiguousUserStep, recycleOldUnknownUserStep, recycleWaitingText } from '../stuck-session-text.js';
 import { exitWaitingStep, recoveryExit, type RecoveryExit } from '../../shared/recovery-exit.js';
 import type { LaunchProfileAffinity } from '../../hosts/launch-profiles.js';
@@ -236,7 +236,7 @@ export function recoveryUserStep(store:RecoveryStepStore,peer:Pick<Peer,'host'|'
       return `用${entry}在 ${peer.cwd} 打开一次 ${peer.host}（${home}），接受目录信任提示`;
     case 'trust_required':
 
-      return `在使用${home}的 Codex 窗口里运行 /hooks，信任 nxbridge 的 hooks`;
+      return trustStepZh(home);
     case 'launch_proxy_unavailable':
       return '恢复原会话启动时用的本机代理';
     case 'launch_profile_missing':

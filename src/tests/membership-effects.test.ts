@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {Store} from '../storage/store.js';
-import {temporaryDirectory} from './support/temporary.js';
+import {temporary,temporaryDirectory} from './support/temporary.js';
 import {registration} from './support/registration.js';
 import {codexWakeScope,directMemberScope} from '../shared/codex-delivery-scope.js';
+import {PartnerProfiles} from '../broker/profiles/partner-profile.js';
+import {Takeovers} from '../broker/recovery/takeover.js';
+import {DEFAULT_CONFIG} from '../config/defaults.js';
 
 test('归档配对和升房沿用原唤醒预算，离开重入则撤销全部旧投递资格',t=>{
   const store=new Store(':memory:');t.after(()=>store.close());
@@ -35,6 +38,7 @@ test('旧账本重开按原资格收回排队的选择和提示，保留已生�
   let store=new Store(file);
   t.after(async()=>{store.close();await tmp.cleanup();});
   const x=store.register(registration('codex','previous')),c=store.register(registration('claude','current'));
+  for(const peer of [x,c])store.updatePeer(peer.id,{owner:'nxbridge'});
   const room=store.rooms.create([c.id,x.id]),old=store.rooms.leave(room.id,x.id)!;
   const current=store.rooms.join(room.id,x.id),scope={pairId:room.id,membershipId:old.id};
   const accepted={final:{offset:10}},inFlight={choice:{requestMembership:old.id},intent:{at:10}};
@@ -83,6 +87,7 @@ test('旧设置按原房间和发出时间认领，损坏的诊断不阻塞升�
   let store=new Store(file);
   t.after(async()=>{store.close();await tmp.cleanup();});
   const c=store.register(registration('claude','issuer')),x=store.register(registration('codex','owner'));
+  store.updatePeer(x.id,{owner:'nxbridge'});
   const room=store.rooms.create([c.id,x.id]);
   store.rooms.leave(room.id,x.id);
   const current=store.rooms.join(room.id,x.id),issuer=store.rooms.membership(room.id,c.id)!;
@@ -90,6 +95,7 @@ test('旧设置按原房间和发出时间认领，损坏的诊断不阻塞升�
   const offer={id:c.id,pairId:room.id,membershipId:issuer.id};
   const key='takeoverPermission:'+x.id;
   store.setSetting('partnerProfile:'+x.id,profile);
+  store.setSetting('partnerProfile:'+c.id,profile);
   store.setSetting(key,{choice:{state:'pending',offers:[offer]}});
   store.readSnapshot(db=>{
     db.prepare('UPDATE settings SET updated_at=? WHERE key=?').run(profile.at,key);
@@ -97,6 +103,7 @@ test('旧设置按原房间和发出时间认领，损坏的诊断不阻塞升�
   });
   store.close();store=new Store(file);
   assert.deepEqual(store.setting('partnerProfile:'+x.id),profile);
+  assert.equal(store.setting('partnerProfile:'+c.id),undefined,'不为用户窗口保留后台设置');
   assert.deepEqual(store.setting(key),{choice:{state:'pending',offers:[offer],firstSeenAt:profile.at,at:profile.at,
     subject:{kind:'room',roomId:room.id,membershipId:current.id}}});
   store.rooms.leave(room.id,x.id);
@@ -110,11 +117,124 @@ test('归档配对收回操作权，恢复原资格后不重复发出旧请求',
   const c=store.register(registration('claude','c')),x=store.register(registration('codex','x'));
   const peer=store.updatePeer(x.id,{owner:'nxbridge'}),pair=store.pair(c.id,x.id);
   const key='partnerProfile:'+peer.id,applied={requested:{model:'confirmed'},status:'applied',at:1};
+  const reference={...applied,reference:true};
   store.setSetting(key,{requested:{model:'queued'},status:'pending',lastApplied:applied,at:2});
   store.unpair(pair.id);
   assert.equal(store.departedBackground(peer),true);
-  assert.deepEqual(store.setting(key),applied);
+  assert.deepEqual(store.setting(key),reference);
   store.restorePair(pair.id);
   assert.equal(store.departedBackground(peer),false);
-  assert.deepEqual(store.setting(key),applied);
+  assert.deepEqual(store.setting(key),reference);
+});
+
+test('首笔设置的发起者离房，Codex 仍能按开窗前的设置和序号核对归还读数',t=>{
+  const store=new Store(':memory:'),profiles=new PartnerProfiles(store,temporary(t),DEFAULT_CONFIG);
+  t.after(()=>store.close());
+  const issuer=store.register(registration('claude','issuer')),x=store.register(registration('codex','owned'));
+  const room=store.rooms.create([issuer.id,x.id]);
+  const peer=store.updatePeer(x.id,{owner:'nxbridge',state:'ready',model:'original',effort:'low',serviceTier:'standard'});
+  store.saveEndpoint({...store.endpoint(x.id)!,runtimeId:'original'});
+  profiles.set(peer,{model:'pending'},false,issuer);
+  const lease=new Takeovers(store).begin(peer,store.endpoint(x.id));
+  lease.foreground={pid:process.pid,procStart:'test'};
+  store.setSetting('takeover:'+x.id,lease);
+  store.rooms.leave(room.id,issuer.id);
+  assert.equal(profiles.intent(peer)?.serial,lease.profileBefore!.serial);
+  assert.deepEqual(profiles.requested(peer),{});
+  profiles.foregroundReturned(lease,peer);
+  store.deleteSetting('takeover:'+x.id);
+  assert.deepEqual(profiles.intent(peer)?.foreground?.before,lease.profileBefore);
+  assert.ok(profiles.readback(peer,{model:'original',effort:'high'}));
+  assert.deepEqual(profiles.requested(peer),{effort:'high'});
+  assert.equal(profiles.intent(peer)?.authorization?.issuer,undefined);
+});
+
+for(const queued of [false,true])test('撤销开窗后的设置，按该次请求的时间和实测值识别前台改动 '+(queued?'排队':'直接选择'),t=>{
+  const store=new Store(':memory:'),profiles=new PartnerProfiles(store,temporary(t),DEFAULT_CONFIG);
+  t.after(()=>store.close());
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const issuer=store.register(registration('claude','issuer')),x=store.register(registration('codex','owned'));
+  const room=store.rooms.create([issuer.id,x.id]);
+  const initial=store.updatePeer(x.id,{owner:'nxbridge',state:'ready',model:'old',effort:'low'});
+  store.saveEndpoint({...store.endpoint(x.id)!,runtimeId:'original'});
+  profiles.set(initial,{effort:'low'});
+  profiles.applied(initial,{model:'current',effort:'low'});
+  const peer=store.peer(x.id),original=profiles.intent(peer)!;
+  const lease=new Takeovers(store).begin(peer,store.endpoint(x.id));
+  lease.verifiedNative=lease.foreground={pid:process.pid,procStart:'test'};
+  store.setSetting('takeover:'+x.id,lease);
+  t.mock.timers.tick(10);
+  profiles.set(peer,{model:'pending'},false,issuer,queued);
+  store.rooms.leave(room.id,issuer.id);
+  if(queued)assert.equal(profiles.intent(peer)?.at,original.at);
+  profiles.adoptObserved(peer,{model:'stale'},Date.now());
+  assert.equal(profiles.intent(peer)?.foreground,undefined,'同一毫秒的读取无法证明发生在新选择之后');
+  t.mock.timers.tick(10);
+  const actual={model:'current',effort:'high'};
+  profiles.adoptObserved(peer,actual,Date.now());
+  assert.deepEqual(profiles.intent(peer)?.foreground?.change,{effort:'high'});
+  profiles.foregroundReturned(lease,peer);
+  store.deleteSetting('takeover:'+x.id);
+  assert.ok(profiles.readback(peer,actual));
+  assert.deepEqual(profiles.requested(peer),{effort:'high'});
+});
+
+for(const edge of ['原窗口','归还前撤销后继','归还后撤销后继','目标离房'] as const)test('发起者离房后，Gemini 按原成员资格和选择顺序核对前台记录 '+edge,t=>{
+  let catalogReady=false;
+  const home=temporary(t),store=new Store(':memory:'),profiles=new PartnerProfiles(store,home,DEFAULT_CONFIG,undefined,
+    (_peer,requested)=>catalogReady?{available:true,resolved:requested}:undefined);
+  t.after(()=>store.close());
+  const issuer=store.register(registration('claude','issuer')),other=store.register(registration('codex','other'));
+  const id=store.register(registration('agy','owned',{endpoint:{mode:'agy-acp',address:'agy',epoch:'old',
+    pid:process.pid,procStart:'test',runtimeId:'old'}})).id;
+  const room=store.rooms.create([issuer.id,id,other.id]);
+  const peer=store.updatePeer(id,{owner:'nxbridge',state:'ready',model:'original',effort:'low'});
+  const endpoint=store.endpoint(id)!,root={realRoot:home,rawRoot:home,dev:2n,ino:3n};
+  profiles.set(peer,{model:'pending'},false,issuer);
+  const lease=new Takeovers(store).begin(peer,endpoint,undefined,undefined,undefined,undefined,
+    {ready:true,configHome:home,endpointEpoch:'window',bindingEpoch:'binding'});
+  lease.foreground={pid:process.pid,procStart:'test'};
+  store.setSetting('takeover:'+id,lease);
+  store.deactivate(id);
+  store.saveEndpoint({...endpoint,mode:'agy-foreground',epoch:'window',bindingEpoch:'binding'});
+  const actual={model:'edited',effort:'high'};
+  profiles.adoptObserved(peer,actual,Date.now(),false,undefined,root);
+  const observed=profiles.intent(peer)!.foreground!;
+  const giveBack=()=>{
+    store.deactivate(id);
+    profiles.foregroundReturned(lease,peer);
+    store.deleteSetting('takeover:'+id);
+  };
+  const before=edge==='归还前撤销后继',superseded=before||edge==='归还后撤销后继';
+  if(!before)giveBack();
+  if(superseded)profiles.set(peer,{model:'later'},false,other,before);
+  const marker=profiles.intent(peer)!.foreground!;
+  store.rooms.leave(room.id,issuer.id);
+  assert.deepEqual(profiles.intent(peer)?.foreground,marker);
+  if(edge==='目标离房'){
+    store.rooms.leave(room.id,id);
+    assert.equal(profiles.intent(peer)?.foreground,undefined);
+    return;
+  }
+  if(superseded){
+    assert.equal(profiles.intent(peer)?.queued?.requested.model,'later');
+    store.rooms.leave(room.id,other.id);
+    assert.ok(profiles.intent(peer)!.serial!>observed.serial);
+  }
+  if(before)giveBack();
+  const returned=profiles.intent(peer)!.foreground!;
+  assert.ok(returned.returned&&returned.agy);
+  if(before)assert.equal(returned.change,undefined);
+  store.saveEndpoint({...endpoint,epoch:'new',runtimeId:'new'});
+  store.setSetting('agyForegroundResume:'+id,{leaseId:lease.id});
+  profiles.agyResumed(peer,{route:{memberId:id,sessionId:peer.sessionId!,roomId:room.id,
+    membershipId:store.cooperationFor(id)!.membershipId!,generation:'new'},transcriptRoot:root});
+  assert.equal(profiles.intent(peer)?.foreground?.context,profiles.context(peer));
+  if(!superseded){
+    assert.equal(profiles.readback(peer,actual),false,'目录未就绪时应保留待核实的窗口选择');
+    assert.equal(profiles.intent(peer)?.foreground?.leaseId,lease.id);
+  }
+  catalogReady=true;
+  assert.ok(profiles.readback(peer,actual));
+  assert.deepEqual(profiles.requested(peer),edge==='原窗口'?actual:{});
 });

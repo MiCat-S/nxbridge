@@ -6,7 +6,7 @@ import type {Peer,Endpoint} from '../../types.js';
 import {ownedProcessState,type OwnedIdentity,type ProcessState} from '../../process/process-stop.js';
 import type {RetirementRecord} from '../../storage/process-retirements.js';
 import type {StatusProblem} from '../../integration/room-copy.js';
-import {liveRetirementPids,type RetirementObservation} from '../../shared/status-visibility.js';
+import {liveRetirementPids,showRetirement,type RetirementObservation} from '../../shared/status-visibility.js';
 import type {Store} from '../../storage/store.js';
 import type {Takeover} from './takeover.js';
 import {originalHolders} from './takeover-custody.js';
@@ -55,7 +55,7 @@ export function retirementStatus(peerId:string,value:RetirementRecord){
 
 export function retirementProblem(row:ReturnType<typeof retirementStatus>&RetirementObservation):StatusProblem{
   const base={member_id:row.peerId,owner:'auto' as const,code:'retirements'};
-  if(!row.exhausted||row.state!=='alive'&&row.state!=='unknown')return{...base,quiet:true,
+  if(!showRetirement(row))return{...base,quiet:true,
     zh:'后台回收仍待核验，已保留记录，无需操作。',en:'Background cleanup is pending verification. Records kept. No action needed.'};
   const pids=liveRetirementPids(row);
   return{...base,

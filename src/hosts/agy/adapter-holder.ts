@@ -71,7 +71,7 @@ export function recoveredRuntime(record:AgyRuntimeRecord,snapshot:AgyCustodySnap
     record,wire,contextPreferences,transcriptRoot,capabilities:snapshot.capabilities,
     configuredBaseUrl:snapshot.customProvider?null:undefined,
     customLaunch:snapshot.customLaunch,expectedNativeImage:snapshot.expectedNativeImage,pinnedAcpHost:snapshot.pinnedAcpHost,
-    native:new Map(),options:[...snapshot.options],profileOptionsKnown:snapshot.profileOptionsKnown,
+    native:new Map(),options:[...snapshot.options],profileOptionsKnown:snapshot.profileOptionsKnown,profileStale:true,
     modelUnverified:snapshot.modelUnverified,compactOffered:snapshot.compactOffered,compactUsage:snapshot.compactUsage,
     turnUsage:snapshot.turnUsage,recoveryPending:snapshot.recoveryPending,
     state:'held',enabled:state.access==='control',closing:false,configuring:false,cancelling:false,promptSent:false,

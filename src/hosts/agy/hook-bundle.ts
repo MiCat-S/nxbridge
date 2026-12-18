@@ -312,6 +312,9 @@ export interface AgyTranscriptCursor {
   dev?:bigint;
   ino?:bigint;
   size?:number;
+  modified?:string;
+
+  boundary?:Buffer;
   offset:number;
   remainder:string;
   decoder?:StringDecoder;
@@ -337,31 +340,16 @@ export function createTranscriptCursor(options:{trackTurnSteps?:boolean}={}):Agy
   return{offset:0,remainder:'',batches:new Map(),...(options.trackTurnSteps?{trackTurnSteps:true}:{})};
 }
 
+const modified=(stat:BigIntStats)=>stat.mtimeNs+':'+stat.ctimeNs;
+
 
 export function isAgyTranscriptCursorUnchanged(
-  cursor:Pick<AgyTranscriptCursor,'file'|'dev'|'ino'|'size'|'offset'|'remainder'>,
-  missingPaths?:readonly string[],
+  cursor:AgyTranscriptCursor,source:{file:string;root?:AgyTranscriptRoot},sessionId:string,
 ):boolean{
-  if(cursor.file){
-    if(cursor.remainder||cursor.dev===undefined||cursor.ino===undefined||cursor.size!==undefined&&cursor.size!==cursor.offset)return false;
-    try{
-      if(path.basename(cursor.file)==='transcript.jsonl'&&lstatSync(path.join(path.dirname(cursor.file),'transcript_full.jsonl'),{throwIfNoEntry:false})?.isFile())return false;
-      const stat=lstatSync(cursor.file,{bigint:true});
-      return stat.isFile()&&!stat.isSymbolicLink()&&stat.dev===cursor.dev&&stat.ino===cursor.ino&&Number(stat.size)===cursor.offset;
-    }catch{
-      return false;
-    }
-  }
-  if(!missingPaths?.length)return false;
-  for(const candidate of missingPaths){
-    try{
-      lstatSync(candidate);
-      return false;
-    }catch(error){
-      if((error as NodeJS.ErrnoException).code!=='ENOENT')return false;
-    }
-  }
-  return true;
+  if(!cursor.file||resolveSafeAgyTranscriptPath(source.file,sessionId,source.root)!==cursor.file)return false;
+  const stat=lstatSync(cursor.file,{bigint:true,throwIfNoEntry:false});
+  return !!stat&&stat.isFile()&&!stat.isSymbolicLink()&&stat.dev===cursor.dev&&stat.ino===cursor.ino&&
+    Number(stat.size)===cursor.size&&modified(stat)===cursor.modified;
 }
 
 const MIDTURN_BATCH_RE=/"midturn_batch"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i;
@@ -605,7 +593,6 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
       steps.lastSuccessStep=Math.max(steps.lastSuccessStep??row.step_index,row.step_index);
     }
   }
-  if(typeof row.content!=='string'){rejectTranscriptLine(cursor,line,row);return true;}
   if(hasPickup&&cursor.pickupSteps&&row.status==='DONE'&&row.source==='MODEL'&&
     (row.type==='GENERIC'||row.type==='MCP_TOOL'||row.type==='CALL_MCP_TOOL')){
     const stepIndex=row.step_index;
@@ -616,6 +603,7 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
     else if(!rejected)rejectTranscriptLine(cursor,line,row);
     return true;
   }
+  if(typeof row.content!=='string'){rejectTranscriptLine(cursor,line,row);return true;}
 
   if(row.type==='SYSTEM_MESSAGE'&&(row.source==='SYSTEM_SDK'||row.source==='SYSTEM')){
     if(row.status!==undefined&&row.status!=='DONE'){rejectTranscriptLine(cursor,line,row);return true;}
@@ -700,6 +688,8 @@ export function initTranscriptCursorAtEnd(
     cursor.dev=opened.stat.dev;
     cursor.ino=opened.stat.ino;
     cursor.size=cursor.offset=Number(opened.stat.size);
+    cursor.modified=modified(opened.stat);
+    cursor.boundary=undefined;
     cursor.remainder='';
     cursor.decoder=undefined;
     if(cursor.rule)delete cursor.rule.observed;
@@ -715,7 +705,8 @@ export function initTranscriptCursorAtEnd(
 function syncCursorIdentity(cursor:AgyTranscriptCursor,file:string,stat:BigIntStats):number{
   const size=Number(stat.size);
 
-  if(cursor.file!==file||cursor.dev!==stat.dev||cursor.ino!==stat.ino||size<(cursor.size??cursor.offset)){
+  if(cursor.file!==file||cursor.dev!==stat.dev||cursor.ino!==stat.ino||size<(cursor.size??cursor.offset)||
+    size===cursor.size&&cursor.modified!==undefined&&modified(stat)!==cursor.modified){
     cursor.batches.clear();
     cursor.rejections?.clear();
     cursor.turnSteps=undefined;
@@ -724,11 +715,13 @@ function syncCursorIdentity(cursor:AgyTranscriptCursor,file:string,stat:BigIntSt
     cursor.dev=stat.dev;
     cursor.ino=stat.ino;
     cursor.offset=0;
+    cursor.boundary=undefined;
     cursor.remainder='';
     cursor.decoder=undefined;
     if(cursor.rule)delete cursor.rule.observed;
   }
   cursor.size=size;
+  cursor.modified=modified(stat);
   return size;
 }
 
@@ -738,6 +731,7 @@ function consumeTranscriptChunk(fd:number,cursor:AgyTranscriptCursor,toRead:numb
   if(bytesRead<=0)return 0;
   readBytesByFamily.agyTranscript+=bytesRead;
   cursor.offset+=bytesRead;
+  if(cursor.retainBatchIds)cursor.boundary=Buffer.from(buffer.subarray(Math.max(0,bytesRead-128),bytesRead));
 
   const text=cursor.remainder+(cursor.decoder??=new StringDecoder('utf8')).write(buffer.subarray(0,bytesRead));
   const lines=text.split('\n');
@@ -797,31 +791,50 @@ export async function scanAgyTranscriptBatchesAsync(
   allowedRoot?:string|AgyTranscriptRoot,
   claim?:(bytes:number)=>number,
 ):Promise<Map<string,VerifiedAgyMidturnBatch>>{
+  await readAgyTranscriptChunk(transcriptPath,conversationId,cursor,allowedRoot,claim);
+  return cursor.batches;
+}
+
+
+export async function readAgyTranscriptChunk(
+  transcriptPath:string,conversationId:string|undefined,cursor:AgyTranscriptCursor,
+  allowedRoot?:string|AgyTranscriptRoot,claim?:(bytes:number)=>number,
+):Promise<boolean|'limited'>{
   const file=resolveSafeAgyTranscriptPath(transcriptPath,conversationId,allowedRoot);
-  if(!file)return cursor.batches;
+  if(!file)return false;
   const opened=openVerifiedTranscriptFd(file);
-  if(!opened)return cursor.batches;
+  if(!opened)return false;
   const {fd,stat}=opened;
   try{
+    const boundary=cursor.boundary;
+    if(boundary&&cursor.size!==undefined&&stat.size>cursor.size&&cursor.file===file&&cursor.dev===stat.dev&&cursor.ino===stat.ino){
+
+      if(claim&&claim(boundary.length)<boundary.length)return'limited';
+      const overlap=Buffer.allocUnsafe(boundary.length);
+      const read=readSync(fd,overlap,0,overlap.length,cursor.offset-boundary.length);
+      readBytesByFamily.agyTranscript+=read;
+      if(read!==overlap.length)return false;
+      if(!boundary.equals(overlap))cursor.file=undefined;
+    }
     const size=syncCursorIdentity(cursor,file,stat);
-    if(cursor.offset===size&&!cursor.remainder)return cursor.batches;
+    if(cursor.offset===size&&!cursor.remainder)return true;
     const bytes=Math.min(size-cursor.offset,claim?TURN_END_CHUNK_BYTES:MAX_TURN_END_SCAN_BYTES);
     const end=cursor.offset+(claim?.(bytes)??bytes);
     while(cursor.offset<end){
       const toRead=Math.min(end-cursor.offset,TURN_END_CHUNK_BYTES);
       const bytesRead=consumeTranscriptChunk(fd,cursor,toRead);
-      if(bytesRead<=0)break;
+      if(bytesRead<=0)return false;
       if(cursor.offset<end){
         await new Promise<void>(resolve=>setImmediate(resolve));
       }
     }
     flushTrailingRemainder(cursor,size);
+    return true;
   }catch{
-
+    return false;
   }finally{
     try{closeSync(fd);}catch{}
   }
-  return cursor.batches;
 }
 
 export function findVerifiedAgyMidturnBatches(transcriptPath:string,conversationId?:string,allowedRoot?:string|AgyTranscriptRoot):VerifiedAgyMidturnBatch[]{
@@ -831,6 +844,17 @@ export function findVerifiedAgyMidturnBatches(transcriptPath:string,conversation
 export interface AgyExplicitInput {step:number;text:string;markers:string[]}
 
 export interface AgyInvocationAnchor {file:string;dev:string;ino:string;offset:number;floor?:number}
+const invocationVersion=(stat:BigIntStats)=>stat.size+':'+modified(stat);
+
+
+export function agyInvocationStamp(anchor:AgyInvocationAnchor,file:string){
+  if(file!==anchor.file)return;
+  try{
+    const stat=lstatSync(file,{bigint:true});
+    if(stat.isFile()&&String(stat.dev)===anchor.dev&&String(stat.ino)===anchor.ino&&stat.size>=anchor.offset)
+      return invocationVersion(stat);
+  }catch{                                }
+}
 
 
 export function anchorAgyInvocation(transcript:string,sessionId:string,root:AgyTranscriptRoot,floor?:number):AgyInvocationAnchor|undefined{
@@ -843,17 +867,23 @@ export function anchorAgyInvocation(transcript:string,sessionId:string,root:AgyT
 
 
 export function agyInvocationEnded(anchor:AgyInvocationAnchor,sessionId:string,root:AgyTranscriptRoot,
-  admitted:(stamp:string,bytes:number)=>boolean):boolean|undefined{
+  admitted:(stamp:string,bytes:number)=>boolean):boolean|'invalid'|undefined{
   const file=resolveSafeAgyTranscriptPath(anchor.file,sessionId,root);
-  if(!file||file!==anchor.file)return;
+
+  if(!file){
+    const stat=lstatSync(root.realRoot,{bigint:true,throwIfNoEntry:false});
+    if(stat&&(stat.isSymbolicLink()||root.dev!==undefined&&stat.dev!==root.dev||root.ino!==undefined&&stat.ino!==root.ino))return'invalid';
+    return;
+  }
+  if(file!==anchor.file)return'invalid';
   const opened=openVerifiedTranscriptFd(file);
   if(!opened)return;
   const {fd,stat}=opened;
   try{
 
     const prefix=anchor.offset>0?1:0,length=Number(stat.size)-anchor.offset+prefix;
-    if(String(stat.dev)!==anchor.dev||String(stat.ino)!==anchor.ino||length<=prefix||length>TURN_END_CHUNK_BYTES||
-      !admitted(stat.size+':'+stat.mtimeNs,length))return;
+    if(String(stat.dev)!==anchor.dev||String(stat.ino)!==anchor.ino||length<prefix)return'invalid';
+    if(length===prefix||length>TURN_END_CHUNK_BYTES||!admitted(invocationVersion(stat),length))return;
     const tail=Buffer.allocUnsafe(length);
     const bytes=readSync(fd,tail,0,length,anchor.offset-prefix);
     readBytesByFamily.agyTranscript+=bytes;
@@ -872,7 +902,10 @@ export function agyInvocationEnded(anchor:AgyInvocationAnchor,sessionId:string,r
         prior.status!==undefined&&prior.status!=='DONE'||prior.step_index!==--next||next<(anchor.floor??0))return false;
     }
     const end=fstatSync(fd,{bigint:true});
-    if(end.size===stat.size&&end.mtimeNs===stat.mtimeNs)return true;
+    if(resolveSafeAgyTranscriptPath(file,sessionId,root)!==file)return'invalid';
+    const current=lstatSync(file,{bigint:true});
+    if(current.dev!==stat.dev||current.ino!==stat.ino||current.size<stat.size)return'invalid';
+    if(end.size===stat.size&&current.size===stat.size&&modified(end)===modified(stat)&&modified(current)===modified(stat))return true;
   }catch(error){
 
     if(error instanceof SyntaxError)return false;

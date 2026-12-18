@@ -13,7 +13,7 @@ import { collectRuntimeNotices, acknowledgeRuntimeNotice } from '../../broker/he
 import { configurationArguments } from '../../config/config-in-host.js';
 import { formatStatus } from '../mcp/presentation.js';
 import { deliveryClockView, modelCheckpointResult, modelConfigResult, modelRecoveryResult, profileClockView } from '../mcp/model-output.js';
-import { claudeHumanPromptSchema, claudeTurnCompletedSchema, claudeTurnStopSchema, modContextRecoverySchema, modReceiverSchema, modMonitorAdmission, modResponse } from './mod-protocol.js';
+import { claudeHumanPromptSchema, claudeSdkPromptSchema, claudeTurnCompletedSchema, claudeTurnStopSchema, modContextRecoverySchema, modReceiverSchema, modMonitorAdmission, modResponse } from './mod-protocol.js';
 import { openModReadReceipt, readModReadReceipt } from './mod-read-receipt.js';
 import { queueRuntimeNotice } from '../../broker/health/runtime-notice-delivery.js';
 import { claudeObservedPermission } from '../../hosts/claude/claude-inbound.js';
@@ -77,7 +77,8 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
       const actor:Actor={host:'claude',sessionId:identity.record.sessionId,callId:randomUUID(),binding};
       const native={pid:identity.pid,procStart:identity.record.procStartFt??identity.record.procStart??identity.native.startedAt};
       const request=finish?{phase:'finish',compact_id:input.compact_id,compaction:sessionId===actor.sessionId?input.compaction:undefined}:
-        {attempt_id:input.attempt_id,target_revision:input.target_revision,update:input.update};
+        {attempt_id:input.attempt_id,target_revision:input.target_revision,update:input.update,
+          ...(sessionId===actor.sessionId?{manual_reload:input.manual_reload,mod_revision:input.mod_revision}:{})};
       const result=await rawRequest(finish?'mod.compact':'mod.reload.attempt',{actor,native,...request},{start:false,mutation:true,timeout:3500});
       return modResponse(input,result,{sessionId,binding});
     }
@@ -98,6 +99,8 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   }
   if(typeof input.mod_version==='string'&&input.mod_version.length<100)registration.endpoint.modVersion=input.mod_version;
   if(typeof input.mod_revision==='string'&&input.mod_revision.length>0&&input.mod_revision.length<=128)registration.endpoint.modRevision=input.mod_revision;
+  const manualReload=modReceiverSchema.shape.manual_reload.parse(input.manual_reload);
+  if(manualReload!==undefined&&!input.via&&!input.agentId)registration.endpoint.manualReload=manualReload;
   const observation=modReceiverSchema.shape.nativePermission.parse(input.nativePermission),decision=modReceiverSchema.shape.nativeDecision.parse(input.nativeDecision),permission=claudeObservedPermission(observation?.mode,decision);
   if(observation||decision){
     registration.permission=permission;
@@ -117,6 +120,8 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   const roomCapability=modReceiverSchema.shape.room_capability.parse(input.room_capability);
   if(roomCapability)registration.endpoint.roomCapability=roomCapability;
   const formationCapability=modReceiverSchema.shape.formation_capability.parse(input.formation_capability);
+  const formationForm=modReceiverSchema.shape.formation_form.parse(input.formation_form);
+  const formationClient={formationCapability,...(formationForm===false?{formationForm}:{})};
   const neutralRulesCapability=modReceiverSchema.shape.neutral_rules_capability.parse(input.neutral_rules_capability);
   const neutralRulesRevision=modReceiverSchema.shape.neutral_rules_revision.parse(input.neutral_rules_revision);
   const neutralRulesGap=modReceiverSchema.shape.neutral_rules_gap.parse(input.neutral_rules_gap);
@@ -172,6 +177,8 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(['reset','switch','fork','unknown'].includes(input.contextReason))registration.contextReason=input.contextReason;
   const latches=input.latchProtocol===1;
   const expectedTurnScope=latches&&['state','prompt'].includes(input.operation)?z.string().min(1).optional().parse(input.turnScope):undefined;
+  const sdk=input.operation==='prompt'&&input.sdk_user_prompt!==undefined?claudeSdkPromptSchema.parse(input):undefined;
+  if(sdk&&(input.via||input.agentId))throw new BridgeError('subagent_denied','子代理不能登记根会话输入。');
   const registered=await request<{binding?:Actor['binding'];owner?:'user'|'nxbridge';turnFloor?:number;turnScope?:string;compactProtocol?:1}>('register',{...registration,mod_operation:input.operation,
     ...(latches?{latchProtocol:1,expectedTurnScope}:{}),
     ...(registration.contextStart&&!input.agentId&&!input.via&&input.context_recovery_credential?{contextRecoveryCredential:input.context_recovery_credential}:{}),
@@ -204,13 +211,13 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'checkpoint':return request('checkpoint',{actor,input:input.input},{mutation:true}).then(modelCheckpointResult);
     case'recovery':return request('recovery.facts',{actor},{start:false,timeout:2000});
     case'room-status':return request('room.status',{actor});
-    case'formation-prepare':return request('room.formation.prepare',{actor:{...actor,formationCapability},...(input.mode?{mode:input.mode}:{}),...(input.requested_profiles?{requested_profiles:input.requested_profiles}:{})},{mutation:true,timeout:45000});
-    case'formation-get':return request('room.formation.get',{actor:{...actor,formationCapability},plan_id:input.plan_id});
-    case'formation-refresh':return request('room.formation.refresh',{actor:{...actor,formationCapability},plan_id:input.plan_id,version:input.version,...(input.requested_profiles?{requested_profiles:input.requested_profiles}:{})},{mutation:true,timeout:45000});
+    case'formation-prepare':return request('room.formation.prepare',{actor:{...actor,...formationClient},...(input.mode?{mode:input.mode}:{}),...(input.requested_profiles?{requested_profiles:input.requested_profiles}:{})},{mutation:true,timeout:45000});
+    case'formation-get':return request('room.formation.get',{actor:{...actor,...formationClient},plan_id:input.plan_id});
+    case'formation-refresh':return request('room.formation.refresh',{actor:{...actor,...formationClient},plan_id:input.plan_id,version:input.version,...(input.requested_profiles?{requested_profiles:input.requested_profiles}:{})},{mutation:true,timeout:45000});
     case'formation-form':case'formation-commit':case'formation-cancel':case'formation-release':{
       const operation=input.operation.slice('formation-'.length);
       if(input.agentId)throw new BridgeError('subagent_denied','组队表单只接受当前主窗口。');
-      return request('room.formation.'+operation,{actor:{...actor,formationCapability},plan_id:input.plan_id,
+      return request('room.formation.'+operation,{actor:{...actor,...formationClient},plan_id:input.plan_id,
         ...(['form','commit'].includes(operation)?{version:input.version}:{}),
         ...(operation!=='form'?{lease_id:input.lease_id}:{}),...(operation==='commit'?{selections:input.selections}:{}),
         ...(operation==='release'&&input.unanswered===true?{unanswered:true}:{}),
@@ -233,7 +240,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
       ...(registered.compactProtocol===1?{compactProtocol:1}:{}),...await request('room.status',{actor})};
     case'compact':return registered.compactProtocol===1?
       request('mod.compact',{actor,native,phase:input.phase,compact_id:input.compact_id},{mutation:true,start:false,timeout:3500}):{};
-    case'send':return request('send',{actor:formationCapability?{...actor,formationCapability}:actor,message:input.message,to:input.to,in_reply_to:input.in_reply_to,auto_reply_to:input.auto_reply_to,auto_reply_text:input.auto_reply_text,reply_expected:input.reply_expected,close_topic:input.close_topic,image_refs:input.image_refs,resolves:input.resolves,required_responders:input.required_responders},{mutation:true}).then(deliveryClockView);
+    case'send':return request('send',{actor:formationCapability?{...actor,...formationClient}:actor,message:input.message,to:input.to,in_reply_to:input.in_reply_to,auto_reply_to:input.auto_reply_to,auto_reply_text:input.auto_reply_text,reply_expected:input.reply_expected,close_topic:input.close_topic,image_refs:input.image_refs,resolves:input.resolves,required_responders:input.required_responders},{mutation:true}).then(deliveryClockView);
     case'selection-get':case'selection-refresh':return request(input.operation==='selection-get'?'pair.selection.get':'pair.selection.refresh',{actor,selection_id:input.selection_id});
     case'selection-resolve':return request('pair.selection.resolve',{actor,selection_id:input.selection_id},{mutation:true}).then(deliveryClockView);
     case'selection-commit':return request('pair.selection.commit',{actor,selection_id:input.selection_id,key:input.key,action:input.action,...(input.model!==undefined?{model:input.model}:{}),...(input.effort!==undefined?{effort:input.effort}:{}),...(input.serviceTier!==undefined?{serviceTier:input.serviceTier}:{})},{mutation:true}).then(deliveryClockView);
@@ -250,9 +257,16 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'state':return request('peer.state',{actor,state:input.state,turnSeq:input.turnSeq,turnFloor:nativeHealth?.turnFloor,
       ...(turnScope&&expectedTurnScope?{turnScope}:{}),waitRevision:nativeHealth?.waitRevision,model:input.model,effort:input.effort});
     case'prompt':{
+      const prompt={actor,turnSeq:input.turnSeq,turnFloor:nativeHealth?.turnFloor,...(turnScope?{turnScope}:{})};
+      if(sdk){
+
+        const verified=binding&&expectedTurnScope&&nativeHealth?.turnFloor!==undefined&&input.turnSeq!==undefined&&
+          sdk.human_turn_id===input.turnId&&nativeHealth.turnId===input.turnId&&nativeHealth.turnSeq===input.turnSeq;
+        return request('peer.prompt',verified?{...prompt,...sdk}:prompt,{mutation:true});
+      }
       const {human_origin,human_turn_id,human_input_at}=input;
       const human=human_origin!==undefined||human_turn_id!==undefined||human_input_at!==undefined?claudeHumanPromptSchema.parse({human_origin,human_turn_id,human_input_at}):{};
-      return request('peer.prompt',{actor,...human,turnSeq:input.turnSeq,turnFloor:nativeHealth?.turnFloor,...(turnScope?{turnScope}:{}),composer_credential:input.composer_credential},{mutation:true});
+      return request('peer.prompt',{...prompt,...human,composer_credential:input.composer_credential},{mutation:true});
     }
     case'turn-stop-check':return request('peer.turn.stop',{actor,...stop},{mutation:true,timeout:1500,start:false});
     case'turn-completed':{

@@ -3,6 +3,8 @@ import {StartupRoutes} from '../../broker/startup-routes.js';
 import {carrierProbe} from '../../broker/lifecycle/closed-generation.js';
 import {carrierActions,carrierResume,statusDeliveryWait} from '../../broker/health/status-carrier.js';
 import {projectStatus} from '../../broker/health/status-projection.js';
+import type {PartnerProfileIntent} from '../../broker/profiles/partner-profile.js';
+import {observeTier,tierDetails} from '../../broker/profiles/profile-tier.js';
 import {permissionGuidance} from '../../integration/mcp/permission-guidance.js';
 import type {DeliveryWait} from '../../broker/delivery/delivery-guidance.js';
 import {codexDeliveryHoldText} from '../../broker/delivery/codex-delivery-hold-text.js';
@@ -28,6 +30,7 @@ class Participant {
   control:boolean;
   foreground=false;
   departure?:number;
+  tier?:PartnerProfileIntent;
   work=false;
   constructor(readonly peer:Peer,readonly endpoint:Endpoint,managed=false){
     this.window=!managed;this.control=managed;
@@ -48,6 +51,7 @@ class Participant {
     const exit=this.departure===undefined?undefined:{at:this.departure,work:this.work,pending:Number(this.work),
       resume:evidence.session_verified?carrierResume(peer,this.endpoint):undefined};
     const member={...data,...evidence,id:peer.id,user_window:window,carrier_exit:exit};
+    if(this.tier)member.partner_profile={...member.partner_profile,...tierDetails(peer,this.tier)};
     return{...member,...(data.delivery_wait?{delivery_wait:statusDeliveryWait(member,data.delivery_wait,room?.paused)}:{})};
   }
 }
@@ -228,13 +232,33 @@ export function projectionFixture(t:TestContext){
         for(const member of [a.data,b.data])if(logins.delete(member.member_id)&&member.health?.state==='failed')member.health=undefined;
         input.agy=undefined;break;
 
-      case'profile_pending':case'profileClaude':{
-        const member=event==='profileClaude'?b.data:a.data;
-        member.partner_profile={status:'pending',at:now,requested:{}};break;
+      case'profile_pending':case'pauseProfile':case'profileClaude':{
+        const member=event==='profileClaude'?b:a;
+        member.tier=undefined;
+        member.data.partner_profile={status:'pending',at:now,requested:{model:'目标'},paused_by_room:event==='pauseProfile'};break;
       }
-      case'profile_failed':a.data.partner_profile={status:'failed',failed_at:now,requested:{},failure_text:{zh:'档位设置未生效。',en:'Profile not applied.'}};break;
-      case'tierNotice':case'tier_notice':(a.data.partner_profile??={}).tier_notice={message:'服务档位已调整。'};break;
-      case'profileGemini':g.data.partner_profile={warnings:['当前模型与请求不同。']};break;
+      case'profile_unknown':case'AGY_PROFILE_UNKNOWN':{
+        const member=event==='profile_unknown'?a:g;
+        member.tier=undefined;
+        member.data.partner_profile={status:'unknown',at:now-300000,unknown_at:now,requested:{model:'目标'}};break;
+      }
+      case'profile_failed':{
+        const current=a.data.partner_profile;
+        a.data.partner_profile={...current,status:'failed',failed_at:current?.failed_at??now,requested:{model:'目标'},
+          failure_text:{zh:'档位设置未生效。',en:'Profile not applied.'}};break;
+      }
+      case'profile_warning':case'profileGemini':{
+        const member=event==='profileGemini'?g.data:a.data;
+        member.partner_profile={...member.partner_profile,status:member.partner_profile?.status==='failed'?'failed':'applied',
+          requested:{model:'目标'},effective:{model:'实际'},warnings:['当前模型与请求不同。']};break;
+      }
+      case'queueProfile':(a.data.partner_profile??={}).queued=true;break;
+      case'clearProfile':case'idleProfile':a.tier=a.data.partner_profile=undefined;break;
+      case'tierNotice':case'tier_notice':
+        a.tier??={source:'explicit',requested:{serviceTier:'fast'},status:'applied',at:now};
+        observeTier(a.peer,a.tier,null);
+        a.data.partner_profile??={status:'applied'};break;
+      case'tierSettled':if(a.tier?.tier)a.tier.tier.done=true;break;
       case'claude_context_hold':case'integratedContext':b.data.claude_context_hold=copy;break;
       case'autoModeText':b.data.claude_auto_mode={phase:'pending',at:now};break;
       case'newExpired':case'expired_question_notices':
@@ -259,7 +283,7 @@ export function projectionFixture(t:TestContext){
       case'ai_recovery':a.data.launchFailure={code:'claude_policy_unverified',at:now,claude:{missing:'identity',recovery:'eligible'}};break;
       case'config_error':input.configuration={zh:'配置文件无法读取。',en:'Configuration unavailable.'};break;
       case'broker_upgrade_pending':input.upgrade??={since:now};break;
-      case'agy_plugin_sync_pending':input.agySyncSince??=now;break;
+      case'agy_plugin_sync_pending':input.agySync??={since:now};break;
       case'history_recovery':case'profile_warnings':case'retirements':case'runtime_duplicates':
         system.push({owner:event==='runtime_duplicates'?'user':'auto',code:event,zh:{
           history_recovery:'历史记录已恢复。',profile_warnings:'档位配置有警告。',retirements:'后台退出尚未核实。',runtime_duplicates:'请核对重复持有的窗口。'
@@ -267,7 +291,7 @@ export function projectionFixture(t:TestContext){
       case'pair_lost':case'lostPairs':
         input.loss={id:'loss',member_id:'1',pair_id:'pair',session_id:session('1'),partner_id:'2',partner_name:'乙',partner_host:'claude',
           partner_session_id:session('2'),at:now,state:'pending',restore_command:'nxbridge restore',reason:'window_exit',restore_state:'gone'};break;
-      case'clearGlobal':system.length=0;input.configuration=input.upgrade=input.agySyncSince=undefined;break;
+      case'clearGlobal':system.length=0;input.configuration=input.upgrade=input.agySync=undefined;break;
       case'done':if(room)room.paused=false;resetB();resetA();b=make('2',b.data.owner==='nxbridge');a=make('1',a.data.owner==='nxbridge');break;
       case'clearA':resetA();a=make('1',a.data.owner==='nxbridge');break;
       case'clearB':resetB();b=make('2',b.data.owner==='nxbridge');break;
@@ -277,7 +301,9 @@ export function projectionFixture(t:TestContext){
     const {issues:modIssues,wire}=mod.read({...b.peer,state:b.data.state,owner:b.data.owner!},paused);
     b.data.mod_reload_restart=mod.restart===undefined?undefined:{
       state:'waiting',since:mod.restart,status_text:{zh:'后台插件正在更新。',en:'Updating background plugin.'}};
-    const members=[a.view(room,routes.blocked('1')||addressHeld),b.view(room),g.view(room)];
+    const members=[a.view(room,routes.blocked('1')||addressHeld),b.view(room)];
+
+    if(room?.kind==='room'||!room&&g.window)members.push(g.view(room));
     const startupRoutes:NonNullable<Input['startupRoutes']>[number][]=routes.status();
     if(claim!==undefined)startupRoutes.push({memberId:'3',since:claim,phase:'claiming',status_text:{zh:'正在恢复 Gemini 线路。',en:'Reconnecting Gemini.'}});
     if(completion!==undefined&&completionAvailable())startupRoutes.push({memberId:'1',since:completion,phase:'completion_pending',

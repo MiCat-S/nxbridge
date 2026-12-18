@@ -97,6 +97,43 @@ test('空闲巡检不查原生日志，状态保留已结束请求，运行和�
   assert.equal(log.mock.calls.at(-1)!.arguments[4],runtime.peerHealth(x).lastEventAt);
 });
 
+test('原生开轮的同步通知不冷读模型日志，首次巡检仍能发现同轮服务错误',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1_000_000});
+  const {store,broker,c,x,codex}=fixture(t),sender={...store.endpoint(x.id)!,configHome:broker.home};
+  store.saveEndpoint(sender);store.pair(c.id,x.id);
+  const db=new DatabaseSync(path.join(broker.home,'logs_2.sqlite'));
+  try{
+    db.exec('CREATE TABLE logs(id INTEGER PRIMARY KEY,thread_id TEXT,target TEXT,ts INTEGER,ts_nanos INTEGER,process_uuid TEXT,feedback_log_body TEXT)');
+    const {address}=sender,threadId=x.sessionId!,turnId='turn';
+    const prepare=t.mock.method(DatabaseSync.prototype,'prepare');
+    const queries=()=>prepare.mock.calls.filter(call=>call.arguments[0].includes('FROM logs')).length;
+    codex.emit('native',{address,sender,message:{method:'turn/started',params:{threadId,turn:{id:turnId,status:'inProgress'}}}});
+    codex.emit('turnStarted',threadId,address,turnId,sender);
+    assert.equal(store.peer(x.id).state,'busy');
+    assert.equal(broker.health.get(address,threadId)?.progressEvidence,undefined);
+    assert.equal(queries(),0);
+    const r=row(503,turnId,sender.pid!);
+    db.prepare('INSERT INTO logs(thread_id,target,ts,ts_nanos,process_uuid,feedback_log_body) VALUES(?,?,?,?,?,?)')
+      .run(threadId,r.target,r.ts,r.ts_nanos,r.process_uuid,r.feedback_log_body);
+    const runtime=broker['runtimeHealth'];
+    assert.equal(runtime.peerHealth(x)?.modelRequest?.blocking,true);
+    assert.equal(runtime.peerHealth(x,'cooperation')?.modelRequest?.blocking,true);
+    assert.equal(queries(),1);
+    broker.health.observe(address,{method:'error',params:{threadId,turnId,willRetry:true}});
+    assert.equal(runtime.peerHealth(x,'cooperation')?.modelRequest?.blocking,true);
+    assert.equal(queries(),2,'重试应立即重新取证');
+    broker.health.observe(address,{method:'turn/completed',params:{threadId,turn:{id:turnId,status:'failed'}}});
+    assert.equal(runtime.peerHealth(x,'cooperation')?.modelRequest?.state,'failed');
+    assert.equal(queries(),3,'快速失败应立即重新取证');
+    broker.health.observe(address,{method:'turn/started',params:{threadId,turn:{id:'next'}}});
+    assert.equal(runtime.peerHealth(x,'cooperation')?.modelRequest,undefined);
+    assert.equal(queries(),3);
+    t.mock.timers.tick(5000);
+    runtime.peerHealth(x,'cooperation');
+    assert.equal(queries(),4,'无首条进展也按期查库');
+  }finally{db.close();}
+});
+
 test('确认等待工具时巡检和紧凑状态不查库，手动诊断、重试、工具退出和失败仍取证',t=>{
   const {store,broker,x}=fixture(t),endpoint={...store.endpoint(x.id)!,configHome:broker.home,pid:42};
   const runtime=(broker as any).runtimeHealth,health={turnId:'turn',state:'waitingTool',tools:['tool'],lastProgressAt:Date.now()-60000};
