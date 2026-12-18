@@ -1,4 +1,4 @@
-import {claudeModeStep,claudeLaunchGuidance,claudeNativeWaitStep,claudeRootDiagnostic,claudeWorkerStep} from '../../shared/claude-launch-text.js';
+import {claudeCreationWaitStep,claudeModeStep,claudeLaunchGuidance,claudeNativeWaitStep,claudeRootDiagnostic,claudeWorkerStep,isClaudeCreationDiagnostic} from '../../shared/claude-launch-text.js';
 import {displayTimestamp} from '../../shared/time.js';
 import {agySyncProblem,type AgySyncStatus} from '../../shared/agy-plugin-text.js';
 import type {Peer} from '../../types.js';
@@ -399,10 +399,11 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
           (resume?'运行 '+resume+' 重新打开原会话。':'用原来的客户端重新打开原会话。'),
         en:'The previous window closed. Reopen the original conversation in the project directory'+(resume?' with '+resume:'')+'. Messages kept.'},id);
     }
+    const launchExit=()=>pair?{kind:'pair' as const,command:'nxbridge unpair --member '+id}:
+      room?{kind:'room' as const,command:'nxbridge room leave --room '+room.id+' --member '+id}:undefined;
     const launchText=(code:string)=>launchFailureText(code,pair?undefined:room?.id,{
       ...member,launch_failure:member.launch_failure??member.launchFailure,
-      exit:pair&&(code==='claude_release_unresolved'||code==='claude_creation_exhausted'||launchIdentityWait(code))?
-        {kind:'pair',command:'nxbridge unpair --member '+id}:undefined,
+      exit:pair&&(code==='claude_release_unresolved'||code==='claude_creation_exhausted'||launchIdentityWait(code))?launchExit():undefined,
     });
     const fragments=hosting?.history_recovery?.fragments;
     if(fragments&&fragments>0)named('history_recovery','auto',180,{
@@ -481,7 +482,15 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
         const policy=failure==='claude_policy_unverified'?(member.launch_failure??member.launchFailure)?.claude:undefined;
         if(pending&&timed){
           const work=member.launch_work??!!(member.wake_pending||member.carrier_exit?.work||wait?.pending||hosting?.held_unsent||input.inboundHeld?.get(id));
-          ranked.push({priority:130,problem:{member_id:id,code:'launch_pending',owner:'auto',...launchWaitVisibility(timed,failure,since,work,now)}});
+          const row=launchWaitVisibility(timed,failure,since,work,now);
+
+          const exit=work&&row.since!==undefined&&now-row.since>=QUIET_MS&&isClaudeCreationDiagnostic(failure)&&
+            member.host==='claude'&&member.owner==='nxbridge'&&!memberIsForeground(member)&&room?.kind&&room.id&&id&&launchExit();
+          if(exit){
+            const step=claudeCreationWaitStep(exit);
+            row.zh+=step.zh;row.en+=' '+step.en;
+          }
+          ranked.push({priority:130,problem:{member_id:id,code:'launch_pending',owner:'auto',...row}});
         }else named(policy?.recovery==='eligible'?'ai_recovery':auto?'launch_pending':'launch_failure',policy?.recovery==='eligible'?'ai':auto?'auto':'user',auto?130:60,timed&&{...timed,handoff:takeoverConditions.has(failure)},id,
           policy?.recovery!=='eligible'&&['formation_permission_changed','claude_policy_unverified'].includes(failure)?
             {since,quietWithoutSince:true}:undefined);
@@ -498,9 +507,7 @@ export function projectStatus(input:Projection,now=Date.now()):{problems:StatusP
       const copy=recovery.status_text??(recovery.precondition==='claude_child_pending'?claudeWorkerStep(member.name??id):claudeNativeWaitStep());
       add(live?'user':'auto',live?10:110,copy,id,live?undefined:{since:recovery.since,quietWithoutSince:true});
     }else if(recovery?.precondition==='claude_mode_pending'&&!recovery.recycle&&['blocked','unknown'].includes(recovery.state??'')){
-      const exit=room&&(pair?{kind:'pair' as const,command:'nxbridge unpair --member '+id}:
-        {kind:'room' as const,command:'nxbridge room leave --room '+room.id+' --member '+id});
-      add('auto',110,claudeModeStep(member.name??id,exit??undefined),id,{since:recovery.since});
+      add('auto',110,claudeModeStep(member.name??id,launchExit()),id,{since:recovery.since});
     }else if(recovery?.state&&!['session_conflict','legacy_takeover_unverified'].includes(recovery.precondition??'')&&!(takeover&&takeoverConditions.has(recovery.precondition??''))&&
         !(recovery.state==='blocked'&&['delivery_unsettled','claude_inbox_delivery_unsettled'].includes(recovery.precondition??''))){
       const zh=memberRecoveryHostingLines({...member,recovery:{...recovery,error:undefined},hosting:undefined}).join(' ');

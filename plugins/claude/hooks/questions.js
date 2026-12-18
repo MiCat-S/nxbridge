@@ -7,7 +7,7 @@ import { nativeForm, isNativeForm } from './native-form.js';
 import { questionForm } from './question-form.js';
 import { formReattaching, presentForwardedQuestion, submitForm } from './native-user.js';
 
-const peerOrigin = origin => ['peer', 'peer-send-message'].includes(origin?.kind);
+export const peerOrigin = origin => ['peer', 'peer-send-message'].includes(origin?.kind);
 const unknownQuestionSource = "not asked: can't tell who gave this task. For engineering, use SendMessage with [reply] to ask the named responsible member. For a decision only the user can make, use ask_user.";
 
 
@@ -20,6 +20,8 @@ const CLOSE_TAG = '</cross-session-message>';
 const SINGLE = /^\[nxbridge message_id=([0-9a-f-]+)(?=[\s\]])[^\]\r\n]*\]/;
 const NOTICE = /^\[nxbridge system_notice source=[\w-]+ notice_id=([\w:.-]+)(?=[\s\]])[^\]\r\n]*\]/;
 const receiptOf = header => { const match = /\sroom_receipt=([^\s\];]+)\s+room_anchor=([^\s\];]+)(?=[\s\];])/.exec(header); return match ? { id: match[1], anchor: match[2] } : undefined; };
+
+const HEAD_START = /^\[nxbridge (?:message_id=|system_notice |batch )/;
 
 function headerOf(line) {
   const single = SINGLE.exec(line), notice = single ? undefined : NOTICE.exec(line), match = single ?? notice;
@@ -34,7 +36,7 @@ function blockHeader(block) {
   if (header) return { ids: [header.id], notices: new Set(header.notice ? [header.id] : []), ...(header.receipt ? { receipt: header.receipt } : {}) };
   const batch = /^\[nxbridge batch count=(\d+) message_ids=([\w:.-]+(?:,[\w:.-]+)*)(?=[\s\]])/.exec(first);
   const ids = batch ? batch[2].split(',') : [];
-  if (!batch || Number(batch[1]) !== ids.length) return { ids: [], notices: new Set() };
+  if (!batch || Number(batch[1]) !== ids.length) return { ids: [], notices: new Set(), ...(HEAD_START.test(first) ? { bad: true } : {}) };
   const component = headerOf(second), matched = component && component.id === ids[0] ? component : undefined;
   return { ids, notices: new Set(matched?.notice ? [matched.id] : []), ...(matched?.receipt ? { receipt: matched.receipt } : {}) };
 }
@@ -42,7 +44,7 @@ function blockHeaders(text) {
   if (typeof text !== 'string') return [];
 
   const head = blockHeader(text.trimStart());
-  if (head.ids.length) return [head];
+  if (head.ids.length || head.bad) return [head];
   const open = /<cross-session-message\b[^>\n]*>\r?\n/g, blocks = [];
   for (let match; (match = open.exec(text));) {
     const start = match.index + match[0].length, end = text.indexOf(CLOSE_TAG, start);
@@ -54,6 +56,8 @@ function blockHeaders(text) {
 }
 
 export const messageIds = text => blockHeaders(text).flatMap(block => block.ids.filter(id => !block.notices.has(id)));
+
+export const roomMessageIds = text => { const blocks = blockHeaders(text); return blocks.some(block => block.bad) ? undefined : blocks.flatMap(block => block.ids.filter(id => !block.notices.has(id))); };
 
 export const receiptIds = (text, includeNotices = false) => blockHeaders(text).flatMap(block => (includeNotices || block.receipt) ? block.ids : block.ids.filter(id => !block.notices.has(id)));
 

@@ -229,6 +229,8 @@ export class CodexInput {
       return;
     }
     const next=this.frame(peer,endpoint,turnId,Date.now());
+
+    if(next.kind==='room'&&next.group&&prior?.turnId&&peer.owner==='nxbridge')this.store.rooms.followups.started(next.group,peer.id);
     if(prior?.wait?.kind==='image'&&peer.pauseReason==='interrupted')next.wait={kind:'image',since:prior.wait.since};
     this.store.setSetting(key(peer.id),next);
   }

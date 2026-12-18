@@ -515,6 +515,7 @@ export function register(on) {
   const beginNative=()=>{const ticket=++activity;nativeBoundaries.add(ticket);return ticket;};
   const humanTurns=new HumanTurns();
   const completion=new TurnCompletion();
+  const rootTurn=()=>{const root=turns.get('root');return root&&completion.current(root.context,root.turnId);};
   const turnContexts=new Map();
   const agentContexts=new Map();
 
@@ -700,6 +701,7 @@ export function register(on) {
     if(!e.agentId&&!context)return next(e);
     nativeBoundaries.add(ticket);
     const input=context?completion.prompt(context):undefined;
+    if(context&&!e.turnId)completion.promptSource(context,e.text,e.origin);
     const humanInput=context&&!off&&!isOff()?(context===previous?initial:turnInput(context)):undefined;
     const sameWindow=()=>isCurrentContext(context)&&!isOff()&&humanInput?.sameWindow();
     const source=await inputSource($,e),human=await humanPrompt($,e,source);
@@ -815,7 +817,7 @@ export function register(on) {
     const own=isNativeForm(e),context=own&&!turnId?undefined:health?.context;
     const value=context&&(e.agentId?health:{context,turnId,toolId:e.tool_use_id});
     const bridgeSend=e.tool==='SendMessage'&&bridgeAddress(room,e.to);
-    if(context&&turnId)completion.action(completion.current(context,turnId),e.tool,e.tool_use_id,bridgeSend);
+    if(context&&turnId)completion.action(completion.current(context,turnId),e.tool,e.tool_use_id,bridgeSend,!e.agentId);
     const entry=value&&{...value,agentId:e.agentId,tool:e.tool,delegation:['Agent','Task'].includes(e.tool)};
     if(entry&&e.tool_use_id)activeCalls.set(e.tool_use_id,entry);
     if(context)progress(context,turnId,e.agentId?'progress':'tool_start',e.agentId?undefined:e.tool_use_id,work);
@@ -823,6 +825,11 @@ export function register(on) {
     let result;
     try{result=await questionCall($,e,next,{outcome:questionOutcome,off:isOff,verifiedUserTurn:(context,turnId)=>userOwnedContext(context)&&humanTurns.attested(context,turnId)});}
     finally{
+
+      if(context&&turnId&&!e.agentId){
+        completion.fallbackSent(completion.current(context,turnId),e.tool,e.tool_use_id,result);
+        completion.read(completion.current(context,turnId),e.tool,result);
+      }
       if(entry&&activeCalls.get(e.tool_use_id)===entry){
         activeCalls.delete(e.tool_use_id);
         if(currentProgress(entry,turns))await finishPermission($,context,e.tool_use_id,receiptState);
@@ -870,7 +877,11 @@ export function register(on) {
     }
     return result;
     }finally{nativeBoundaries.delete(ticket);}
-  }).catch(questionFailure);
+  }).catch(($,e,next)=>{
+
+    if(!e.agentId&&isFallbackTool(e.tool))completion.sendUnknown(rootTurn());
+    return questionFailure($,e,next);
+  });
   on('tool.call', {tool:'mcp__nxbridge__select_partner'}, async ($, e, next) => pairingCall($, e, next));
 
 
@@ -878,7 +889,11 @@ export function register(on) {
   on('tool.call', {tool:'mcp__nxbridge__partner_profile'}, partnerProfileCall);
   on('tool.call', {tool:'mcp__nxbridge__config'}, async ($, e, next) => configurationCall($, e, next));
   on('tool.call', {tool:'mcp__nxbridge__checkpoint'}, recoveryCall);
-  on('tool.call', {tool:'mcp__nxbridge__read_messages'}, recoveryCall);
+  on('tool.call', {tool:'mcp__nxbridge__read_messages'}, async($,e,next)=>{
+    const result=await recoveryCall($,e,next);
+    if(!e.agentId)completion.read(rootTurn(),e.tool,result);
+    return result;
+  });
   on('tool.call', {tool:'mcp__nxbridge__recover_partner'}, recoveryCall);
   on('tool.call', {tool:'mcp__nxbridge__set_enabled'}, switchCall);
   on('tool.call', {tool:'mcp__nxbridge__reload_plugins'}, async ($, e, next) => reloadCall($, e, next, reloadCause));
@@ -1252,7 +1267,19 @@ export function register(on) {
     } catch { return result; }
   });
 
+
+
+  const notSent=outcome=>outcome.noSend||!outcome.message&&!outcome.uncertain&&!outcome.selectionId&&!outcome.planId&&outcome.error?.uncertain===false;
+  const noteSend=(e,failed=false)=>{
+    const outcome=e.tool_use_id?sendInvocations.get(e.tool_use_id):undefined,turn=rootTurn();
+    if(!turn||!outcome||!failed&&notSent(outcome))return;
+    const saved=outcome.message?.owner==='current'?outcome.message.id:undefined;
+    if(saved&&!e.agentId&&!failed&&!outcome.replayed)completion.sent(turn,e.tool_use_id,saved);
+    else if(saved||failed||outcome.phase||outcome.uncertain)completion.sendUnknown(turn);
+  };
   on('tool.call', { tool: 'SendMessage' }, async ($, e, next) => {
+    const sendEvent=e;
+    try{
     if(isMonitorRecipient(e.to))return{result:{success:false,message:'runtime monitor is not a recipient; act on facts or tell user',display:'运行时监测不是收件人'}};
 
 
@@ -1298,11 +1325,14 @@ export function register(on) {
 
       const original = await call($, 'send', { context,invocation:outcome, message: e.message, via: e.agentId, agents, callId: e.tool_use_id,turnId,...(evidence?{auto_reply_to:evidence.id,auto_reply_text:evidence.text}:{}),...(replyExpected?{reply_expected:true}:{}),...roomFields,...formationClientOptions() });
       acceptedMessageId=receiptId(original);
+
+      if(original?.reused===true||original?.persisted!==true)outcome.replayed=true;
       const resolved=original?.status==='resolved'&&Array.isArray(original.resolved_request_ids)&&original.resolved_request_ids.length>0;
+      if(resolved&&!acceptedMessageId)outcome.noSend=true;
       if(links&&acceptedMessageId)links.linked=Math.max(links.linked,observed);
 
       if((await captureContext($))!==context)return{result:resolved?{success:true,message:original.model_text,display:'原对话已记录请求处理结果'}:{success:!!acceptedMessageId,message:`send result belongs to the previous conversation; check it there before retrying${acceptedMessageId?'; message_id='+acceptedMessageId:''}`,display:acceptedMessageId?'原对话的消息已保存':'对话已切换，请回原对话查看发送结果'}};
-      if(original?.disabled===true)return{result:{success:false,message:original.message??'nxbridge is off in this window; message not sent',display:'本窗口的 nxbridge 已关闭，消息未发送'}};
+      if(original?.disabled===true){outcome.noSend=true;return{result:{success:false,message:original.message??'nxbridge is off in this window; message not sent',display:'本窗口的 nxbridge 已关闭，消息未发送'}};}
       if(resolved)return{result:{success:true,message:withTip(original.model_text,original),display:original.user_text}};
 
       if(original?.status==='formation_required')return{result:await formationSend($,original,{interactive:(interactive||formsShown())&&!e.agentId,agentId:e.agentId,requestId:e.tool_use_id,invocation:outcome})};
@@ -1321,8 +1351,8 @@ export function register(on) {
       if(!acceptedMessageId){
         if(['selection_required','bootstrap_required','launch_precondition','lineage_held'].includes(response.status)&&response.selection_id)
           return{result:{success:false,message:response.status==='selection_required'?selectionModelJson({...response,persisted:false}):`${response.message??'draft pending'}; selection_id=${response.selection_id}; no message receipt yet; do not resend the draft`,display:response.user_text??(response.reason==='pair_lost'?'原配对已断开，等待选择恢复或新建':'原消息暂留草稿，等待配对或后台就绪')}};
-        if(response.status==='selection_declined'||response.status==='unpaired')
-          return{result:{success:false,message:response.message??'No message was sent.',display:'配对未完成，消息未发送'}};
+        if(response.status==='selection_declined'||response.status==='unpaired'){
+          outcome.noSend=true;return{result:{success:false,message:response.message??'No message was sent.',display:'配对未完成，消息未发送'}};}
         return{result:{success:false,message:`send outcome unknown; no committed message receipt; check status and do not resend while the original may still commit${e.tool_use_id?'; request_id='+e.tool_use_id:''}`,display:'发送结果未确认：消息可能已经送出，不会自动重发。'}};
       }
 
@@ -1366,11 +1396,12 @@ export function register(on) {
     } catch (error) {
       return{result:sendFailure(outcome,error,false,roomContinuation(outcome?.formation,outcome?.planId))};
     }
+    }finally{noteSend(sendEvent);}
   }).catch(($, e, next) => {
 
 
 
-    if (isMonitorRecipient(e.to) || typeof e.to === 'string' && /^nxbridge\s*:/i.test(e.to.trim())) {const state=sendInvocations.get(e.tool_use_id)??invocation('send',e.tool_use_id);return{result:sendFailure(state,next.error,true,roomContinuation(state.formation,state.planId))};}
+    if (isMonitorRecipient(e.to) || typeof e.to === 'string' && /^nxbridge\s*:/i.test(e.to.trim())) {const state=sendInvocations.get(e.tool_use_id)??invocation('send',e.tool_use_id);noteSend(e,true);return{result:sendFailure(state,next.error,true,roomContinuation(state.formation,state.planId))};}
     if (!next.called) return next(e);
     throw next.error;
   });
@@ -1420,6 +1451,9 @@ export function register(on) {
     observeEffortAppend($,e,result,context);
     const evidence=await questionAppend($, e, result,context);
     if(!isCurrentContext(context))return result;
+
+    const peerText=appendedText(e,result);
+    if(peerText!==undefined)completion.appended(context,peerText);
     if (evidence) {
       const turn=completion.current(context);
       if(turn&&turnSource(undefined,context)?.id===evidence.id)turn.partnerMessageId=evidence.id;
@@ -1489,7 +1523,7 @@ export function register(on) {
         if (context&&(!turnId||context.nativeHealth?.turnId===turnId)&&await receipt($, 'state', { state: 'busy',context,...profile },receiptState)) profiles.set(session, profile);
       }
     }
-    try{for await(const chunk of next(e)){if(context&&(!e.agentId||currentProgress(health,turns))){streamProgress(context,turnId,chunk);completion.step(turn,chunk,inputChunks);}yield chunk;}}
+    try{for await(const chunk of next(e)){if(context&&(!e.agentId||currentProgress(health,turns))){streamProgress(context,turnId,chunk);completion.step(turn,chunk,inputChunks,e.agentId?undefined:e.index,!e.agentId);}yield chunk;}}
     catch(error){if(context&&!e.agentId){progress(context,turnId,'failed');if(context.nativeHealth?.turnId===turnId)context.nativeHealth.error=String(error).slice(0,1200);}throw error;}
     finally{if(turn&&[...inputChunks.values()].includes(false))turn.covered=false;}
   });

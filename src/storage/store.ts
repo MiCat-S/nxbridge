@@ -40,7 +40,7 @@ import {openRoomReply} from './room-reply-facts.js';
 import { claudeRecoveryBoundary, claudeRecoveryWorkChanged, hookContextMatches, registrationWindow, SessionBindings, windowKey } from '../integration/hooks/session-bindings.js';
 import { PairSelections } from '../broker/pairing/pair-selection.js';
 import { memberEnabled } from '../broker/member-control.js';
-import {effectReader,reconcileHealthMembership,selectActiveEndpoint,type DeliveryScope} from './effect-scope.js';
+import {effectReader,reconcileHealthMembership,runtimeTarget,selectActiveEndpoint,type DeliveryScope} from './effect-scope.js';
 import type { NativeApproval } from '../hosts/claude/claude-inbound.js';
 import { codexEvidenceContext, observeCodexPermission } from '../hosts/codex/codex-permission.js';
 import { forgetPeerRecovery, repairPeerRecovery } from '../broker/recovery/peer-recovery-state.js';
@@ -182,7 +182,10 @@ export class Store {
         this.mediaLedger=new MediaLedger(this.db,transaction);
         this.roomLedger=new RoomLedger(this.db,transaction,this.mediaLedger,(copy,requireRetired)=>this.legacyDeliveryContext(copy,requireRetired),
           (id,previous)=>this.recordDeliveryTransition(this.message(id),previous),id=>this.assertAcquirable(id),id=>this.activeDeliveryEpochs(id),
-          copy=>this.expirePairClaim(copy.messageId,copy));
+          copy=>this.expirePairClaim(copy.messageId,copy),id=>{
+            const target=runtimeTarget(this,id);
+            if(target&&!target.changing&&target.peer.enabled!==false&&target.peer.sessionId)return target.scope;
+          });
 
         this.roomLedger.onAccepted=(message,copies)=>{
           if(this.onRoomAccepted)this.afterCommit('room_accepted',()=>this.onRoomAccepted?.(message,copies));
@@ -224,6 +227,11 @@ export class Store {
     return this.roomLedger;
   }
   pairReplyFacts(message:Pick<Message,'id'|'to'>){return this.roomLedger?.pairReplyFacts(message.id,message.to);}
+  roomForMessage(id:string){
+    if(!this.roomLedger)return;
+    const row=statement(this.db,'SELECT room_id FROM room_messages WHERE id=?').get(id);
+    return row&&this.roomLedger.room(String(row.room_id));
+  }
   private activeDeliveryEpochs(peerId:string){
 
     const active=new Set<string>(),proven=new Set<string>(),binding=this.bindings.current(peerId);
@@ -698,7 +706,14 @@ export class Store {
     peer.stateSince=source?.state===peer.state&&source.sessionId===peer.sessionId?source.stateSince??Date.now():Date.now();
     const activity=peer.host==='claude'&&previous&&(changed||peer.state!==previous.state||peer.enabled!==previous.enabled)&&
       this.rawSetting('modDetached:'+peer.id);
-    if(activity&&!this.db.isTransaction)return this.transaction(()=>this.writePeer(peer,merged));
+    const changedIdentity=previous&&(previous.sessionId!==peer.sessionId||previous.enabled!==peer.enabled||previous.owner!==peer.owner);
+    const followup=previous&&(changedIdentity||previous.owner==='nxbridge'&&previous.state==='ready'&&peer.state!=='ready')
+      ?this.roomLedger?.cooperationFor(peer.id):undefined;
+    if((activity||followup?.kind==='room')&&!this.db.isTransaction)return this.transaction(()=>this.writePeer(peer,merged));
+    if(followup?.kind==='room'&&followup.membershipId){
+      if(changedIdentity)this.rooms.followups.changed(followup.id,followup.membershipId);
+      else this.rooms.followups.started(followup.id,peer.id);
+    }
     statement(this.db,'INSERT INTO peers(id,host,session_id,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET host=excluded.host,session_id=excluded.session_id,data=excluded.data').run(peer.id,peer.host,peer.sessionId,JSON.stringify(peer));
     if(activity)this.claudeActivity(peer,undefined,previous?.sessionId);
     if(previous&&(previous.state!==peer.state||previous.sessionId!==peer.sessionId||previous.enabled!==peer.enabled)){

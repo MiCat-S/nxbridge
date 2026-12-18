@@ -70,7 +70,7 @@ export const COMMAND_HELP_SPECS:Record<string,CommandHelpSpec>={
     usage:'用法：nxbridge recover codex [目标] --dry-run\n  nxbridge recover codex [目标] --turn <turn ID>\n  nxbridge recover codex [目标] --recycle [--incident <ID>] [--revision <版本>] [--reason <原因>]\n  检查或恢复卡住的 Codex 轮次\n  --help / -h：只显示帮助\n',
   },
   retry:{
-    usage:'用法：nxbridge retry <消息 ID>\n  重新排队投递指定消息\n  --help / -h：只显示帮助\n',
+    usage:'用法：nxbridge retry <完整消息 ID>\n  房间消息会提醒尚未确认收到或已拒收的原收件人按编号读取，不重发正文。\n  两人配对会重新排队投递结果未知的原消息，请先核对是否已收到。\n  --help / -h：只显示帮助\n',
   },
   connect:{
     valueFlags:['--token-env'],

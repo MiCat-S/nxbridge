@@ -35,6 +35,8 @@ export type NativeDecision=z.infer<typeof nativeDecisionSchema>;
 const turnId=z.string().min(1).max(256),at=z.number().finite().nonnegative(),count=z.number().int().safe().nonnegative();
 export const modContextRecoverySchema=z.object({floorAt:at,startedAt:at,endedAt:at.optional(),completedAt:at});
 export const claudeTurnStatsSchema=z.object({startedAt:at,covered:z.boolean(),actions:count,workTools:count,lastWorkAt:at.optional(),
+  roomMessageIds:z.array(z.string().min(1).max(128)).max(32).optional(),
+  sends:z.array(z.object({message_id:z.string().min(1).max(128),step:count})).max(16).optional(),lastWorkStep:count.optional(),
   partnerDriven:z.boolean().optional(),partnerMessageIds:z.array(z.string().min(1).max(128)).max(16).optional()});
 export const claudeTurnBackgroundSchema=z.object({tasks:count.optional(),crons:count.optional()});
 export const claudeTurnStopSchema=z.object({turn_id:turnId,stop_hook_active:z.boolean(),stats:claudeTurnStatsSchema,background:claudeTurnBackgroundSchema,deadline_at:at.optional()});

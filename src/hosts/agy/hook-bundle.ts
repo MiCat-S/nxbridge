@@ -307,6 +307,15 @@ export interface AgyLegacyPromptFilter {
   matchesId:(shortOrFullId:string)=>string|undefined;
 }
 
+interface AgyWorkSteps {
+  promptStep:number;
+  through:number;
+  groupStep:number;
+  pending:('work'|'mcp'|'other')[];
+  mcpSteps:number[];
+  lastWorkStep?:number;
+}
+
 export interface AgyTranscriptCursor {
   file?:string;
   dev?:bigint;
@@ -322,10 +331,13 @@ export interface AgyTranscriptCursor {
   pickupSteps?:ReadonlyMap<string,AgyPickup>;
   rule?:{id:string;text:string;observed?:true};
   trackTurnSteps?:boolean;
+
+  workPromptId?:string;
   turnSteps?:{
     firstSuccessStep?:number;
     lastSuccessStep?:number;
     lastError?:{stepIndex:number;error:string};
+    work?:AgyWorkSteps|null;
   };
 
   retainBatchIds?:ReadonlySet<string>;
@@ -512,7 +524,43 @@ function recordRejection(cursor:AgyTranscriptCursor,batchId:string,rejection:Agy
   rejected.set(batchId,rejection);
 }
 
-type AgyTranscriptRow={step_index?:unknown;type?:unknown;source?:unknown;content?:unknown;status?:unknown;error?:unknown};
+type AgyTranscriptRow={step_index?:unknown;type?:unknown;source?:unknown;content?:unknown;status?:unknown;error?:unknown;tool_calls?:unknown};
+
+const nativeWork=new Set(['run_command','read_file','edit_file','write_file','invoke_subagent','search_web']);
+function advanceWork(work:AgyWorkSteps,row:AgyTranscriptRow):AgyWorkSteps|null{
+  if(row.step_index!==work.through+1)return null;
+  if(work.pending.length){
+
+    if(row.type!=='GENERIC'||row.source!=='MODEL')return null;
+
+    if(row.status==='RUNNING'&&row.error===undefined)return work;
+    work.through++;
+    const kind=work.pending.pop();
+    if(row.status==='ERROR')return work;
+    if(row.status!=='DONE'||row.error!==undefined)return null;
+    if(kind==='work')work.lastWorkStep=work.groupStep;
+    if(kind==='mcp'){
+      work.mcpSteps.push(work.through);
+      if(work.mcpSteps.length>16)work.mcpSteps.shift();
+    }
+    return work;
+  }
+  work.through++;
+  if(row.error!==undefined)return null;
+  if(row.type==='SYSTEM_MESSAGE'&&(row.source==='SYSTEM'||row.source==='SYSTEM_SDK')&&
+    (row.status===undefined||row.status==='DONE'))return work;
+  if(row.type!=='PLANNER_RESPONSE'||row.source!=='MODEL'||row.status!=='DONE')return null;
+  const calls=row.tool_calls===undefined?[]:row.tool_calls;
+  if(!Array.isArray(calls))return null;
+  work.groupStep=work.through;
+
+  for(let i=calls.length-1;i>=0;i--){
+    const name=calls[i]?.name;
+    if(typeof name!=='string'||!name)return null;
+    work.pending.push(name==='call_mcp_tool'?'mcp':nativeWork.has(name)?'work':'other');
+  }
+  return work;
+}
 
 
 const rejectedMarker=/(?<!\\)"(?:(midturn_batch|prompt_batch)"|room_receipt"\s*:\s*\{\s*"id")\s*:\s*"([0-9a-f-]{36})"/g;
@@ -570,19 +618,22 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
   const hasRule=cursor.rule&&line.includes('member_rules_receipt=');
   const hasLegacy=!!cursor.legacyFilter&&line.includes('"USER_INPUT"')&&line.includes(cursor.legacyFilter.roomId);
   const hasTurn=cursor.trackTurnSteps&&(line.includes('"ERROR_MESSAGE"')||line.includes('"PLANNER_RESPONSE"'));
-  if(!hasMidturn&&!hasPrompt&&!hasLegacy&&!hasTurn&&!hasPickup&&!hasRule){
+  if(!hasMidturn&&!hasPrompt&&!hasLegacy&&!hasTurn&&!hasPickup&&!hasRule&&!cursor.turnSteps?.work){
     if(!checkCompleteJson)return true;
     try{JSON.parse(line);return true;}catch{return false;}
   }
   let row:AgyTranscriptRow;
   try{row=JSON.parse(line);}catch{
+    if(!checkCompleteJson&&cursor.turnSteps?.work)cursor.turnSteps.work=null;
     if(!checkCompleteJson)rejectTranscriptLine(cursor,line);
     return false;
   }
-  if(!row||typeof row!=='object')return true;
-  if(typeof row.step_index!=='number'||!Number.isSafeInteger(row.step_index)||row.step_index<0){
-    rejectTranscriptLine(cursor,line,row);return true;
+  if(!row||typeof row.step_index!=='number'||!Number.isSafeInteger(row.step_index)||row.step_index<0){
+    if(cursor.turnSteps?.work)cursor.turnSteps.work=null;
+    if(row&&typeof row==='object')rejectTranscriptLine(cursor,line,row);
+    return true;
   }
+  if(cursor.turnSteps?.work)cursor.turnSteps.work=advanceWork(cursor.turnSteps.work,row);
   if(cursor.trackTurnSteps){
     const steps=cursor.turnSteps??={};
     if(row.type==='ERROR_MESSAGE'&&row.source==='SYSTEM'&&typeof row.error==='string'||
@@ -616,6 +667,12 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
   if(row.type==='USER_INPUT'&&row.source==='USER_EXPLICIT'){
     const packet=extractPromptPacket(row.content);
     if(packet){
+      const steps=cursor.turnSteps;
+      if(steps&&cursor.workPromptId===packet.batchId){
+
+        steps.work=steps.work===undefined&&row.status==='DONE'&&row.error===undefined?
+          {promptStep:row.step_index,through:row.step_index,groupStep:row.step_index,pending:[],mcpSteps:[]}:null;
+      }
       recordVerifiedBatch(cursor,{batchId:packet.batchId,stepIndex:row.step_index,shortIds:packet.shortIds,kind:'prompt'});
       return true;
     }

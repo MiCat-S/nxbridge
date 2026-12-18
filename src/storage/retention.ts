@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Endpoint, Peer, RetentionConfig } from '../types.js';
 import { liveProcess } from '../process/process.js';
 import { statement } from './sql-statements.js';
-import {openRoomReply} from './room-reply-facts.js';
+import {linkedPickupReply,openRoomReply} from './room-reply-facts.js';
 import {visibleDelivery} from './room-past-delivery.js';
 import { forgetPeerRecovery } from '../broker/recovery/peer-recovery-state.js';
 import { familyRange, implicitPartnerMayHaveStarted, implicitPartnerReferences, pruneSettings, replacementMayHaveStarted, replacementReferences } from './settings.js';
@@ -89,6 +89,24 @@ function retainRoomBatches(db:DatabaseSync,cutoff:number):void{
       WHERE c.type='object' AND json_type(c.value,'$.id')='text'`)).run(...familyRange('roomBatch'),cutoff);
 }
 
+
+function retainRoomLinks(db:DatabaseSync,now:number):void{
+  statement(db,`INSERT INTO settings(key,value,updated_at)
+    SELECT DISTINCT 'roomRetry:'||m.id,json_object(d.membership_id,'answered'),?
+    FROM room_messages reply JOIN room_messages m ON m.id=reply.in_reply_to
+      JOIN message_recipients d ON d.message_id=m.id AND d.membership_id=reply.sender_membership_id
+    WHERE reply.id NOT IN (SELECT id FROM retained_messages) AND m.id IN (SELECT id FROM retained_messages)
+      AND d.addressed=1 AND d.eligibility='ready' AND d.state NOT IN ('responded','contextObserved','expired')
+      AND ${linkedPickupReply}
+    ON CONFLICT(key) DO UPDATE SET value=json_patch(settings.value,excluded.value),updated_at=excluded.updated_at`).run(now);
+  statement(db,`INSERT INTO settings(key,value,updated_at)
+    SELECT 'roomDirectClosure:'||m.id,json_quote(c.topic_id),?
+    FROM room_messages c JOIN room_messages m ON m.id=c.in_reply_to
+    WHERE c.intent='close' AND c.topic_id IS NOT NULL AND m.topic_id IS NULL AND c.sender_membership_id=m.sender_membership_id
+      AND c.id NOT IN (SELECT id FROM retained_messages) AND m.id IN (SELECT id FROM retained_messages)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`).run(now);
+}
+
 export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,peers:Peer[],endpoints:Endpoint[],retiringPeers:string[]|undefined,rooms=false):void{
   const cutoff=now-policy.historyMaxAgeMs;
   const messageTable=rooms?'room_messages':'messages';
@@ -138,7 +156,7 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
   ) INSERT INTO retained_messages SELECT id FROM protected_messages
     UNION SELECT id FROM queued
     UNION SELECT id FROM (${terminalMessages}) WHERE updated_at>=?`)).run(policy.maxMessages,cutoff);
-  if(rooms)retainRoomBatches(db,cutoff);
+  if(rooms){retainRoomBatches(db,cutoff);retainRoomLinks(db,now);}
 
   db.exec(                          embeddedSource("sql", `UPDATE ${messageTable} SET original_reply_to=COALESCE(original_reply_to,in_reply_to),in_reply_to=NULL
     WHERE id IN (SELECT id FROM retained_messages) AND in_reply_to IS NOT NULL AND in_reply_to NOT IN (SELECT id FROM retained_messages);
@@ -164,7 +182,9 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
     AND NOT EXISTS (SELECT 1 FROM questions WHERE pair_id=pairs.id)
     AND (COALESCE(archived_at,created_at)<? OR id NOT IN (SELECT id FROM pairs WHERE archived=1 ORDER BY COALESCE(archived_at,created_at) DESC,rowid DESC LIMIT ?))`)).run(cutoff,policy.maxArchivedPairs);
   if(rooms)statement(db,`DELETE FROM work_topics WHERE last_activity_at<? AND
-    NOT EXISTS(SELECT 1 FROM room_messages WHERE topic_id=work_topics.id)`).run(cutoff);
+    NOT EXISTS(SELECT 1 FROM room_messages WHERE topic_id=work_topics.id)
+    AND json_quote(id) NOT IN (SELECT value FROM settings WHERE key>=? AND key<?)`)
+    .run(cutoff,...familyRange('roomDirectClosure'));
 
   const idleCutoff=now-policy.peerMaxIdleMs;
   const referenced=new Set(statement(db,                          embeddedSource("sql", `${referencedPeers}

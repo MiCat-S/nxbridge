@@ -297,7 +297,7 @@ export interface RetentionConfig {
 
 
 export type CodexTools=Pick<Endpoint,'mcpNamespace'>;
-export type PartnerToolName='partner_profile'|'recover_partner'|'choose_partner';
+export type PartnerToolName='partner_profile'|'recover_partner'|'choose_partner'|'read_messages';
 export const codexNamespace=(endpoint?:CodexTools)=>endpoint?.mcpNamespace??'claude';
 export const codexTool=(endpoint:CodexTools|undefined,name:PartnerToolName)=>codexNamespace(endpoint)+'.'+name;
 

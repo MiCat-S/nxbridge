@@ -5,6 +5,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {renderAgyMidturn} from '../broker/rooms/agy-midturn.js';
 import type {AgyRoomPorts} from '../broker/rooms/agy-runtime.js';
 import {roomInboxReceipt} from '../broker/rooms/presentation.js';
+import {roomWakeWork} from '../broker/rooms/wake-policy.js';
 import {RoomRuntime,type RoomReceiveResult as Packet,type RoomRuntimePorts} from '../broker/rooms/runtime.js';
 import type {RoomServices} from '../broker/rooms/services.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
@@ -51,6 +52,22 @@ function setup(t:TestContext,options:Partial<RoomRuntimePorts>={}){
   };
   return{...f,x,c,y,g,room,runtime,send,close,copy,pickup,deliver};
 }
+
+test('显式向全员结案唤醒所有收件人，只有原发件人收到复核提示',t=>{
+  const {store,broker,x,y,c,g,pickup}=setup(t),rooms=broker.enableRooms();
+  const task=rooms.send({actor:{host:'codex',sessionId:x.sessionId!,callId:'请求'},to:y.id,message:'请复核'}).message;
+  const close=rooms.send({actor:{host:'codex',sessionId:y.sessionId!,callId:'结案'},to:'all',
+    in_reply_to:task.id,close_topic:true,message:'已复核'}).message;
+  for(const peer of [x,c,g]){
+    const work=roomWakeWork(store,store.rooms.pendingGroupActivity(peer.id));
+    assert.deepEqual(work.map(item=>item.message.id),[close.id]);
+    assert.equal(work[0]!.delivery.addressed,true);
+  }
+  assert.ok(pickup(x).messages.find(row=>row.message_id===close.id)?.tip?.includes(reminder));
+  const copy=pickup(g,'mcp:2').messages.find(row=>row.message_id===close.id);
+  assert.ok(copy);
+  assert.equal(copy.tip,undefined);
+});
 
 test('结案只提示原发件人，同批相同两人一次，缓存与重试只带原文和回执',t=>{
   const {x,c,y,g,store,send,close,pickup,copy}=setup(t);

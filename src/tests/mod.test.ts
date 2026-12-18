@@ -88,6 +88,89 @@ test('Mod 并行工作在进度汇报后才返回时，完成事实仍标记后�
   assert.equal(completed.stats.workTools,1);
 });
 
+const stepTools=(tools:[string,string][])=>async function*(){for(const [i,[id,name]] of tools.entries())yield{kind:'tool',index:i,id,name};};
+async function runStep(h:any,turnId:string,index:number,tools:[string,string][]){for await(const _ of h.run('turn.step',{turnId,index,model:'native'},stepTools(tools))){}}
+async function finishTurn(h:any,turnId:string){await h.run('classic.Stop',stopEvent(turnId));await h.run('turn.complete',{turnId});return h.calls.findLast((c:any)=>c.operation==='turn-completed'&&c.turn_id===turnId)?.stats;}
+const peerRow=(text:string,uuid:string)=>[{origin:{kind:'peer'},uuid},async()=>({uuid,message:{role:'user',content:[{type:'text',text}]}})] as const;
+
+test('Mod 完成事实按根轮模型步骤给出发信回执、最后工作步骤和本轮房间消息编号',async()=>{
+  const h=await harness();await h.run('session.start',{});
+  const wake='[nxbridge message_id=aaa-111 from "Codex" to "me"]\n任务';
+
+  await h.run('turn.start',{turnId:'before',text:'本人任务'});await finishTurn(h,'before');
+  await h.run('prompt.submit',{origin:{kind:'peer'},text:wake});
+  await h.run('session.append',...peerRow(wake,'wake'));
+  await h.run('turn.start',{turnId:'steps',text:wake});
+  await runStep(h,'steps',0,[['read-0','Read'],['send-0','SendMessage']]);
+  await h.run('tool.call',{tool:'Read',tool_use_id:'read-0'});
+  h.response('send',{message_id:'ack-1',status:'sent',persisted:true});
+  await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'收到',tool_use_id:'send-0'});
+  await h.run('session.append',...peerRow('[nxbridge system_notice source=runtime notice_id=n:1]\n通知','notice'));
+  await h.run('session.append',...peerRow('<cross-session-message from="x">\n[nxbridge message_id=bbb-222 from "Gemini" to "me"]\n补充\n</cross-session-message>','mid'));
+
+  await h.run('session.append',{origin:{kind:'peer'},uuid:'queued'},async()=>({uuid:'queued',message:{role:'user',type:'attachment',content:[{type:'text',text:'[nxbridge message_id=ccc-333 from "Codex" to "me"]\n排队'}]}}));
+  await runStep(h,'steps',1,[['edit-1','Edit'],['list-1','ListAgents']]);
+  await h.run('tool.call',{tool:'Edit',tool_use_id:'edit-1'});await h.run('tool.call',{tool:'ListAgents',tool_use_id:'list-1'});
+
+  await h.run('tool.call',{tool:'Bash',agentId:'child',tool_use_id:'child-bash'});
+  h.error('send',{code:'not_member',message:'没有这个成员',uncertain:false});
+  await runStep(h,'steps',2,[['rejected','SendMessage'],['search-2','ToolSearch'],['read-msgs','mcp__nxbridge__read_messages']]);
+  await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'再说一句',tool_use_id:'rejected'});
+  await h.run('tool.call',{tool:'ToolSearch',tool_use_id:'search-2'});
+
+  h.response('read-messages',{room_id:'room',messages:[{id:'ddd-444'}]});
+  await h.run('tool.call',{tool:'mcp__nxbridge__read_messages',message_ids:['ddd-444'],tool_use_id:'read-msgs'});
+  const stats=await finishTurn(h,'steps');
+  assert.deepEqual(stats.sends,[{message_id:'ack-1',step:0}]);
+  assert.equal(stats.lastWorkStep,1);
+  assert.deepEqual(stats.roomMessageIds,['aaa-111','bbb-222','ccc-333','ddd-444']);
+
+  await h.run('prompt.submit',{origin:{kind:'user'},text:'[nxbridge message_id=eee-555 from "Codex" to "me"]\n贴的'});
+  await h.run('turn.start',{turnId:'quiet',text:'[nxbridge message_id=eee-555 from "Codex" to "me"]\n贴的'});
+  const quiet=await finishTurn(h,'quiet');
+  assert.deepEqual([quiet.sends,quiet.roomMessageIds,quiet.lastWorkStep],[[],[],undefined]);
+});
+
+test('Mod 步骤、回执或消息头说不清时整项省略，不给部分顺序',async()=>{
+  const cases:[string,(h:any)=>Promise<void>,boolean[]][]=[
+    ['无步骤的工作',async h=>{await h.run('tool.call',{tool:'Bash',tool_use_id:'unmapped'});},[false,false,true]],
+    ['结果不明的发信',async h=>{
+      await runStep(h,'t',1,[['s','SendMessage']]);h.error('send',{code:'broker_unavailable',message:'后台断开',uncertain:true});
+      await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'结果',tool_use_id:'s'});},[false,true,true]],
+    ['重放的旧回执',async h=>{
+      await runStep(h,'t',1,[['again','SendMessage']]);h.response('send',{message_id:'old-1',status:'sent',persisted:true,reused:true});
+      await h.run('tool.call',{tool:'SendMessage',to:'nxbridge:codex',message:'结果',tool_use_id:'again'});},[false,true,true]],
+    ['读消息结果读不懂',async h=>{
+      await runStep(h,'t',1,[['recv','mcp__plugin_nxbridge_bridge__receive_messages']]);
+      await h.run('tool.call',{tool:'mcp__plugin_nxbridge_bridge__receive_messages',tool_use_id:'recv'},async()=>({result:[{type:'text',text:'不是 JSON'}]}));},[true,true,false]],
+    ['子代理代发',async h=>{
+      h.response('send',{message_id:'child-1',status:'sent',persisted:true});
+      await h.run('tool.call',{tool:'SendMessage',agentId:'child',to:'nxbridge:codex',message:'结果',tool_use_id:'child-send'});},[false,true,true]],
+    ['备用发信暂扣',async h=>{
+      await runStep(h,'t',1,[['fb','mcp__plugin_nxbridge_bridge__send_message']]);
+      await h.run('tool.call',{tool:'mcp__plugin_nxbridge_bridge__send_message',tool_use_id:'fb'},async()=>({result:[{type:'text',text:JSON.stringify({send_outcome:'held'})}]}));},[false,true,true]],
+    ['备用发信钩子出错',async h=>{
+      await runStep(h,'t',1,[['fb','mcp__plugin_nxbridge_bridge__send_message']]);
+      await h.run('tool.call',{tool:'mcp__plugin_nxbridge_bridge__send_message',tool_use_id:'fb'},async()=>{throw new Error('宿主中断');}).catch(()=>{});},[false,true,true]],
+    ['超长编号',async h=>{await h.run('session.append',...peerRow(`[nxbridge batch count=2 message_ids=a1,${'n'.repeat(140)}]\n[nxbridge message_id=a1 from "Codex" to "me"]\n正文`,'long'));},[true,true,false]],
+    ['根步骤缺编号',async h=>{
+      for await(const _ of h.run('turn.step',{turnId:'t',model:'native'},async function*(){yield{type:'content_block_start',content_block:{type:'server_tool_use',name:'web_search',id:'srv'}};})){}},[false,false,true]],
+    ['头解析失败',async h=>{await h.run('session.append',...peerRow('[nxbridge batch count=3 message_ids=a1,b2]\n[nxbridge message_id=a1 from "Codex" to "me"]\n正文','bad'));},[true,true,false]],
+  ];
+  for(const [name,act,expected] of cases){
+    const h=await harness();await h.run('session.start',{});await h.run('turn.start',{turnId:'t',text:'本人任务'});
+    await runStep(h,'t',0,[['work','Read']]);await h.run('tool.call',{tool:'Read',tool_use_id:'work'});
+    await act(h);
+    const stats=await finishTurn(h,'t');
+    assert.deepEqual(['sends' in stats,'lastWorkStep' in stats,'roomMessageIds' in stats],expected,name);
+  }
+
+  const h=await harness();await h.run('session.start',{});await h.run('turn.start',{turnId:'fallback',text:'本人任务'});
+  await runStep(h,'fallback',2,[['fb','mcp__plugin_nxbridge_bridge__send_message']]);
+  await h.run('tool.call',{tool:'mcp__plugin_nxbridge_bridge__send_message',tool_use_id:'fb'},async()=>({result:[{type:'text',text:JSON.stringify({send_outcome:'accepted',message_id:'fb-1',persisted:true})}]}));
+  assert.deepEqual((await finishTurn(h,'fallback')).sends,[{message_id:'fb-1',step:2}]);
+});
+
 test('Mod 继续片段的 Stop 立即确认已应用提示，后台任务未归零时也不等待完成事实',async()=>{
   const h=await harness();await h.run('session.start',{});await h.run('turn.start',{turnId:'native'});
   h.response('turn-stop-check',(input:any)=>input.stop_hook_active?{}:{block:'继续一次',intervention_id:'applied'});

@@ -3731,7 +3731,15 @@ test('AGY 初始提示落盘证明与执行故障独立结算，取消不发假�
 });
 
 test('AGY 原生取件在 ACP 轮次内沿用来源隔离，记录确认前不得为提问新增授权',async t=>{
+  let packet='';
+  const completed:Parameters<NonNullable<AgyRoomPorts['completed']>>[]=[];
   const f=roomFixture(t,['passive-progress'],{
+    render:async(open,originals,_recovery,batchId)=>{
+      packet=JSON.stringify({prompt_batch:batchId,room_id:open.route.roomId,
+        messages:originals.map(({message})=>({message_id:message.id.slice(0,8),message:message.body}))});
+      return{content:[{type:'text',text:packet}],count:originals.length};
+    },
+    completed:(...args)=>{completed.push(args);},
     registered:({route},peer)=>f.store.saveEndpoint({peerId:peer.id,epoch:route.generation,runtimeId:route.generation,mode:'agy-acp',
       active:true,seenAt:Date.now(),address:'agy:'+route.generation,pid:null,procStart:null}),
     authorizeOrigin:(message,actor)=>({peerId:message.senderId,sessionId:actor.sessionId,endpointEpoch:actor.sessionId}),
@@ -3749,22 +3757,75 @@ test('AGY 原生取件在 ACP 轮次内沿用来源隔离，记录确认前不�
   await until(()=>f.count('session/prompt')===1);
   const peer=f.store.peer(agy.peerId),sessionId=peer.sessionId!;
   const extra=f.send(p.x,p.pair.id,'second');
+  f.runtime.noteRoomActivity(peer.id);
   assert.equal(f.runtime.activeTaskProvenance(peer.id)?.user.kind,'unique');
   const actor={host:'agy' as const,memberId:peer.id,sessionId,callId:'trajectory:4'};
   const result=runtime.received(actor,peer);
   assert.ok('room_receipt'in result&&result.room_receipt);
   assert.deepEqual(runtime.received(actor,peer),result);
+  const readHistory=(...originals:RoomMessage[])=>f.store.transaction(()=>{
+    const rows=originals.map(({id})=>({id,deliveries:f.store.rooms.deliveries(id)}));
+    for(const {id} of rows)f.store.rooms.transition({messageId:id,membershipId:agy.id},'contextObserved');
+    f.runtime.noteHistoryRead(peer,agy.id,rows);
+  });
+
+  readHistory(initial);
   assert.deepEqual(f.runtime.activeTaskProvenance(peer.id)?.messageIds,[initial.id]);
   assert.equal(f.runtime.activeTaskProvenance(peer.id)?.user.kind,'ambiguous');
   const logs=path.join(f.input.cwd,'.gemini','antigravity-cli','brain',sessionId,'.system_generated','logs');
   mkdirSync(logs,{recursive:true});
-  appendFileSync(path.join(logs,'transcript.jsonl'),JSON.stringify({step_index:4,type:'GENERIC',source:'MODEL',status:'DONE',
-    content:JSON.stringify(result)})+'\n');
+
+  const appendTurn=(offset:number,pickup?:unknown)=>appendFileSync(path.join(logs,'transcript.jsonl'),[
+    {type:'USER_INPUT',source:'USER_EXPLICIT',content:packet},
+    {type:'PLANNER_RESPONSE',tool_calls:[{name:'call_mcp_tool'},{name:'call_mcp_tool'},{name:'run_command'}]},
+    {type:'GENERIC'},
+    {type:'GENERIC',content:JSON.stringify(pickup)},
+    {type:'GENERIC'},
+    {type:'PLANNER_RESPONSE',tool_calls:[{name:'read_file'}]},
+    {type:'GENERIC'},
+    {type:'PLANNER_RESPONSE',tool_calls:[{name:'call_mcp_tool'}]},
+    {type:'GENERIC',content:'{"name":"run_command"}'},
+    {type:'PLANNER_RESPONSE',content:'最后说明'},
+  ].map((row,i)=>JSON.stringify({step_index:offset+i+1,source:'MODEL',status:'DONE',...row})).join('\n')+'\n');
+  appendTurn(0,result);
   await f.wires[0]!.request('_fixture/progress',{phase:'complete'}).response;
   await until(()=>f.runtime.handoffReady());
+  assert.equal(completed[0]?.[1],JSON.parse(packet).prompt_batch);
+  assert.deepEqual(completed[0]?.[2],{roomMessageIds:[initial.id,extra.id],promptStep:1,lastWorkStep:6,mcpSteps:[3,4,9]});
   assert.equal(f.store.rooms.deliveryFor(extra.id,peer.id)?.state,'contextObserved');
   assert.equal(f.store.rooms.deliveryFor(extra.id,peer.id)?.attempts,1);
   assert.equal(f.count('session/prompt'),1);
+
+  for(const [index,commit] of [true,false].entries()){
+    const task=f.send(p.c,p.pair.id,'history-'+index);
+    f.runtime.poll();await until(()=>f.count('session/prompt')===index+2);
+    f.runtime.noteRoomActivity(peer.id);
+    const before=f.runtime.activeTaskProvenance(peer.id);
+    assert.deepEqual(before?.messageIds,[task.id]);
+    if(commit)readHistory(task,f.send(p.x,p.pair.id,'other'));
+    else{
+      assert.throws(()=>f.store.transaction(()=>{readHistory(extra);throw Error('撤销实读');}),/撤销实读/);
+      readHistory(task);
+    }
+    assert.deepEqual(f.runtime.activeTaskProvenance(peer.id),before);
+    appendTurn(10*(index+1));
+    await f.wires[0]!.request('_fixture/progress',{phase:'complete'}).response;
+    await until(()=>f.runtime.handoffReady());
+    assert.equal(completed[index+1]?.[1],JSON.parse(packet).prompt_batch);
+    assert.deepEqual(completed[index+1]?.[2]?.roomMessageIds,commit?undefined:[task.id]);
+  }
+
+  f.send(p.c,p.pair.id,'next');f.runtime.poll();await until(()=>f.count('session/prompt')===4);
+  const missing=f.send(p.x,p.pair.id,'unconfirmed');
+  f.runtime.noteRoomActivity(peer.id);
+  const last=runtime.received({...actor,callId:'trajectory:34'},peer);
+  assert.ok('room_receipt'in last&&last.room_receipt);
+  appendTurn(30);
+  await f.wires[0]!.request('_fixture/progress',{phase:'complete'}).response;
+  await until(()=>f.runtime.handoffReady());
+  assert.equal(f.store.rooms.deliveryFor(missing.id,peer.id)?.state,'unknown');
+  assert.equal(completed[3]?.[1],JSON.parse(packet).prompt_batch);
+  assert.equal(completed[3]?.[2],undefined);
   await runtime.stop();
 });
 

@@ -13,6 +13,7 @@ import {deliveryHealthKey,type RuntimeNotice} from '../broker/health/contracts.j
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {CodexAdapter,codexContextReceipts,type ConfirmCodexTailTurn} from '../hosts/codex/adapter.js';
 import {CodexDirectDelivery} from '../hosts/codex/codex-direct.js';
+import {CODEX_WAKE_RETRY_MS} from '../hosts/codex/codex-wake.js';
 import {ROLLOUT_SCAN_BYTES} from '../hosts/codex/codex-rollout.js';
 import {codexToolOutputReceipts,readCodexHistory,type HistoryReceipt} from '../hosts/codex/codex-history.js';
 import type {CodexFunctionOutput,DeliveryMessage} from '../hosts/host-contract.js';
@@ -727,6 +728,53 @@ test('嵌入式 Codex 消费已入队的唤醒只承接原预约 '+trigger,async
   if(trigger==='passive')assert.equal(pickup.messages.length,7);
   else assert.match(pickup.notices![0]!.message,/reply still owed/);
   assert.equal(runtime.acceptsWake(x),false);
+});
+
+test('嵌入式 Codex 合并取件指针和欠答提醒，明确未发时一并退回，结果未知后只允许取件',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=setup(t),{broker,store,x,c,room}=f;
+  t.mock.method(broker,'pump',async()=>{});
+  const endpoint={...f.endpoint(x.id),mode:'embedded' as const,configHome:broker.home};
+  store.saveEndpoint(endpoint);
+  const runtime=brokerRuntime(f),poll=async()=>{runtime.poll({only:x.id});await settle(runtime);};
+  const request=f.send(x,'please-reply',c,true);
+  store.rooms.transition(f.delivery(request.id,c),'contextObserved');
+  broker['roomServices']!.replyDuties.ended(c,'end');
+  const original=f.send(c,'pickup'),copy=f.delivery(original.id);
+  assert.ok(store.rooms.claim(copy,endpoint.epoch));
+  const before=store.rooms.transition(copy,'unknown');
+  assert.ok(before);
+  await broker.dispatch('retry',{message_id:original.id});
+
+
+  const anchors=()=>runtime['wakeAnchors'](store.peer(x.id),endpoint);
+  const initial=anchors();
+  assert.ok(initial.some(id=>id.startsWith('reply-owed:')));
+  assert.ok(initial.some(id=>id.startsWith('retry-pickup:')));
+  let attempts=0;
+  broker.adapters.codex.queueWake=async(_peer,_endpoint,authorize,spawn)=>{
+    await authorize();
+    if(++attempts===1)throw new DeliveryError('queue_daemon_collision','授权后明确未写入',false);
+    spawn();
+    throw new DeliveryError('queue_result_unknown','队列提交回执丢失',true);
+  };
+  await poll();
+  assert.equal(attempts,1);
+  assert.deepEqual(anchors(),initial);
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS+1);
+  await poll();
+  assert.equal(attempts,2);
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS+1);
+  await poll();
+  assert.equal(attempts,2);
+  assert.equal(broker.turnEnds.roomBudget.status(room.id).used,0);
+  assert.deepEqual(anchors(),[]);
+  assert.equal(runtime.acceptsWake(x),true);
+  const pickup=runtime.received({host:'codex',sessionId:x.sessionId!,callId:'late-pickup'},store.peer(x.id));
+  assert.ok('room_receipt'in pickup&&pickup.room_receipt);
+  assert.deepEqual(pickup.messages,[]);
+  assert.ok(pickup.notices?.some(n=>n.message.includes(original.id)&&n.message.includes(request.id)));
+  assert.deepEqual(f.delivery(original.id),before);
 });
 
 test('只有旁听积压且当前端点缺失时不恢复原生进程',async t=>{
@@ -1522,7 +1570,7 @@ for(const loss of ['before-submit','before-retry'] as const)test('Codex 续跑�
   assert.equal(CodexDirectDelivery.pending(f.store,f.receiver.id),false);
 });
 
-test('点名工作、全员和管理信立即唤醒，话题首条、发布历史和结案不会单独唤醒旁观者',t=>{
+test('点名工作、全员和管理信立即唤醒，话题首条、发布历史和未点名结案不会单独唤醒旁观者',t=>{
   const f=fixture(t),other=f.store.register(registration('codex','other')),rooms=f.broker.enableRooms();
   const room=f.store.rooms.create([f.c.id,f.x.id,other.id]),actor={host:'codex' as const,sessionId:'x',callId:'first'};
   const root=rooms.send({actor,to:'other',message:'话题开始'}).message;
@@ -1812,6 +1860,78 @@ test('Codex 旁观续跑已过提交点且结果未知，不重启同批；后�
   restarted.poll();await settle(restarted);
   assert.equal(starts,2);
   assert.equal(f.broker.turnEnds.roomBudget.status(f.room.id).used,0);
+});
+
+test('其他人先满足任一答复，Codex 仍能注入已发布的原件但不凭已结清的任务续跑',async t=>{
+  const f=setup(t),{store,c,x,y,room}=f;
+  const base={roomId:room.id,expectedRevision:room.revision};
+  const task=store.rooms.accept({...base,senderId:c.id,callId:'any',body:'任一人回答',replyPolicy:'any',
+    addressees:[x,y].map(peer=>({peerId:peer.id,replyRequired:true}))}).message;
+  assert.ok(store.rooms.transition(f.delivery(task.id,y),'contextObserved'));
+  store.rooms.accept({...base,senderId:y.id,callId:'answer',body:'已答',inReplyTo:task.id,
+    addressees:[{peerId:c.id,replyRequired:false}]});
+  assert.equal(store.rooms.replyResolution(f.delivery(task.id)),'satisfied_by_peer');
+  f.runtime.poll({only:x.id});await settle(f.runtime);
+  assert.equal(f.delivery(task.id).state,'contextObserved');
+  assert.equal(f.continuations(),0);
+});
+
+for(const active of [false,true])for(const passive of [false,true])
+test('Codex 直投取件提示后续跑结果未知，重复 retry 不重开轮且新点名仍可直投，含点名='+active+'，含旁观='+passive,async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=setup(t),runtime=brokerRuntime(f),{broker,store,c,x,room}=f;
+  t.mock.method(broker,'pump',async()=>{});
+  const poll=async()=>{runtime.poll({only:x.id});await settle(runtime);};
+  const starts:string[]=[];
+  Object.assign(f.codex,f.transport,{
+    continueInjected:async(...[_peer,_endpoint,cause,authorize]:Parameters<typeof f.transport.continueInjected>)=>{
+      authorize?.();
+      starts.push(cause??'partner');
+      if(starts.length===1)throw new DeliveryError('turn_result_unknown','原生续跑结果未知',true);
+      return 'fresh-turn';
+    }
+  });
+  const original=f.send(c,'私有任务正文',x,true),copy=f.delivery(original.id);
+  assert.ok(store.rooms.claim(copy,f.endpoint(x.id).epoch));
+  const before=store.rooms.transition(copy,'unknown',{error:'私有投递诊断'});
+  assert.ok(before);
+
+  const work=Array.from({length:passive?7:0},(_,i)=>f.send(c,'旁观-'+i,f.y));
+  if(active)work.unshift(f.send(c,'点名',x,true));
+  assert.equal(runtime.hasPendingWork(x.id),!!work.length);
+  const firstCause=work.length?'partner':'notice';
+  const retry=()=>broker.dispatch('retry',{message_id:original.id});
+  await retry();
+  const [notice]=broker.deliveryHealth.peek(room.id,x.id,false,n=>n.kind==='room:retry_pickup');
+  assert.ok(notice);
+  await poll();
+  assert.deepEqual(starts,[firstCause]);
+  assert.equal(broker.deliveryHealth.noticeState(room.id,x.id,notice.id),'submitted');
+  assert.equal(f.wires.length,1);
+  for(const message of work)assert.equal(f.delivery(message.id).state,'contextObserved');
+
+  if(active){
+    const ledger=store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(room.id,x.id))!;
+    assert.ok(ledger.notices.find(n=>n.id===notice.id)?.retryWake);
+    store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:x.id,body:'已处理',callId:'answered',
+      inReplyTo:work[0]!.id,addressees:[{peerId:c.id,replyRequired:false}]});
+    assert.equal(store.rooms.replyResolution(f.delivery(work[0]!.id)),'answered');
+  }
+  const output=JSON.stringify(f.wires[0]!.output);
+  assert.ok(output.includes(original.id));
+  assert.match(output,/read_messages/);
+  assert.doesNotMatch(output,/私有/);
+  await retry();
+  t.mock.timers.tick(31_000);
+  await poll();
+  assert.deepEqual(starts,[firstCause]);
+  assert.equal(f.wires.length,1);
+  const fresh=f.send(c,'新的点名任务',x,true);
+  await poll();
+  assert.deepEqual(starts,[firstCause,'partner']);
+  assert.equal(f.wires.length,2);
+  assert.equal(f.delivery(fresh.id).state,'contextObserved');
+  assert.deepEqual(f.delivery(original.id),before);
 });
 
 for(const busy of [true,false])test('Codex 未答通知在实际续跑时才扣共享额度，等待者结束时忙碌='+busy,async t=>{

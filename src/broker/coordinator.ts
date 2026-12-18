@@ -142,6 +142,7 @@ import {completeRestartProfile} from '../hosts/codex/codex-restart-profile.js';
 import { Recovery } from './recovery/recovery.js';
 import {RoomCoordinator,resolveRoomMember,roomRequestFingerprint,type RoomCoordinatorPorts,type RoomMemberFactChange,type RoomRosterChange,type RoomSendRequest} from './rooms/coordinator.js';
 import {currentMemberEndpoint,memberToolName,observedMemberFacts,observeRoomMember} from './rooms/member-facts.js';
+import {currentRetryText,isRetryPickup,retryRoom} from './rooms/retry.js';
 import {roomOutboundStatus,type RoomOutboundReason} from './rooms/outbound-status.js';
 import {currentUserMembership,nativeRequestOrigin,nativeRequestReattaching,observedUserOrigin,questionPresentationSurface,sameUserOrigin,type NativeRoomUser} from './rooms/native-user.js';
 import {plainClaudeQuestion,supportsQuestionForm,type NativeUserDecision,type UserWindowOrigin} from '../shared/native-user.js';
@@ -1074,7 +1075,8 @@ export class Broker {
 
           this.store.faults.sync('turn_end_completion:'+peer.id,()=>this.turnEnds.complete(peer,
             {turnId,completedAt:Date.now(),stats:observedEndpoint?this.turnEndEvidence.get(peer,observedEndpoint,turnId):undefined}));
-          if(typeof turnId==='string'&&turnId)this.roomServices?.replyDuties.ended(peer,turnId);
+          if(typeof turnId==='string'&&turnId)this.roomServices?.replyDuties.ended(peer,turnId,
+            observedEndpoint?this.turnEndEvidence.roomWork(peer,observedEndpoint,turnId,true):undefined);
           this.background('subagent_settle:'+peer.id,()=>this.subagentCompletions.settle(peer,
             this.subagentCompletions.status(peer)?this.codexTranscript(peer,true):undefined,turnId));
         }
@@ -2079,7 +2081,10 @@ export class Broker {
         const view=this.roomNoticeView(this.store.peer(peerId),false);
         return view?.room.id===roomId&&this.deliveryHealth.submissionCurrent(roomId,peerId,id,attempt,phase,view.visible);
       },
-      noticeCanContinue:(peer,id,attempt)=>{const view=this.roomNoticeView(peer);return !!view&&this.deliveryHealth.recordedCanWake(view.room.id,peer.id,id,view.visible,attempt??null);},
+      noticeCanContinue:(peer,id,attempt)=>{
+        const view=this.roomNoticeView(peer);
+        return !!view&&this.deliveryHealth.recordedCanWake(view.room.id,peer.id,id,n=>!n.retryWake&&view.visible(n),attempt??null);
+      },
       wake:()=>queueMicrotask(()=>void this.pump()),
     },rules);
     this.questions.configureUserRouting({
@@ -2272,12 +2277,13 @@ export class Broker {
     return sender?.id===message.roomId&&sender.membershipId===message.senderMembershipId&&
       recipient?.id===message.roomId&&recipient.membershipId===delivery.membershipId;
   }
-  private enqueueRoomNotice(peerId:string,id:string,message:string,kind:string,wake=true,fields:Pick<RuntimeNotice,'retainUntilReconciled'|'scope'|'roomCompletionTurn'|'subjectId'|'detachedJoin'>={}):void{
-    const peer=this.store.peer(peerId),room=this.store.cooperationFor(peerId);if(!room)return;
+  private enqueueRoomNotice(peerId:string,id:string,message:string,kind:string,wake=true,fields:Pick<RuntimeNotice,'retainUntilReconciled'|'scope'|'roomCompletionTurn'|'subjectId'|'detachedJoin'>={}):boolean{
+    const peer=this.store.peer(peerId),room=this.store.cooperationFor(peerId);if(!room)return false;
     const pair=room.kind==='pair'?this.store.pairFor(peerId):undefined;
-    this.deliveryHealth.enqueue(room.id,peerId,{id,message,kind:'room:'+kind,state:'pending',tier:wake?4:3,wake,
+    const saved=this.deliveryHealth.enqueue(room.id,peerId,{id,message,kind:'room:'+kind,state:'pending',tier:wake?4:3,wake,
       scope:pair?this.runtimeHealth.noticeScope(pair,peer):this.roomNoticeScope(peer),factKey:id,consumesNoticeCredit:false,...fields});
     this.store.afterCommit('room_notice',()=>queueMicrotask(()=>void this.pump()));
+    return saved;
   }
   private nativeUserNoticeView(peerId:string,requests?:ReadonlyMap<string,ReturnType<NativeRoomUser['snapshot']>[number]>) {
     const peer=this.store.getPeer(peerId);
@@ -2303,8 +2309,16 @@ export class Broker {
     const scope=this.roomNoticeScope(peer),native=this.nativeUserNoticeView(peer.id,requests);
     let members:Set<string>|undefined;
     let replyNotices:Set<string>|undefined;
-    const resolvedReply=(notice:RuntimeNotice)=>notice.kind==='room:reply_owed'&&
-      !(replyNotices??=this.roomServices?.replyDuties.currentNoticeIds(peer.id)??new Set<string>()).has(notice.id);
+    const retries=new Map<string,boolean>();
+    const resolved=(notice:RuntimeNotice)=>{
+      if(isRetryPickup(notice)){
+        if(!retries.has(notice.id))retries.set(notice.id,!room.membershipId||
+          !currentRetryText(this.store,peer,room.membershipId,notice.id));
+        return retries.get(notice.id)!;
+      }
+      return notice.kind==='room:reply_owed'&&
+        !(replyNotices??=this.roomServices?.replyDuties.currentNoticeIds(peer.id)??new Set<string>()).has(notice.id);
+    };
     const left=(notice:RuntimeNotice)=>notice.kind==='room:member_facts'&&
       !(members??=new Set(this.store.rooms.members(room.id).map(member=>member.id))).has(notice.id.split(':')[1]!);
     const joinResult=(notice:RuntimeNotice)=>{
@@ -2318,17 +2332,20 @@ export class Broker {
     const endedRequest=(notice:RuntimeNotice)=>notice.kind==='room:native_user'&&!requests.has(notice.id)&&!nativeUser?.hasRequest(notice.id);
 
     if(reconcile){
-      this.deliveryHealth.resolveRetainedWhere(room.id,peer.id,resolvedReply);
+      this.deliveryHealth.resolveRetainedWhere(room.id,peer.id,resolved);
       const subjects=new Set<string>();
       this.deliveryHealth.cancelWhere(room.id,peer.id,notice=>{
         if(isGroupHealthWake(notice.kind))subjects.add(notice.kind!.split(':')[2]!);
         return isRoomHealthNotice(notice)&&
-          (notice.scope!==scope||endedRequest(notice)||left(notice)||obsoleteRelay(notice)||joinResult(notice)==='obsolete');
+          (notice.scope!==scope||endedRequest(notice)||left(notice)||obsoleteRelay(notice)||joinResult(notice)==='obsolete'||
+            isRetryPickup(notice)&&resolved(notice));
       });
       if(subjects.size)this.withNoticeObservation(()=>this.runtimeHealth.recheckRoomHealthNotices(room.id,peer,subjects));
     }
     return{room,scope,visible:(notice:RuntimeNotice)=>{
-      if(!isRoomHealthNotice(notice)||notice.scope!==scope||left(notice)||resolvedReply(notice)||obsoleteRelay(notice))return false;
+      if(!isRoomHealthNotice(notice)||notice.scope!==scope||left(notice)||resolved(notice)||obsoleteRelay(notice))return false;
+      if(isRetryPickup(notice))return !room.paused&&this.enabled(peer.id)&&!!currentMemberEndpoint(this.store,peer)&&
+        !assertedTakeover(this.store,peer.id)&&!this.providerPauses.waiting(peer);
       if(notice.detachedJoin)return joinResult(notice)==='ready';
       if(notice.kind==='room:reply_owed'&&this.providerPauses.waiting(peer))return false;
       if(notice.kind!=='room:native_user')return true;
@@ -2374,10 +2391,9 @@ export class Broker {
     if(peer.owner!=='nxbridge'||this.providerPauses.waiting(peer))return;
     const view=this.roomNoticeView(peer);
     if(!view||view.room.paused||this.groupNoticesHeld(peer))return;
-    const visible=(notice:RuntimeNotice)=>isGroupHealthWake(notice.kind)&&view.visible(notice)&&this.deliveryHealth.canWake(peer.id,notice);
-    const offered=this.deliveryHealth.peek(view.room.id,peer.id,false,visible)[0];
+    const visible=(notice:RuntimeNotice)=>(isGroupHealthWake(notice.kind)||isRetryPickup(notice))&&view.visible(notice)&&this.deliveryHealth.canWake(peer.id,notice);
+    const offered=this.deliveryHealth.peek(view.room.id,peer.id,false,visible,maxBytes)[0];
     if(offered){
-      if(Buffer.byteLength(runtimeNoticeText(offered))>maxBytes)return;
       return admit?this.deliveryHealth.prepare(view.room.id,peer.id,offered.id,view.scope,false,true,true,visible,maxBytes):offered;
     }
     const owed=(notice:RuntimeNotice)=>notice.kind==='room:reply_owed'&&view.visible(notice);
@@ -7473,7 +7489,7 @@ export class Broker {
           return{recorded:false,...(health&&health.lastEventAt>=p.completed_at&&(health.turnId!==p.turn_id||health.state==='failed'||['failed','interrupted'].includes(health.completion??''))?{stale:true}:{})};
         this.turnEnds.complete(peer,{turnId:p.turn_id,completedAt:p.completed_at,stats:p.stats,interventions:p.interventions});
         this.modOperations.completed(peer,p.turn_id,p.completed_at);
-        this.roomServices?.replyDuties.ended(peer,p.turn_id);
+        this.roomServices?.replyDuties.ended(peer,p.turn_id,p.stats);
         queueMicrotask(()=>void this.pump());return{recorded:true};
       }
       case'ref.expand':{const p=z.object({actor:actorSchema,text}).parse(raw);return{text:this.references.expand(this.actor(p.actor),p.text)};}
@@ -7724,7 +7740,10 @@ export class Broker {
           const evidence='收件人通过 read_messages 主动读取原文';
           if('room_id'in result){
             const membershipId=membership?.membershipId;
-            if(membershipId)for(const {id} of result.messages)this.store.rooms.transition({messageId:id,membershipId},'contextObserved',{evidence});
+            if(membershipId){
+              for(const {id} of result.messages)this.store.rooms.transition({messageId:id,membershipId},'contextObserved',{evidence});
+              if(peer.host==='agy')this.roomServices?.agy.noteHistoryRead(peer,membershipId,result.messages);
+            }
           }else{
             for(const row of result.messages)if(row.direction==='incoming')this.store.readPairMessage(row.message_id,peer.id,evidence);
           }
@@ -7873,7 +7892,22 @@ export class Broker {
       }
       case'resume':{const pair=this.targetPair(raw);this.store.setPaused(false,pair.id);for(const id of pairMemberIds(pair)){const p=this.store.peer(id);if(p.state==='paused'||(!p.sessionId&&p.host==='claude'&&p.owner==='nxbridge'))this.store.updatePeer(id,{state:p.sessionId?'ready':'starting'});}void this.pump();return{paused:false,pair_id:pair.id};}
       case'unpair':{if(this.dismissLostPair(raw))return{unpaired:true,dismissed:true};const selected=this.targetPair(raw);return this.changePair(async()=>{const result=this.store.transaction(()=>{const changes=settleChangedPair(this.store,selected),pair=this.store.unpair(selected.id);if(pair)for(const id of pairMemberIds(pair))this.questions.cancelPeer(id);return{...changes,release:this.memberLifecycle.queueRetirements(pair?pairMemberIds(pair):[])};});this.background('retirements',()=>this.memberLifecycle.releaseOwned(result.release));return{unpaired:true,cancelled_message_ids:result.cancelled_message_ids,uncertain_message_ids:result.uncertain_message_ids,...(result.release.length?{releasePending:result.release}:{})};},selected.id,pairMemberIds(selected));}
-      case'retry':{const p=z.object({message_id:text}).parse(raw);this.store.retryPair(p.message_id);return{queued:true};}
+      case'retry':{
+        const {message_id}=z.object({message_id:text}).strict().parse(raw);
+        return this.store.transaction(()=>{
+          if(this.store.getMessage(message_id)){
+            this.store.retryPair(message_id);
+            return{queued:true};
+          }
+          if(!z.string().uuid().safeParse(message_id).success)
+            throw new BridgeError('invalid_arguments','请提供完整的消息 ID，不能使用缩写。');
+          const room=this.store.roomForMessage(message_id);
+          if(!room||room.kind!=='room')throw new BridgeError('message_missing','未找到原消息，请核对完整消息 ID。');
+          return retryRoom(this.store,this.deliveryHealth,room,message_id,id=>this.enabled(id),
+            peer=>this.groupNoticesHeld(peer)||assertedTakeover(this.store,peer.id)||this.providerPauses.waiting(peer),
+            (peer,id,message)=>this.enqueueRoomNotice(peer.id,id,message,'retry_pickup',true,{retainUntilReconciled:true}));
+        });
+      }
       case'doctor.current':return this.diagnosticContext(raw);
       case'hosting.resolve':{
         const p=z.object({session_id:text,home:text,loaded_only:z.boolean().optional()}).parse(raw),runtime=p.loaded_only?await this.adapters.codex.loadedRuntime(p.session_id,p.home):undefined;
@@ -9287,7 +9321,8 @@ export class Broker {
       }
       this.roomServices?.runtime.reconcileCodexHooks(peer);
       if(endpoint&&nativeTurnId&&(!health||health.turnId===nativeTurnId)&&health?.state!=='failed'&&
-        health?.completion!=='interrupted')this.roomServices?.replyDuties.ended(peer,nativeTurnId);
+        health?.completion!=='interrupted')this.roomServices?.replyDuties.ended(peer,nativeTurnId,
+          this.turnEndEvidence.roomWork(peer,endpoint,nativeTurnId,false),true);
       this.foregroundHealth.observe(peer,'ready',nativeTurnId,undefined,true,undefined,undefined,hookBoundary);
       queueMicrotask(()=>void this.pump());
     }

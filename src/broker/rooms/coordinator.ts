@@ -379,6 +379,7 @@ export class RoomCoordinator {
     const route=parseRoute(input),operator=route.selectors.includes('op'),pair=room.kind==='pair';
     if(pair&&!operator&&!route.close)throw new BridgeError('legacy_pair','当前配对使用原有发信入口。');
     const callId=pair?pairCallId(input.actor):input.actor.callId;
+    const via=input.actor.via??(peer.sessionId!==input.actor.sessionId?input.actor.sessionId:undefined);
     const scope=pair?'':actorScope(input.actor);
     if((operator||route.close||route.resolves)&&(input.actor.via||peer.sessionId!==input.actor.sessionId)||
       operator&&(peer.owner!=='user'||peer.host==='agy'&&this.memberFacts(peer).user_window!=='here'))
@@ -417,7 +418,7 @@ export class RoomCoordinator {
       if(!attachments)throw new BridgeError('room_images_unavailable','当前房间入口无法核验图片引用。');
       return ledger.accept({roomId:room.id,expectedRevision:room.revision,senderId:peer.id,callId:legacy.callId,actorScope:'',
         body:content.body,contentType:attachments.length?'text_images':'text',attachments,intent:legacy.intent,broadcast:legacy.broadcast,
-        via:input.actor.via??(peer.sessionId!==input.actor.sessionId?input.actor.sessionId:undefined),
+        via,
         inReplyTo:replies[0]?.id??(legacy.replySource==='auto'?legacy.inReplyTo??undefined:undefined),replySource:legacy.replySource,
         addressees:addressed.map(copy=>({peerId:copy.peerId,replyRequired:input.reply_expected??copy.replyRequired}))});
     }
@@ -453,7 +454,7 @@ export class RoomCoordinator {
       const attachments=retainedAttachments??(content.refs.length?this.ports.imageAttachments!(peer,input.actor,content.refs,prepared):[]);
       const saved=ledger.accept({roomId:room.id,senderId:peer.id,expectedRevision:room.revision,callId,actorScope:scope,requestKey,
         body:content.body,contentType:attachments.length?'text_images':'text',attachments,intent,broadcast:all||route.close,
-        via:input.actor.via,inReplyTo:reply?.id,replySource:'explicit',addressees:address,
+        via,inReplyTo:reply?.id,replySource:'explicit',addressees:address,
         topic:decision.topic,deferredMembershipIds:decision.deferredMembershipIds,resolves,
         replyPolicy:required?'named':input.reply_expected&&address.length>1?'any':input.reply_expected?'named':undefined},now);
       this.ports.snapshot?.(context,saved,input.actor);

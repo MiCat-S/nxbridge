@@ -48,6 +48,19 @@ function legacyNoticeEffect(storage:HealthStorage,group:string,recipient:string,
 }
 const pendingNotice=(n:RuntimeNotice)=>!n.admitted&&(n.state==='pending'||n.state==='sending');
 
+function fitNotices(eligible:RuntimeNotice[],maxBytes:number,anchor?:RuntimeNotice):RuntimeNotice[]{
+  if(!Number.isFinite(maxBytes))return eligible;
+  let bytes=anchor?Buffer.byteLength(runtimeNoticeText(anchor)):0;
+  if(bytes>maxBytes)return[];
+  const messages=new Set(anchor?[anchor.message]:[]);
+  return eligible.filter(candidate=>{
+    if(messages.has(candidate.message))return true;
+    const extra=messages.size?1+Buffer.byteLength(candidate.message):Buffer.byteLength(runtimeNoticeText(candidate));
+    if(bytes+extra>maxBytes)return false;
+    bytes+=extra;messages.add(candidate.message);return true;
+  });
+}
+
 
 function noticeReader(storage:HealthStorage,group:string,recipient:string){
   const reader=effectReader(storage,group,recipient);
@@ -380,15 +393,16 @@ export class DeliveryHealth {
       (!onlyRuntime||runtimeOnlyNotice(n))&&reader.noticeStatus(n)==='ready'&&nativeUserVisible(n,view));
     return eligible?.length?this.policy.filterEligible(senderId,eligible):[];
   }
-  private groups(notices:RuntimeNotice[],recipient:string):RuntimeNotice[]{
+  private groups(notices:RuntimeNotice[],recipient:string,maxBytes=Infinity):RuntimeNotice[]{
 
-    return[notices.filter(n=>!n.readyOnly),notices.filter(n=>n.readyOnly)].filter(group=>group.length).map(group=>this.combined(group,recipient));
+    return[notices.filter(n=>!n.readyOnly),notices.filter(n=>n.readyOnly)]
+      .map(group=>fitNotices(group,maxBytes)).filter(group=>group.length).map(group=>this.combined(group,recipient));
   }
 
-  peek(pairId:string,senderId:string,onlyRuntime=false,visible?:(notice:RuntimeNotice)=>boolean):RuntimeNotice[]{
+  peek(pairId:string,senderId:string,onlyRuntime=false,visible?:(notice:RuntimeNotice)=>boolean,maxBytes=Infinity):RuntimeNotice[]{
     const value=this.storage.setting<DeliveryIncident>(deliveryHealthKey(pairId,senderId));
     const pending=this.pending(pairId,value,senderId,onlyRuntime,this.nativeUserView(senderId,value));
-    return this.groups(visible?pending.filter(visible):pending,senderId);
+    return this.groups(visible?pending.filter(visible):pending,senderId,maxBytes);
   }
   take(pairId:string,senderId:string,onlyRuntime=false):RuntimeNotice[]{
     return refreshHealth(this.storage,apply=>{
@@ -499,18 +513,8 @@ export class DeliveryHealth {
           !!n.readyOnly===!!notice.readyOnly&&(!visible||visible(n));
       }));
       if(!eligible.includes(notice)){if(denied)this.storage.setSetting(key,value);return;}
-      let pending=eligible;
-      if(Number.isFinite(maxBytes)){
-        let bytes=Buffer.byteLength(runtimeNoticeText(notice));
-        if(bytes>maxBytes)return;
-        const messages=new Set([notice.message]);
-        pending=eligible.filter(candidate=>{
-          if(candidate===notice)return true;
-          const extra=messages.has(candidate.message)?0:1+Buffer.byteLength(candidate.message);
-          if(bytes+extra>maxBytes)return false;
-          bytes+=extra;messages.add(candidate.message);return true;
-        });
-      }
+      const pending=fitNotices(eligible,maxBytes,notice);
+      if(!pending.length)return;
       const combined=this.combined([notice,...pending.filter(n=>n!==notice)],senderId);
       if(requireWake&&!combined.wake){if(denied)this.storage.setSetting(key,value);return;}
 

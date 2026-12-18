@@ -271,8 +271,12 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       break;
     }
     case 'retry':{
+      if(args.length!==1)throw new BridgeError('invalid_arguments','用法：nxbridge retry <完整消息 ID>');
       const {brokerCall}=await import('../ipc/ipc.js');
-      print(await brokerCall('retry',{message_id:args[0]},{mutation:true}));
+      const result=await brokerCall('retry',{message_id:args[0]},{mutation:true});
+      if(!result.recipients)print(result);
+      else process.stdout.write((result.recipients.map((item:{message:string})=>item.message).join('\n')||
+        '这条消息没有点名的收件人，请在原房间核对。')+'\n');
       break;
     }
     case 'connect':{

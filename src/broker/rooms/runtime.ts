@@ -41,6 +41,7 @@ import {createTranscriptCursor,isAgyTranscriptCursorUnchanged,MAX_AGY_REJECTED_B
 import {AGY_PROMPT_BATCH_CUTOFF_KEY} from '../../storage/settings.js';
 import {currentMemberEndpoint} from './member-facts.js';
 import {currentRoomReplyNotices,isRoomReplyOwed} from './reply-duties.js';
+import {currentRetryText,isRetryPickup} from './retry.js';
 import {currentTerminalNotices} from '../health/group-health-notices.js';
 import {terminalWake} from '../health/notice-policy.js';
 import {assertClaudeSession} from '../../hosts/claude/claude-session.js';
@@ -315,6 +316,8 @@ export class RoomRuntime {
       const duties=currentRoomReplyNotices(this.store,peer,roomId,membershipId);
       const dutyId=ids.find(id=>duties.has(id));
       if(dutyId)return{id:dutyId,self:'duty'} as const;
+      const retry=ids.find(id=>currentRetryText(this.store,peer,membershipId,id));
+      if(retry)return{id:retry,self:'retry'} as const;
     }
     if(admission.unattested)return signals.find(notice=>notice.wake);
   }
@@ -409,10 +412,13 @@ export class RoomRuntime {
       let direct=this.direct.get(peer.id);
       if(!direct||!sameEndpoint(direct.route.endpoint,endpoint)||direct.route.membershipId!==membershipId||
         direct.route.peer.owner!==peer.owner||direct.route.peer.sessionId!==peer.sessionId){
+
+        const activeWork=(pending:ReturnType<RoomRuntime['work']>,phase:'inject'|'continue')=>
+          this.wakeWork(pending).some(item=>!isPassiveRoomCopy(item)&&(phase==='inject'||!this.store.rooms.replyResolution(item.delivery)));
         const sourceActivity=({id,expected,roomReceipt}:Parameters<NonNullable<CodexDeliveryLedger['canContinue']>>[0],
           phase:'inject'|'continue',pending:ReturnType<RoomRuntime['work']>)=>{
           const message=this.store.rooms.message(id),delivery=this.store.rooms.delivery({messageId:id,membershipId});
-          if(!message||!delivery)return;
+          if(!message||!delivery||phase==='continue'&&this.store.rooms.replyResolution(delivery))return;
           const saved=roomReceipt&&expected?.epoch===endpoint.epoch&&
             this.store.setting<Record<string,BatchReceipt>>(batchKey(roomReceipt.anchor))?.[membershipId];
           const batch=saved&&roomReceipt&&expected&&saved.id===roomReceipt.id&&saved.transport==='codex'&&saved.epoch===endpoint.epoch&&
@@ -438,29 +444,31 @@ export class RoomRuntime {
           canContinue:(source,phase)=>{
             const pending=this.work(peer.id);
 
-            return this.wakeWork(pending).some(item=>!isPassiveRoomCopy(item))||!!sourceActivity(source,phase,pending);
+            return activeWork(pending,phase)||!!sourceActivity(source,phase,pending);
           },
           admitContinuation:sources=>{
-            const pending=this.work(peer.id),work=this.wakeWork(pending);
-            if(work.some(item=>!isPassiveRoomCopy(item)))return{};
+            const injected=sources.filter(source=>source.notice);
+            const signals=injected.filter(source=>this.ports.noticeCanContinue?.(peer,source.id,source.noticeAttempt));
+            const pending=this.work(peer.id);
+            let active=activeWork(pending,'continue');
             const notices:string[]=[];
             const passive=new Map<string,NonNullable<ReturnType<typeof sourceActivity>>>();
             for(const source of sources){
               if(source.notice){
-                if(this.ports.noticeCanContinue?.(peer,source.id,source.noticeAttempt))return{};
                 if(this.ports.noticeCurrent?.(roomId,peer.id,source.id,source.noticeAttempt,'continue')===false)continue;
                 notices.push(source.id);continue;
               }
               const eligible=sourceActivity(source,'continue',pending);
               if(!eligible)continue;
-              if(!isPassiveRoomCopy(eligible.activity))return{};
+              if(!isPassiveRoomCopy(eligible.activity)){active=true;continue;}
               if(source.roomReceipt&&eligible.batch)passive.set(source.roomReceipt.id,eligible);
             }
-            if(passive.size){
-              const batches=[...passive.values()];
-              return this.wakeAdmission.admit(peer,batches.map(item=>item.activity),[],batches.map(item=>item.batch!));
-            }
-            return this.wakeAdmission.reserve(peer,notices,true);
+
+            const batches=[...passive.values()],items=batches.map(item=>item.activity),claims=batches.map(item=>item.batch!);
+            if(signals.length)return this.wakeAdmission.reservePickup(peer,signals.map(source=>source.id),
+              new Map(injected.map(source=>[source.id,source.noticeAttempt])),items,claims)??{};
+            const grant=passive.size?this.wakeAdmission.admit(peer,items,[],claims):undefined;
+            return grant??(active?{}:this.wakeAdmission.reserve(peer,notices,true));
           },
           batch:(receipt,claims,notices,attempts)=>this.saveBatch(route,receipt,'codex',claims,notices,attempts),
           readAfterChange:async since=>{
@@ -527,6 +535,7 @@ export class RoomRuntime {
     const self=noticeWake&&'self'in noticeWake?noticeWake:undefined;
     const selfText=(submitted=false)=>self?.self==='terminal'
       ?currentTerminalNotices(this.store,this.store.peer(peer.id),roomId,membershipId,submitted?self.id:undefined).get(self.id)?.body
+      :self?.self==='retry'?currentRetryText(this.store,peer,membershipId,self.id)
       :self&&currentRoomReplyNotices(this.store,peer,roomId,membershipId).get(self.id);
     const copies=self?[]:this.wakeBatch(pending,triggers,true);
     includesWork=copies.length>0;
@@ -583,7 +592,8 @@ export class RoomRuntime {
           binding.sessionId===sessionId&&binding.epoch===endpoint.bindingEpoch&&!hasOutstanding()?claudeReceiptScope(route,binding):undefined;
         const offered=anchor?signals.slice(0,2):self?[signal!]:[signal!,...signals.filter(value=>value.id!==signal!.id)].slice(0,2);
         const prepared=this.prepareNotices(route,offered.map(value=>value.id),this.store.peer(peer.id).state==='ready',
-          self?notice=>notice.id===self.id&&(self.self==='terminal'?terminalWake(notice):isRoomReplyOwed(notice)):undefined);
+          self?notice=>notice.id===self.id&&(self.self==='terminal'?terminalWake(notice):
+            self.self==='retry'?isRetryPickup(notice):isRoomReplyOwed(notice)):undefined);
         if(!anchor&&prepared[0]?.id!==token.anchor||
           !(grant=this.wakeAdmission.admit(peer,anchor?payloadWakeWork(this.wakeWork(this.work(peer.id)),copies):[],prepared))){
           this.settleNotices(route,prepared,'pending');return;

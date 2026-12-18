@@ -1,0 +1,1673 @@
+{
+  "specHash": "e662f1b4d1498aba1154bc0f1f71100ceed00f51a80b7b1d01b3c15ad2971cb3",
+  "runs": {
+    "close": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "closed",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "closed",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "closed",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      }
+    ],
+    "direct": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "injected",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "direct"
+        }
+      },
+      {
+        "event": "continue",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "continuing"
+        }
+      },
+      {
+        "event": "signalUnsent",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "direct"
+        }
+      },
+      {
+        "event": "continue",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "continuing"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "spent"
+        }
+      },
+      {
+        "event": "continue",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "spent"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "spent"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "contextObserved"
+          },
+          "wake": "spent"
+        }
+      }
+    ],
+    "heldInFlight": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "lateHeld",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "held"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "lateRefused",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      }
+    ],
+    "held": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "lateHeld",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "held"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "lateRefused",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      }
+    ],
+    "interrupted": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "unknown",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "unknown",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "unknown",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "submitted",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      }
+    ],
+    "overlap": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": true,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "copy": {
+            "disabled": true,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": true,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "copy": {
+            "disabled": true,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": true,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "copy": {
+            "disabled": true,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "copy": {
+            "disabled": true,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "copy": {
+            "disabled": true,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": true,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "enable",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": true,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": true,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "denied",
+            "pair": false,
+            "paused": true,
+            "transport": "contextObserved"
+          },
+          "wake": "free"
+        }
+      }
+    ],
+    "pointer": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "pointer",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "signalling"
+        }
+      },
+      {
+        "event": "signalUnsent",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "pointer",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "signalling"
+        }
+      },
+      {
+        "event": "signalUnknown",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "spent"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "spent"
+        }
+      },
+      {
+        "event": "pointer",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "spent"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "spent"
+        }
+      },
+      {
+        "event": "submitted",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "spent"
+        }
+      },
+      {
+        "event": "continue",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "spent"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "contextObserved"
+          },
+          "wake": "spent"
+        }
+      }
+    ],
+    "promoted": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": true,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "late",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "contextObserved"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "contextObserved"
+          },
+          "wake": "free"
+        }
+      }
+    ],
+    "queued": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "lateQueued",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "runtimeQueued"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "runtimeQueued"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "runtimeQueued"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "contextObserved"
+          },
+          "wake": "free"
+        }
+      }
+    ],
+    "refusedAfter": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "lateRefused",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      }
+    ],
+    "refused": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": true,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": true,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": true,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": true,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "submitted",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "continue",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      }
+    ],
+    "restored": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "lateHeld",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "held"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "lateRefused",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      }
+    ],
+    "staleInjection": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "lateQueued",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "runtimeQueued"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "lateRefused",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "injected",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "direct"
+        }
+      },
+      {
+        "event": "continue",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "revoked",
+            "notice": "submitted",
+            "pair": false,
+            "paused": false,
+            "transport": "refused"
+          },
+          "wake": "direct"
+        }
+      }
+    ],
+    "stale": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "contextObserved"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "contextObserved"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "denied",
+            "pair": false,
+            "paused": false,
+            "transport": "contextObserved"
+          },
+          "wake": "free"
+        }
+      }
+    ],
+    "unknown": [
+      {
+        "event": "init",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "none",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "pending",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "reserved",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "uncertain",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "unknown",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "unknown",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "manual",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "unknown",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "unknown",
+            "pair": false,
+            "paused": false,
+            "transport": "unknown"
+          },
+          "wake": "free"
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "copy": {
+            "disabled": false,
+            "gate": "ready",
+            "notice": "unknown",
+            "pair": false,
+            "paused": false,
+            "transport": "contextObserved"
+          },
+          "wake": "free"
+        }
+      }
+    ]
+  }
+}

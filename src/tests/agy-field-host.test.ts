@@ -282,6 +282,42 @@ test('AGY 轮次日志区分终止错误、后续恢复与工具输出完成，�
   assert.deepEqual(cursor.turnSteps,{lastError:{stepIndex:9,error:'new failure'}});
 });
 
+test('AGY 只按本轮原生规划分组核对成功工具，重扫、并行和正文回显不推进工作步骤',async t=>{
+  const temp=temporaryDirectory();t.after(()=>temp.cleanup());
+  const logs=path.join(temp.directory,'brain','session','.system_generated','logs');mkdirSync(logs,{recursive:true});
+  const file=path.join(logs,'transcript.jsonl'),root=pinAgyTranscriptRoot(temp.directory);
+  const id='00000000-0000-4000-8000-000000000001';
+  const input={type:'USER_INPUT',source:'USER_EXPLICIT',content:JSON.stringify({room_id:'room',prompt_batch:id,messages:[{message_id:'12345678'}]})};
+  const plan=(...names:string[])=>({type:'PLANNER_RESPONSE',tool_calls:names.map(name=>({name,args:{name:'run_command'}}))});
+  const tool={type:'GENERIC',content:'{"tool_calls":[{"name":"run_command"}]}'};
+  const scan=async(...rows:object[])=>{
+    writeFileSync(file,rows.map((row,i)=>JSON.stringify({step_index:i+1,status:'DONE',source:'MODEL',...row})).join('\n')+'\n','utf8');
+    const cursor=createTranscriptCursor({trackTurnSteps:true});cursor.workPromptId=id;
+    await scanAgyTranscriptBatchesAsync(file,'session',cursor,root);
+    return cursor.turnSteps?.work;
+  };
+  const same=await scan({...input,content:'历史输入'},plan('call_mcp_tool'),tool,plan('write_file'),tool,
+    input,plan('call_mcp_tool','run_command'),tool,tool,plan('send_message','manage_members','unknown'),tool,tool,tool);
+  assert.deepEqual([same?.promptStep,same?.mcpSteps,same?.lastWorkStep],[6,[8],7]);
+  const failed=await scan(input,plan('call_mcp_tool','edit_file'),tool,{...tool,status:'ERROR'},plan('unknown'),tool);
+  assert.deepEqual(failed?.mcpSteps,[3]);assert.equal(failed?.lastWorkStep,undefined);
+  const running={...tool,status:'RUNNING'},system={type:'SYSTEM_MESSAGE',source:'SYSTEM_SDK'};
+
+  const updates=await scan(input,plan('call_mcp_tool'),running,{...tool,step_index:3},{...system,step_index:4},
+    {...plan('call_mcp_tool','edit_file'),step_index:5},{...tool,step_index:6},{...running,step_index:7},{...tool,step_index:7});
+  assert.deepEqual([updates?.mcpSteps,updates?.lastWorkStep],[[3,6],5]);
+  const valid=[input,plan('call_mcp_tool'),tool,plan('read_file'),tool];
+  assert.equal((await scan(...valid,plan('edit_file'),running))?.pending.length,1);
+  for(const tail of [[input],[{...input,content:'下一轮'}],[tool],[plan('run_command'),{...tool,source:'TOOL'}],
+    [plan('edit_file'),running,tool],[plan('read_file'),system,tool],[{...tool,step_index:5}],
+    [plan('search_web'),{...tool,step_index:8}],[plan('read_file'),plan()]]){
+    assert.equal(await scan(...valid,...tail),null);
+  }
+  const many=Array.from({length:17},()=>'call_mcp_tool');
+  const bounded=await scan(input,plan(...many),...many.map(()=>tool),plan('invoke_subagent'),tool);
+  assert.deepEqual(bounded?.mcpSteps,Array.from({length:16},(_,i)=>i+4));assert.equal(bounded?.lastWorkStep,20);
+});
+
 test('AGY 包装器身份不明确时不接受首次钩子作为宿主证明',async t=>{
   assert.equal(hasAgyAcpArguments(['agy','acp','--add-dir','/bundle'],['/bundle']),true);
   assert.equal(hasAgyAcpArguments(['agy','acp','--add-dir','/other'],['/bundle']),false);

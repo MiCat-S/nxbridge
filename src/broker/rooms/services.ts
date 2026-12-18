@@ -158,11 +158,11 @@ export class RoomServices {
       },
       rulesSubmitting:(route,rules)=>this.instructions.submitAgy(route,rules),
       rulesSettled:(route,rules,observed)=>this.instructions.settleAgy(route,rules,observed),
-      completed:(route,turnId)=>{
+      completed:(route,turnId,work)=>{
         const key=this.agyFactsKey(route),pending=this.agyPendingFacts.get(key);
         this.agyPendingFacts.delete(key);
         if(pending)this.agyDeliveredFacts.set(key,pending);
-        if(turnId)this.replyDuties.ended(store.peer(route.memberId),turnId);
+        if(turnId)this.replyDuties.ended(store.peer(route.memberId),turnId,work);
       },
       midturnObserved:(route,turnId,ids)=>this.replyDuties.observed(store.peer(route.memberId),turnId,ids),
       imageRejected:(route,scopes,rejection)=>{

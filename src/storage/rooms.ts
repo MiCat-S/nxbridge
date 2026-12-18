@@ -7,13 +7,14 @@ import type {Pair} from '../types.js';
 import {PASSIVE_ROOM_COPY_SQL,type CooperationMembership,type Room,type RoomAcceptance,type RoomDelivery,type RoomDeliveryKey,type RoomDeliveryState,type RoomKind,type RoomMember,type RoomMessage,
   type RoomSend,type RoomTopic,type RoomTopicRelease,type RoomResolution,type RoomReplyResolution} from '../shared/room-model.js';
 import {RoomTopics} from './room-topics.js';
+import {RoomFollowups} from './room-followup.js';
 import {MediaLedger,messageAttachmentsProjection} from './media.js';
 import {observedRows,statement} from './sql-statements.js';
 import {waitingQuestionSql} from './question-state.js';
 import {writeSetting} from './settings.js';
 import {endpointMayBeActive} from './schema-rooms.js';
 import {closedClaimDeadline,closedClaimWaitMs,pastDeliveryJoin,visibleDelivery} from './room-past-delivery.js';
-import {openRoomReply,unsettledRoomReply,roomReplyKey,replyClosure,type RoomReplyFact} from './room-reply-facts.js';
+import {openRoomReply,unsettledRoomReply,roomTopicOpen,linkedPickupReply,roomReplyKey,replyClosure,type RoomReplyFact} from './room-reply-facts.js';
 
 type Row=Record<string,unknown>;
 type Transaction=<T>(fn:()=>T)=>T;
@@ -95,6 +96,7 @@ export function canTransitionDelivery(before:RoomDeliveryState,state:RoomDeliver
 
 export class RoomLedger {
   readonly topics:RoomTopics;
+  readonly followups:RoomFollowups;
   onAccepted?:(message:RoomMessage,deliveries:readonly RoomDelivery[])=>void;
   onDelivery?:(delivery:RoomDelivery,previous:RoomDeliveryState,effect?:DeliveryScope)=>void;
   onQueueChange?:(peerId:string)=>void;
@@ -105,8 +107,9 @@ export class RoomLedger {
     private legacyContext:(copy:RoomDelivery,requireRetired:boolean)=>LegacyDeliveryOrigin|undefined,
     private onPairResponded:(messageId:string,previous:RoomDeliveryState)=>void,private assertAcquirable:(peerId:string)=>void,
     private activeDeliveryEpochs:(peerId:string)=>{active:Set<string>;proven:Set<string>},
-    private expirePair:(copy:RoomDelivery)=>void){
-    this.topics=new RoomTopics(db,transaction,id=>this.onQueueChange?.(id));
+    private expirePair:(copy:RoomDelivery)=>void,followupScope:(peerId:string)=>string|undefined){
+    this.followups=new RoomFollowups(db,followupScope);
+    this.topics=new RoomTopics(db,transaction,id=>this.onQueueChange?.(id),this.followups);
   }
 
   private replyFact(messageId:string):RoomReplyFact{
@@ -215,6 +218,7 @@ export class RoomLedger {
       }
       if(this.messageByCall(sender.peerId,callId,actorScope)||room.kind==='room'&&this.messageByCall(sender.peerId,legacyCallId))throw keyConflict();
       const result=this.applyResolutions(this.resolutionTargets(room,sender,ids(),undefined,true),Date.now());
+      if(room.kind==='room')this.followups.withdrawn(roomId,sender.id,result.map(item=>item.message_id));
       this.topics.repliesChanged({messageIds:result.filter(item=>item.status!=='already_resolved').map(item=>item.message_id)});
       writeSetting(this.db,key,{roomId,membershipId:sender.id,requestKey,resolutions:result} satisfies ReplyCall);
       return result;
@@ -798,6 +802,23 @@ export class RoomLedger {
   deliveries(messageId:string):RoomDelivery[]{
     return statement(this.db,'SELECT * FROM message_recipients WHERE message_id=? ORDER BY rowid').all(messageId).map(deliveryFrom);
   }
+
+  pickupFacts(copy:RoomDelivery){
+    const row=statement(this.db,`SELECT (${roomTopicOpen}) AS open,
+      (SELECT json_extract(value,'$."'||d.membership_id||'"') FROM settings WHERE key='roomRetry:'||m.id) AS registered,
+      m.snapshot_required AND NOT EXISTS(SELECT 1 FROM settings WHERE key='ref:message:'||m.id) AS missing,
+      EXISTS(SELECT 1 FROM room_messages reply WHERE ${linkedPickupReply}) AS linked
+      FROM room_messages m JOIN message_recipients d ON d.message_id=m.id
+      WHERE m.id=? AND d.membership_id=? AND d.eligibility='ready'`).get(copy.messageId,copy.membershipId);
+    if(row)return{open:!!row.open,missing:!!row.missing,linked:!!row.linked||row.registered==='answered',resolution:this.replyResolution(copy),
+      registered:row.registered===null?undefined:row.registered==='registered'};
+  }
+
+  registerPickup(copy:RoomDeliveryKey):void{
+    statement(this.db,`INSERT INTO settings(key,value,updated_at) VALUES(?,json_object(?,'registered'),?)
+      ON CONFLICT(key) DO UPDATE SET value=json_patch(settings.value,excluded.value),updated_at=excluded.updated_at`)
+      .run('roomRetry:'+copy.messageId,copy.membershipId,Date.now());
+  }
   contextDeliveries(membershipId:string,includePairUpdates=false):RoomDelivery[]{
     return statement(this.db,`SELECT d.* FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
       WHERE d.membership_id=? AND (d.state IN ('sending','unknown') OR
@@ -1065,7 +1086,10 @@ export class RoomLedger {
         ...(input.replyPolicy?{policy:input.replyPolicy}:{}),...(resolutions.length?{resolutions}:{})
       } satisfies RoomReplyFact);
       const message=this.message(id)!,deliveries=this.deliveries(id);
-      if(room.kind==='room')this.onAccepted?.(message,deliveries);
+      if(room.kind==='room'){
+        this.followups.accepted(message,deliveries,resolutions);
+        this.onAccepted?.(message,deliveries);
+      }
       return{message,deliveries,reused:false,...(resolutions.length?{resolutions}:{})};
     });
   }
@@ -1099,6 +1123,12 @@ export class RoomLedger {
       const row=statement(this.db,`UPDATE message_recipients SET state=?,evidence=?,error=?,updated_at=?
         WHERE message_id=? AND membership_id=? RETURNING *`).get(state,options.evidence??null,options.error??null,now,key.messageId,key.membershipId)!;
       const delivery=deliveryFrom(row);
+      if(before.state==='unknown'&&(state==='runtimeQueued'||state==='held')){
+
+        statement(this.db,`UPDATE settings SET value=json_replace(value,?,'revoked')
+          WHERE key=? AND json_extract(value,?)='registered'`)
+          .run('$."'+key.membershipId+'"','roomRetry:'+key.messageId,'$."'+key.membershipId+'"');
+      }
       if(before.state==='unknown'&&state!=='unknown')this.clearUnknownProofs(before);
 
       if(original.past_entry!==null&&state!=='unknown'){

@@ -1,0 +1,1013 @@
+{
+  "specHash": "0a0fbefd3d24dbd2f344d0f293930aa1eb6be516ea514a10899ef85c09e56aea",
+  "runs": {
+    "available": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "authorBusy",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "authorIdle",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": true
+        }
+      }
+    ],
+    "busy": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": true
+        }
+      },
+      {
+        "event": "workerBusy",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      }
+    ],
+    "cancellation": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": true
+        }
+      },
+      {
+        "event": "newRequest",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      }
+    ],
+    "closure": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": true
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      }
+    ],
+    "earlierContact": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "newRequest",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      }
+    ],
+    "earlyClose": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      }
+    ],
+    "idle": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "authorBusy",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "authorIdle",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": false
+        }
+      }
+    ],
+    "initialWork": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "workerBusy",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": true
+        }
+      }
+    ],
+    "input": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "human",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      }
+    ],
+    "later": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "report",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "everyone",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      }
+    ],
+    "mixed": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "ambiguous",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      }
+    ],
+    "occupied": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "authorBusy",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": false
+        }
+      },
+      {
+        "event": "authorIdle",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": false
+        }
+      }
+    ],
+    "ordered": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "third",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": true
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": true
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": false
+        }
+      },
+      {
+        "event": "newAdmission",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": true
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": false
+        }
+      }
+    ],
+    "parallel": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      }
+    ],
+    "rework": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "report",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "lateTool",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": true,
+          "wake": true
+        }
+      },
+      {
+        "event": "report",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      }
+    ],
+    "rotation": [
+      {
+        "event": "init",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "rotate",
+        "state": {
+          "answered": false,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "nextModel",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "answered": true,
+          "notice": false,
+          "wake": false
+        }
+      }
+    ]
+  }
+}

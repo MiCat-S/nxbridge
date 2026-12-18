@@ -21,8 +21,8 @@ import type {
 import type {RoomReceiptToken} from '../../hosts/host-contract.js';
 import {scopeKey} from '../../hosts/agy/runtime-record.js';
 import {pruneTerminalResults,terminalResults} from '../../hosts/agy/holder-archive.js';
-import {AGY_HOOK_NODE_ENV,createAgyLaunchHookBundle,createTranscriptCursor,initTranscriptCursorAtEnd,matchesExecutableImage,matchesOfficialHookArgs,matchesOfficialHookImage,matchesOfficialHookShell,removeAgyLaunchHookBundle,resolveSafeAgyTranscriptPath,scanAgyTranscriptBatches,scanAgyTranscriptBatchesAsync,type AgyLaunchHookBundle,type AgyTranscriptBatchKind,type AgyTranscriptCursor} from '../../hosts/agy/hook-bundle.js';
-import {batchKey,claimRoomBatch,failRoomBatch,observeRoomBatch,readVerifiedRoomBatch,saveRoomBatch,withdrawRoomBatch,type BatchReceipt,type RoomBatchTarget} from './batch-receipt.js';
+import {AGY_HOOK_NODE_ENV,createAgyLaunchHookBundle,createTranscriptCursor,initTranscriptCursorAtEnd,isAgyTranscriptCursorUnchanged,matchesExecutableImage,matchesOfficialHookArgs,matchesOfficialHookImage,matchesOfficialHookShell,readAgyTranscriptChunk,removeAgyLaunchHookBundle,resolveSafeAgyTranscriptPath,scanAgyTranscriptBatches,scanAgyTranscriptBatchesAsync,type AgyLaunchHookBundle,type AgyTranscriptBatchKind,type AgyTranscriptCursor} from '../../hosts/agy/hook-bundle.js';
+import {batchKey,claimRoomBatch,failRoomBatch,matchesOrderedIds,observeRoomBatch,readVerifiedRoomBatch,sameAttempt,saveRoomBatch,withdrawRoomBatch,type BatchReceipt,type RoomBatchTarget} from './batch-receipt.js';
 import {processAncestors,processArguments} from '../../process/process.js';
 import {processStartWallClock} from '../../process/process-wall-time.js';
 import {BridgeError} from '../../shared/errors.js';
@@ -93,7 +93,7 @@ export interface AgyRoomPorts {
   registered?(open:AgyOpenResult,peer:Peer):void;
   rulesSubmitting?(route:AgyRoute,rules:MemberRuleAdoption):MemberRuleDelivery|undefined;
   rulesSettled?(route:AgyRoute,rules:MemberRuleDelivery|undefined,observed:boolean):void;
-  completed?(route:AgyRoute,turnId?:string):void;
+  completed?(route:AgyRoute,turnId?:string,work?:{roomMessageIds:string[];promptStep:number;lastWorkStep:number;mcpSteps:number[]}):void;
   midturnObserved?(route:AgyRoute,turnId:string,ids:readonly string[]):void;
   prepareWorkNotice?(peer:Peer,maxBytes:number):RuntimeNotice|undefined;
   wakeNotice?(peer:Peer,maxBytes:number,admit:boolean):RuntimeNotice|undefined;
@@ -223,6 +223,7 @@ export interface Live {
     pendingMidturnMessageIds:string[];
     imageScopes:Set<string>;
     roomActivity?:true;
+    extraOriginalRead?:true;
     midturnBatches:Map<string,MidturnBatch>;
     transcriptPath?:string;
   };
@@ -647,6 +648,17 @@ export class AgyRoomRuntime {
   activeTaskProvenance(peerId:string):{messageIds:readonly string[];user:OriginResolution}|undefined{
     const current=this.submittedPrompt(peerId);
     if(current)return{messageIds:current.active.confirmedMessageIds.slice(),user:this.resolveActiveOrigin(current.route.roomId,current.active)};
+  }
+
+
+  noteHistoryRead(peer:Peer,membershipId:string,messages:readonly {id:string;deliveries:readonly RoomDelivery[]}[]):void{
+    const current=this.submittedPrompt(peer.id);
+    if(!current||current.route.sessionId!==peer.sessionId||current.route.membershipId!==membershipId)return;
+    const {route,active}=current;
+    if(active.extraOriginalRead||!messages.some(({id,deliveries})=>!active.confirmedMessageIds.includes(id)&&
+      !active.pendingMidturnMessageIds.includes(id)&&deliveries.some(copy=>copy.membershipId===membershipId)))return;
+    this.custody?.update(route,{...active,extraOriginalRead:true});
+    this.store.afterCommit('agy_history_read',()=>{active.extraOriginalRead=true;});
   }
 
 
@@ -2526,6 +2538,29 @@ export class AgyRoomRuntime {
   }
 
 
+  private completedWork(route:AgyRoute,active:NonNullable<Live['active']>,issued:BatchReceipt){
+    if(active.extraOriginalRead)return;
+    const cursor=active.promptCursor,work=cursor.turnSteps?.work,hit=cursor.batches.get(issued.id);
+    if(!work||work.pending.length||!work.mcpSteps.length||work.lastWorkStep===undefined||hit?.kind!=='prompt'||hit.stepIndex!==work.promptStep||
+      !matchesOrderedIds(issued.claims,hit.shortIds)||issued.claims.length!==active.initialClaims.length)return;
+    const ids=new Set<string>();
+    const observed=(claim:AgyActiveDeliveryCopy)=>{
+      ids.add(claim.messageId);
+      if(ids.size>32||claim.epoch!==route.generation)return false;
+      const copy=this.store.rooms.delivery({messageId:claim.messageId,membershipId:route.membershipId});
+      return copy?.state==='contextObserved'&&copy.eligibility==='ready'&&sameAttempt(copy,claim);
+    };
+    if(!active.initialClaims.every((claim,index)=>{
+      const saved=issued.claims[index]!;
+      return saved.id===claim.messageId&&saved.claim.attempts===claim.attempts&&saved.claim.epoch===claim.epoch&&observed(claim);
+    }))return;
+    for(const batch of active.midturnBatches.values()){
+      if(batch.claims.length&&(!batch.observed||!batch.claims.every(observed)))return;
+    }
+    return{roomMessageIds:[...ids],promptStep:work.promptStep,lastWorkStep:work.lastWorkStep,mcpSteps:work.mcpSteps};
+  }
+
+
   private async settle(live:Live,active:NonNullable<Live['active']>,route:AgyRoute,claims:readonly DeliveryClaim[],
     receipt:AgyPromptReceipt,rules?:MemberRuleDelivery,notice?:Pick<RuntimeNotice,'id'|'attemptId'>,commandId?:number,grant?:RoomWakeGrant):Promise<boolean>{
 
@@ -2535,11 +2570,14 @@ export class AgyRoomRuntime {
     const detached=()=>commandId!==undefined&&(this.holdersDetached||this.live.get(route.roomId)!==entry);
     if(detached())return false;
     const member=this.current(route,'receipt');
-    let transcriptScanned=false;
+    let transcriptScanned=false,workFile:string|undefined;
     if((claims.length>0||active.providerReview)&&(receipt.state==='unknown'||receipt.state==='observed')){
       const candidate=this.transcriptCandidate(active,route,entry.opened.transcriptRoot);
       if(candidate){
-        await scanAgyTranscriptBatchesAsync(candidate,route.sessionId,active.promptCursor,entry.opened.transcriptRoot);
+        const cursor=active.promptCursor;
+        if(active.roomActivity&&receipt.state==='observed'&&receipt.stopReason==='end_turn')cursor.workPromptId=active.promptToken?.id;
+        const read=await readAgyTranscriptChunk(candidate,route.sessionId,cursor,entry.opened.transcriptRoot);
+        if(read===true&&cursor.turnSteps?.work?.lastWorkStep!==undefined&&cursor.offset===cursor.size&&!cursor.remainder)workFile=candidate;
         transcriptScanned=true;
       }
     }
@@ -2576,6 +2614,10 @@ export class AgyRoomRuntime {
     if(detached())return false;
     await this.settleUnverifiedMidturn(live,active,route);
     if(detached())return false;
+
+    if(workFile)try{
+      if(!isAgyTranscriptCursorUnchanged(active.promptCursor,{file:workFile,root:entry.opened.transcriptRoot},route.sessionId))workFile=undefined;
+    }catch{workFile=undefined;}
     return this.store.transaction(()=>{
       const command=commandId!==undefined?this.custody!.commit(route,commandId):undefined;
       if(commandId!==undefined&&!command)return false;
@@ -2655,7 +2697,13 @@ export class AgyRoomRuntime {
         if(providerCurrent)this.setStatus(owner,'ready',{turnFailure:undefined,providerPause:undefined});
         if(noOutput)return false;
         entry.completedAt=Date.now();
-        if(current)this.ports.completed?.(route,receipt.state==='observed'&&receipt.stopReason==='end_turn'?active.promptToken?.id:undefined);
+        if(current){
+          const turnId=receipt.state==='observed'&&receipt.stopReason==='end_turn'?active.promptToken?.id:undefined;
+          const work=turnId&&issued&&workFile&&providerCurrent&&this.live.get(route.roomId)===entry&&entry.active===active&&
+            !this.disconnected.has(route.generation)&&entry.opened.state!=='offline'?
+            this.completedWork(route,active,issued):undefined;
+          this.ports.completed?.(route,turnId,work);
+        }
         return !!current&&providerCurrent;
       }else if((receipt.state==='not_submitted'||receipt.state==='not_processed')&&active.providerReview&&
         active.providerReview.boundary===(boundary?.id??null)){

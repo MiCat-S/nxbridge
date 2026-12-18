@@ -112,8 +112,9 @@ module roomCompletion {
   pure val slots = tuples(budgets,phases).map(((b,p)) => {phase:p,b:b}).filter(consistent)
   var state:Slot
   var event:str
-  action init = all { state' = first, event' = "init" }
-  action take(e:str): bool = all { state' = advance(state,e), event' = e }
+  var firstActive:bool
+  action init = all { state' = first, event' = "init", firstActive' = true }
+  action take(e:str): bool = all { state' = advance(state,e), event' = e, firstActive' = firstActive }
   action step = { nondet e = allEvents.oneOf() take(e) }
   run closureTest = init.expect(extendB(budgets) == budgets and slots.contains(first) and
     budgets.forall(b => events.forall(e => legal(b,e))) and
@@ -141,4 +142,21 @@ module roomCompletion {
   run retryReplayTest = init.then(take("endIdle")).then(take("reserve")).then(take("knownUnsent"))
     .then(take("reserve")).then(take("newAdmission")).then(take("oneOfManySettled")).then(take("reserve"))
     .then(take("submit")).then(take("restart")).then(take("inert")).then(take("inert"))
+  // 多个完成轮合并注入后，共用一次开轮机会。原收费项失效也不能改扣同次注入中的另一项。
+  // 只有未出线的正向证明能让本次预约退回重新准入，其他独立批次仍可用剩余额度。
+  // 两个仍合格的完成项 A、B。A 失效后 B 原本可被选中，但不能继承已用掉的开轮机会。
+  action combine = all {state' = advance(first,"endIdle"), firstActive' = true, event' = "combined"}
+  action merged(e:str): bool = all {
+    firstActive' = (firstActive and e != "settleFirst"),
+    event' = e,
+    state' = if (e == "trySibling") {
+      if (firstActive) state else advance(state,"reserve")
+    } else advance(state,e)
+  }
+  run combinedReplayTest = combine.then(merged("reserve")).then(merged("knownUnsent"))
+    .then(merged("newAdmission")).then(merged("reserve")).then(merged("uncertain")).then(merged("reserve"))
+    .then(merged("settleFirst")).then(merged("restart")).then(merged("trySibling"))
+    .expect(state.phase == "spent" and state.b.used == 1).then(take("other")).expect(state.b.used == 2)
+  run substitutionTest = combine.then(merged("settleFirst")).then(merged("trySibling"))
+    .expect(state.phase == "held" and state.b.used == 1)
 }

@@ -71,6 +71,20 @@ export function isClaudeCreationDiagnostic(code?:string):code is keyof typeof CL
 }
 
 
+export function claudeCreationWaitStep({kind,command}:RecoveryExit){
+  const room=kind==='room';
+  return{
+    zh:'后台 Claude 可能已经在运行，你也不用重发消息。如果不想再等它，可以运行 '+command+
+      (room?' 让它退出房间。还没发给它的消息会取消，正在发的标记为结果未确认。':' 解除配对。双方还没发出的消息会取消。')+
+      '消息记录都保留。无法核实的后台进程不会被强行停止。',
+    en:'Claude may already be running. Do not relaunch or resend messages. Only if the user asks, run '+command+
+      (room?' to remove it from the room. Unsent messages to it are cancelled. In-flight messages are marked unknown.':
+        ' to unpair. Unsent messages in both directions are cancelled.')+
+      ' Message history is kept. Unverified processes are left running.',
+  };
+}
+
+
 export function claudeReplacementStep(code:'claude_release_unresolved'|'claude_creation_exhausted',exit:RecoveryExit){
   const unresolved=code==='claude_release_unresolved',room=exit.kind==='room';
   const lead=unresolved?'要换一个能用的 Claude：':'要换一个：';
