@@ -4,7 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { isDeepStrictEqual, promisify } from 'node:util';
-import {directoryKey,readJson,sameDirectory} from '../shared/files.js';
+import {directoryAvailable,directoryKey,readJson,sameDirectory} from '../shared/files.js';
 import {atomicWriteText} from '../storage/atomic-file.js';
 import { processAncestors, processArguments, processIdentity, codexIsManagedDaemon, type ProcessIdentity } from '../process/process.js';
 import { cleanInstanceEnvironment, neutralEnvironment, configHomeFor, defaultConfigHomeFor, environmentValue } from '../process/environment.js';
@@ -165,11 +165,11 @@ export function updateUserProfile(state:ProfileState,profile:LaunchProfile):void
   state.profiles=state.profiles.filter(value=>value.id!==profile.id);state.profiles.push(profile);
 }
 export function profileAvailability(profile:LaunchProfile){
-  return checkAvailability(profile,relaunchHostImage(profile.exe,profile.host),existsSync);
+  return checkAvailability(profile,relaunchHostImage(profile.exe,profile.host),existsSync,directoryAvailable);
 }
-function checkAvailability(profile:LaunchProfile,executable:string,exists:(file:string)=>boolean){
-  const reason=!exists(executable)?'exe_missing':!exists(profile.configHome)?'home_missing':!exists(profile.cwd)?'cwd_missing':undefined;
-  const labels={exe_missing:'程序已不存在',home_missing:'配置目录已不存在',cwd_missing:'项目目录已不存在'};
+function checkAvailability(profile:LaunchProfile,executable:string,exists:(file:string)=>boolean,directory:(file:string)=>boolean){
+  const reason=!exists(executable)?'exe_missing':!directory(profile.configHome)?'home_missing':!exists(profile.cwd)?'cwd_missing':undefined;
+  const labels={exe_missing:'程序已不存在',home_missing:'配置目录不可用',cwd_missing:'项目目录已不存在'};
   return{available:!reason,executable,...(executable!==profile.exe?{updatedFrom:profile.exe}:{}),...(reason?{reason,label:labels[reason]}:{})};
 }
 function byPath<T extends string|boolean>(read:(file:string)=>T){
@@ -185,10 +185,10 @@ export interface UserProfileChoice {profile?:LaunchProfile;configHome?:string;co
 
 export function launchProfiles(home:string,host:Host,state=profileState(home)){
   const observations=latestLaunchObservations(state);
-  const exists=byPath(existsSync),image=byPath(file=>relaunchHostImage(file,host));
+  const exists=byPath(existsSync),directory=byPath(directoryAvailable),image=byPath(file=>relaunchHostImage(file,host));
   let choose:ReturnType<typeof userProfileSelector>|undefined;
-  return{home,host,state,observations,exists,image,choose:(cwd:string,configHome?:string,explicit?:boolean,pinned=false)=>
-    (choose??=userProfileSelector(host,state,exists,image))(cwd,configHome,explicit,pinned)};
+  return{home,host,state,observations,exists,directory,image,choose:(cwd:string,configHome?:string,explicit?:boolean,pinned=false)=>
+    (choose??=userProfileSelector(host,state,exists,directory,image))(cwd,configHome,explicit,pinned)};
 }
 
 export function chooseUserProfile(home:string,host:Host,cwd:string,state=profileState(home)){
@@ -196,12 +196,12 @@ export function chooseUserProfile(home:string,host:Host,cwd:string,state=profile
 }
 
 const recentWindow=7*24*60*60*1000;
-function userProfileSelector(host:Host,state:ProfileState,exists:(file:string)=>boolean,image:(file:string)=>string){
+function userProfileSelector(host:Host,state:ProfileState,exists:(file:string)=>boolean,directory:(file:string)=>boolean,image:(file:string)=>string){
 
   const users=state.profiles.filter(value=>value.host===host&&!value.kind&&!value.owned).sort((a,b)=>b.capturedAt-a.capturedAt);
   const key=byPath(directoryKey);
   const same=(a:string,b:string)=>a===b||key(a)===key(b);
-  const availabilityOf=(value:LaunchProfile)=>checkAvailability(value,image(value.exe),exists);
+  const availabilityOf=(value:LaunchProfile)=>checkAvailability(value,image(value.exe),exists,directory);
   const terminal=(value:LaunchProfile)=>channel(value)==='cli';
   const fallback=process.platform==='win32'?'系统保存的环境变量和 PATH':'当前进程继承并过滤会话变量后的环境和 PATH';
   return (cwd:string,configHome?:string,explicit?:boolean,pinned=false):UserProfileChoice=>{

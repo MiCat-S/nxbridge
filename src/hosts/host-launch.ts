@@ -11,6 +11,7 @@ import {checkConfiguredHome,configuredEntry,launchSelectionFailure} from './laun
 import { restoreLogin, latestLaunchObservations, launchProfiles, profileAvailability, profileHomeExplicit, profileMetadata, profileState, sameLiteralPath, sameProfileLogin, type LaunchProfile, type LaunchProfileAffinity, type LaunchProfileDecision, type ProfileState, type UserProfileChoice } from './launch-profiles.js';
 import { cleanInstanceEnvironment, foregroundEnvironment, environmentValue, configHomeFor, defaultConfigHomeFor, neutralEnvironment, referencedAuthEnvironment, type EnvironmentReport } from '../process/environment.js';
 import {BridgeError} from '../shared/errors.js';
+import {MissingRecordedHome} from '../shared/launch-entry.js';
 import {type BridgeConfig,type Host} from '../types.js';
 import { commandDiagnostics } from '../shared/diagnostic-redaction.js';
 import {claudeBackground} from './claude/claude-capability.js';
@@ -48,14 +49,6 @@ function missingLaunch(host:Host,kind:'exe'|'home'|'cwd',value:string):BridgeErr
   return new BridgeError('launch_profile_missing',kind==='exe'?`记录的 ${HOST_METADATA[host].label} 程序已不存在：${value}，同一安装渠道里也没找到可用的新版本。重新安装或更新这个 ${HOST_METADATA[host].label} 后会自动重试；要改用别的程序，${pin}。`:kind==='home'?`记录的 ${HOST_METADATA[host].label} 配置目录已不存在：${value}。原会话的历史和设置都在这个目录里，不能换到别的目录接着跑；把它恢复到原位置后会自动重试。`:`原会话的项目目录已不存在：${value}。把目录恢复到原位置后会自动重试；不再需要这个会话的话，可以让它退出，换一个新成员。`);
 }
 
-function missingRecordedHome(host:Host,recordedHome:string,records:LaunchProfile[]):BridgeError{
-  const homes=[...new Set(records.filter(value=>value.host===host).map(value=>value.configHome))];
-  const otherHomes=homes.some(value=>!sameDirectory(value,recordedHome)&&existsSync(value));
-  const remedy=`把目录恢复到原位置，或者正常打开一次 ${HOST_METADATA[host].label}，nxbridge 会记下新的配置目录。也可以运行 nxbridge config set hosts.${host}.home <配置目录> 指定。`;
-  const message=otherHomes?`之前用的 ${HOST_METADATA[host].label} 配置目录已不存在：${recordedHome}。其他配置目录里也有记录，但没有自动换过去，免得用错账号或设置。${remedy}`:`之前记录的 ${HOST_METADATA[host].label} 配置目录都已不存在（${homes.join('、')}），没有自动改用默认目录，免得用错账号或设置。${remedy}`;
-  return Object.assign(new BridgeError('launch_profile_missing',message),{missingHome:recordedHome});
-}
-
 
 function fillAuthentication(host:Host,config:BridgeConfig,home:string,env:NodeJS.ProcessEnv,base:NodeJS.ProcessEnv,current:NodeJS.ProcessEnv):void{
   const available={...current,...base},auth=referencedAuthEnvironment(host,home,available);
@@ -81,7 +74,7 @@ export function selectFromProfiles(profiles:ReturnType<typeof launchProfiles>,co
   const explicitExecutable=!!(command||binary);
   const restoring=!!(options.sessionId||options.executable||options.profileId||options.profileSource||options.record);
   const originalHome=restoring?options.configHome??options.record?.configHome:undefined;
-  if(pinHome)checkConfiguredHome(host,home,config,pinHome);
+  if(pinHome)checkConfiguredHome(host,home,config,pinHome,profiles.directory);
   if(originalHome&&pinHome&&!sameDirectory(pinHome,originalHome))throw new BridgeError('original_home_changed','固定配置目录与原会话不同，请恢复原目录配置，或在原生窗口手动恢复并重新选择搭档。');
   const scope=originalHome??pinHome??options.configHome;
   const restored=restoreLogin(state,host,{...options,configHome:scope}),{source}=restored;
@@ -108,8 +101,11 @@ export function selectFromProfiles(profiles:ReturnType<typeof launchProfiles>,co
 
   const selectedHome=automatic&&pinHome&&profile?profile.configHome:scope??login?.configHome??picked.configHome??configHomeFor(host,env,cwd);
   const configHome=path.isAbsolute(selectedHome)?selectedHome:path.resolve(cwd,selectedHome);
-  if(picked.configHome&&!profiles.exists(picked.configHome))throw missingRecordedHome(host,picked.configHome,[...state.profiles,...observations]);
-  if((originalHome||environmentProfile)&&pinHome!==configHome&&!profiles.exists(configHome))throw missingLaunch(host,'home',configHome);
+
+  if(pinHome!==configHome&&(originalHome||login||picked.configHome)&&!profiles.directory(configHome)){
+    if(automatic)throw new MissingRecordedHome(host,configHome);
+    throw missingLaunch(host,'home',configHome);
+  }
   const homeKey=metadata.homeVariable;
   const recordedExplicit=restored.explicit??(login?profileHomeExplicit(login):picked.configHomeExplicit);
 

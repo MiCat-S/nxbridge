@@ -21,6 +21,7 @@ import {loadConfig} from '../config/load.js';
 import {privateDirectory} from '../process/permissions.js';
 import {runCli} from '../process/host-command.js';
 import {BridgeError,describeError} from '../shared/errors.js';
+import {launchSelectionFailure} from '../hosts/launch-entry-error.js';
 import {type BridgeConfig,type PluginHost as Host} from '../types.js';
 import { commandKey, homeKey, launchDiagnostics, launchMetadata, selectHostLaunch } from '../hosts/host-launch.js';
 import {installedCodexNamespace} from '../hosts/codex/codex-registration.js';
@@ -540,7 +541,7 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
     return[host,{...launchMetadata({...launch,configHome}),purpose:'installation-control',...(!sameDirectory(selectedConfigHome,configHome)?{selectedConfigHome}:{}),versionProbe,versionVerification:'probe-only',...(launch.profile?{capturedVersionDiffers:launch.profile.version.trim()!==version}:{})}];
   }));
 
-  type RuntimeSelection=(ReturnType<typeof launchMetadata>&{purpose:string})|{error:string;code:string;missingHome?:string};
+  type RuntimeSelection=(ReturnType<typeof launchMetadata>&{purpose:string})|(ReturnType<typeof launchSelectionFailure>&{code:string});
   let claudeEnv:NodeJS.ProcessEnv|undefined;
   const runtimeLaunches=Object.fromEntries(hosts.map((host):[Host,RuntimeSelection]=>{
     try{
@@ -548,16 +549,17 @@ async function setupInner(options:NonNullable<Parameters<typeof setup>[0]>,input
       if(host==='claude')claudeEnv=launch.env;
       return[host,{...launchMetadata(launch),purpose:'runtime-default'}];
     }
-    catch(error){const missingHome=(error as {missingHome?:string})?.missingHome;return[host,{error:describeError(error),code:error instanceof BridgeError?error.code:'launch_selection_failed',...(missingHome?{missingHome}:{})}];}
+    catch(error){return[host,{...launchSelectionFailure(error),code:error instanceof BridgeError?error.code:'launch_selection_failed'}];}
   }));
   const runtimeNotes=[...preflightNotes,...Object.entries(runtimeLaunches).flatMap(([host,launch])=>{
     if(!('error' in launch))return launch.notes;
+    if(launch.missingHome||launch.entry?.key.endsWith('.home'))return['安装不受影响。'+launch.error];
     const key=config[commandKey(host as Host)]?'command':config[host==='codex'?'codexBinary':'claudeBinary']?'binary':config[homeKey(host as Host)]?'home':undefined;
     const name=config[commandKey(host as Host)]?.[0]??config[host==='codex'?'codexBinary':'claudeBinary']??host;
     const label=HOST_METADATA[host as Host].label;
     const causes:Record<string,string>={launch_profile_missing:'记录的程序已不存在，同一安装渠道里也没有新版本',launch_command_missing:`找不到程序 ${name}`,cli_missing:`找不到程序 ${name}`,launch_command_invalid:'设置的启动命令格式无效',invalid_config:'原生配置无法解析',launch_image_ambiguous:'同一版本有多份程序，报出的版本或架构不一致'};
-    const cause=launch.missingHome?`之前用的配置目录已不存在（${launch.missingHome}）`:causes[launch.code]??`默认启动入口无法解析（${launch.code}）`;
-    const remedy=launch.missingHome?`把目录恢复到原位置；或者正常打开一次 ${label}，nxbridge 会记下新的配置目录；也可以运行 nxbridge config set hosts.${host}.home <配置目录> 指定。`:key?`检查你设置的 hosts.${host}.${key}（运行 nxbridge config get hosts.${host}.${key} 查看）并改正。`:`运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`;
+    const cause=causes[launch.code]??`默认启动入口无法解析（${launch.code}）`;
+    const remedy=key?`检查你设置的 hosts.${host}.${key}（运行 nxbridge config get hosts.${host}.${key} 查看）并改正。`:`运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`;
     return[`安装不受影响，但修好之前，nxbridge 没法在后台启动 ${label}：${cause}。${remedy}`];
   })];
   const claudeAutonomy=background?.mode==='native'||background?.mode==='child'?claudeLaunchPrerequisite(services.claudeDirectory,process.cwd(),claudeEnv):undefined;

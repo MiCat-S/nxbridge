@@ -6,7 +6,7 @@ import type {RoomFormationReceipt} from '../../shared/room-formation.js';
 import type {AgyHostOps,AgyMemberScope} from '../../hosts/agy/contracts.js';
 import {AgyRuntimeRecords,scopeKey,type AgyRuntimeRecord} from '../../hosts/agy/runtime-record.js';
 import {selectHostLaunch,assertLaunchPreconditions} from '../../hosts/host-launch.js';
-import {LaunchEntryError,launchEntryText} from '../../shared/launch-entry.js';
+import {LaunchEntryError,launchEntryText,MissingRecordedHome,recordedHomeText} from '../../shared/launch-entry.js';
 import {authorizeRoomDaemonWake} from '../../hosts/codex/daemon-wake.js';
 import {probeProcesses} from '../../process/process.js';
 import {BridgeError} from '../../shared/errors.js';
@@ -77,6 +77,7 @@ export class RoomFormationHosts {
         canCreate=true;
       }catch(error){
         if(error instanceof LaunchEntryError)creationIssue=launchEntryText(error.entry,'selection');
+        if(error instanceof MissingRecordedHome)creationIssue=recordedHomeText(host,error.missingHome);
         if(!absent(error))installed=true;
         if(installed||creationIssue)creationReasonCode=errorCode(error);
       }

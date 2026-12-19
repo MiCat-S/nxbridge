@@ -21,6 +21,9 @@ import {fixture,lifecycle} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 import {formationActivationKey} from '../storage/settings.js';
 import {requireClaudeBypassConsent} from '../hosts/claude/claude-autonomy.js';
+import {launchStatus} from '../hosts/host-launch.js';
+import {buildDoctorVerdict} from '../app/commands/doctor-verdict.js';
+import {saveUserProfile} from './support/launch-profile.js';
 import {overrideEnvironment} from './support/environment.js';
 
 function setup(t:TestContext){
@@ -78,6 +81,24 @@ test('宿主候选区分已安装、明确缺失和启动入口未核实',t=>{
   assert.doesNotMatch(JSON.stringify(command),/禁止回显|hosts\.agy\.binary/);
   f.config.agyRooms=false;
   assert.equal(f.hosts.policies(f.c).find(policy=>policy.host==='agy')!.enabled,false);
+});
+
+test('旧登录目录不可用时，组队和诊断都指向配置目录，恢复后仍用原入口',t=>{
+  const f=setup(t),directory=path.join(f.home,'旧登录');
+  delete f.config.claudeHome;
+  saveUserProfile(f.home,{id:'original',host:'claude',exe:process.execPath,version:'2.1.321',configHome:directory,
+    cwd:f.x.cwd,sourceSession:'原窗口',sourcePid:1,sourceGeneration:'原代次',env:{},capturedAt:1,dropped:[]});
+  const choose=()=>f.hosts.policies(f.x).find(value=>value.host==='claude')!;
+  const policy=choose();
+  assert.deepEqual([policy.installed,policy.canCreate,policy.creationReasonCode],[true,false,'launch_profile_missing']);
+  const launches=launchStatus(f.home,f.config,f.x.cwd);
+  const verdict=buildDoctorVerdict({launches,compatibility:{hosts:{claude:{status:'unavailable'}}}});
+  const issue=verdict.issues.find(row=>row.code==='launch_selection_claude')!;
+  assert.equal(issue.zh,policy.creationIssue!.zh);
+  assert.ok(issue.zh.includes(directory)&&issue.en.includes('hosts.claude.home'));
+  assert.doesNotMatch(JSON.stringify(verdict.issues),/hosts\.claude\.binary/);
+  mkdirSync(directory);
+  assert.equal(choose().canCreate,true);
 });
 
 test('原生启动配置无效时仍能核实并接入已运行的窗口',async t=>{

@@ -238,6 +238,32 @@ test('多种查询与维护交错后继续复用热语句',t=>{
   assert.equal(statement(db,sql),hot);
 });
 
+test('更换成员按状态和所属房间查双向积压，允许未领取时仍保留重试和欠答',t=>{
+  const {store,c,x}=fixture(t),ledger=store.rooms,room=ledger.create([c.id,x.id]),db=(store as any).db as DatabaseSync;
+  const peer=store.placeholder('codex',x.cwd),other=ledger.create([peer.id]);
+  const outsider=ledger.membership(other.id,peer.id)!.id;
+  const {message}=ledger.accept({roomId:room.id,expectedRevision:room.revision,senderId:c.id,callId:'任务',body:'请回复',
+    addressees:[{peerId:x.id,replyRequired:true}]});
+  const copy=ledger.deliveryFor(message.id,x.id)!;
+  const prepare=db.prepare.bind(db),queries:string[]=[];
+  t.mock.method(db,'prepare',(sql:string)=>{queries.push(sql);return prepare(sql);});
+  const work=(id:string)=>[ledger.hasReplacementWork(id),ledger.hasReplacementWork(id,true)];
+  assert.deepEqual(work(outsider),[false,false]);
+  assert.deepEqual(work(message.senderMembershipId),[true,false]);
+  assert.deepEqual(work(copy.membershipId),[true,false]);
+  const plan=queries.flatMap(sql=>prepare('EXPLAIN QUERY PLAN '+sql).all(...Array.from(sql.matchAll(/\?/g),()=>null)))
+    .map(row=>row.detail).join('\n');
+  assert.match(plan,/SEARCH .* USING (?:COVERING )?INDEX room_recipient_state \(state=\? AND room_id=\?/);
+  assert.doesNotMatch(plan,/room_recipient_state \(state=\?\)/);
+  assert.match(plan,/SEARCH .* USING (?:COVERING )?INDEX room_reply_duty\b/);
+  assert.ok(ledger.claim(copy,'本轮'));
+  assert.ok(ledger.transition(copy,'accepted'));
+  assert.deepEqual(work(copy.membershipId),[true,true]);
+  assert.ok(ledger.transition(copy,'contextObserved'));
+  assert.deepEqual(work(message.senderMembershipId),[true,true]);
+  assert.deepEqual(work(outsider),[false,false]);
+});
+
 test('欠答及发件状态按原文精确定位关闭记录，保留关闭人和话题边界',t=>{
   const {store,c,x}=fixture(t),ledger=store.rooms,room=ledger.create([c.id,x.id]),db=(store as any).db as DatabaseSync;
   const member=ledger.membership(room.id,c.id)!;

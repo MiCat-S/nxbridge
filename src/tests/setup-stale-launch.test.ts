@@ -109,6 +109,23 @@ test('旧发布包 prepared 阶段留下的 pendingSetup 可直接无新选项�
   assert.equal(existsSync(path.join(f.home,'setup-pending.json')),false);
 });
 
+test('安装入口仍可用时单独说明新建后台所缺的目录，不把配置目录误报成程序',async t=>{
+  const f=staleDesktop(t),missing=path.join(f.directory,'原登录');
+  const original={...f.profiles[0]!,configHome:missing};
+  atomicJson(path.join(f.home,'launch-profiles.json'),{version:1,profiles:[original,...f.profiles.slice(1)],preferred:{claude:original.sourceSession}});
+  for(const pinned of [false,true]){
+    writeFileSync(f.configFile,stringify({hosts:{codex:{binary:process.execPath,home:f.codex},claude:{binary:process.execPath,...(pinned?{home:missing}:{})}}}),'utf8');
+    const preview:any=await setup({home:f.home,dryRun:true},f.services);
+    const result=preview.runtimeLaunches.claude,notice=preview.notes.find((note:string)=>note.includes(missing));
+    assert.equal(result.code,'launch_profile_missing');
+    assert.ok(notice?.includes('hosts.claude.home'));
+    assert.doesNotMatch(notice,/hosts\.claude\.binary|程序已不存在/);
+    if(pinned)assert.equal(result.entry.key,'hosts.claude.home');
+    else{assert.equal(result.missingHome,missing);assert.match(notice,/这个项目.*已经在运行的成员不受影响/);}
+    assert.equal(existsSync(missing),false);
+  }
+});
+
 test('运行入口解析失败只作为预览和正式安装的说明，不在 prepared 后中止安装',async t=>{
   const f=staleDesktop(t);
 

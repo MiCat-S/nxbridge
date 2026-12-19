@@ -979,11 +979,14 @@ export class RoomLedger {
   }
 
   hasReplacementWork(membershipId:string,allowUnclaimed=false):boolean{
+
     return !!statement(this.db,`SELECT 1 FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
       WHERE (d.membership_id=? OR m.sender_membership_id=?) AND d.eligibility IN ('ready','deferred')
-      AND (d.state IN ('sending','runtimeQueued','held','unknown')
-        OR (d.state='accepted' AND (NOT ? OR d.attempts>0))
-        OR (d.state='contextObserved' AND ${openRoomReply})) LIMIT 1`).get(membershipId,membershipId,Number(allowUnclaimed));
+      AND ((d.room_id=(SELECT room_id FROM room_members WHERE id=?)
+          AND d.state IN ('accepted','sending','runtimeQueued','held','unknown')
+          AND (d.state<>'accepted' OR NOT ? OR d.attempts>0))
+        OR (d.state='contextObserved' AND ${openRoomReply})) LIMIT 1`)
+      .get(membershipId,membershipId,membershipId,Number(allowUnclaimed));
   }
 
   observingDelivery(roomId:string,peerId:string,membershipId:string):boolean{

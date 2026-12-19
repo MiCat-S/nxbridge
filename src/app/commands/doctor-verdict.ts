@@ -1,6 +1,6 @@
 import {agyPluginText,agySyncProblem} from '../../shared/agy-plugin-text.js';
 import {degradedStages,stageDiagnosis} from '../../shared/stage-diagnosis.js';
-import {launchEntryText} from '../../shared/launch-entry.js';
+import {launchEntryText,recordedHomeText} from '../../shared/launch-entry.js';
 import {upgradePendingNotice} from '../../ipc/broker-upgrade-retry.js';
 
 
@@ -859,8 +859,9 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
       for(const [host,sel] of Object.entries<any>(report.launches.selections)){
         if(host===optional)continue;
         if(sel&&typeof sel.error==='string'&&sel.error.trim()){
-          if(sel.entry){
-            addIssue({severity:'error',area:'启动入口',code:`launch_selection_${host}`,...launchEntryText(sel.entry,'doctor')});
+          if(sel.entry||sel.missingHome){
+            const detail=sel.entry?launchEntryText(sel.entry,'doctor'):recordedHomeText(host as Host,sel.missingHome);
+            addIssue({severity:'error',area:'启动入口',code:`launch_selection_${host}`,...detail});
             continue;
           }
           const label=hostLabel(host as Host);
@@ -1192,7 +1193,7 @@ export function buildDoctorVerdict(report:Record<string,any>,options:{current?:b
           ...(info.status==='older-than-tested'&&tested?{
             step_zh:`把 ${label} 升级到 nxbridge 测试过的版本（${tested}）或更新的版本。`,
             step_en:VERDICT_TEXT_TABLE.stepUpgradeHost(label,Array.isArray(info.testedVersions)?info.testedVersions.join(', '):''),
-          }:info.status==='older-than-tested'||sel?.entry||host==='agy'&&report.geminiHost?.entry?{}:fixEntry),
+          }:info.status==='older-than-tested'||sel?.entry||sel?.missingHome||host==='agy'&&report.geminiHost?.entry?{}:fixEntry),
         });
       }
     }

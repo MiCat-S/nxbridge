@@ -1,5 +1,25 @@
 import type {Host} from '../types.js';
 import {BridgeError,type ConfigurationLocation} from './errors.js';
+import {HOST_METADATA} from './host-metadata.js';
+import {redactDiagnosticText} from './diagnostic-redaction.js';
+
+export function recordedHomeText(host:Host,directory:string){
+  const label=HOST_METADATA[host].label;
+  return{
+    zh:`这个项目里新开后台 ${label} 要用的配置目录已经不可用（${directory}），所以暂时没法新开。为了不用错账号，nxbridge 不会自己换到别的目录。已经在运行的成员不受影响。把目录恢复到原位置，或运行 nxbridge config set hosts.${host}.home <配置目录> 直接指定，就能恢复。在这个项目里正常打开 ${label} 时，nxbridge 也会记下新的目录。`,
+    en:`New background ${label} launches in this project are blocked because the recorded config directory is unavailable (${directory}). nxbridge cannot verify the login in another directory, so it will not switch automatically. Running members are unaffected. Restore the directory or run nxbridge config set hosts.${host}.home <dir>. Opening ${label} in this project also records the new directory.`,
+  };
+}
+
+
+export class MissingRecordedHome extends BridgeError{
+  readonly missingHome:string;
+  constructor(host:Host,directory:string){
+    const safe=redactDiagnosticText(directory).replace(/[\r\n]/g,' ');
+    super('launch_profile_missing',recordedHomeText(host,safe).zh);
+    this.missingHome=safe;
+  }
+}
 
 export class LaunchEntryError extends BridgeError{
   constructor(code:string,readonly entry:LaunchEntryIssue){

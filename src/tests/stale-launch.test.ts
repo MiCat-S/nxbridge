@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { captureUserLaunch, setPreferredProfiles, type LaunchProfile } from '../hosts/launch-profiles.js';
+import { captureUserLaunch, profileAvailability, setPreferredProfiles, type LaunchProfile, type ProfileState } from '../hosts/launch-profiles.js';
 import { saveUserProfile } from './support/launch-profile.js';
 import { launchStatus, prepareOwnedLaunch, selectHostLaunch, verifyLaunchImages } from '../hosts/host-launch.js';
 import { selectSessionLaunch } from '../hosts/session-launch.js';
 import { launchInputFingerprint } from '../hosts/launch-park.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
+import {HOST_METADATA} from '../shared/host-metadata.js';
 import { registration } from './support/registration.js';
 import { temporary } from './support/temporary.js';
 import { Store } from '../storage/store.js';
@@ -68,6 +69,32 @@ test('显式包装器没有可比较版本时仍交给原生能力检查，不�
     assert.equal(launch.explicitExecutable,true);assert.equal(launch.updatedFrom,undefined);
     assert.equal((await prepareOwnedLaunch(launch)).version,'包装器自己的版本说明');
   }
+});
+
+for(const host of ['claude','codex'] as const)test(host+' 配对窗口的配置目录缺失或变成文件时，固定程序或命令也不能换用其他登录',t=>{
+  const {binaryKey,commandKey,homeKey,homeVariable}=HOST_METADATA[host];
+  const home=temporary(t),original=path.join(home,'original'),other=path.join(home,'other');
+  mkdirSync(other);
+  const paired=record(original,process.execPath,{host,cwd:home,id:'原登录',sourceSession:'配对窗口',env:{[homeVariable]:original}});
+  const newer=record(other,process.execPath,{host,cwd:home,id:'其他登录',sourceSession:'新窗口',env:{[homeVariable]:other},capturedAt:2});
+  const state:ProfileState={version:1,profiles:[paired,newer],preferred:{[host]:paired.sourceSession}};
+  const options={home,cwd:home,baseline:{PATH:''},current:{}};
+  const binary={...DEFAULT_CONFIG,[binaryKey]:process.execPath};
+  const command={...DEFAULT_CONFIG,[commandKey]:[process.execPath,'wrapper.mjs']};
+  const assertBlocked=()=>{
+    for(const config of [DEFAULT_CONFIG,binary,command])
+      assert.throws(()=>selectHostLaunch(host,config,options,state),{code:'launch_profile_missing',missingHome:original});
+    assert.equal(profileAvailability(paired).reason,'home_missing');
+    assert.throws(()=>selectHostLaunch(host,binary,{...options,sessionId:paired.sourceSession},state),{code:'launch_profile_missing',message:/原会话/});
+  };
+  assertBlocked();
+  writeFileSync(original,'同名普通文件',{flag:'wx'});
+  assertBlocked();
+
+  const pinned={...binary,[homeKey]:other};
+  assert.equal(selectHostLaunch(host,pinned,options,state).configHome,other);
+  const resume={...options,sessionId:paired.sourceSession,configHome:original};
+  assert.throws(()=>selectHostLaunch(host,pinned,resume,state),{code:'original_home_changed'});
 });
 
 test('原启动证明的 home 消失时拒绝恢复，不通过显式程序创建空目录',t=>{
