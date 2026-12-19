@@ -146,6 +146,30 @@ for(const [name,frames] of modelTraces<View>('memberLatches')){
   });
 }
 
+test('Gemini 前台只有当前轮最终 Stop 才恢复房间通知取件，旧票据和获批续跑均不解锁',async t=>{
+  const f=await setup(t),{broker,room,id}=f,health=broker.deliveryHealth,notice='foreground-retry';
+  const scope=broker['roomNoticeScope'](f.peer()),hold=()=>health.retryHold(room.id,id,notice);
+  health.enqueue(room.id,id,{id:notice,scope,kind:'room:delivery_terminal',message:'前台被动提醒',
+    state:'pending',tier:3,wake:false,consumesNoticeCredit:false});
+  for(let i=0;i<2;i++){
+    const offer=health.prepare(room.id,id,notice,scope)!;
+    health.acknowledge(room.id,id,notice,'pending',undefined,offer.attemptId);
+  }
+  assert.equal(hold(),'notice_retry_held');
+  await f.pre();
+  const release=await delayedStop(t,f,true);
+  f.tick(1);await f.pre();await release();
+  assert.equal(hold(),'notice_retry_held');
+  f.append(answer);f.addressed();
+  assert.match((await f.stop() as {continue_reason:string}).continue_reason,/receive_messages/);
+  assert.equal(hold(),'notice_retry_held');
+  f.tick(1);await f.stop();
+  assert.equal(hold(),undefined);
+  await f.pre();
+  const {actor}=await f.native.foreground.mcp({...f.session.call,tool_name:'receive_messages'});
+  assert.match(JSON.stringify(broker.receive(actor)),/前台被动提醒/);
+});
+
 test('Gemini 核验前已捕获的 Stop 与更早发出的同会话 Stop 都不能撤销新工具资格',async t=>{
   const f=await setup(t);
   await f.pre();

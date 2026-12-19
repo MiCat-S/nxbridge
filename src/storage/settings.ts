@@ -22,7 +22,7 @@ const peerFamilies=[
   'conditionOnset','conditionWork','daemonContinuity','deliveryOnset','embeddedWake','functionalDelivery','functionalDeliveryScope','healthNoticeAdmission','hookCallFailure','idleNotice',
   'integration','legacyTakeoverReturned','managedLaunchSourceReported','memberRuleDelivery','memberRulesAdoption','modReceiptDiagnostic','modReadDiagnostic','modReload','ownedClaudePolicy','pairChange','pairIssues',
   'partnerProfile','pendingHintTurn','providerRecovery','providerPause','providerPauseProof','providerPauseBypass','providerPauseFailure','groupHealthFacts',
-  'questionHumanTurn','recoveryRevision','replyContract','roomFormationActivation','roomReplyCompletion','roomReplyIdle','runtimeIncident',
+  'questionHumanTurn','recoveryRevision','replyContract','roomBusy','roomFormationActivation','roomNoticeTurn','roomReplyCompletion','roomReplyIdle','runtimeIncident',
   'subagentCompletions','transportMigration','turnEndFact','turnEndForeground','turnEndIntervention',
   'turnEndOrigins','turnEndStop','roomDeliveryStatus','roomCodexWake','roomBatchHookBoundary','roomPassiveWake',
 ] as const;

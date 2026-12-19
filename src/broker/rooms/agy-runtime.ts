@@ -12,6 +12,7 @@ import {agyRecoveryFailure,agyRecoveryText,type AgyRecoveryFailure} from './agy-
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {RoomWakeAdmission,type RoomWakeGrant} from './wake-admission.js';
+import {roomNoticeTurn} from '../health/room-notice-turn.js';
 import {payloadWakeWork} from './wake-policy.js';
 import {isDeepStrictEqual} from 'node:util';
 import type {
@@ -2437,6 +2438,7 @@ export class AgyRoomRuntime {
               if(promptToken)saveRoomBatch(this.store,{...this.batchTarget(route,'prompt'),noticeAttempts:notice?.attemptId?{[notice.id]:notice.attemptId}:undefined},promptToken,
                 claimed.map(delivery=>({id:delivery.messageId,claim:{attempts:delivery.attempts,epoch:delivery.epoch!}})),
                 notice?[notice.id]:[]);
+              if(promptToken)roomNoticeTurn(this.store,current.peer,promptToken.id,{kind:'start'});
               activeState.initialClaims=selected.map(({message},index)=>({
                 messageId:message.id,...(message.topicId?{topicId:message.topicId}:{}),
                 attempts:claimed[index]!.attempts,epoch:route.generation,
@@ -2699,9 +2701,10 @@ export class AgyRoomRuntime {
         entry.completedAt=Date.now();
         if(current){
           const turnId=receipt.state==='observed'&&receipt.stopReason==='end_turn'?active.promptToken?.id:undefined;
-          const work=turnId&&issued&&workFile&&providerCurrent&&this.live.get(route.roomId)===entry&&entry.active===active&&
-            !this.disconnected.has(route.generation)&&entry.opened.state!=='offline'?
-            this.completedWork(route,active,issued):undefined;
+          const finished=turnId&&issued&&providerCurrent&&this.live.get(route.roomId)===entry&&entry.active===active&&
+            !this.disconnected.has(route.generation)&&entry.opened.state!=='offline';
+          if(finished)roomNoticeTurn(this.store,current.peer,turnId,{kind:'end'});
+          const work=finished&&workFile?this.completedWork(route,active,issued):undefined;
           this.ports.completed?.(route,turnId,work);
         }
         return !!current&&providerCurrent;

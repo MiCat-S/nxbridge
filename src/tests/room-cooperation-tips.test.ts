@@ -95,3 +95,70 @@ test('任意房间的'+host+'根会话只在其他成员可用时计时，短配
   work(peer,1);assert.match(tip()!,/no contact 15m, long context/);
   broker.config.syncTipMinutes=0;work(peer,30);assert.equal(tip(),undefined);
 });
+
+function busyRoom(t:TestContext){
+  const {store,broker,c,x,tips,coop,work}=setup(t),rooms=broker.enableRooms();
+  const y=store.register(registration('codex','y',{state:'ready'})),room=store.rooms.create([c.id,x.id,y.id]);
+  store.updatePeer(c.id,{state:'ready'});
+  const worker=store.updatePeer(x.id,{state:'busy',effort:'low'});
+  const actor=(peer:Peer,callId:string)=>({host:peer.host,sessionId:peer.sessionId!,memberId:peer.id,callId,
+    binding:store.bindings.current(peer.id)});
+  const request=(peer:Peer,id:string)=>rooms.send({actor:actor(peer,id),to:x.id,message:'请核验 '+id,reply_expected:true}).message.id;
+  const read=(...ids:string[])=>{
+    for(const id of ids)assert.ok(store.rooms.transition(store.rooms.deliveryFor(id,x.id)!,'contextObserved'));
+  };
+  const advance=(minutes:number,ms=0)=>{
+    work(worker,minutes);
+    if(ms){t.mock.timers.tick(ms);coop.observe(worker);}
+  };
+  const tip=()=>tips.syncTip(worker,broker.config.syncTipMinutes);
+  const refresh=()=>broker['runtimeHealth'].refreshRoomNotices();
+  const notice=(peer:Peer)=>broker.deliveryHealth.peek(room.id,peer.id,false,
+    n=>n.kind==='room:health:'+x.id+':busy_unanswered')[0]?.message;
+  return{store,rooms,c,y,worker,actor,request,read,advance,tip,refresh,notice,coop};
+}
+
+test('按委派人列出已到期的请求，同一毫秒内在同步提示之后才读到的请求从下次提示起算',t=>{
+  const {rooms,c,y,actor,request,read,advance,tip,refresh,notice}=busyRoom(t);
+  const first=request(c,'甲'),second=request(c,'乙'),other=request(y,'丙'),late=request(c,'丁');
+  read(first,second,other);
+  advance(15);assert.ok(tip());
+  read(late);
+  advance(15);assert.ok(tip());refresh();
+  const a=notice(c),b=notice(y);
+  assert.ok(a&&b);
+  assert.ok(a.includes(first+' ~30 min ago')&&b.includes(other+' ~30 min ago'));
+  assert.ok(a.includes(first)&&a.includes(second)&&!a.includes(other)&&!a.includes(late));
+  assert.ok(b.includes(other)&&![first,second,late].some(id=>b.includes(id)));
+  rooms.resolveOnly({actor:actor(c,'撤回前两项'),message:'',resolves:[first,second]});
+  refresh();assert.equal(notice(c),undefined);
+  advance(15);refresh();
+  assert.ok(notice(c)?.includes(late));
+});
+
+test('未定向的进度只供旁听，点名只结束该委派人的等待，明确全发才结束所有等待',t=>{
+  const {rooms,c,y,worker,actor,request,read,advance,tip,refresh,notice}=busyRoom(t);
+  const first=request(c,'甲'),other=request(y,'乙');
+  read(first,other);
+  advance(15);assert.ok(tip());
+  advance(5);rooms.send({actor:actor(worker,'旁听'),intent:'progress',message:'继续核验'});
+  advance(5);rooms.send({actor:actor(worker,'点名'),intent:'progress',to:y.id,message:'已核验一项'});
+  advance(5);refresh();
+  assert.ok(notice(c)?.includes(first));assert.equal(notice(y),undefined);
+  rooms.send({actor:actor(worker,'全发'),intent:'progress',to:'all',message:'进度同步'});
+  refresh();assert.equal(notice(c),undefined);
+});
+
+test('纯长上下文提示不启动欠答计时，静默提示后的周期按当前 high 强度满二十五分钟',t=>{
+  const {store,c,worker,request,read,advance,tip,refresh,notice,coop}=busyRoom(t);
+  store.updatePeer(worker.id,{effort:'xhigh'});
+  const id=request(c,'核验');
+  read(id);
+  advance(15);coop.usage(worker,{at:Date.now(),tokens:450000});
+  assert.match(tip()!,/long context/);
+  advance(30);refresh();assert.equal(notice(c),undefined);
+  assert.ok(tip());
+  store.updatePeer(worker.id,{effort:'high'});
+  advance(24,minute-1);refresh();assert.equal(notice(c),undefined);
+  advance(0,1);refresh();assert.ok(notice(c)?.includes(id));
+});

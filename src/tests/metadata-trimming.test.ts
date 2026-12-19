@@ -15,11 +15,11 @@ import type {AgyOpenResult,AgyPromptInput,AgyRoute,AgyRuntimeEvents} from '../ho
 import {appendFileSync,mkdirSync,renameSync,symlinkSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {encodePeerMessage} from '../hosts/claude/claude-inbox.js';
+import {encodePeerMessage,peerAddress} from '../hosts/claude/claude-inbox.js';
 import {captureClaudeReceiptFloor,claudeReceiptCursor,readClaudeRoomEvidence} from '../hosts/claude/claude-room-evidence.js';
 import type {DeliveryMessage} from '../hosts/host-contract.js';
 import {openModReadReceipt} from '../integration/mod/mod-read-receipt.js';
-import type {RuntimeNotice} from '../broker/health/contracts.js';
+import {deliveryHealthKey,type RuntimeNotice} from '../broker/health/contracts.js';
 import {DEFAULT_RETENTION} from '../config/defaults.js';
 import type {RoomMemberView} from '../shared/room-model.js';
 import type {Actor,Endpoint,Peer} from '../types.js';
@@ -502,6 +502,46 @@ test('Claude 链接的日志库换目标时舍弃在途证明，外部目录与�
   assert.notEqual(cursor.identity,previous);assert.equal(cursor.pending.size,0);
   appendFileSync(file(original),line(queued)+line(removed)+sample,'utf8');
   assert.deepEqual(await read(),[{token,ids:[id],itemId}]);
+});
+
+test('Claude 混批原文均被拒收后，未决通知仍能引导日志补证并结清整批',async t=>{
+  const {broker,store,claude,c,x,room}=createRoomSetup(t);
+  t.mock.method(broker,'pump',async()=>{});
+  const project=path.join(broker.home,'projects','proj-a'),transcriptPath=path.join(project,'c.jsonl');
+  mkdirSync(project,{recursive:true});
+  writeFileSync(transcriptPath,'','utf8');
+  const ep=store.endpoint(c.id)!;
+  store.updatePeer(c.id,{state:'ready'});
+  store.saveEndpoint({...ep,modRevision:MOD_REVISION,nativeSession:{transcriptPath,interactive:true,userSurface:'composer'}});
+  const originals=['第一件','第二件'].map(body=>store.rooms.accept({roomId:room.id,expectedRevision:room.revision,
+    senderId:x.id,callId:body,body,addressees:[{peerId:c.id,replyRequired:false}]}).message);
+  const id='mixed-result',key=deliveryHealthKey(room.id,c.id);
+  broker.deliveryHealth.enqueue(room.id,c.id,{id,kind:'room:question_result',scope:broker['roomNoticeScope'](c),
+    state:'pending',message:'随原文带出的答复',tier:3,wake:false,consumesNoticeCredit:false});
+  const notice=()=>store.setting<{notices:RuntimeNotice[]}>(key)?.notices.find(n=>n.id===id);
+  const states=()=>originals.map(m=>store.rooms.deliveryFor(m.id,c.id)?.state);
+  claude.deliver=async(_peer,_endpoint,wire)=>{
+    assert.ok(await wire.beforeSubmit!());
+    claude.delivered.push(wire);
+    return{state:'unknown',evidence:'已写出，等待原生回执'};
+  };
+  const runtime=broker['roomServices']!.runtime;
+  runtime.poll({only:c.id});
+  await runtime['jobs'].get(c.id);
+  const wire:DeliveryMessage|undefined=claude.delivered[0];
+  assert.ok(wire?.nativeUuid);
+  assert.match(wire.body,/随原文带出的答复/);
+  claude.emit('receipt',{type:'control',action:'peer_message_status',from:peerAddress(ep.address),orig_msg_id:wire.nativeUuid,status:'refused'});
+  assert.deepEqual(states(),['refused','refused']);
+  assert.equal(notice()?.state,'unknown');
+  assert.equal(notice()?.submissionOpen,undefined);
+
+  const {msg_id,message}=encodePeerMessage(wire,x,c.sessionId!);
+  appendFileSync(transcriptPath,JSON.stringify({type:'user',isSidechain:false,sessionId:c.sessionId,uuid:randomUUID(),
+    origin:{kind:'peer',msg_id},message})+'\n','utf8');
+  await runtime.reconcile(c);
+  assert.deepEqual(states(),['contextObserved','contextObserved']);
+  assert.equal(notice()?.state,'submitted');
 });
 
 test('Claude 房间回执快路径只处理直接令牌，其余由落盘核对结算',async t=>{

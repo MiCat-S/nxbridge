@@ -1,4 +1,4 @@
-import type {HealthStorage,RuntimeNotice} from './contracts.js';
+import {roomNoticeTurnKey,type HealthStorage,type RuntimeNotice} from './contracts.js';
 import {agyStatusKey} from '../rooms/agy-receipt.js';
 import {providerPauseFact} from './provider-pause.js';
 import {sameEffect,sameSessionCredit,type EffectScope} from '../../storage/effect-scope.js';
@@ -79,6 +79,9 @@ export class HealthNoticePolicy {
   bindForegroundEdge(read:(recipient:string)=>string):void{this.foregroundEdge=read;}
   bindForegroundWindow(read:(recipient:string)=>boolean):void{this.foregroundWindow=read;}
   private observedEdge(recipient:string):string|undefined{
+
+    if(this.storage.cooperationFor?.(recipient)?.kind==='room')
+      return this.storage.setting<{edge?:string}>(roomNoticeTurnKey(recipient))?.edge;
     if(this.foregroundEdge)return this.foregroundEdge(recipient);
     const state=this.storage.setting<{scope:string;edge:string}>(noticeForegroundKey(recipient));
     return state?JSON.stringify([state.scope,state.edge]):undefined;

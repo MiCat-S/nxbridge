@@ -10,6 +10,8 @@ import {RoomCompletionBudget} from './rooms/completion-budget.js';
 import type {DeliveryHealth} from './health/delivery.js';
 import {noticeScope,type RuntimeNotice} from './health/contracts.js';
 import {noticeForegroundKey} from './health/notice-policy.js';
+import {roomNoticeTurn} from './health/room-notice-turn.js';
+import type {TurnHealth} from './health/turn-health.js';
 import {turnNativeScope,type TurnEndStats} from './turn-end-evidence.js';
 import {completionGuardText,turnEndTip,type CompletionGuardView,type CompletionHold} from './turn-end-text.js';
 
@@ -96,7 +98,9 @@ export class TurnEndCoordinator {
       }
     });
   }
-  stopped(peer:Peer,turnId:string):void {this.foregroundState(peer,turnId,false);}
+  stopped(peer:Peer,turnId:string):void {
+    if(!roomNoticeTurn(this.store,peer,turnId,{kind:'end'}))this.foregroundState(peer,turnId,false);
+  }
   private foregroundEdge(peer:Peer):string {
     const endpoint=this.store.endpoint(peer.id),value=this.store.setting<ForegroundState>(noticeForegroundKey(peer.id));
     return JSON.stringify([endpoint?turnNativeScope(peer,endpoint):peer.sessionId,value?.edge??'initial']);
@@ -213,6 +217,7 @@ export class TurnEndCoordinator {
       ...(fact?.at!==undefined?{completedAt:fact.at}:{}),...(fact?.reason?{reason:fact.reason}:{})};
   }
   begin(peer:Peer,turnId:string):boolean {
+    if(roomNoticeTurn(this.store,peer,turnId,{kind:'start'}))return false;
     this.foregroundState(peer,turnId,true);
     const previousStop=this.store.setting<Intervention>(segmentKey(peer.id));
 
@@ -238,8 +243,16 @@ export class TurnEndCoordinator {
     this.startupChecks.delete(peer.id);
     return true;
   }
-  native(peer:Peer,health:{turnId:string;state:string;completion?:string;lastEventAt?:number}|undefined):boolean {
+  native(peer:Peer,health:TurnHealth|{turnId:string;state:string;completion?:string;lastEventAt?:number}|undefined):boolean {
     if(!health)return false;
+    if(this.store.cooperationFor(peer.id)?.kind==='room'){
+      if(peer.host==='claude'&&'tools'in health)roomNoticeTurn(this.store,peer,health.turnId,{kind:'mod',health});
+      if(peer.host==='codex'){
+        if(health.completion==='inProgress')this.begin(peer,health.turnId);
+        else if(['completed','failed','interrupted'].includes(health.completion??''))this.stopped(peer,health.turnId);
+      }
+      return false;
+    }
     this.foregroundState(peer,health.turnId,!['ready','failed'].includes(health.state),health.lastEventAt);
     if(health.state==='failed'||health.completion==='interrupted'){
       this.settle(peer,health.turnId,undefined);
@@ -304,8 +317,12 @@ export class TurnEndCoordinator {
   }
   complete(peer:Peer,input:{turnId:string;completedAt:number;stats?:TurnEndStats;lastWorkAt?:number;interventions?:{id:string;inert:boolean}[]}):boolean {
     return this.store.transaction(()=>{
-      this.foregroundState(peer,input.turnId,false,input.completedAt);
       this.roomBudget.settle(peer,input.turnId,input.stats,input.interventions);
+      if(this.store.cooperationFor(peer.id)?.kind==='room'){
+        if(peer.host==='codex')roomNoticeTurn(this.store,peer,input.turnId,{kind:'end',reportAmbiguity:true});
+        return false;
+      }
+      this.foregroundState(peer,input.turnId,false,input.completedAt);
       this.settle(peer,input.turnId,input.stats,input.interventions);
       const role=this.role(peer);if(!role||role.background.id!==peer.id)return false;
       const old=this.fact(peer),scope=turnNativeScope(peer,role.source);

@@ -1641,6 +1641,33 @@ test('AGY 主提示和轮中两个取件回执共用一次完成唤醒，迟到�
   assert.equal(broker.turnEnds.roomBudget.status(room.id).used,1);
 });
 
+test('AGY 后台空终态不解锁房间通知，带原件的工作轮正常结束后下一轮才能附带提醒',async t=>{
+  const {f,store,broker,services,target,room,send}=agyReplyFixture(t),health=broker.deliveryHealth,notice='background-retry';
+  const work=async(name:string,phase='complete')=>{
+    const count=f.count('session/prompt'),original=send(name);
+    services.agy.poll();await until(()=>f.count('session/prompt')===count+1);
+    await f.wires[0]!.request('_fixture/progress',{phase}).response;
+    await until(()=>services.agy.handoffReady());
+    assert.equal(store.rooms.deliveryFor(original.id,target.id)?.state,phase==='empty_complete'?'unknown':'contextObserved');
+    return JSON.stringify(f.messages().filter(frame=>frame.method==='session/prompt')[count]!.params.prompt);
+  };
+  await work('建立会话');
+  const scope=broker['roomNoticeScope'](store.peer(target.id)),hold=()=>health.retryHold(room.id,target.id,notice);
+  health.enqueue(room.id,target.id,{id:notice,scope,kind:'room:delivery_terminal',message:'后台被动提醒',
+    state:'pending',tier:3,wake:false,consumesNoticeCredit:false});
+  for(let i=0;i<2;i++){
+    const offer=health.prepare(room.id,target.id,notice,scope)!;
+    health.acknowledge(room.id,target.id,notice,'pending',undefined,offer.attemptId);
+  }
+  assert.equal(hold(),'notice_retry_held');
+  await work('没有输出','empty_complete');
+  assert.equal(hold(),'notice_retry_held');
+  assert.doesNotMatch(await work('处理原件'),/后台被动提醒/);
+  assert.equal(hold(),undefined);
+  assert.match(await work('下一封来信'),/后台被动提醒/);
+  assert.equal(health.noticeState(room.id,target.id,notice),'submitted');
+});
+
 test('AGY 空轮次与达到令牌上限的终态不触发历史欠答通知',async t=>{
   const {f,store,services,target,send}=agyReplyFixture(t);
   const old=send('历史待答');

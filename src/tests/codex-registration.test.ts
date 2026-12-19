@@ -73,15 +73,23 @@ test('状态输出明确提示修复缺失登记，诊断不把配置正文输�
   assert.equal(unreadable.state,'unknown');assert.doesNotMatch(JSON.stringify(unreadable),/不能输出的凭据/);
 });
 
-test('原生配置重写时只在诊断失败后等待完整登记，仍坏的配置在期限后如实拒绝',async t=>{
+test('原生配置重写时即使晚唤醒也能读到完整登记，仍损坏的配置返回未知',async t=>{
   const home=temporary(t),codex=path.join(home,'codex');mkdirSync(codex);
   writeFileSync(path.join(home,'setup-state.json'),JSON.stringify({codexInstalled:true,hostHomes:{codex}}));
   const file=path.join(codex,'config.toml'),complete=stringify({plugins:{'nxbridge@nxbridge-local':{enabled:true}},marketplaces:{'nxbridge-local':{source:'本地市场'}}});
-  for(const partial of ['[plugins.','model="原生正在写"\n']){
+  t.mock.timers.enable({apis:['setTimeout']});
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  for(const [partial,published,elapsed,expected] of [
+    ['[plugins.',complete,300,'current'],
+    ['model="原生正在写"\n',complete,25,'current'],
+    ['[plugins.',undefined,300,'unknown'],
+  ] as const){
     writeFileSync(file,partial,'utf8');
-    const publishing=setTimeout(()=>writeFileSync(file,complete,'utf8'),10);t.after(()=>clearTimeout(publishing));
-    assert.equal((await inspectCodexRegistration(home,performance.now()+200)).state,'current');
+    const reading=inspectCodexRegistration(home,now+200);
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    if(published!==undefined)writeFileSync(file,published,'utf8');
+    now+=elapsed;t.mock.timers.tick(elapsed);
+    assert.equal((await reading).state,expected);
   }
-  writeFileSync(file,'[plugins.','utf8');
-  assert.equal((await inspectCodexRegistration(home,performance.now()+30)).state,'unknown');
 });

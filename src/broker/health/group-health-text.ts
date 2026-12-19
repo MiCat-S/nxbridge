@@ -42,6 +42,11 @@ const guidance:Record<string,string>={
   turn_silent:'No recent progress was observed. Continue independent work without interrupting the turn.',
   progress_unverified:'Progress cannot be verified. Continue independent work without assuming the turn has stalled.',
 };
+export function busyReplyText(name:string,messageId:string,observedAt:number,now:number):string{
+  const minutes=Math.max(0,Math.floor((now-observedAt)/60000));
+  return `nxbridge: ${name} is busy; it read ${messageId} ~${minutes} min ago, with no linked reply yet; it may still be working on it. Check its status or ask briefly; don't resend the task.`;
+}
+
 export function roomHealthText(subject:Peer,issue:PairIssue,health:TurnHealth|undefined,ids:string[]):string|undefined{
   const prefix=`${subject.name} (${subject.host}) since ${displayTimestamp(issue.firstSeenAt)}. `;
   if(ids.length){

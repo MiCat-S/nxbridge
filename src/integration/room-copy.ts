@@ -1132,6 +1132,12 @@ export function nativeRequestWithdrawal(kind:'permission'|'form',late=false,sess
       (late?' Your '+(permission?'selection':'answer')+' did not take effect.':''),
   };
 }
+export function claudeInboxRefusedNotice({id,label,reason}:{id:string;label:string;reason:'refused'|'expired'}):string{
+
+  return reason==='expired'
+    ?`nxbridge: msg ${id} to ${label} expired waiting for approval in its Claude window; not auto-resent. The user must approve nxbridge messages there (or run both windows in the same permission mode); resend after that only if still needed.`
+    :`nxbridge: ${label}'s Claude window refused msg ${id}; not auto-resent. That window isn't accepting nxbridge messages now; tell the user, or hand the work to another member.`;
+}
 
 
 

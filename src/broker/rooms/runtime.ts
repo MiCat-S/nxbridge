@@ -598,14 +598,15 @@ export class RoomRuntime {
           !(grant=this.wakeAdmission.admit(peer,anchor?payloadWakeWork(this.wakeWork(this.work(peer.id)),copies):[],prepared))){
           this.settleNotices(route,prepared,'pending');return;
         }
-        const claims=this.claimBatch(route,copies,token,'claude',prepared);
+
+        const currentMod=this.store.endpoint(peer.id)?.modRevision===MOD_REVISION;
+        const claims=this.claimBatch(route,copies,token,'claude',prepared,currentMod&&anchor?'envelope':undefined);
         if(start&&floor)this.store.setSetting(claudeFloorKey(peer.id),{scope:start,floor} satisfies SavedClaudeReceiptFloor);
-        return{claims,prepared};
+        return{claims,prepared,currentMod};
       });
       if(!accepted)return false;
       prepared=accepted.prepared;claims=accepted.claims;
-      const livePeer=this.store.peer(peer.id),liveEndpoint=this.store.endpoint(peer.id);
-      const currentMod=liveEndpoint?.modRevision===MOD_REVISION;
+      const livePeer=this.store.peer(peer.id),{currentMod}=accepted;
 
       wire.nativeUuid=currentMod?token.id:undefined;
       if(anchor){
@@ -649,9 +650,9 @@ export class RoomRuntime {
         recordTipOmission(this.store,claudeTipOmission);
         if(this.retryStatus(peer,membershipId,endpoint)?.code==='reply_socket_conflict')this.store.setSetting('roomDeliveryStatus:'+peer.id,null);
       }
-      if(this.settle(route,claims,token,result.state==='expired'?'accepted':result.state,result.evidence))
-        this.settleNotices(route,prepared,result.state==='expired'?'pending':
-          result.state==='contextObserved'?'submitted':'unknown');
+      const settled=this.settle(route,claims,token,result.state==='expired'?'accepted':result.state,result.evidence);
+      this.settleNotices(route,prepared,settled&&result.state==='expired'?'pending':
+        result.state==='contextObserved'?'submitted':'unknown');
     }catch(error){
       if(this.detached)return;
       const knownUnsent=(error instanceof DeliveryError||error instanceof StorageBusyError)&&error.uncertain===false;
@@ -660,10 +661,14 @@ export class RoomRuntime {
       if(claims.length&&!claims.some(({id,claim})=>{
         const copy=this.store.rooms.delivery({messageId:id,membershipId});
         return copy?.state==='sending'&&sameAttempt(copy,claim);
-      }))return;
+      })){
+
+        this.settleNotices(route,prepared,'unknown');
+        return;
+      }
       const detail=redactDiagnosticText(describeError(error));
-      if(this.settle(route,claims,token,knownUnsent?'accepted':'unknown',undefined,detail))
-        this.settleNotices(route,prepared,knownUnsent?'pending':'unknown',detail);
+      const settled=this.settle(route,claims,token,knownUnsent?'accepted':'unknown',undefined,detail);
+      this.settleNotices(route,prepared,settled&&knownUnsent?'pending':'unknown',detail);
 
       if(!replanned&&claimRefused(error)&&!claims.length&&!prepared.length&&guard())
         return this.deliver(this.store.peer(peer.id),wakes,membershipId,true);
@@ -736,10 +741,11 @@ export class RoomRuntime {
     return liveRoomPayload(this.store,copies,packet.messages,messages=>({...packet,messages}),textBudget(copies));
   }
 
-  private claimBatch(route:Route,copies:readonly BatchCopy[],token:RoomReceiptToken,transport:BatchReceipt['transport'],notices:readonly RuntimeNotice[]=[],hook?:CodexHookBatch):Attempt[]{
+  private claimBatch(route:Route,copies:readonly BatchCopy[],token:RoomReceiptToken,transport:BatchReceipt['transport'],notices:readonly RuntimeNotice[]=[],source?:CodexHookBatch|'envelope'):Attempt[]{
     return claimRoomBatch(this.store,{membershipId:route.membershipId,sessionId:route.peer.sessionId!,epoch:route.endpoint.epoch,transport,bindingEpoch:route.endpoint.bindingEpoch,
+      ...(source==='envelope'?{claudeEnvelope:{boundary:this.store.rawSetting('memberHookBoundary:'+route.peer.id)}}:{}),
       noticeAttempts:noticeAttempts(notices),...(route.pickup&&transport==='claude'?{claudePickup:true}:{})},
-      copies.map(copy=>copy.delivery),token,notices.map(n=>n.id),()=>this.current(route),hook);
+      copies.map(copy=>copy.delivery),token,notices.map(n=>n.id),()=>this.current(route),source==='envelope'?undefined:source);
   }
 
   private saveBatch(route:Route,token:RoomReceiptToken,transport:BatchReceipt['transport'],claims:readonly Attempt[],notices:readonly string[]=[],attempts?:Record<string,string>):void{
@@ -871,8 +877,8 @@ export class RoomRuntime {
       for(const {id,claim} of batch.claims){
         const copy=this.store.rooms.delivery({messageId:id,membershipId});
         if(!copy||copy.eligibility!=='ready'||copy.attempts!==claim.attempts||copy.epoch!==claim.epoch||
-          !['sending','unknown','held','runtimeQueued','responded','contextObserved'].includes(copy.state))return;
-        if(['sending','unknown','held','runtimeQueued'].includes(copy.state))unsettled=true;
+          !['sending','unknown','held','runtimeQueued','refused','responded','contextObserved'].includes(copy.state))return;
+        if(['sending','unknown','held','runtimeQueued','refused'].includes(copy.state))unsettled=true;
       }
       if(unsettled||batch.notices?.some(id=>pendingNotices?.has(id)))return token;
     };

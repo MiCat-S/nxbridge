@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import test,{type TestContext} from 'node:test';
 import {GroupHealthNotices} from '../broker/health/group-health-notices.js';
 import {DeliveryHealth} from '../broker/health/delivery.js';
-import {roomNoticeScope} from '../broker/health/contracts.js';
+import {deliveryHealthKey,roomNoticeScope,type RuntimeNotice} from '../broker/health/contracts.js';
 import type {ProviderPause} from '../broker/health/provider-pause.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
 import type {CodexDeliveryGate} from '../broker/delivery/codex-delivery-gate.js';
 import type {PairIssue} from '../broker/pairing/pair-anomalies.js';
 import {hookPairIssues} from '../broker/pairing/pair-anomalies.js';
+import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {codexWakeScope} from '../hosts/codex/codex-wake.js';
 import type {Peer} from '../types.js';
 import {fixture} from './support/broker-fixture.js';
@@ -204,6 +205,169 @@ test('房间重试与沉默分别按依赖和最后进展计时，短暂缺样�
   assert.equal(pending(c)[0]?.wake,true);assert.deepEqual(pending(y),[]);
   store.rooms.leave(room.id,c.id);store.rooms.join(room.id,c.id);refresh([terminal]);
   assert.deepEqual(pending(c),[],'同一窗口重新加入不继承旧资格');
+});
+
+function busyClock(t:TestContext,{broker,store,room,x}:ReturnType<typeof setup>){
+  const tips=broker.communicationTips,kind='room:health:'+x.id+':busy_unanswered';
+  const worker=store.updatePeer(x.id,{state:'busy',effort:'xhigh'}),address=store.endpoint(x.id)!.address;
+  broker.config.syncTipMinutes=15;
+  const period=broker.config.syncTipMinutes*60000;
+  const notice=(peer:Peer)=>broker.deliveryHealth.peek(room.id,peer.id,false,n=>n.kind===kind)[0];
+  const tip=()=>assert.ok(tips.syncTip(worker,broker.config.syncTipMinutes));
+  const work=(ms:number)=>{
+
+    for(;ms>0;ms-=60000){
+      t.mock.timers.tick(Math.min(ms,60000));
+      broker.health.observe(address,{method:'item/agentMessage/delta',params:{threadId:x.sessionId,turnId:'work'}});
+      tips.cooperation.observe(worker);
+    }
+    broker['runtimeHealth'].refreshRoomNotices();
+  };
+  return {kind,period,notice,tip,work};
+}
+
+test('房间成员持续忙碌且有进展，收到同步提示后再过一个周期只被动提醒等待者，取件前撤回或答复即撤销',t=>{
+  const f=setup(t),{broker,store,room,c,x,y,send}=f;
+  const other=store.register(registration('codex','other',{state:'ready'}));
+  store.rooms.join(room.id,other.id);
+  const first=send(c,x,'first',true),second=send(y,x,'second',true),info=send(other,x,'info');
+  for(const copy of [first,second,info])assert.ok(store.rooms.transition(copy,'contextObserved'));
+  const unread=send(other,x,'unread',true);
+  const {period,notice,tip,work}=busyClock(t,f);
+  work(2*period);
+  assert.equal(notice(c),undefined,'仅有忙碌时长不能代替实际同步提示');
+  tip();
+  work(period-1);assert.equal(notice(c),undefined);
+  work(1);
+  const a=notice(c),b=notice(y);
+  assert.ok(a&&b);
+  for(const [alert,own,foreign] of [[a,first,second],[b,second,first]] as const){
+    assert.equal(alert.wake,false);
+    assert.ok(alert.message.includes(own.messageId));
+    for(const copy of [foreign,info,unread])assert.ok(!alert.message.includes(copy.messageId));
+  }
+  assert.equal(notice(other),undefined,'知会已读或明确请求尚未读到都不算欠答');
+  assert.equal(notice(x),undefined);
+  work(60000);
+  assert.deepEqual([notice(c)?.componentIds,notice(y)?.componentIds],[[a.id],[b.id]],'新进展既不撤销也不重复登记');
+
+
+  broker.enableRooms().resolveOnly({actor:{host:y.host,sessionId:y.sessionId!,memberId:y.id,callId:'withdraw',
+    binding:store.bindings.current(y.id)},message:'',resolves:[second.messageId]});
+  assert.equal(broker['prepareRoomNotice'](store.peer(y.id),b.id),undefined);
+  assert.equal(notice(y),undefined);
+  assert.equal(notice(c)?.id,a.id);
+  send(x,c,'answer',false,first.messageId);
+  assert.equal(broker['prepareRoomNotice'](store.peer(c.id),a.id),undefined);
+  assert.equal(notice(c),undefined);
+});
+
+function busyRequests(t:TestContext){
+  const f=setup(t),{broker,store,x,y,send}=f;
+  t.mock.method(broker,'pump',async()=>{});
+  Object.assign(broker.adapters,{agy:new AgyAdapter(broker.home,{},async()=>{throw new Error('不启动原生宿主');})});
+  broker.installRoomSupport();
+  const runtime=broker['roomServices']!.runtime;
+  const {kind,period,work,tip,notice}=busyClock(t,f);
+  const actor=(callId:string)=>({host:y.host,sessionId:y.sessionId!,memberId:y.id,callId,binding:store.bindings.current(y.id)});
+  const request=(callId:string)=>{
+    const copy=send(y,x,callId,true);
+    assert.ok(store.rooms.transition(copy,'contextObserved'));
+    return copy.messageId;
+  };
+  const withdraw=(id:string)=>broker.enableRooms().resolveOnly({actor:actor('withdraw-'+id),message:'',resolves:[id]});
+  const wait=()=>{work(period);tip();work(period);};
+  const claimPair=()=>{
+    const a=request('a'),b=request('b');
+    wait();
+    const offered=notice(y);
+    assert.ok(offered);
+    const claim=broker['prepareRoomNotice'](store.peer(y.id),offered.id,false,n=>n.kind===kind);
+    assert.ok(claim?.attemptId&&claim.message.includes(a)&&claim.message.includes(b));
+    return {a,b,claim};
+  };
+  return {...f,runtime,kind,period,work,notice,actor,request,withdraw,wait,claimPair};
+}
+
+test('同一委派人的两项欠答一起准入后撤回一项，旧正文不能提交或重放，明确未发后只补余项',t=>{
+  const {broker,room,y,runtime,claimPair,withdraw,work,notice}=busyRequests(t);
+  const {a,b,claim}=claimPair();
+  const current=(phase:'submit'|'replay')=>runtime['ports'].noticeCurrent!(room.id,y.id,claim.id,claim.attemptId,phase);
+  assert.ok(current('submit'));
+  withdraw(a);
+
+  assert.equal(current('submit'),false);
+  assert.equal(current('replay'),false);
+  broker.deliveryHealth.acknowledge(room.id,y.id,claim.id,'pending',undefined,claim.attemptId);
+  work(0);
+  const next=notice(y);
+  assert.ok(next?.message.includes(b)&&!next.message.includes(a));
+});
+
+for(const outcome of ['submitted','unknown'] as const)test('忙碌成员离房立即重入，已结算为 '+outcome+' 的旧提醒解除保留且不重发',t=>{
+  const {broker,store,room,x,y,claimPair,work,request,wait,notice}=busyRequests(t);
+  const {a,b,claim}=claimPair();
+  assert.ok(broker.deliveryHealth.acknowledge(room.id,y.id,claim.id,outcome,undefined,claim.attemptId).length);
+
+  const retained=()=>store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(room.id,y.id))?.notices
+    .filter(n=>n.attemptId===claim.attemptId&&n.retainUntilReconciled).map(n=>n.state)??[];
+  assert.deepEqual(retained(),[outcome,outcome]);
+  const previous=store.rooms.leave(room.id,x.id)!;
+  const current=store.rooms.join(room.id,x.id);
+  assert.notEqual(current.id,previous.id);
+  work(0);
+  broker['roomNotices'](store.peer(y.id));
+  assert.deepEqual(retained(),[]);
+  const added=request('rejoined');
+  assert.equal(store.rooms.deliveryFor(added,x.id)?.membershipId,current.id);
+  wait();
+  const next=notice(y);
+  assert.ok(next&&next.message.includes(added)&&!next.message.includes(a)&&!next.message.includes(b));
+});
+
+for(const outcome of ['submitted','unknown'] as const)test('忙碌提醒结算为 '+outcome+' 后，部分撤回和新的静默段不重复旧任务',t=>{
+  const {broker,store,room,x,y,claimPair,withdraw,work,period,notice,request,wait}=busyRequests(t);
+  const {a,b,claim}=claimPair();
+  const settled=broker.deliveryHealth.acknowledge(room.id,y.id,claim.id,outcome,undefined,claim.attemptId);
+  assert.equal(settled.find(n=>n.id===claim.id)?.state,outcome);
+  withdraw(a);
+  work(period);
+  assert.equal(notice(y),undefined,'超过同类冷却后，余项仍不重复');
+  store.updatePeer(x.id,{state:'ready'});
+  store.updatePeer(x.id,{state:'busy'});
+  const added=request('c');
+  wait();
+  assert.deepEqual(store.rooms.replyDuties({owingMemberId:x.id}).map(d=>d.messageId),[b,added]);
+  const next=notice(y);
+  assert.ok(next&&next.message.includes(added));
+  assert.ok(!next.message.includes(a)&&!next.message.includes(b));
+});
+
+test('混批领取的忙碌提醒撤销后，保留的批次锚点不能复活缓存正文，普通原件和回执仍可重放',t=>{
+  const {broker,store,room,c,y,send,runtime,actor,kind,request,wait,withdraw,work}=busyRequests(t);
+  assert.ok(broker['enqueueRoomNotice'](y.id,'anchor','独立通知','fixture',false,{retainUntilReconciled:true}));
+  const id=request('mixed-task');
+  wait();
+  const ordinary=send(c,y,'ordinary');
+  const receive=()=>{
+    const packet=runtime.received(actor('mixed'),store.peer(y.id));
+    assert.ok('room_receipt' in packet&&packet.room_receipt);
+    assert.ok(packet.messages.some(m=>m.message_id===ordinary.messageId));
+    return packet;
+  };
+  const first=receive();
+  assert.ok(first.notices?.some(n=>n.notice_id==='anchor'&&n.message.includes('独立通知')&&n.message.includes(id)));
+  const busy=broker.deliveryHealth.recordedForSource(room.id,y.id,'pair_anomaly').find(n=>n.kind===kind);
+  assert.ok(busy?.batchId==='anchor'&&busy.attemptId);
+  const settled=broker.deliveryHealth.acknowledge(room.id,y.id,busy.batchId,'submitted',undefined,busy.attemptId);
+  assert.ok(settled.some(n=>n.id===busy.id));
+  withdraw(id);
+  work(0);
+
+  assert.ok(broker['enqueueRoomNotice'](y.id,'later','后续通知','fixture',false));
+  const replay=receive();
+  assert.deepEqual(replay.room_receipt,first.room_receipt);
+  assert.ok(!replay.notices?.some(n=>n.message.includes(id)));
 });
 
 test('前台只为所等成员的终止事实唤醒，旧版排队记录重算后和其他提示合并仍保留唤醒资格',t=>{

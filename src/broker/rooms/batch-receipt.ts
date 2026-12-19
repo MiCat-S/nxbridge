@@ -17,6 +17,8 @@ export interface BatchReceipt {
   noticeAttempts?:Record<string,string>;
   bindingEpoch?:string;
   claudePickup?:true;
+
+  claudeEnvelope?:{boundary?:string};
   hook?:CodexHookBatch;
   agyKind?:AgyTranscriptBatchKind;
   agyStep?:number;
@@ -31,6 +33,7 @@ export interface RoomBatchTarget {
   agyStep?:number;
   agyPromptId?:string;
   claudePickup?:true;
+  claudeEnvelope?:BatchReceipt['claudeEnvelope'];
 }
 export type NativeRoomReceipt=Pick<CodexContextReceipt,'messageId'|'roomReceipt'>&Partial<Pick<CodexContextReceipt,'turnId'|'itemId'>>;
 export interface NativeRoomContext {
@@ -47,6 +50,7 @@ export const sameAttempt=(copy:RoomDelivery,claim:CodexClaim)=>copy.attempts===c
 export const batchKey=(anchor:string)=>'roomBatch:'+anchor;
 const receiptIndexKey=(tokenId:string)=>'roomReceipt:'+tokenId;
 interface RoomReceiptIndex {anchor:string;membershipId:string}
+export const roomReceiptIndex=(store:Store,id:string)=>store.setting<RoomReceiptIndex>(receiptIndexKey(id));
 
 
 export const matchesOrderedIds=(claims:readonly Attempt[],ids:readonly string[])=>
@@ -58,13 +62,13 @@ export const matchesOrderedIds=(claims:readonly Attempt[],ids:readonly string[])
 
 
 export function roomReceiptMembership(store:Store,token:RoomReceiptToken):string|undefined{
-  const entry=store.setting<RoomReceiptIndex>(receiptIndexKey(token.id));
+  const entry=roomReceiptIndex(store,token.id);
   if(entry?.anchor===token.anchor)return entry.membershipId;
 }
 
 
 export function resolveRoomReceiptByToken(store:Store,tokenId:string,membershipId:string|undefined,append?:{peer:Peer;endpoint:Endpoint}):RoomReceiptToken|undefined{
-  const entry=store.setting<RoomReceiptIndex>(receiptIndexKey(tokenId));
+  const entry=roomReceiptIndex(store,tokenId);
   if(!entry?.membershipId||typeof entry.anchor!=='string'||!entry.anchor)return;
   const token={id:tokenId,anchor:entry.anchor};
   if(entry.membershipId===membershipId)return token;
@@ -97,6 +101,7 @@ export function saveRoomBatch(store:Store,target:RoomBatchTarget,token:RoomRecei
   saved[target.membershipId]={id:token.id,epoch:target.epoch,sessionId:target.sessionId,transport:target.transport,claims:issued,
     ...(notices.length&&target.noticeAttempts?{noticeAttempts:target.noticeAttempts}:{}),
     ...(target.bindingEpoch?{bindingEpoch:target.bindingEpoch}:{}),...(target.claudePickup?{claudePickup:true}:{}),
+    ...(target.claudeEnvelope?{claudeEnvelope:target.claudeEnvelope}:{}),
     ...(target.agyStep!==undefined?{agyStep:target.agyStep}:{}),
     ...(target.agyPromptId?{agyPromptId:target.agyPromptId}:{}),
     ...(target.agyKind&&target.agyKind!=='midturn'?{agyKind:target.agyKind}:{}),...(notices.length?{notices:[...notices]}:{}),...(hook?{hook}:{})};

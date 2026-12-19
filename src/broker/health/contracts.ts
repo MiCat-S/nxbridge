@@ -15,6 +15,10 @@ export interface RuntimeNotice {
   detachedJoin?:{target:string;revision:number;needsQuiet?:boolean};
   subjectId?:string;effect?:EffectScope;
   attemptId?:string;attempts?:number;submissionOpen?:true;
+
+  conditionResolved?:true;
+
+  batchSize?:number;
 }
 export interface HealthStorage extends EffectStorage {
   setting<T>(key:string):T|undefined;
@@ -24,6 +28,7 @@ export interface HealthStorage extends EffectStorage {
   deliveryDependencySince?(pairId:string,recipientId:string):number|undefined;
 }
 export const deliveryHealthKey=(pairId:string,senderId:string)=>`turnHealthDelivery:${pairId}:${senderId}`;
+export const roomNoticeTurnKey=(recipient:string)=>'roomNoticeTurn:'+recipient;
 export const noticeScope=(pair:Pair,sender:Peer,partner:Peer,senderEpoch?:string,partnerEpoch?:string)=>JSON.stringify([pair.id,sender.id,sender.sessionId,senderEpoch,partner.id,partner.sessionId,partnerEpoch]);
 export const roomNoticeScope=(roomId:string|undefined,membershipId:string|null|undefined,sender:Peer,endpointEpoch?:string,bindingEpoch?:string)=>
   JSON.stringify([roomId,membershipId,sender.id,sender.sessionId,endpointEpoch,bindingEpoch]);

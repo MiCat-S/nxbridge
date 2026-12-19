@@ -46,6 +46,7 @@ import { codexEvidenceContext, observeCodexPermission } from '../hosts/codex/cod
 import { forgetPeerRecovery, repairPeerRecovery } from '../broker/recovery/peer-recovery-state.js';
 import { FaultBoundary } from '../broker/fault-boundary.js';
 import { deleteSetting, familyRange, retireForwardingSettings, writeSetting } from './settings.js';
+import {roomBusyKey} from './room-busy.js';
 import {clearContextHold,revokeResumes} from './claude-resume-state.js';
 import {processRetirementsKey,type RetirementRecord} from './process-retirements.js';
 
@@ -70,7 +71,7 @@ function registerClaudeForm(endpoint:Endpoint,previous?:Endpoint){
   if(same)endpoint.mcpForm??=previous?.mcpForm;
   if(endpoint.mcpForm)endpoint.mcpFormEpoch=(same&&previous?.active&&previous.mcpFormEpoch)||randomUUID();
 }
-export type MessageFacts=Pick<Message,'id'|'pairId'|'from'|'to'|'state'|'createdAt'|'updatedAt'|'inReplyTo'|'replyExpected'>;
+export type MessageFacts=Pick<Message,'id'|'pairId'|'from'|'to'|'state'|'createdAt'|'updatedAt'|'inReplyTo'|'replyExpected'>&{claudeRefusal?:true};
 export type PendingMessageFacts=Pick<Message,'id'|'pairId'|'to'|'attempts'>;
 interface ClaudeActivityLedger {
   watches:{refresh:{sessionId:string}}[];
@@ -199,8 +200,11 @@ export class Store {
         this.roomLedger.onQueueChange=id=>this.deliveryChanged(id);
         this.roomLedger.onPause=id=>revokeWindowTransfer(this,id);
         this.roomLedger.onMembershipChange=id=>{
+          if(!this.cooperationFor(id)){
+            deleteSetting(this.db,roomBusyKey(id));
 
-          if(!this.cooperationFor(id)&&this.getPeer(id)?.host==='codex')this.rotateHookBoundary(id);
+            if(this.getPeer(id)?.host==='codex')this.rotateHookBoundary(id);
+          }
           this.reconcileMembershipEffects(id);
           this.conditionChanged(id);
         };
@@ -709,7 +713,9 @@ export class Store {
     const changedIdentity=previous&&(previous.sessionId!==peer.sessionId||previous.enabled!==peer.enabled||previous.owner!==peer.owner);
     const followup=previous&&(changedIdentity||previous.owner==='nxbridge'&&previous.state==='ready'&&peer.state!=='ready')
       ?this.roomLedger?.cooperationFor(peer.id):undefined;
-    if((activity||followup?.kind==='room')&&!this.db.isTransaction)return this.transaction(()=>this.writePeer(peer,merged));
+    const endedWait=previous&&peer.state==='ready'&&previous.state!=='ready'&&this.rawSetting(roomBusyKey(peer.id));
+    if((activity||endedWait||followup?.kind==='room')&&!this.db.isTransaction)return this.transaction(()=>this.writePeer(peer,merged));
+    if(endedWait)deleteSetting(this.db,roomBusyKey(peer.id));
     if(followup?.kind==='room'&&followup.membershipId){
       if(changedIdentity)this.rooms.followups.changed(followup.id,followup.membershipId);
       else this.rooms.followups.started(followup.id,peer.id);
@@ -1595,11 +1601,12 @@ export class Store {
     const member=this.cooperationFor(recipient);
 
     if(member?.id===pairId&&member.kind==='room'&&member.membershipId)return statement(this.db,
-      'SELECT '+roomFactColumns+roomDeliverySource+pastDeliveryJoin+
+      'SELECT '+roomFactColumns+",d.state='refused' AND d.error IN ('claude_inbox_refused','claude_inbox_expired') AS claude_refusal"+roomDeliverySource+pastDeliveryJoin+
       " JOIN room_members sender ON sender.id=m.sender_membership_id AND sender.left_at IS NULL"+
       " WHERE d.membership_id=? AND d.eligibility='ready' AND NOT ("+PASSIVE_ROOM_COPY_SQL+") AND d.state IN ('accepted','sending','runtimeQueued','held','unknown','refused','expired') AND (d.state IN ('accepted','sending','runtimeQueued','held') OR "+
       "m.accepted_order>COALESCE((SELECT MAX(history.accepted_order) FROM room_messages history CROSS JOIN message_recipients seen ON history.id=seen.message_id WHERE history.room_id=? AND seen.membership_id=? AND seen.state IN ('contextObserved','responded')),0))"+
-      ' AND past.key IS NULL ORDER BY m.accepted_order').all(member.membershipId,pairId,member.membershipId).map(factsFrom);
+      ' AND past.key IS NULL ORDER BY m.accepted_order').all(member.membershipId,pairId,member.membershipId)
+      .map(row=>row.claude_refusal?{...factsFrom(row),claudeRefusal:true}:factsFrom(row));
     return deliveryIssueRows(this.db,pairId,recipient,!!this.roomLedger).map(factsFrom);
   }
 

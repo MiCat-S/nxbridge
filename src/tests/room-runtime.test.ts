@@ -225,6 +225,72 @@ test('房间 Codex 沿用生命周期投递保护，冲突解除后原文只投�
   assert.equal(f.delivery(message.id).state,'contextObserved');
 });
 
+function heldCodexNotice(t:TestContext,f:ReturnType<typeof setup>,kind:'room:delivery_terminal'|'room:question_result'){
+  const runtime=brokerRuntime(f),{broker,room,x,codex}=f,threadId=x.sessionId!;
+  const adapter=new CodexAdapter(broker.config,broker.home);
+  t.after(()=>adapter.close());
+  for(const event of ['native','turnStarted'])adapter.on(event,(...args)=>codex.emit(event,...args));
+  const health=broker.deliveryHealth,id='codex-retry',scope=broker['roomNoticeScope'](x);
+  health.enqueue(room.id,x.id,{id,scope,kind,message:'待重试的提醒',
+    state:'pending',tier:3,wake:false,consumesNoticeCredit:false});
+  for(let i=0;i<2;i++){
+    const offer=health.prepare(room.id,x.id,id,scope)!;
+    health.acknowledge(room.id,x.id,id,'pending',undefined,offer.attemptId);
+  }
+  const assertHeld=()=>assert.equal(health.retryHold(room.id,x.id,id),'notice_retry_held');
+  assertHeld();
+  return{adapter,threadId,assertHeld,assertPickup(){
+    const pickup=runtime.received({host:'codex',sessionId:threadId,callId:'pickup'},f.store.peer(x.id));
+    assert.ok('room_receipt'in pickup&&pickup.notices?.some(n=>n.notice_id===id&&n.message.includes('待重试的提醒')));
+  }};
+}
+
+test('房间 Codex 同秒开新轮时忽略旧轮开始事件的重放，当前轮完成后才恢复通知取件',t=>{
+  const f=setup(t),sender=f.endpoint(f.x.id),{address}=sender;
+  const {adapter,threadId,assertHeld,assertPickup}=heldCodexNotice(t,f,'room:delivery_terminal');
+  const startedAt=Math.floor(Date.now()/1000);
+  const notify=(turnId:string,status:'inProgress'|'completed',at=startedAt)=>{
+    const method=status==='inProgress'?'turn/started':'turn/completed';
+    adapter['notify'](address,{method,params:{threadId,turn:{id:turnId,status,startedAt:at}}},undefined,sender);
+  };
+  notify('old','inProgress');notify('new','inProgress');notify('old','inProgress');
+  notify('late','inProgress',startedAt-1);
+  assert.equal(adapter['nativeStates'].get(address+'|'+threadId)?.turnId,'new');
+  notify('old','completed');
+  assertHeld();
+  notify('new','completed');
+  assertPickup();
+});
+
+test('房间 Codex 开轮后首次由 MCP 补齐进程身份，同一订阅收到本轮完成才恢复通知取件',async t=>{
+  const f=setup(t),{broker,codex,store,x}=f;
+  store.saveEndpoint({...f.endpoint(x.id),pid:null,procStart:null});
+  const {adapter,threadId,assertHeld,assertPickup}=heldCodexNotice(t,f,'room:question_result');
+  const endpoint=f.endpoint(x.id),{address}=endpoint;
+  Object.assign(codex,{observeUserEndpoint:adapter.observeUserEndpoint.bind(adapter),
+    deliveryTurnSubscription:adapter.deliveryTurnSubscription.bind(adapter)});
+  const rpc=new RpcClient(({method,id})=>{
+    assert.ok(method==='thread/resume'||method==='thread/read',method);
+    const thread={id:threadId,cwd:x.cwd,status:{type:method==='thread/resume'?'idle':'active'}};
+    queueMicrotask(()=>rpc.receive({id,result:{thread}}));
+  },()=>{},address);
+  adapter['installPool'](address,rpc);
+  await adapter.attach(store.peer(x.id),endpoint);
+  const subscription=adapter.deliveryTurnSubscription(x,endpoint);
+  assert.ok(subscription);
+  const turn={id:'learn-pid',startedAt:Math.floor(Date.now()/1000)};
+  rpc.receive({method:'turn/started',params:{threadId,turn:{...turn,status:'inProgress'}}});
+  assert.equal(broker.health.deliveryTurn(address,threadId,subscription)?.kind,'working');
+  const native={pid:4101,procStart:'native'};
+  await broker.dispatch('mcp.register',registration('codex',threadId,{cwd:x.cwd,endpoint:{
+    mode:'embedded',processKind:'app-server',address:'',epoch:'embedded:'+threadId,configHome:broker.home,...native}}));
+  assert.deepEqual(f.endpoint(x.id).native,native);
+  assertHeld();
+  rpc.receive({method:'turn/completed',params:{threadId,turn:{...turn,status:'completed'}}});
+  assert.equal(broker.health.deliveryTurn(address,threadId,subscription)?.kind,'completed');
+  assertPickup();
+});
+
 test('房间 Codex 用户窗口漏收开轮时仍可主动取件，空闲后补齐终态才自动领取新原文',async t=>{
   const f=setup(t),runtime=brokerRuntime(f),{broker,codex,x}=f;
   const endpoint=f.endpoint(x.id),{address}=endpoint,threadId=x.sessionId!,peer=()=>f.store.peer(x.id);

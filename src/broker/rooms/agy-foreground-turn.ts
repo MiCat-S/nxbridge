@@ -8,6 +8,7 @@ import {memberStamp,runtimeStamp} from '../../storage/effect-scope.js';
 import type {Store} from '../../storage/store.js';
 import type {Endpoint,Peer} from '../../types.js';
 import {memberEnabled} from '../member-control.js';
+import {roomNoticeTurn} from '../health/room-notice-turn.js';
 import type {AgyForegroundContext,AgyForegroundHook} from './agy-foreground.js';
 import {currentMemberEndpoint} from './member-facts.js';
 
@@ -69,6 +70,7 @@ export function admitAgyHook(store:Store,context:Omit<AgyForegroundContext,'tick
     if(continueTurn&&!currentAgyTicket(store,peer,endpoint,continueTurn.ticket))return;
     if(peer.state==='ready')store.updatePeer(peer.id,{state:'busy'});
     store.setSetting(key(peer.id),turn);
+    roomNoticeTurn(store,peer,turn.id,continueTurn?{kind:'continue',previous:continueTurn.ticket.id}:{kind:'start'});
     continueTurn?.commit();
     return{...at,id:turn.id};
   });
@@ -76,6 +78,7 @@ export function admitAgyHook(store:Store,context:Omit<AgyForegroundContext,'tick
 
 
 function finishTurn(store:Store,id:string,turn:Turn|undefined,stamp:(anchor:AgyInvocationAnchor)=>string|undefined){
+  if(turn)roomNoticeTurn(store,store.peer(id),turn.id,{kind:'end'});
   store.updatePeer(id,{state:'ready'});
   if(!turn?.anchor||turn.invocation===undefined)return;
   const {window,membershipId,invocation,anchor}=turn,initialSteps=turn.initialSteps??anchor.floor;

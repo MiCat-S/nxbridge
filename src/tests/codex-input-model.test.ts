@@ -326,6 +326,21 @@ test('真实适配器的过期中断不能通过登记缓存将后继轮次改�
   assert.equal(f.peer().pauseReason,'interrupted');
 });
 
+for(const end of ['Stop','Interrupt'])test('内嵌房间收到同轮 '+end+' 才解除通知重试限制',async t=>{
+  const f=setup(t,'embedded','room'),{store,broker}=f.active;
+  const recipient=f.peer().id,room=store.cooperationFor(recipient)!.id,health=broker.deliveryHealth,id='内嵌通知';
+  health.enqueue(room,recipient,{id,kind:'room:question_result',state:'pending',message:id,consumesNoticeCredit:false});
+  for(let i=0;i<2;i++){
+    const offer=health.prepare(room,recipient,id)!;
+    health.acknowledge(room,recipient,id,'pending',undefined,offer.attemptId);
+  }
+  await f.step('begin');
+  await f.hook(end,{turn_id:'旧轮'});
+  assert.equal(health.retryHold(room,recipient,id),'notice_retry_held');
+  await f.hook(end);
+  assert.ok(health.prepare(room,recipient,id));
+});
+
 test('宿主上传取得文件编号的图片也能恢复，只有同轮完成才能空闲',async t=>{
   const f=setup(t,'embedded','room');
   await f.step('begin');await f.step('verifiedHook');

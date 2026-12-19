@@ -8,6 +8,7 @@ import {PASSIVE_ROOM_COPY_SQL,type CooperationMembership,type Room,type RoomAcce
   type RoomSend,type RoomTopic,type RoomTopicRelease,type RoomResolution,type RoomReplyResolution} from '../shared/room-model.js';
 import {RoomTopics} from './room-topics.js';
 import {RoomFollowups} from './room-followup.js';
+import {endAddressedWaits} from './room-busy.js';
 import {MediaLedger,messageAttachmentsProjection} from './media.js';
 import {observedRows,statement} from './sql-statements.js';
 import {waitingQuestionSql} from './question-state.js';
@@ -41,7 +42,7 @@ export interface RoomOutboundFacts {
 }
 export interface RoomReplyDuty {
   messageId:string;roomId:string;owingMemberId:string;owingMembershipId:string;waitingMemberId:string;waitingMembershipId:string;
-  closure:number;
+  closure:number;observedAt:number;
 }
 const replyDutySource=`FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
   JOIN room_members owing ON owing.id=d.membership_id AND owing.left_at IS NULL
@@ -299,10 +300,10 @@ export class RoomLedger {
     const clauses:string[]=[],params:string[]=[];
     if(selector.owingMemberId){clauses.push('d.peer_id=?');params.push(selector.owingMemberId);}
     if(selector.waitingMemberId){clauses.push('m.sender_id=?');params.push(selector.waitingMemberId);}
-    return statement(this.db,`SELECT m.id,d.room_id,d.peer_id,d.membership_id,m.sender_id,m.sender_membership_id,${replyClosure} AS closure
+    return statement(this.db,`SELECT m.id,d.room_id,d.peer_id,d.membership_id,d.updated_at,m.sender_id,m.sender_membership_id,${replyClosure} AS closure
       ${replyDutySource} AND r.kind='room' AND d.state='contextObserved'${clauses.length?' AND '+clauses.join(' AND '):''}
       ORDER BY m.accepted_order`).all(...params).map(row=>({messageId:row.id as string,roomId:row.room_id as string,
-        owingMemberId:row.peer_id as string,owingMembershipId:row.membership_id as string,
+        owingMemberId:row.peer_id as string,owingMembershipId:row.membership_id as string,observedAt:Number(row.updated_at),
         waitingMemberId:row.sender_id as string,waitingMembershipId:row.sender_membership_id as string,closure:Number(row.closure)}));
   }
   list(archived=false):Room[]{
@@ -1088,6 +1089,7 @@ export class RoomLedger {
       const message=this.message(id)!,deliveries=this.deliveries(id);
       if(room.kind==='room'){
         this.followups.accepted(message,deliveries,resolutions);
+        endAddressedWaits(this.db,message,deliveries);
         this.onAccepted?.(message,deliveries);
       }
       return{message,deliveries,reused:false,...(resolutions.length?{resolutions}:{})};

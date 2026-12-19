@@ -529,6 +529,7 @@ export class BrokerHealthCoordinator {
         const issues=this.services.pairAnomalies.roomIssues(room,subject,health,this.hooks.roomPickup?.(peer),messages??[],
           ()=>this.queuedBehindTurn(peer,Date.now()),provider&&!!pause,hold);
         this.groupNotices.refresh({id:room.id,kind:'room',subject,membershipId:member.id,issues,health,messages,
+          cooperation:this.services.communicationTips.cooperation,
           recovery:this.services.managedRecovery.get(peer.id),
           incident:this.services.incidents.current(peer,endpoint),
           peers,invalidatePeers,pause});

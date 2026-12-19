@@ -64,6 +64,7 @@ import { References } from './delivery/references.js';
 import { SubagentCompletions, SUBAGENT_PROGRESS_STALE_MS } from './subagent-completions.js';
 import { subagentObservationReason } from './subagent-observation-text.js';
 import { TurnEndCoordinator } from './turn-end.js';
+import {roomNoticeTurn} from './health/room-notice-turn.js';
 import {StartupRoutes,STARTUP_SERVING_METHODS,startupRouteStatus} from './startup-routes.js';
 import {setImmediate as yieldToIo} from 'node:timers/promises';
 import {TurnEndEvidence} from './turn-end-evidence.js';
@@ -151,6 +152,7 @@ import {AgyForeground,AgyForegroundBindings} from './rooms/agy-foreground.js';
 import {agyForegroundWait} from './rooms/agy-foreground-turn.js';
 import {agyClosurePatrol,replayClosedAgyGenerations} from './rooms/agy-closure.js';
 import {resolveRoomReceiptByToken,roomReceiptMembership} from './rooms/batch-receipt.js';
+import {claudeRefusalId,claudeRefusalResolved,observeClaudeRoomReceipt} from './rooms/claude-receipt.js';
 import {RoomFormationService} from './rooms/formation-service.js';
 import {AgyTypedPrompts} from './rooms/agy-typed-prompts.js';
 import {AGY_TYPED_PROOF} from './rooms/agy-typed-formation.js';
@@ -169,7 +171,7 @@ import {catchUpCodexTurnEvidence} from '../hosts/codex/codex-turn-evidence.js';
 import {codexMessageReadTool,codexToolOutputReceipts} from '../hosts/codex/codex-history.js';
 import {resolvePairMessageId,resolveRoomMessageId,resolveVisibleRoomMessageId,shortRoomMessageId} from './rooms/message-ids.js';
 import {SHORT_MESSAGE_ID_MIN,ambiguousMessageError} from '../shared/message-ids.js';
-import {agyRecoveryBlockedNotice,deliveryHeldNotice,historyUnavailableDelivery,memberJoinedText,memberOpenCommand,nativeDecisionEnded,nativeRequestNotice,nativeRequestWithdrawal,roomReplyHint,roomSendResult} from '../integration/room-copy.js';
+import {agyRecoveryBlockedNotice,claudeInboxRefusedNotice,deliveryHeldNotice,historyUnavailableDelivery,memberJoinedText,memberOpenCommand,nativeDecisionEnded,nativeRequestNotice,nativeRequestWithdrawal,roomReplyHint,roomSendResult} from '../integration/room-copy.js';
 import {modelRoomError,pairOnlyRoomError} from '../integration/mcp/room-error.js';
 import {TopicRelease} from './rooms/topic-release.js';
 import {claudeSessionEndSchema,imageCaptureSchema,roomReceiptSchema,roomReadSchema,roomSendSchema} from './requests/contracts.js';
@@ -233,6 +235,8 @@ import {CodexDeliveryGate} from './delivery/codex-delivery-gate.js';
 import {DeliveryOnsets} from './delivery/delivery-onset.js';
 import {ProviderPauseRuntime} from './health/provider-pause-runtime.js';
 import {isGroupHealthWake} from './health/group-health-notices.js';
+import {busyReplyResolved,busyReplyView} from './health/room-busy.js';
+import {refreshHealth} from './health/refresh.js';
 import {TAKEOVER_VERIFY_STEPS} from './delivery/codex-delivery-hold-text.js';
 import { readSessionProfile, sessionFile } from '../hosts/codex/codex-session-profile.js';
 import { stopCodexRuntime } from '../hosts/codex/codex-restart.js';
@@ -739,6 +743,10 @@ export class Broker {
     });
     store.onRoomAccepted=message=>this.communicationTips.cooperation.roomContact(message);
     store.onRoomDelivery=(copy,previous,effect)=>{
+      if(previous==='refused'&&store.getPeer(copy.peerId)?.host==='claude'){
+        const message=store.rooms.message(copy.messageId);
+        if(message)this.deliveryHealth.reconcileNotice(copy.roomId,message.senderId,claudeRefusalId(copy));
+      }
       if(effect&&(copy.state==='contextObserved'||copy.state==='runtimeQueued'))
         store.faults.sync('functional_delivery:'+copy.peerId,()=>this.runtimeHealth.deliverySucceeded(copy.roomId,copy.peerId,effect));
       if(copy.state==='contextObserved'&&previous!=='contextObserved')this.communicationTips.cooperation.roomContact(copy);
@@ -976,7 +984,7 @@ export class Broker {
       adapter.on(event,receive);this.detachObservers.push(()=>adapter.off?.(event,receive));
     };
     on(adapters.codex,'historyCompatibility',({sessionId,address,status,reason})=>{const peer=this.runtimePeer(sessionId,address);if(peer&&this.enabled(peer.id)){const key='codexHistoryCompatibility:'+peer.id,value={status,...(reason?{reason}:{})};if(JSON.stringify(this.store.setting(key))!==JSON.stringify(value))this.store.setSetting(key,value);}});
-    on(adapters.codex,'native',({address,message,runtime,subscription,sender})=>{
+    on(adapters.codex,'native',({address,message,runtime,subscription,sender,ignoreReplay})=>{
       if(message.method==='account/rateLimits/updated'||message.method==='account/updated'){
 
         const routed=(endpoint:Readonly<Endpoint>)=>!!endpoint?.active&&endpoint.mode==='app-server'&&endpoint.address===address&&
@@ -1018,8 +1026,13 @@ export class Broker {
         this.codexInput.liveEnd(owner,observedEndpoint,subscription,message.params.turn.id);
       if(owner&&observedEndpoint&&message.method==='turn/completed'&&
         !this.codexInput.matches(owner,observedEndpoint,message.params?.turn?.id))return;
-      if(owner&&observedEndpoint&&message.method==='turn/started'&&typeof message.params?.turn?.id==='string')
+      if(owner&&observedEndpoint&&message.method==='turn/started'&&typeof message.params?.turn?.id==='string'){
+        const turn=message.params.turn;
+        if(roomNoticeTurn(this.store,owner,turn.id,{kind:'start',startedAt:turn.startedAt})==='stale'){
+          ignoreReplay?.();return;
+        }
         this.codexInput.started(owner,observedEndpoint,message.params.turn.id);
+      }
       if(owner&&observedEndpoint&&message.method==='turn/completed'&&typeof message.params?.turn?.id==='string'&&
         ['completed','failed'].includes(message.params.turn.status))
         this.codexInput.terminal(owner,observedEndpoint,message.params.turn.id,'ready');
@@ -1043,10 +1056,11 @@ export class Broker {
         }
         this.turnEndEvidence.observe(owner,observedEndpoint,message);
         if(message.method==='turn/started'&&typeof message.params?.turn?.id==='string'){
-          this.turnEnds.begin(owner,message.params.turn.id);
+          if(this.store.pairFor(owner.id))this.turnEnds.begin(owner,message.params.turn.id);
           this.continuedCodexImages(owner,observedEndpoint,message.params.turn.id);
         }
-        if(message.method==='turn/completed'&&message.params?.turn?.status!=='completed')this.turnEnds.native(owner,{turnId:message.params.turn.id,state:'failed'});
+        if(message.method==='turn/completed'&&message.params?.turn?.status!=='completed')
+          this.turnEnds.native(owner,{turnId:message.params.turn.id,state:'failed',completion:message.params.turn.status});
         if(message.method==='turn/completed'&&message.params?.turn?.status==='failed')
           this.observeCodexImageFailure(owner,observedEndpoint,message.params.turn.id);
         if(message.method==='turn/completed'&&message.params?.turn?.status==='completed'&&typeof message.params.turn.id==='string')
@@ -1279,7 +1293,17 @@ export class Broker {
         this.observeCodexContext(peer,receipt,'item/completed',{kind:'native',endpoint});
     });
     on(adapters.claude,'receipt',(receipt:any)=>{
-      try{const m=this.store.pairEnvelopeMessage(receipt.orig_msg_id);if(!m||m.state==='accepted'||!this.enabled(m.from))return;
+      if(typeof receipt?.orig_msg_id!=='string')return;
+      try{
+        if(observeClaudeRoomReceipt(this.store,receipt,(message,copy,reason)=>{
+          if(!this.deliveryNoticeCurrent(message,copy))return;
+          this.enqueueRoomNotice(message.senderId,claudeRefusalId(copy),
+            claudeInboxRefusedNotice({id:message.id,label:this.store.peer(copy.peerId).name,reason}),
+            'delivery_terminal',true,{subjectId:copy.peerId});
+        })){
+          this.store.faults.recovered('claude_receipt');return;
+        }
+        const m=this.store.pairEnvelopeMessage(receipt.orig_msg_id);if(!m||m.state==='accepted'||!this.enabled(m.from))return;
         const target=this.store.peer(m.to),ep=this.store.endpoint(target.id);
         if(!this.enabled(target.id)||target.host!=='claude'||!ep||receipt.from!==peerAddress(ep.address))return;
         const claim=this.currentPairReceipt(m,target,ep);
@@ -2311,6 +2335,7 @@ export class Broker {
     let replyNotices:Set<string>|undefined;
     const retries=new Map<string,boolean>();
     const resolved=(notice:RuntimeNotice)=>{
+      if(notice.kind==='room:delivery_terminal')return claudeRefusalResolved(this.store,notice.id);
       if(isRetryPickup(notice)){
         if(!retries.has(notice.id))retries.set(notice.id,!room.membershipId||
           !currentRetryText(this.store,peer,room.membershipId,notice.id));
@@ -2332,18 +2357,22 @@ export class Broker {
     const endedRequest=(notice:RuntimeNotice)=>notice.kind==='room:native_user'&&!requests.has(notice.id)&&!nativeUser?.hasRequest(notice.id);
 
     if(reconcile){
-      this.deliveryHealth.resolveRetainedWhere(room.id,peer.id,resolved);
+      refreshHealth(this.store,apply=>{
+        const ended=busyReplyResolved(this.store,peer.id);
+        this.deliveryHealth.resolveRetainedWhere(room.id,peer.id,n=>resolved(n)||ended(n),apply);
+      });
       const subjects=new Set<string>();
       this.deliveryHealth.cancelWhere(room.id,peer.id,notice=>{
         if(isGroupHealthWake(notice.kind))subjects.add(notice.kind!.split(':')[2]!);
         return isRoomHealthNotice(notice)&&
           (notice.scope!==scope||endedRequest(notice)||left(notice)||obsoleteRelay(notice)||joinResult(notice)==='obsolete'||
-            isRetryPickup(notice)&&resolved(notice));
+            (isRetryPickup(notice)||notice.kind==='room:delivery_terminal')&&resolved(notice));
       });
       if(subjects.size)this.withNoticeObservation(()=>this.runtimeHealth.recheckRoomHealthNotices(room.id,peer,subjects));
     }
+    const busyVisible=busyReplyView(this.store,this.communicationTips.cooperation,peer.id);
     return{room,scope,visible:(notice:RuntimeNotice)=>{
-      if(!isRoomHealthNotice(notice)||notice.scope!==scope||left(notice)||resolved(notice)||obsoleteRelay(notice))return false;
+      if(!isRoomHealthNotice(notice)||notice.scope!==scope||left(notice)||resolved(notice)||obsoleteRelay(notice)||!busyVisible(notice))return false;
       if(isRetryPickup(notice))return !room.paused&&this.enabled(peer.id)&&!!currentMemberEndpoint(this.store,peer)&&
         !assertedTakeover(this.store,peer.id)&&!this.providerPauses.waiting(peer);
       if(notice.detachedJoin)return joinResult(notice)==='ready';
@@ -4595,7 +4624,7 @@ export class Broker {
           this.store.saveEndpoint({...endpoint,nativeHealth:observed,claudeTurnFloor:turnFloor});
           if(newerMeasure)this.providerPauses.observeClaudeMeasure(peer,endpoint,observed);
           if(fresh){
-            this.turnEnds.native(peer,nativeHealth);
+            this.turnEnds.native(peer,observed);
             this.roomServices?.rejectImage(peer,endpoint,nativeHealth);
             this.providerPauses.observeClaude(peer,endpoint,observed);
           }
@@ -9264,6 +9293,7 @@ export class Broker {
     this.pairAnomalies.integration(peer,{hookSeen:true,...(event==='SessionStart'?{sessionStart:true as const}:{}),...(event==='UserPromptSubmit'?{nativeInput:true as const}:{})});
     if(event==='Interrupt'&&inputEndpoint){
       if(!this.codexInput.interrupt(peer,inputEndpoint,nativeTurnId,verified?inputEndpoint.address:undefined,'hook',rootRuleStartedAt))return{};
+      if(nativeTurnId&&inputEndpoint.mode==='embedded'&&member?.kind==='room')this.turnEnds.stopped(peer,nativeTurnId);
       this.foregroundHealth.observe(peer,'paused',nativeTurnId,undefined,true,undefined,undefined,hookBoundary);
     }
     if(event==='SessionEnd'){this.store.endContext(actor);return{};}
@@ -9282,7 +9312,7 @@ export class Broker {
         if(!observed&&!synthetic)return{};
       }
       this.store.setSetting('communicationTurn:'+peer.id,randomUUID());
-      if(typeof p.turn_id==='string')this.turnEnds.begin(peer,p.turn_id);
+      if(nativeTurnId&&(member?.kind!=='room'||synthetic&&hookBoundary!==null))this.turnEnds.begin(peer,nativeTurnId);
       const endpoint=this.store.endpoint(peer.id);
       if(endpoint?.mode==='embedded'&&nativeTurnId)this.turnEndEvidence.startedFromHook(peer,endpoint,nativeTurnId);
       if(image){

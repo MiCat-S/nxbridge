@@ -1099,7 +1099,11 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
     const rpc=threadId?this.clients.get(endpoint):undefined,subscription=rpc&&threadId?
       this.userTurnSubscription(endpoint,threadId,rpc)??(runtime&&this.ownedRoutes.nativeLease(endpoint,threadId,rpc,runtime)):undefined;
     const runtimeIdentity=runtime?{runtimeId:runtime.id,pid:runtime.pid??null,procStart:runtime.procStart??null}:undefined;
-    this.emit('native',{address:endpoint,message,subscription,sender,...(runtimeIdentity?{runtime:runtimeIdentity}:{})});
+
+    let replay=false;
+    this.emit('native',{address:endpoint,message,subscription,sender,...(runtimeIdentity?{runtime:runtimeIdentity}:{}),
+      ...(message.method==='turn/started'?{ignoreReplay:()=>{replay=true;}}:{})});
+    if(replay)return;
     if(message.method==='thread/started'&&p.thread){
       const rpc=this.clients.get(endpoint);if(rpc)observeCodexThreadIdentity(rpc,p.thread);
       this.nativeStates.set(endpoint+'|'+p.thread.id,{state:codexThreadState(p.thread),revision:++this.nativeStateRevision});this.record(p.thread,endpoint);
@@ -1321,7 +1325,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
             if(cold)options.beforeColdResume?.();
             else{
               if(options.subscribeLoaded)loadedSubscription=true;
-              else throw Object.assign(new RuntimeRecoveryHold('owned_subscription_waiting','后台 Codex 还没重新接上，要等它空闲下来再按原设置恢复；消息已保留，恢复后自动送达。'),{recycleEvidence:'loaded_unleased'});
+              else throw Object.assign(new RuntimeRecoveryHold('owned_subscription_waiting','后台 Codex 还没重新接上。nxbridge 会继续尝试直接接回，接不回时等它空闲下来按原设置恢复；消息已保留，接上后自动送达。'),{recycleEvidence:'loaded_unleased'});
             }
           }
         }

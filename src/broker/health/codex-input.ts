@@ -12,6 +12,7 @@ import {codexUserWindow} from '../../types.js';
 import type {PatrolReads} from '../../hosts/codex/codex-patrol-reads.js';
 import {currentMemberEndpoint} from '../rooms/member-facts.js';
 import type {TurnHealth} from './turn-health.js';
+import {learnRoomNoticeNative,roomNoticeTurn} from './room-notice-turn.js';
 
 export interface CodexInputWait {kind:'image'|'interrupt'|'observation';since:number;work?:'message'|'reply'}
 export interface CodexRecoveryFence {
@@ -82,6 +83,7 @@ export class CodexInput {
   }
 
   learnNative(peer:Peer,before:Endpoint,after:Endpoint):void{
+    learnRoomNoticeNative(this.store,peer,before,after);
     const saved=this.current(peer,before);
 
     if(saved&&!saved.wait)this.store.setSetting(key(peer.id),{...saved,scope:codexInputScope(this.store,peer,after)});
@@ -238,6 +240,7 @@ export class CodexInput {
   prompt(peer:Peer,endpoint:Endpoint,turnId:string,startedAt:number,file?:string):boolean{
     const prior=this.current(peer,endpoint),same=prior?.turnId===turnId;
     if(same?prior!.prompt||prior!.terminal:prior&&startedAt<=prior.startedAt)return false;
+    if(roomNoticeTurn(this.store,peer,turnId,{kind:'start'})==='stale')return false;
     const next=this.frame(peer,endpoint,turnId,startedAt);
     next.prompt=true;
 

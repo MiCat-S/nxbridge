@@ -47,6 +47,11 @@ function legacyNoticeEffect(storage:HealthStorage,group:string,recipient:string,
   return reader.capture(subject,noticeAuthority(n));
 }
 const pendingNotice=(n:RuntimeNotice)=>!n.admitted&&(n.state==='pending'||n.state==='sending');
+function resolveCondition(n:RuntimeNotice):void{
+  delete n.retainUntilReconciled;
+  if(n.submissionOpen)n.conditionResolved=true;
+  else if(pendingNotice(n)){n.state='denied';n.error='condition resolved before delivery';}
+}
 
 function fitNotices(eligible:RuntimeNotice[],maxBytes:number,anchor?:RuntimeNotice):RuntimeNotice[]{
   if(!Number.isFinite(maxBytes))return eligible;
@@ -163,10 +168,7 @@ export class DeliveryHealth {
       const value=this.storage.setting<DeliveryIncident>(key)??{id:randomUUID(),active:false,reasons:[],notices:[],checkedAt:Date.now()};
       let changed=false;
       for(const notice of value.notices)if(obsolete(notice)){
-        delete notice.retainUntilReconciled;
-        if(!notice.admitted&&(notice.state==='pending'||notice.state==='sending')){
-          notice.state='denied';notice.error='condition resolved before delivery';
-        }
+        resolveCondition(notice);
         changed=true;
       }
       const existing=value.notices.find(notice=>notice.id===id);
@@ -231,12 +233,7 @@ export class DeliveryHealth {
       const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key);
       const resolved=value?.notices.filter(notice=>notice.retainUntilReconciled&&ended(notice))??[];
       if(!value||!resolved.length)return;
-      for(const notice of resolved){
-        delete notice.retainUntilReconciled;
-        if(!notice.admitted&&(notice.state==='pending'||notice.state==='sending')){
-          notice.state='denied';notice.error='condition resolved before delivery';
-        }
-      }
+      for(const notice of resolved)resolveCondition(notice);
       apply(()=>this.storage.setSetting(key,value));
     },parent);
   }
@@ -254,12 +251,8 @@ export class DeliveryHealth {
     return refreshHealth(this.storage,apply=>{
       const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key),notice=value?.notices.find(n=>n.id===id);
       if(!value||!notice)return false;
-      const pending=!notice.admitted&&(notice.state==='pending'||notice.state==='sending');
-      if(!notice.retainUntilReconciled&&!pending)return notice.admitted===true;
-      delete notice.retainUntilReconciled;
-      if(pending){
-        notice.state='denied';notice.error='condition resolved before delivery';
-      }
+      if(!notice.retainUntilReconciled&&!pendingNotice(notice)&&(!notice.submissionOpen||notice.conditionResolved))return notice.admitted===true;
+      resolveCondition(notice);
       apply(()=>this.storage.setSetting(key,value));
       return notice.admitted===true;
     },parent);
@@ -463,10 +456,12 @@ export class DeliveryHealth {
   submissionCurrent(group:string,recipient:string,id:string,attemptId?:string,phase:'submit'|'replay'|'continue'='submit',visible?:(notice:RuntimeNotice)=>boolean):boolean{
     const value=this.storage.setting<DeliveryIncident>(deliveryHealthKey(group,recipient));
     const batch=value?.notices.filter(n=>n.batchId===id&&n.attemptId===attemptId);
-    if(!attemptId||!batch?.some(n=>n.id===id))return false;
+    const anchor=batch?.find(n=>n.id===id);
+    if(!attemptId||!batch||!anchor)return false;
+    if(phase==='replay'&&anchor.batchSize!==undefined&&batch.length!==anchor.batchSize)return false;
     const reader=effectReader(this.storage,group,recipient);
     const view=this.nativeUserView(recipient,value,n=>batch.includes(n));
-    const current=(n:RuntimeNotice)=>n.admitted&&reader.status(n.effect)==='ready'&&nativeUserVisible(n,view)&&(!visible||visible(n));
+    const current=(n:RuntimeNotice)=>n.admitted&&!n.conditionResolved&&reader.status(n.effect)==='ready'&&nativeUserVisible(n,view)&&(!visible||visible(n));
     return phase==='continue'?batch.some(current):batch.every(n=>current(n)&&(phase==='replay'||n.submissionOpen&&n.state==='unknown'));
   }
   recordedCanWake(pairId:string,recipient:string,id:string,visible?:(notice:RuntimeNotice)=>boolean,attemptId?:string|null):boolean{
@@ -476,7 +471,7 @@ export class DeliveryHealth {
 
     const view=this.nativeUserView(recipient,value,matches);
     const reader=noticeReader(this.storage,pairId,recipient);
-    return value?.notices.some(n=>matches(n)&&n.state!=='denied'&&reader.noticeStatus(n)==='ready'&&nativeUserVisible(n,view)&&(!visible||visible(n))&&this.policy.canWake(recipient,n))===true;
+    return value?.notices.some(n=>matches(n)&&!n.conditionResolved&&n.state!=='denied'&&reader.noticeStatus(n)==='ready'&&nativeUserVisible(n,view)&&(!visible||visible(n))&&this.policy.canWake(recipient,n))===true;
   }
   eligible(pairId:string,recipient:string,id:string):boolean{const notice=this.get(pairId,recipient,id);return !!notice&&this.policy.eligible(recipient,notice);}
   retryHold(pairId:string,recipient:string,id:string):'notice_retry_held'|undefined{const notice=this.get(pairId,recipient,id);return notice?this.policy.retryHold(recipient,notice):undefined;}
@@ -519,6 +514,7 @@ export class DeliveryHealth {
       if(requireWake&&!combined.wake){if(denied)this.storage.setSetting(key,value);return;}
 
       const claimedAt=Date.now(),attemptId=randomUUID();
+      if(pending.length>1)notice.batchSize=pending.length;
       for(const n of pending){
         n.admitted=true;n.state='unknown';n.batchId=id;n.claimedAt=claimedAt;n.attemptId=attemptId;n.attempts=(n.attempts??0)+1;n.submissionOpen=true;
         if(!n.source&&n.phase==='alert')value.alertAdmitted=true;
@@ -546,8 +542,12 @@ export class DeliveryHealth {
         const scope=reader.noticeStatus(n);
         delete n.submissionOpen;
         if(state==='pending'||state==='denied'){
-          if(state==='pending'&&n.admitted)n.retryBeforeSubmit=true;
-          n.admitted=false;delete n.batchId;
+          if(state==='pending'&&n.admitted&&!n.conditionResolved)n.retryBeforeSubmit=true;
+          n.admitted=false;delete n.batchId;delete n.batchSize;
+          if(n.conditionResolved){
+            delete n.conditionResolved;
+            if(state==='pending'){n.state='denied';n.error='condition resolved before delivery';continue;}
+          }
           if(scope==='cancelled'){revoke(n);continue;}
         }
         if(state==='submitted')n.admitted=true;

@@ -30,6 +30,43 @@ test('等待原生提交时新事实到达，明确未写出仍可退还旧准�
   const next=health.prepare(pair.id,c.id,'后续')!;
   assert.equal(next.message,'后续\n首条');
   assert.notEqual(next.attemptId,first.attemptId);
+  health.acknowledge(pair.id,c.id,next.id,'pending',undefined,next.attemptId);
+  health.cancel(pair.id,c.id,'首条');
+  const retry=health.prepare(pair.id,c.id,next.id)!;
+  assert.equal(retry.message,'后续');
+  assert.equal(health.submissionCurrent(pair.id,c.id,retry.id,retry.attemptId,'replay'),true,'退还后单独重领不沿用旧批次大小');
+});
+
+test('合并通知的非锚点分量结清并清理后，原批次可以续跑但不能重放旧正文',t=>{
+  const {broker,store,c,x}=fixture(t),health=broker.deliveryHealth,pair=store.pair(c.id,x.id);
+  const enqueue=(id:string)=>health.enqueue(pair.id,c.id,{id,message:id,kind:id,tier:3,state:'pending',retainUntilReconciled:true});
+  enqueue('仍有效');enqueue('待结清');
+  const batch=health.prepare(pair.id,c.id,'仍有效')!;
+  assert.deepEqual(batch.componentIds,['仍有效','待结清']);
+  health.acknowledge(pair.id,c.id,batch.id,'submitted',undefined,batch.attemptId);
+  const current=(phase:'replay'|'continue')=>health.submissionCurrent(pair.id,c.id,batch.id,batch.attemptId,phase);
+  assert.equal(current('replay'),true);
+  health.reconcileNotice(pair.id,c.id,'待结清');
+  enqueue('新事实');
+  assert.equal(health.noticeState(pair.id,c.id,'待结清'),undefined);
+  assert.equal(current('replay'),false);
+  assert.equal(current('continue'),true);
+});
+
+test('领取后仅锚点的条件消失，明确未发只退回其余分量，旧回执不能影响新批次',t=>{
+  const {broker,store,c,x}=fixture(t),health=broker.deliveryHealth,pair=store.pair(c.id,x.id);
+  for(const id of ['已撤销','仍有效'])health.enqueue(pair.id,c.id,{id,message:id,kind:id,tier:3,state:'pending',retainUntilReconciled:true});
+  const claim=health.prepare(pair.id,c.id,'已撤销')!;
+  health.resolveRetainedWhere(pair.id,c.id,n=>n.id===claim.id);
+  assert.equal(health.noticeState(pair.id,c.id,claim.id),'unknown');
+  assert.equal(health.submissionCurrent(pair.id,c.id,claim.id,claim.attemptId),false);
+  const returned=health.acknowledge(pair.id,c.id,claim.id,'pending',undefined,claim.attemptId);
+  assert.deepEqual(returned.map(n=>n.id),['仍有效']);
+  assert.equal(health.noticeState(pair.id,c.id,claim.id),'denied');
+  const next=health.prepare(pair.id,c.id,'仍有效')!;
+  assert.equal(next.message,'仍有效');
+  assert.deepEqual(health.acknowledge(pair.id,c.id,claim.id,'submitted',undefined,claim.attemptId),[]);
+  assert.ok(health.submissionCurrent(pair.id,c.id,next.id,next.attemptId));
 });
 
 test('一批中一位主体重入，写前必须撤下旧正文，另一位主体仍可重新准入',t=>{

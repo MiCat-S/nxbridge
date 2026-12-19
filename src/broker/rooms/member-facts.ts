@@ -7,12 +7,12 @@ import {matchingCodexForegroundWindows} from '../../hosts/codex/codex-foreground
 import {claudeForegroundWindow} from '../../hosts/claude/claude-session.js';
 import {observedCodexTakeoverWindow} from '../recovery/takeover.js';
 
-export function currentMemberEndpoint(store:Store,peer:Peer):Endpoint|undefined{
+export function currentMemberEndpoint(store:Store,peer:Peer,ambiguity:'skip'|'report'='skip'):Endpoint|undefined{
   if(!peer.sessionId||peer.state==='offline')return;
   const binding=store.bindings.current(peer.id);
   let endpoint:Endpoint|undefined;
   try{endpoint=store.endpoint(peer.id);}
-  catch(error){if(error instanceof BridgeError&&error.code==='ambiguous_endpoint')return;throw error;}
+  catch(error){if(ambiguity==='skip'&&error instanceof BridgeError&&error.code==='ambiguous_endpoint')return;throw error;}
   if(!endpoint?.active||endpoint.pendingContext)return;
   if(binding?(binding.transitioning||binding.sessionId!==peer.sessionId||binding.epoch!==endpoint.bindingEpoch||
     binding.pid!==endpoint.pid||binding.procStart!==endpoint.procStart):endpoint.bindingEpoch!==undefined)return;

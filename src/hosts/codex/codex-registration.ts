@@ -15,7 +15,8 @@ export function installedCodexNamespace(home:string):'claude'|'nxbridge'{
 
 
 export async function inspectCodexRegistration(home:string,deadline=performance.now()+250){
-  const result=await settleFileRead(()=>inspectRegistration(home),result=>result.pending,Math.min(deadline,performance.now()+250));
+  const result=await settleFileRead(()=>inspectRegistration(home),result=>result.pending,
+    Math.min(deadline,performance.now()+250),{readOnLateWake:true});
   return result.status;
 }
 

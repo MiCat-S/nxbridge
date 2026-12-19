@@ -7,6 +7,8 @@ import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 import {DELIVERY_GRACE_MS,FLAP_MS,deliveryOverdue,dependencyTimed,issueTier,type PairIssue} from '../pairing/pair-anomalies.js';
 import {providerPauseFact,type ProviderPause} from './provider-pause.js';
 import {pauseText,roomHealthText} from './group-health-text.js';
+import type {CooperationTips} from '../delivery/cooperation-tips.js';
+import {projectBusyReplies} from './room-busy.js';
 import type {DeliveryHealth} from './delivery.js';
 import {refreshHealth,type ApplyChange} from './refresh.js';
 import {terminalIssue,terminalWake} from './notice-policy.js';
@@ -18,11 +20,12 @@ import type {ManagedIncident} from '../recovery/managed-recovery.js';
 import type {IncidentStatus} from './runtime-incidents.js';
 
 interface Destination {peer:Peer;scope:string}
-interface NoticeRef {id:string;kind:string;target:string;scope:string;fact:string;held?:true}
+export interface NoticeRef {id:string;kind:string;target:string;scope:string;fact:string;held?:true}
 interface GroupFacts {groupId?:string;scope:string;issues:PairIssue[];notices:NoticeRef[];gone?:(PairIssue&{goneAt:number})[]}
 interface GroupObservation {
   id:string;kind:'pair'|'room';subject:Peer;membershipId?:string|null;peers:(include?:(id:string)=>boolean)=>Destination[];issues:PairIssue[];
   invalidatePeers?:()=>void;
+  cooperation?:CooperationTips;
   health?:TurnHealth;pause?:ProviderPause;messages?:MessageFacts[];
   recovery?:ManagedIncident;incident?:Pick<IncidentStatus,'code'|'message'|'retryAt'|'affectedMessageIds'|'state'>;
 }
@@ -94,6 +97,8 @@ export class GroupHealthNotices {
       row.dependencySince=Math.min(row.dependencySince??since,since);
     };
     for(const message of input.messages??this.store.deliveryIssueFacts(id,subject.id)){
+
+      if(message.claudeRefusal)continue;
       entry(message.from).messages.push(message);
       if(message.state!=='refused'&&message.state!=='expired')waiting(message.from,message.createdAt);
     }
@@ -204,6 +209,8 @@ export class GroupHealthNotices {
           (recovery.changedFields?.length?' Changed fields: '+recovery.changedFields.join(', ')+'.':'')+
           ' No substitute profile was applied. Check the original launch settings'+(recovery.configHome?' in '+recovery.configHome.slice(0,400):'')+'.'});
     }
+    if(kind==='room'&&input.cooperation)notices.push(...projectBusyReplies(this.store,this.delivery,input.cooperation,
+      id,subject,input.peers,previous?.groupId===id?previous.notices:[],now,apply));
     if(!candidates.length&&!previous?.notices?.length){save();return;}
     const prefix=(kind==='room'?'room:health:':'provider_health:')+subject.id+':';
     const subjectSession=subject.sessionId?{id:subject.id,sessionId:subject.sessionId}:undefined;
