@@ -8,21 +8,42 @@ import {parseArgs} from 'node:util';
 import {parse} from 'smol-toml';
 import {bridgeHome,codexHome} from '../dist/shared/local-paths.js';
 import {loadConfig} from '../dist/config/load.js';
+import {ROOM_SCHEMA_VERSION} from '../dist/shared/room-schema-version.js';
+import {ledgerVersion} from '../dist/storage/schema-rooms.js';
+import {prepareRetainedMessages} from '../dist/storage/retention.js';
 import {readJson,sameDirectory} from '../dist/shared/files.js';
 import {cacheBelongsTo,installedCacheDirectories} from '../dist/install/installation.js';
 import {activeRuntime,fileHashes,pendingBrokerRuntime,verifyPublish} from '../dist/install/runtime-install.js';
 import {comparePluginFiles,parseExpectedChanges,recordedCodexCache} from './expected-plugin-changes.mjs';
 
 const terminal=new Set(['runtimeQueued','contextObserved','responded','refused','expired']);
+function readGroups(db,protectedIds){
+
+  return {
+    rooms:db.prepare("SELECT id FROM rooms WHERE kind='room' AND archived=0 ORDER BY id").all(),
+    members:db.prepare(`SELECT m.id,m.room_id AS roomId,m.peer_id AS peerId FROM room_members m
+      JOIN rooms r ON r.id=m.room_id WHERE r.kind='room' AND r.archived=0 AND m.left_at IS NULL ORDER BY m.id`).all(),
+    messages:db.prepare(`SELECT m.id,m.room_id AS roomId,m.sender_membership_id AS senderMembershipId,
+      COALESCE(m.original_reply_to,m.in_reply_to) AS parentId FROM room_messages m
+      JOIN rooms r ON r.id=m.room_id WHERE r.kind='room' ORDER BY m.id`).all()
+      .map(row=>({...row,protected:protectedIds.has(row.id)})),
+    copies:db.prepare(`SELECT d.message_id AS messageId,d.membership_id AS membershipId,d.peer_id AS peerId,d.state,d.eligibility
+      FROM message_recipients d JOIN rooms r ON r.id=d.room_id WHERE r.kind='room' ORDER BY d.message_id,d.membership_id`).all(),
+  };
+}
 export function readAuditState(home){
   const db=new DatabaseSync(path.join(home,'nxbridge.db'),{readOnly:true});
   try{
-    db.exec('BEGIN');
+    const policy=loadConfig(home).retention;
+    db.exec('PRAGMA temp_store=MEMORY; BEGIN');
+    const rooms=ledgerVersion(db)===ROOM_SCHEMA_VERSION;
 
-    const protectedIds=new Set(db.prepare("WITH RECURSIVE protected(id) AS (SELECT id FROM messages WHERE state NOT IN ('runtimeQueued','contextObserved','responded','refused','expired') UNION SELECT id FROM messages WHERE sender IN (SELECT id FROM peers WHERE CASE WHEN json_valid(data) THEN json_extract(data,'$.enabled')=0 END) OR recipient IN (SELECT id FROM peers WHERE CASE WHEN json_valid(data) THEN json_extract(data,'$.enabled')=0 END) UNION SELECT CASE WHEN json_valid(data) THEN json_extract(data,'$.messageId') END FROM questions UNION SELECT m.in_reply_to FROM messages m JOIN protected p ON m.id=p.id WHERE m.in_reply_to IS NOT NULL) SELECT id FROM protected WHERE id IS NOT NULL").all().map(row=>row.id));
+    prepareRetainedMessages(db,rooms,Date.now()-policy.historyMaxAgeMs,{...policy,maxMessages:0},true);
+    const protectedIds=new Set(db.prepare('SELECT id FROM retained_messages').all().map(row=>row.id));
     return{
       pairs:db.prepare('SELECT id,claude,codex FROM pairs WHERE archived=0 ORDER BY id').all(),
-      messages:db.prepare('SELECT id,state FROM messages ORDER BY id').all().map(row=>({...row,protected:protectedIds.has(row.id)}))
+      messages:db.prepare('SELECT id,state FROM messages ORDER BY id').all().map(row=>({...row,protected:protectedIds.has(row.id)})),
+      ...(rooms?{groups:readGroups(db,protectedIds)}:{}),
     };
   }finally{db.close();}
 }
@@ -53,6 +74,37 @@ function auditPluginFiles(before,after,changes){
   assert.equal(manifest.buildId,after.buildId,'活动运行时的发布清单与更新后快照不符');
   return comparePluginFiles(before.bundle.files,after.bundle.files,expected,manifest,'运行时更新不能改变未获准的插件文件字节');
 }
+function verifyGroups(before,after){
+
+  if(before===undefined)return {groupAuditAvailable:false};
+  assert.ok(after,'更新后无法核对原有多人房间');
+  const rooms=new Set(after.rooms.map(row=>row.id)),members=new Map(after.members.map(row=>[row.id,row]));
+  for(const room of before.rooms)assert.ok(rooms.has(room.id),'活动房间丢失 '+room.id);
+  for(const member of before.members){
+    const current=members.get(member.id);
+    assert.ok(current?.roomId===member.roomId&&current.peerId===member.peerId,'活动房间成员资格丢失或改变 '+member.id);
+  }
+  const messages=new Map(after.messages.map(row=>[row.id,row])),removedUnprotectedGroupMessageIds=[];
+  for(const message of before.messages){
+    const current=messages.get(message.id);
+    if(!current){
+      assert.ok(!message.protected,'受保护的房间消息丢失 '+message.id);
+      removedUnprotectedGroupMessageIds.push(message.id);
+      continue;
+    }
+    assert.ok(current.roomId===message.roomId&&current.senderMembershipId===message.senderMembershipId&&
+      current.parentId===message.parentId,'房间消息归属、发件资格或回复关联改变 '+message.id);
+  }
+
+  const key=row=>JSON.stringify([row.messageId,row.membershipId]);
+  const copies=new Map(after.copies.map(row=>[key(row),row.peerId]));
+  for(const copy of before.copies)if(messages.has(copy.messageId))
+    assert.equal(copies.get(key(copy)),copy.peerId,'房间收件副本丢失或收件人改变 '+key(copy));
+  return {groupAuditAvailable:true,groupRoomsBefore:before.rooms.length,groupRoomsAfter:after.rooms.length,
+    groupMembersBefore:before.members.length,groupMembersAfter:after.members.length,
+    groupMessagesBefore:before.messages.length,groupMessagesAfter:after.messages.length,
+    groupCopiesBefore:before.copies.length,groupCopiesAfter:after.copies.length,removedUnprotectedGroupMessageIds};
+}
 export function verifyUpdateAudit(before,after,changes){
   assert.equal(before.owner,'nxbridge-update-audit-v1','更新前快照格式不符');
   assert.equal(after.owner,before.owner);
@@ -63,8 +115,10 @@ export function verifyUpdateAudit(before,after,changes){
   for(const pair of before.state.pairs)assert.deepEqual(after.state.pairs.find(row=>row.id===pair.id),pair,'原配对必须保留');
   const ids=new Set(after.state.messages.map(row=>row.id)),missing=before.state.messages.filter(row=>!ids.has(row.id));
   assert.deepEqual(missing.filter(row=>row.protected||!terminal.has(row.state)),[],'待处理消息及受保护的回复祖先必须保留');
+  const groups=verifyGroups(before.state.groups,after.state.groups);
   return{beforeAt:before.at,afterAt:after.at,beforeBuildId:before.buildId,buildId:after.buildId,
     bundleUnchanged:!expectedChanges.length,...(expectedChanges.length?{expectedChanges}:{}),
+    ...groups,
     hookTrustStateUnchanged:true,originalPairsPreserved:true,protectedMessagesPreserved:true,pairsBefore:before.state.pairs.length,pairsAfter:after.state.pairs.length,messagesBefore:before.state.messages.length,messagesAfter:after.state.messages.length,removedUnprotectedTerminalIds:missing.map(row=>row.id)};
 }
 const save=(file,value,exclusive=false)=>writeFileSync(file,JSON.stringify(value,null,2)+'\n',{encoding:'utf8',...(exclusive?{flag:'wx'}:{})});
@@ -74,7 +128,13 @@ async function main(){
   if(!['snapshot','verify'].includes(mode)||!file||positionals.length!==2||mode==='snapshot'&&changes)
     throw Error('用法：node tools/audit-runtime-update.mjs snapshot <更新前快照.json> | verify <更新前快照.json> [--expected-change <skills/相对路径.md>=<sha256>]...；先 npm run build。');
   const after=snapshot(bridgeHome());
-  if(mode==='snapshot'){save(file,after,true);console.log(JSON.stringify({snapshot:path.resolve(file),buildId:after.buildId,messages:after.state.messages.length}));return;}
+  if(mode==='snapshot'){
+    save(file,after,true);
+    const {messages,groups}=after.state;
+    console.log(JSON.stringify({snapshot:path.resolve(file),buildId:after.buildId,messages:messages.length,
+      groupAuditAvailable:!!groups,groupMessages:groups?.messages.length,groupCopies:groups?.copies.length}));
+    return;
+  }
   const before=JSON.parse(readFileSync(file,'utf8')),afterFile=file+'.after.json',reportFile=file+'.report.json';
 
   save(afterFile,after);

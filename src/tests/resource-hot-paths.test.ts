@@ -261,13 +261,22 @@ test('欠答及发件状态按原文精确定位关闭记录，保留关闭人�
   assert.deepEqual(outbound.totals.filter(entry=>entry.bucket==='awaiting_reply'),[{peerId:x.id,bucket:'awaiting_reply',count:1}]);
   const closureQueries=queries.filter(sql=>sql.includes('FROM room_messages closure'));
   assert.equal(closureQueries.length,4);
+  let classifiedPlan='';
   for(const sql of closureQueries){
     const bindings=Array.from(sql.matchAll(/\?/g),()=>null);
-    const plan=prepare('EXPLAIN QUERY PLAN '+sql).all(...bindings).map(row=>row.detail).join('\n');
+    const rows=prepare('EXPLAIN QUERY PLAN '+sql).all(...bindings);
+    const plan=rows.map(row=>row.detail).join('\n');
     assert.match(plan,/SEARCH closure USING COVERING INDEX room_reply_closure \(room_id=\? AND in_reply_to=\? AND sender_membership_id=\?\)/);
     if(sql.includes("AND r.kind='room' AND d.state='contextObserved'")&&!sql.includes('d.peer_id=?'))
       assert.match(plan,/SEARCH d USING (?:COVERING )?INDEX room_reply_duty/);
+
+    const classified=rows.find(row=>row.detail==='MATERIALIZE classified');
+    if(classified){
+      classifiedPlan=rows.filter(row=>row.parent===classified.id).map(row=>row.detail).join('\n');
+      assert.match(plan,/SEARCH reply USING (?:COVERING )?INDEX room_message_reply \(room_id=\? AND in_reply_to=\?/);
+    }
   }
+  assert.match(classifiedPlan,/(?:SEARCH|SCAN) d USING (?:COVERING )?INDEX room_outbound_candidate\b/);
 });
 
 for(const legacy of [false,true])test(`第 ${legacy?5:6} 版审批巡检先找键范围，再读对应消息`,t=>{

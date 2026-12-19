@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import type {DatabaseSync} from 'node:sqlite';
 import {Store} from '../storage/store.js';
+import {temporaryDirectory} from './support/temporary.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {registration} from './support/registration.js';
 import {fixture} from './support/broker-fixture.js';
@@ -66,6 +69,47 @@ test('房间前缀解析：展示最短唯一前缀，歧义返回候选，read_
   store.rooms.leave(room.id,x.id);store.rooms.join(room.id,x.id);
   assert.throws(()=>refs.expand(x,'nxref:msg:'+a),{code:'ref_missing'});
   store.close();
+});
+
+test('前缀按字面匹配，旧配对升级后保留配对倒序与房间接收顺序',t=>{
+  const temp=temporaryDirectory(),file=path.join(temp.directory,'nxbridge.db');
+  const legacy=Store.openLegacyFixture(file);
+  let current:Store|undefined;
+  t.after(async()=>{legacy.close();current?.close();await temp.cleanup();});
+  const c=legacy.register(registration('claude','c')),x=legacy.register(registration('codex','x'));
+  const pair=legacy.pair(c.id,x.id),db=(legacy as unknown as {db:DatabaseSync}).db;
+  const save=(id:string,at:number)=>{
+    const message=legacy.accept(pair,x,id,id);
+    db.prepare('UPDATE messages SET id=?,created_at=? WHERE id=?').run(id,at,message.id);
+  };
+
+  save('Ab_Z-z',1);save('ab_Z',3);save('AbXZ',3);save('Ab_[',3);
+  save('Ab_Z-a',2);save('Ab_Z雪',2);save('Ab_Z',1);save('旧%号',3);save('旧编号',3);
+  legacy.unpair(pair.id);
+  const next=legacy.pair(c.id,x.id);
+  const other=legacy.accept(next,c,'另一配对','other');
+  db.prepare('UPDATE messages SET id=? WHERE id=?').run('Ab_Z-other',other.id);
+  const checkPair=(store:Store)=>{
+    const expected=['Ab_Z雪','Ab_Z-a','Ab_Z-z','Ab_Z'];
+    assert.deepEqual(store.pairMessageIdsStartingWith([pair.id],c.id,'Ab_Z'),expected);
+    const page=store.pairMessageIdPageStartingWith([pair.id],x.id,'Ab_Z',undefined,1);
+    assert.equal(page[0]?.id,expected[0]);
+    const rest=store.pairMessageIdPageStartingWith([pair.id],x.id,'Ab_Z',page[0],4);
+    assert.deepEqual(rest.map(row=>row.id),expected.slice(1));
+    assert.deepEqual(store.pairMessageIdsStartingWith([pair.id],c.id,'旧%'),['旧%号']);
+    assert.deepEqual(store.pairMessageIdsStartingWith([pair.id],c.id,''),[]);
+  };
+  checkPair(legacy);
+  legacy.close();
+  current=Store.openBroker(file);
+  checkPair(current);
+  const rooms=current.rooms;
+  assert.deepEqual(rooms.messageIdsStartingWith(pair.id,'Ab_Z',5),['Ab_Z-z','Ab_Z-a','Ab_Z雪','Ab_Z']);
+  const first=rooms.messageIdPageStartingWith(pair.id,'Ab_Z',undefined,2);
+  assert.deepEqual(first.map(row=>row.id),['Ab_Z-z','Ab_Z-a']);
+  assert.deepEqual(rooms.messageIdPageStartingWith(pair.id,'Ab_Z',first[1]!.order,3).map(row=>row.id),['Ab_Z雪','Ab_Z']);
+  assert.deepEqual(rooms.messageIdsStartingWith(pair.id,'旧%'),['旧%号']);
+  assert.deepEqual(rooms.messageIdsStartingWith(pair.id,''),['Ab_Z-z','ab_Z']);
 });
 
 test('旧配对与归档配对支持前缀回读、nxref 展开、回复关联与歧义候选提示',()=>{

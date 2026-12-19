@@ -350,7 +350,7 @@ export class RoomRuntime {
   }
   hasPickup(peer:Peer):boolean{
     const route=this.route(peer,true);
-    return !!route&&(this.store.rooms.pendingGroup(peer.id).length>0||
+    return !!route&&(this.store.rooms.hasPending(peer.id,true)||
       !!this.ports.notices?.(peer,route.endpoint).some(notice=>!notice.readyOnly));
   }
 

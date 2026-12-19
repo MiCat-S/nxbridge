@@ -16,6 +16,9 @@ const roomReplyDutyIndex=`CREATE INDEX IF NOT EXISTS room_reply_duty
   ON message_recipients(state,reply_required,replied_at,eligibility,peer_id,room_id,message_id,membership_id)
   WHERE reply_required=1 AND replied_at IS NULL AND eligibility='ready' AND state='contextObserved'`;
 
+export const roomOutboundCandidate=`eligibility='deferred' OR state IN ('accepted','sending','runtimeQueued','held','unknown')
+  OR (state='contextObserved' AND reply_required=1 AND replied_at IS NULL)`;
+
 export const endpointMayBeActive="CASE WHEN json_valid(data) THEN json_extract(data,'$.active')<>0 ELSE 1 END";
 const endpointActiveIndex=`CREATE INDEX IF NOT EXISTS endpoint_active ON endpoints(peer_id,epoch) WHERE ${endpointMayBeActive}`;
 
@@ -84,13 +87,17 @@ export function repairRoomSchema(db:DatabaseSync):void{
   db.exec(roomReplyClosureIndex);
   db.exec(roomReceiptPendingIndex);
   db.exec(roomReplyDutyIndex);
+  db.exec(`CREATE INDEX IF NOT EXISTS room_outbound_candidate ON message_recipients(message_id) WHERE ${roomOutboundCandidate}`);
   db.exec(endpointActiveIndex);
   db.exec(routeIndexes);
   db.exec(patrolIndex);
+
   db.exec(                          embeddedSource("sql", `
     CREATE INDEX IF NOT EXISTS active_rooms ON rooms(archived,kind,created_at);
     CREATE INDEX IF NOT EXISTS room_sender_order ON room_messages(room_id,sender_membership_id,accepted_order DESC);
     CREATE INDEX IF NOT EXISTS room_message_reply ON room_messages(room_id,in_reply_to);
+    CREATE INDEX IF NOT EXISTS recipient_by_message ON message_recipients(message_id,room_id);
+    CREATE INDEX IF NOT EXISTS recipient_reply_message ON message_recipients(reply_message_id) WHERE reply_message_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS room_delivery_issue ON message_recipients(membership_id,message_id)
       WHERE state IN ('accepted','sending','runtimeQueued','held','unknown','refused','expired');
     CREATE INDEX IF NOT EXISTS questions_room ON questions(pair_id);

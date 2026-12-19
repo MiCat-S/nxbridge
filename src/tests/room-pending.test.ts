@@ -100,6 +100,7 @@ test('房间待读、收件提示和 MCP 摘要对照 Quint 轨迹 '+scenario,t=
 
     const before=[...originals.values()].map(({copy})=>ledger.delivery(copy));
     const {page,mcp}=observe(),{total,addressed,op,items}=state.page;
+    assert.equal(ledger.hasPending(a.id,true),total>0,event);
     const counts={total,addressed,...(op?{operator:op}:{})};
     assert.deepEqual(page&&{total:page.total,addressed:page.addressed,op:page.operator??0,
       items:page.items.map(item=>({id:item.id,addressed:!!item.addressed,op:item.intent==='operator',reply:!!item.reply_expected}))},

@@ -105,6 +105,7 @@ test('Codex 重启后仍能识别队列里的旧唤醒，当前取件指引只�
 test('前台成员在正常工具回调中获知房间进展，不依赖旧配对待收计数或空闲唤醒授权',async t=>{
   const f=setup(t);f.send('mid-turn-progress','progress');
   assert.equal(f.store.pendingCount(f.x.id),0);
+  t.mock.method(f.store.rooms,'pendingGroup',()=>assert.fail('判断是否提示取件不应拉取并排序全部副本'));
   const result=await f.broker.dispatch('hook',{session_id:f.x.sessionId,hook_event_name:'PostToolUse',actor:f.actor,
     tool_name:'exec_command',tool_response:'done'}) as {hookSpecificOutput?:{additionalContext:string}};
   assert.match(result.hookSpecificOutput!.additionalContext,/room msgs\/notices pending/);

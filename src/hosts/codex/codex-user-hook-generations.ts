@@ -315,6 +315,11 @@ function readAll(home:string):ReadStates{
   return readProvenance(home,emptyRead,readStates);
 }
 
+function removeDead(generations:Record<string,KnownGeneration>,exited?:ReadonlySet<string>):void{
+  for(const [key,{window,bootId}] of Object.entries(generations))
+    if(predatesLinuxBoot(bootId)||exited?.has(generation(window)))delete generations[key];
+}
+
 function mark(state:ConfigProvenance,window:CodexUserHookCandidate,at:number,cause:Mark['cause'],backendReload:boolean):void{
   const key=windowKey(window),previous=state.marks[key],bootId=currentLinuxBootId();
   if(previous&&at<previous.at){
@@ -416,6 +421,7 @@ const defaultIo={
 export class CodexUserHookGenerations {
   private current:CodexUserHookWindow[]=[];
   private living:CodexUserHookCandidate[]=[];
+  private exited?:ReadonlySet<string>;
   private quarantined:readonly string[]=[];
   private work?:Promise<void>;
   private modes=new Map<string,'app-server'|'embedded'>();
@@ -441,10 +447,12 @@ export class CodexUserHookGenerations {
     }
     if(!observed)return;
     const key=projectKey(cwd),now=this.io.now();
-    const scoped=candidates.filter(window=>window.configHome===scope&&projectKey(window.cwd)===key);
+    const scoped=candidates.filter(window=>window.configHome===scope&&projectKey(window.cwd)===key&&!this.exited?.has(generation(window)));
     const approval=trust==='trusted'?approvalProvenance(scope,now,this.approvalCache):undefined;
     const update=(state:ConfigProvenance):boolean=>{
       const before=JSON.stringify(state),previous=state.trust[key];
+
+      if(previous?.pending)removeDead(previous.pending,this.exited);
       if(trust==='required'){
         const pending=previous?.pending??{};
         for(const window of scoped)pending[windowKey(window)]={window,bootId:currentLinuxBootId()};
@@ -466,7 +474,7 @@ export class CodexUserHookGenerations {
           if(!provenAt&&previous.requiredAt!==undefined&&state.approvalAt&&state.approvalAt>=previous.requiredAt)provenAt=state.approvalAt;
           const at=provenAt??now;
           state.trust[key]={required:false,trustedAt:at};
-          for(const {window,bootId} of Object.values(previous.pending??{}))if(!predatesLinuxBoot(bootId))mark(state,window,at,'trust_change',false);
+          for(const {window} of Object.values(previous.pending??{}))mark(state,window,at,'trust_change',false);
 
           if(!provenAt)for(const window of scoped)mark(state,window,at,'trust_change',false);
         }
@@ -492,14 +500,18 @@ export class CodexUserHookGenerations {
   }
 
   private async reconcile(candidates:readonly CodexUserHookCandidate[],current:()=>boolean):Promise<void>{
+
+    this.exited=undefined;
     const {errors,quarantined}=replayDeferred(this.home);
     if(quarantined)this.quarantined=quarantined;
-    try{await this.reconcileHealthy(candidates,errors,current);}
+    let exited;
+    try{exited=await this.reconcileHealthy(candidates,errors,current);}
     catch(error){errors.push(error);}
     reportUserRecordErrors(errors);
+    if(exited&&current())this.exited=exited;
   }
 
-  private async reconcileHealthy(candidates:readonly CodexUserHookCandidate[],errors:unknown[],current:()=>boolean):Promise<void>{
+  private async reconcileHealthy(candidates:readonly CodexUserHookCandidate[],errors:unknown[],current:()=>boolean):Promise<Set<string>|undefined>{
     const initial=readAll(this.home),{states}=initial,byHome=new Map<string,CodexUserHookCandidate[]>();
     const eligible=new Map(candidates.map(window=>[windowKey(window),window]));
     for(const state of states.values())for(const trust of Object.values(state.trust))for(const {window,bootId} of Object.values(trust.pending??{})){
@@ -535,9 +547,8 @@ export class CodexUserHookGenerations {
         seeds.set(configHome,{legacy:state?.legacy===undefined?legacyProvenance(caches,now,approval):undefined,approval});
       }
     }
-    const removeDead=(generations:Record<string,KnownGeneration>)=>{
-      for(const [key,{window,bootId}] of Object.entries(generations))if(predatesLinuxBoot(bootId)||live.get(generation(window))==='dead')delete generations[key];
-    };
+    const exited=new Set<string>();
+    for(const [key,status] of live)if(status==='dead')exited.add(key);
     const merge=({states:latest,invalid}:ReadStates):Map<string,ConfigProvenance>=>{
       const changed=new Map<string,ConfigProvenance>();
       for(const configHome of new Set([...latest.keys(),...work.keys()])){
@@ -558,8 +569,8 @@ export class CodexUserHookGenerations {
           const trustAt=Math.max(state.approvalAt??0,state.trust[projectKey(window.cwd)]?.trustedAt??0);
           if(trustAt&&started<trustAt)mark(state,window,trustAt,'trust_change',false);
         }
-        removeDead(state.marks);
-        for(const trust of Object.values(state.trust))if(trust.pending)removeDead(trust.pending);
+        removeDead(state.marks,exited);
+        for(const trust of Object.values(state.trust))if(trust.pending)removeDead(trust.pending,exited);
         if(before!==JSON.stringify(state))changed.set(configHome,state);
       }
       return changed;
@@ -617,6 +628,7 @@ export class CodexUserHookGenerations {
     this.living=living.map(window=>window.mode==='embedded'&&modes.get(generation(window))==='app-server'?{...window,mode:'app-server'}:window);
     this.updateView(result.states);
     errors.push(...result.invalid.values());
+    return exited;
   }
 
   private updateView(states:Map<string,ConfigProvenance>):void{

@@ -10,10 +10,11 @@ import {RoomTopics} from './room-topics.js';
 import {RoomFollowups} from './room-followup.js';
 import {endAddressedWaits} from './room-busy.js';
 import {MediaLedger,messageAttachmentsProjection} from './media.js';
+import {messageIdPrefix} from './message-id-prefix.js';
 import {observedRows,statement} from './sql-statements.js';
 import {waitingQuestionSql} from './question-state.js';
 import {writeSetting} from './settings.js';
-import {endpointMayBeActive} from './schema-rooms.js';
+import {endpointMayBeActive,roomOutboundCandidate} from './schema-rooms.js';
 import {closedClaimDeadline,closedClaimWaitMs,pastDeliveryJoin,visibleDelivery} from './room-past-delivery.js';
 import {openRoomReply,unsettledRoomReply,roomTopicOpen,linkedPickupReply,roomReplyKey,replyClosure,type RoomReplyFact} from './room-reply-facts.js';
 
@@ -44,6 +45,10 @@ export interface RoomReplyDuty {
   messageId:string;roomId:string;owingMemberId:string;owingMembershipId:string;waitingMemberId:string;waitingMembershipId:string;
   closure:number;observedAt:number;
 }
+const pendingDeliverySource=(groupOnly:boolean)=>`FROM message_recipients d
+  JOIN room_members rm ON rm.id=d.membership_id AND rm.left_at IS NULL
+  JOIN rooms r ON r.id=d.room_id AND r.archived=0 AND r.paused=0 ${groupOnly?"AND r.kind='room'":''}
+  JOIN room_messages m ON m.id=d.message_id WHERE d.eligibility='ready' AND d.state='accepted'`;
 const replyDutySource=`FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
   JOIN room_members owing ON owing.id=d.membership_id AND owing.left_at IS NULL
   JOIN room_members waiting ON waiting.id=m.sender_membership_id AND waiting.left_at IS NULL
@@ -272,21 +277,18 @@ export class RoomLedger {
     return statement(this.db,`SELECT m.peer_id FROM room_members m JOIN rooms r ON r.id=m.room_id
       WHERE m.left_at IS NULL AND r.archived=0 AND r.kind='room'`).all().map(row=>row.peer_id as string);
   }
-  hasPending(peerId:string):boolean{
-    return !!statement(this.db,`SELECT 1 FROM message_recipients d JOIN room_members m ON m.id=d.membership_id
-      JOIN rooms r ON r.id=d.room_id WHERE d.peer_id=? AND m.left_at IS NULL AND r.archived=0 AND r.paused=0
-      AND d.eligibility='ready' AND d.state='accepted' LIMIT 1`).get(peerId);
+  hasPending(peerId:string,groupOnly=false):boolean{
+    return !!statement(this.db,`SELECT 1 ${pendingDeliverySource(groupOnly)} AND d.peer_id=? LIMIT 1`).get(peerId);
   }
   messageIdsStartingWith(roomId:string,prefix:string,limit=2):string[]{
-    return statement(this.db,`SELECT id FROM room_messages WHERE room_id=? AND substr(id,1,length(?))=? ORDER BY accepted_order LIMIT ?`)
-      .all(roomId,prefix,prefix,limit).map(row=>row.id as string);
+    return this.messageIdPageStartingWith(roomId,prefix,undefined,limit).map(row=>row.id);
   }
   messageIdPageStartingWith(roomId:string,prefix:string,afterOrder:number|undefined,limit:number):{id:string;order:number}[]{
-    const rows=afterOrder===undefined
-      ?statement(this.db,`SELECT id,accepted_order FROM room_messages WHERE room_id=? AND substr(id,1,length(?))=? ORDER BY accepted_order LIMIT ?`)
-        .all(roomId,prefix,prefix,limit)
-      :statement(this.db,`SELECT id,accepted_order FROM room_messages WHERE room_id=? AND substr(id,1,length(?))=? AND accepted_order>? ORDER BY accepted_order LIMIT ?`)
-        .all(roomId,prefix,prefix,afterOrder,limit);
+    const match=messageIdPrefix(prefix);
+
+    const rows=statement(this.db,`SELECT id,accepted_order FROM room_messages WHERE room_id=? AND ${match.sql}
+      ${afterOrder===undefined?'':'AND accepted_order>?'} ORDER BY +accepted_order LIMIT ?`)
+      .all(roomId,...match.params,...(afterOrder===undefined?[]:[afterOrder]),limit);
     return rows.map(row=>({id:row.id as string,order:Number(row.accepted_order)}));
   }
   owedReplies(roomId:string,peerId:string,senderIds:readonly string[]):string[]{
@@ -868,6 +870,7 @@ export class RoomLedger {
 
 
 
+
     const row=statement(this.db,`WITH copies AS NOT MATERIALIZED (
       SELECT m.id AS message_id,m.accepted_order,m.topic_id,d.peer_id,d.membership_id,d.addressed,
         d.reply_required,d.replied_at,d.reply_message_id,d.state,d.eligibility,d.attempts,d.delivery_epoch,
@@ -884,8 +887,7 @@ export class RoomLedger {
         WHEN state IN ('accepted','sending','runtimeQueued','held','unknown') THEN state
         WHEN state='contextObserved' AND reply_open THEN 'awaiting_reply'
       END AS bucket FROM copies
-      WHERE eligibility='deferred' OR state IN ('accepted','sending','runtimeQueued','held','unknown')
-        OR (state='contextObserved' AND reply_required=1 AND replied_at IS NULL)
+      WHERE ${roomOutboundCandidate}
     ), active_copies AS MATERIALIZED (
       SELECT c.message_id,c.membership_id,c.peer_id,j.value->>'kind' AS kind
       FROM json_each(?) j CROSS JOIN copies c ON c.membership_id=? AND c.message_id=j.value->>'messageId'
@@ -908,7 +910,7 @@ export class RoomLedger {
           JOIN message_recipients visible ON visible.message_id=reply.id AND visible.membership_id=? AND visible.eligibility='ready'
           WHERE reply.room_id=? AND reply.accepted_order>c.accepted_order
             AND reply.sender_membership_id=c.membership_id AND reply.intent<>'operator'
-            AND reply.reply_source='explicit' AND (reply.in_reply_to=c.message_id OR reply.original_reply_to=c.message_id)
+            AND reply.reply_source='explicit' AND reply.in_reply_to=c.message_id
           ORDER BY reply.accepted_order DESC LIMIT 1
         ) END) ORDER BY c.accepted_order DESC,c.membership_id)
       FROM recent_copies c
@@ -1044,9 +1046,7 @@ export class RoomLedger {
     return{total,addressed,operator,items};
   }
   private pendingDeliveries(peerId:string|undefined,groupOnly:boolean):RoomDelivery[]{
-    return statement(this.db,`SELECT d.* FROM message_recipients d JOIN room_members rm ON rm.id=d.membership_id AND rm.left_at IS NULL
-      JOIN rooms r ON r.id=d.room_id AND r.archived=0 AND r.paused=0 JOIN room_messages m ON m.id=d.message_id
-      WHERE d.eligibility='ready' AND d.state='accepted'`+(groupOnly?" AND r.kind='room'":'')+(peerId?' AND d.peer_id=?':'')+' ORDER BY m.accepted_order,d.rowid')
+    return statement(this.db,`SELECT d.* ${pendingDeliverySource(groupOnly)}${peerId?' AND d.peer_id=?':''} ORDER BY m.accepted_order,d.rowid`)
       .all(...(peerId?[peerId]:[])).map(deliveryFrom);
   }
 

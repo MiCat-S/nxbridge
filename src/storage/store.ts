@@ -21,6 +21,7 @@ import {waitingQuestion,waitingQuestionSql} from './question-state.js';
 import { checkPermissionRegistration, membershipRepairCandidates, permissionWritePending, reconcileMembershipEffects, renewAdoptedWindow, revokeAgyTurn, revokeWindowTransfer, windowHoldsAcquisition } from './membership-effects.js';
 import {claudeLaunchObservations} from './claude-launch-facts.js';
 import {registeredActivity} from './member-session.js';
+import {messageIdPrefix} from './message-id-prefix.js';
 import {changeModOwner,ModPulses,registerMod,type ModObservation} from './mod-observation.js';
 import {sameDirectory} from '../shared/files.js';
 import {registeredNeutralRules} from '../shared/member-rule-capability.js';
@@ -1561,17 +1562,17 @@ export class Store {
   getMessage(id: string): Message|undefined {const row=statement(this.db,'SELECT '+messageFields+' FROM messages WHERE id=?').get(id);return row?messageFrom(row):undefined;}
   message(id: string): Message {const message=this.getMessage(id);if(!message)throw new BridgeError('message_missing','消息不存在。');return message;}
   pairMessageIdsStartingWith(pairIds:readonly string[],peerId:string,prefix:string,limit=6):string[]{
-    if(!pairIds.length||!prefix)return[];
-    return statement(this.db,'SELECT id FROM messages WHERE pair_id IN (SELECT value FROM json_each(?)) AND (sender=? OR recipient=?) AND substr(id,1,length(?))=? ORDER BY created_at DESC,id DESC LIMIT ?')
-      .all(JSON.stringify(pairIds),peerId,peerId,prefix,prefix,limit).map(row=>row.id as string);
+    return this.pairMessageIdPageStartingWith(pairIds,peerId,prefix,undefined,limit).map(row=>row.id);
   }
   pairMessageIdPageStartingWith(pairIds:readonly string[],peerId:string,prefix:string,cursor:{createdAt:number;id:string}|undefined,limit:number):{id:string;createdAt:number}[]{
     if(!pairIds.length||!prefix)return[];
-    const rows=cursor===undefined
-      ?statement(this.db,'SELECT id,created_at FROM messages WHERE pair_id IN (SELECT value FROM json_each(?)) AND (sender=? OR recipient=?) AND substr(id,1,length(?))=? ORDER BY created_at DESC,id DESC LIMIT ?')
-        .all(JSON.stringify(pairIds),peerId,peerId,prefix,prefix,limit)
-      :statement(this.db,'SELECT id,created_at FROM messages WHERE pair_id IN (SELECT value FROM json_each(?)) AND (sender=? OR recipient=?) AND substr(id,1,length(?))=? AND (created_at<? OR (created_at=? AND id<?)) ORDER BY created_at DESC,id DESC LIMIT ?')
-        .all(JSON.stringify(pairIds),peerId,peerId,prefix,prefix,cursor.createdAt,cursor.createdAt,cursor.id,limit);
+    const match=messageIdPrefix(prefix);
+
+    const scope=!this.roomLedger&&match.range?'+pair_id':'pair_id';
+    const rows=statement(this.db,`SELECT id,created_at FROM messages WHERE ${scope} IN (SELECT value FROM json_each(?))
+      AND ? IN (sender,recipient) AND ${match.sql}
+      ${cursor?'AND (created_at<? OR (created_at=? AND id<?))':''} ORDER BY created_at DESC,id DESC LIMIT ?`)
+      .all(JSON.stringify(pairIds),peerId,...match.params,...(cursor?[cursor.createdAt,cursor.createdAt,cursor.id]:[]),limit);
     return rows.map(row=>({id:row.id as string,createdAt:Number(row.created_at)}));
   }
   messageByCall(sender:string,callId:string):Message|undefined{const r=statement(this.db,'SELECT '+messageFields+' FROM messages WHERE sender=? AND call_id=?').get(sender,callId);return r?messageFrom(r):undefined;}

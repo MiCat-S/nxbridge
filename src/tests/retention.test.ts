@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Store } from '../storage/store.js';
+import {initializeRoomSchema,repairRoomSchema} from '../storage/schema-rooms.js';
 import { References } from '../broker/delivery/references.js';
 import {DEFAULT_RETENTION} from '../config/defaults.js';
 import {loadConfig} from '../config/load.js';
@@ -68,6 +69,39 @@ test('活动房间欠答超过数量配额仍可读取，但受历史保留年�
   store.maintain({maxMessages:1,historyMaxAgeMs:100},at+101);
   assert.equal(ledger.message(request.id),undefined);
   assert.ok(ledger.message(recent.id));
+});
+
+test('修补既有房间账本后，删除消息按外键定位待删除副本和待解除的答复引用',t=>{
+  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+  initializeRoomSchema(db);
+  repairRoomSchema(db);
+  const plan=db.prepare('EXPLAIN QUERY PLAN DELETE FROM room_messages WHERE id=?').all('过期消息').map(row=>row.detail).join('\n');
+  assert.match(plan,/SEARCH message_recipients .*\((?:message_id=\? AND room_id=\?|room_id=\? AND message_id=\?)\)/);
+  assert.match(plan,/SEARCH message_recipients .*\(reply_message_id=\?\)/);
+  assert.doesNotMatch(plan,/SCAN message_recipients/);
+});
+
+test('终态答复先于原请求过期时清除答复副本，保留已答时间和其他收件人的待发副本',t=>{
+  const {store,c,x}=fixture(t),other=store.register(registration('codex','other'));
+  const ledger=store.rooms,room=ledger.create([c.id,x.id,other.id]),scope={roomId:room.id,expectedRevision:room.revision};
+  const request=ledger.accept({...scope,senderId:c.id,callId:'request',body:'请分别答复',
+    addressees:[x,other].map(peer=>({peerId:peer.id,replyRequired:true}))}).message;
+  ledger.transition(ledger.deliveryFor(request.id,x.id)!,'contextObserved');
+  const reply=ledger.accept({...scope,senderId:x.id,callId:'answer',body:'已完成',inReplyTo:request.id,
+    addressees:[{peerId:c.id,replyRequired:false}]});
+  for(const copy of reply.deliveries)ledger.transition(copy,'contextObserved');
+  const answered=ledger.deliveryFor(request.id,x.id)!,pending=ledger.deliveryFor(request.id,other.id)!;
+  assert.equal(answered.replyMessageId,reply.message.id);
+  assert.equal(answered.repliedAt,reply.message.createdAt);
+  assert.equal(pending.state,'accepted');
+  store.maintain({historyMaxAgeMs:1},Date.now()+1000);
+  assert.deepEqual(ledger.message(request.id),request);
+  assert.deepEqual(ledger.deliveryFor(request.id,x.id),{...answered,replyMessageId:null});
+  assert.deepEqual(ledger.deliveryFor(request.id,other.id),pending);
+  assert.equal(ledger.message(reply.message.id),undefined);
+  assert.deepEqual(ledger.deliveries(reply.message.id),[]);
+  const db=(store as any).db as DatabaseSync;
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
 });
 
 test('一个不可解析的问答记录不阻止裁剪无关终态正文，待处理消息仍受保护',async t=>{
