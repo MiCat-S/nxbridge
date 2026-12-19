@@ -74,10 +74,10 @@ export function trackObservedWrites(db:DatabaseSync,rooms:boolean):void{
       WHERE ${where} AND r.kind='pair' AND r.archived=0;`;
     watch('peers',peer+partners('room_members self CROSS JOIN rooms r ON r.id=self.room_id',
       `(${changed('id','host')}) AND self.peer_id IN (${values('id')}) AND self.left_at IS NULL`));
-    watch('room_members',invalidate(r=>`'cooperationFor:'||${r}.peer_id,'pairFor:'||${r}.peer_id`,'peer_id')+
+    watch('room_members',invalidate(r=>`'cooperationFor:'||${r}.peer_id,'pairFor:'||${r}.peer_id,'roomMembers:'||${r}.room_id`,'peer_id','room_id')+
       partners('rooms r',`r.id IN (${values('room_id')})`));
 
-    watch('rooms',`
+    watch('rooms',invalidate(r=>`'roomMembers:'||${r}.id`,'id')+`
       SELECT invalidate_observation('pairs') WHERE 'pair' IN (${values('kind')});
       SELECT invalidate_observation('cooperationFor:'||peer_id,'pairFor:'||peer_id)
       FROM room_members WHERE room_id IN (${values('id')}) AND left_at IS NULL;`,

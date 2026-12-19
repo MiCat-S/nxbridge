@@ -216,15 +216,16 @@ export function pairIssues(value:PairObservation):PairIssue[]{
   if(value.transitioning&&pending.length)add('context_stuck','window context transition still holds pending msgs after 2+ min; next verified native context required');
   if(peer.state==='busy'){
     const addBusy=(kind:string,message:string)=>{if(!value.questionPending)add(kind,message);};
+    const checkProgress=peer.owner==='user'?"Check its status. The user can look at its window. Don't resend the task.":"Check its status. Don't resend the task.";
     if(!value.transitioning&&value.syncReminder&&now>=value.syncReminder.dueAt&&value.unanswered?.length){
       const last=value.lastMessage;
       addBusy('busy_unanswered',`busy since ${displayTimestamp(peer.stateSince??peer.activityAt??now)}; sync tip fired ${displayTimestamp(value.syncReminder.firedAt)}, another sync period passed without a msg to you; last msg to you: ${last?last.id+' at '+displayTimestamp(last.createdAt):'none'}; your msgs seen since its last send (<=3, newest first): ${value.unanswered.slice(0,3).map(m=>m.id).join(', ')}; native progress does not establish work on the current task`);
     }
     else if(health?.state==='networkRetrying'&&peer.host==='claude')addBusy('turn_retrying',`${peer.host} native retry: ${health.retry?.message??'retry in progress'}; last progress ${displayTimestamp(health.lastProgressAt)}`);
 
-    else if(health?.progressEvidence===false&&!['needsHuman','ready'].includes(health.state)&&now-health.lastProgressAt>=SILENCE_MS)addBusy('progress_unverified',`${peer.host} turn ${health.turnId}: native progress observation unavailable for 10+ min (no event stream or latest-item read); not evidence of a stall; inspect original window/status`);
+    else if(health?.progressEvidence===false&&!['needsHuman','ready'].includes(health.state)&&now-health.lastProgressAt>=SILENCE_MS)addBusy('progress_unverified',`Native progress observation for ${peer.host} turn ${health.turnId} has been unavailable for 10+ min (no event stream or latest-item read). This does not establish a stall. ${checkProgress}`);
     else if(health&&now-health.lastProgressAt>=SILENCE_MS&&!['needsHuman','ready'].includes(health.state)&&(peer.host==='claude'||endpoint?.mode==='embedded'||health.tools.length))addBusy(health.tools.length?'tool_wait':'turn_silent',`${peer.host} turn ${health.turnId}: ${health.tools.length?'waiting for native tool(s) '+health.tools.join(', '):'no observed progress'} for 10+ min; cause unknown, not proof of deadlock`);
-    else if(!health&&now-Math.max(peer.stateSince??peer.activityAt??now,peer.activityAt??0)>=SILENCE_MS)addBusy('progress_unverified',`${peer.host} reported busy for 10+ min; native progress observation unavailable; inspect original window/status, do not assume a hang`);
+    else if(!health&&now-Math.max(peer.stateSince??peer.activityAt??now,peer.activityAt??0)>=SILENCE_MS)addBusy('progress_unverified',`${peer.host} reported busy for 10+ min. Native progress observation is unavailable. This does not establish a hang. ${checkProgress}`);
   }
   return issues;
 }
@@ -324,7 +325,7 @@ export class PairAnomalies {
     const issues=pairIssues({pair:room,peer,endpoint,now:Date.now(),queuedBehindTurn,messages:pause?messages.filter(message=>message.state!=='accepted'):messages,
       transitioning:binding?.transitioning??false,health,integration:{...integration,pickup,subagentHold},
       version:this.version,modRevision:MOD_REVISION,home:this.home,
-      replyContractActive:!!store.setting('replyContract:'+peer.id),
+
       get deliveryHold(){return deliveryHold?.(peer);},
       nativeHistory:codex?store.setting('codexHistoryCompatibility:'+peer.id):undefined,
       continuation:direct?.continuation?{...direct.continuation,scope:direct.scope}:undefined,

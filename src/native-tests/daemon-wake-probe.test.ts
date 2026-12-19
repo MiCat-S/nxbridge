@@ -10,7 +10,7 @@ import {PACKAGE_ROOT} from '../shared/package-location.js';
 
 test('原生 daemon 唤醒协议探针：不订阅、不恢复，仅对隔离线程注入并续跑',{skip:!['linux','darwin'].includes(process.platform),timeout:170000},async t=>{
   const temp=temporaryDirectory(process.platform==='darwin'?realpathSync('/tmp'):tmpdir()),workspace=path.join(temp.directory,'code'),fixture=path.join(temp.directory,'fixture.json');t.after(temp.cleanup);mkdirSync(workspace);
-  for(const name of ['dist','plugins','tools','package.json','docs'])cpSync(path.join(PACKAGE_ROOT,name),path.join(workspace,name),{recursive:true});
+  for(const name of ['dist','publish','plugins','tools','package.json','docs'])cpSync(path.join(PACKAGE_ROOT,name),path.join(workspace,name),{recursive:true});
   symlinkSync(process.env.NXBRIDGE_TEST_NODE_MODULES??path.join(PACKAGE_ROOT,'node_modules'),path.join(workspace,'node_modules'),'dir');
   writeFileSync(fixture,JSON.stringify({workspace,directory:temp.directory,wakeProbeOnly:true}),'utf8');
   let failure:unknown;

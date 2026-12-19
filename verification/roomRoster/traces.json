@@ -1,0 +1,164 @@
+{
+  "specHash": "9b692f09a04a1d03bb50ed5d2f29ae928646cb5b5c9e1aa2e4c27cd0f9c20cd4",
+  "runs": {
+    "archive": [
+      {
+        "event": "empty",
+        "state": {
+          "allA": 0,
+          "allB": 0,
+          "liveA": 0,
+          "liveB": 0
+        }
+      },
+      {
+        "event": "join",
+        "state": {
+          "allA": 1,
+          "allB": 0,
+          "liveA": 1,
+          "liveB": 0
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "allA": 1,
+          "allB": 0,
+          "liveA": 0,
+          "liveB": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "allA": 1,
+          "allB": 0,
+          "liveA": 1,
+          "liveB": 0
+        }
+      },
+      {
+        "event": "cascade",
+        "state": {
+          "allA": 0,
+          "allB": 0,
+          "liveA": 0,
+          "liveB": 0
+        }
+      }
+    ],
+    "membership": [
+      {
+        "event": "empty",
+        "state": {
+          "allA": 0,
+          "allB": 0,
+          "liveA": 0,
+          "liveB": 0
+        }
+      },
+      {
+        "event": "join",
+        "state": {
+          "allA": 1,
+          "allB": 0,
+          "liveA": 1,
+          "liveB": 0
+        }
+      },
+      {
+        "event": "edit",
+        "state": {
+          "allA": 2,
+          "allB": 0,
+          "liveA": 2,
+          "liveB": 0
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "allA": 2,
+          "allB": 0,
+          "liveA": 0,
+          "liveB": 0
+        }
+      },
+      {
+        "event": "return",
+        "state": {
+          "allA": 2,
+          "allB": 0,
+          "liveA": 2,
+          "liveB": 0
+        }
+      },
+      {
+        "event": "move",
+        "state": {
+          "allA": 0,
+          "allB": 2,
+          "liveA": 0,
+          "liveB": 2
+        }
+      },
+      {
+        "event": "delete",
+        "state": {
+          "allA": 0,
+          "allB": 0,
+          "liveA": 0,
+          "liveB": 0
+        }
+      }
+    ],
+    "transaction": [
+      {
+        "event": "empty",
+        "state": {
+          "allA": 0,
+          "allB": 0,
+          "liveA": 0,
+          "liveB": 0
+        }
+      },
+      {
+        "event": "join",
+        "state": {
+          "allA": 1,
+          "allB": 0,
+          "liveA": 1,
+          "liveB": 0
+        }
+      },
+      {
+        "event": "savepoint",
+        "state": {
+          "allA": 0,
+          "allB": 1,
+          "liveA": 0,
+          "liveB": 1
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "allA": 1,
+          "allB": 0,
+          "liveA": 1,
+          "liveB": 0
+        }
+      },
+      {
+        "event": "external",
+        "state": {
+          "allA": 0,
+          "allB": 1,
+          "liveA": 0,
+          "liveB": 1
+        }
+      }
+    ]
+  }
+}

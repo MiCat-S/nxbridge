@@ -104,6 +104,8 @@ try{
   mkdirSync(path.join(codexhome,'app-server-daemon'),{recursive:true});writeFileSync(path.join(codexhome,'app-server-daemon','settings.json'),JSON.stringify({remoteControlEnabled:false,shutdownGraceSeconds:0,updater:{autoUpdateEnabled:false}}),'utf8');
   const capture=path.join(root,'capture.cjs');writeFileSync(capture,`const fs=require('node:fs');let input='';process.stdin.on('data',c=>input+=c);process.stdin.on('end',()=>{fs.appendFileSync(${JSON.stringify(eventsFile)},JSON.stringify({pid:process.pid,ppid:process.ppid,input:JSON.parse(input)})+'\\n');console.log('{}');});`,'utf8');
   writeFileSync(path.join(codexhome,'hooks.json'),JSON.stringify({hooks:Object.fromEntries(['SessionStart','SessionEnd','UserPromptSubmit','Stop','Interrupt'].map(name=>[name,[{hooks:[{type:'command',command:'node "'+capture+'"',timeout:name==='SessionEnd'||name==='Interrupt'?3:5}]}]]))}),'utf8');
+
+  writeFileSync(path.join(workspace,'dist','mcp-entry.mjs'),"import '../publish/mcp-entry.mjs';\n",{encoding:'utf8',flag:'wx'});
   const marketplace=await preparePlugins(home);stage({phase:'插件已准备'});
 
   const tracedBridge=path.join(marketplace,'plugins','codex','bridge.cjs');

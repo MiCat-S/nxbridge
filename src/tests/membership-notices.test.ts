@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {deliveryHealthKey,noticeScope,roomNoticeScope,type RuntimeNotice} from '../broker/health/contracts.js';
 import {DeliveryHealth} from '../broker/health/delivery.js';
+import {HealthNoticePolicy} from '../broker/health/notice-policy.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
 import {readHealthSnapshot,updateHealthSnapshot} from '../broker/health/snapshot.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
@@ -10,6 +11,7 @@ import {claimRoomBatch,observeDetachedReceipt} from '../broker/rooms/batch-recei
 import {changeNotices,settleChangedPair} from '../broker/pairing/pair-changes.js';
 import {lossNotices,pairLoss} from '../broker/pairing/pair-loss.js';
 import {Store} from '../storage/store.js';
+import {effectReader} from '../storage/effect-scope.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
 import {temporaryDirectory} from './support/temporary.js';
@@ -181,6 +183,57 @@ test('升级重开旧通知账本，仅重领未准入的正文，旧批次只�
   assert.deepEqual(health.acknowledge(room.id,x.id,admitted.id,'submitted'),[]);
   assert.equal(health.noticeState(room.id,x.id,admitted.id),'submitted');
   assert.equal(health.hasPending(room.id,x.id),false);
+});
+
+test('房间旧配对契约提醒不占待发队列，已领取的草稿也不能夹带进同一主体的新通知',t=>{
+  const {store,broker,c,x}=fixture(t),health=new DeliveryHealth(store),room=store.rooms.create([c.id,x.id]);
+  const scope=broker['roomNoticeScope'](store.updatePeer(c.id,{owner:'nxbridge'})),key=deliveryHealthKey(room.id,c.id);
+  const prefix='room:health:'+x.id+':',effect=effectReader(store,room.id,c.id).capture(x.id);
+  const old:RuntimeNotice={id:'group-health:old',source:'pair_anomaly',subjectId:x.id,scope,state:'pending',
+    kind:prefix+'contract_inactive',tier:3,message:'旧配对契约建议'};
+  const leased:RuntimeNotice={...old,id:'group-health:leased',effect,state:'sending',claimedAt:Date.now()-61000,tier:4,wake:true};
+
+  store.setSetting(key,{notices:[old,leased]});
+  const before=store.rawSetting(key);
+  assert.equal(health.hasPending(room.id,c.id),false);
+  assert.deepEqual(health.peek(room.id,c.id),[]);
+  assert.equal(health.get(room.id,c.id,old.id),undefined);
+  assert.equal(health.recordedCanWake(room.id,c.id,leased.id),false);
+  assert.equal(store.rawSetting(key),before);
+  const valid={...old,id:'group-health:valid',effect,kind:prefix+'delivery_unknown',message:'投递待确认'};
+  store.setSetting(key,{notices:[old,leased,valid]});
+  const claim=health.prepare(room.id,c.id,valid.id,scope);
+  assert.deepEqual(claim?.componentIds,[valid.id]);
+  assert.equal(claim?.message,valid.message);
+  assert.equal(claim?.wake,false);
+});
+
+for(const mixed of [false,true])test('房间缓存的旧配对契约建议不能提交或重放，原回执和额度仍保留：'+(mixed?'混批':'单条'),t=>{
+  const {store,broker,c,x}=fixture(t),health=new DeliveryHealth(store),room=store.rooms.create([c.id,x.id]);
+  const scope=broker['roomNoticeScope'](store.updatePeer(c.id,{owner:'nxbridge'})),key=deliveryHealthKey(room.id,c.id);
+  const prefix='room:health:'+x.id+':',effect=effectReader(store,room.id,c.id).capture(x.id);
+  const batchId=mixed?'group-health:valid':'group-health:old',attemptId='原尝试',claimedAt=Date.now(),creditKey='healthNoticeAdmission:'+c.id;
+  const old:RuntimeNotice={id:'group-health:old',source:'pair_anomaly',subjectId:x.id,scope,effect,state:'unknown',admitted:true,
+    batchId,attemptId,claimedAt,submissionOpen:true,kind:prefix+'contract_inactive',tier:4,wake:true,message:'旧配对契约建议'};
+  const notices:RuntimeNotice[]=mixed?[{...old,id:batchId,batchSize:2,kind:prefix+'delivery_unknown',tier:3,wake:false,message:'投递待确认'},old]:[old];
+  new HealthNoticePolicy(store).claim(c.id,attemptId,notices,claimedAt);
+  store.setSetting(key,{notices});
+  const before=store.rawSetting(key),credit=store.rawSetting(creditKey);
+  const current=(phase:'submit'|'replay'|'continue')=>health.submissionCurrent(room.id,c.id,batchId,attemptId,phase);
+  assert.equal(current('submit'),false);
+  assert.equal(current('replay'),false);
+  assert.equal(current('continue'),mixed,'只能为仍有效的其他分量续跑');
+  assert.equal(health.recordedCanWake(room.id,c.id,batchId,undefined,attemptId),false);
+  assert.equal(health.pendingNoticeReceipts(room.id,c.id).get(batchId),claimedAt);
+  assert.equal(store.rawSetting(key),before);
+  assert.equal(store.rawSetting(creditKey),credit);
+
+  store.setSetting(key,{notices:notices.map(notice=>({...notice,submissionOpen:false}))});
+  assert.deepEqual(health.noticeProof(room.id,c.id,batchId,attemptId)?.components,notices.map(notice=>notice.id));
+  assert.equal(current('replay'),false);
+  health.acknowledge(room.id,c.id,batchId,'submitted',undefined,attemptId);
+  assert.equal(health.noticeState(room.id,c.id,old.id),'submitted');
+  assert.equal(current('replay'),false);
 });
 
 test('旧版房间通知按原主体恢复，换资格不能把旧故障、恢复或权限结果挂到收件人名下',t=>{

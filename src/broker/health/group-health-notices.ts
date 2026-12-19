@@ -73,8 +73,10 @@ export class GroupHealthNotices {
   issues(peer:Peer):PairIssue[]{
     const saved=this.store.setting<GroupFacts>(keyFor(peer));
     if(!saved||saved.issues?.length===0)return[];
-    const scope=currentMemberStamp(this.store,peer,this.store.cooperationFor(peer.id),this.store.bindings.current(peer.id));
-    return scope!==null&&saved.scope===scope?saved.issues.filter(issue=>issue.kind!=='hooks_idle_hint'):[];
+    const member=this.store.cooperationFor(peer.id);
+    const scope=currentMemberStamp(this.store,peer,member,this.store.bindings.current(peer.id));
+    return scope!==null&&saved.scope===scope?saved.issues.filter(issue=>issue.kind!=='hooks_idle_hint'&&
+      !(member?.kind==='room'&&issue.kind==='contract_inactive')):[];
   }
 
   clear(groupId:string,subject:Peer):void{

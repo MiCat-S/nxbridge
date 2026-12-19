@@ -356,7 +356,10 @@ export class RoomLedger {
       .run(String(now),now,membershipId);
   }
   members(roomId:string,includeLeft=false):RoomMember[]{
-    return statement(this.db,'SELECT * FROM room_members WHERE room_id=?'+(includeLeft?'':' AND left_at IS NULL AND EXISTS(SELECT 1 FROM rooms WHERE id=room_id AND archived=0)')+' ORDER BY rowid').all(roomId).map(memberFrom);
+    if(includeLeft)return statement(this.db,'SELECT * FROM room_members WHERE room_id=? ORDER BY rowid').all(roomId).map(memberFrom);
+    const rows=observedRows(this.db,'roomMembers:'+roomId,()=>statement(this.db,
+      'SELECT * FROM room_members WHERE room_id=? AND left_at IS NULL AND EXISTS(SELECT 1 FROM rooms WHERE id=room_id AND archived=0) ORDER BY rowid').all(roomId));
+    return rows.map(memberFrom);
   }
 
   pendingQuestionMemberships(roomId:string):Set<string>{

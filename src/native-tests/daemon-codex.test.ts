@@ -12,7 +12,7 @@ test('原生共享 daemon：按线程登记、取件、fork/new 生命周期、�
 
   const temp=temporaryDirectory(process.platform==='darwin'?realpathSync('/tmp'):tmpdir()),workspace=path.join(temp.directory,'code'),fixture=path.join(temp.directory,'fixture.json');
   t.after(temp.cleanup);mkdirSync(workspace);
-  for(const name of ['dist','plugins','tools','package.json','docs'])cpSync(path.join(PACKAGE_ROOT,name),path.join(workspace,name),{recursive:true});
+  for(const name of ['dist','publish','plugins','tools','package.json','docs'])cpSync(path.join(PACKAGE_ROOT,name),path.join(workspace,name),{recursive:true});
   symlinkSync(process.env.NXBRIDGE_TEST_NODE_MODULES??path.join(PACKAGE_ROOT,'node_modules'),path.join(workspace,'node_modules'),'dir');
 
   const daemonFile=path.join(workspace,'dist','hosts','codex','codex-daemon.js'),daemon=readFileSync(daemonFile,'utf8');

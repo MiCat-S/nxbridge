@@ -58,6 +58,8 @@ function legacyNoticeEffect(storage:HealthStorage,group:string,recipient:string,
   return reader.capture(subject,noticeAuthority(n));
 }
 const pendingNotice=(n:RuntimeNotice)=>!n.admitted&&(n.state==='pending'||n.state==='sending');
+
+const obsoleteRoomAdvice=(n:RuntimeNotice)=>/^room:health:[^:]+:contract_inactive$/.test(n.kind??'');
 function resolveCondition(n:RuntimeNotice):void{
   delete n.retainUntilReconciled;
   if(n.submissionOpen)n.conditionResolved=true;
@@ -84,7 +86,7 @@ function noticeReader(storage:HealthStorage,group:string,recipient:string){
     if(!n.effect&&pendingNotice(n))n.effect=legacyNoticeEffect(storage,group,recipient,n,reader);
     return n.effect;
   }
-  return{...reader,effect,noticeStatus:(n:RuntimeNotice)=>reader.status(effect(n))};
+  return{...reader,effect,noticeStatus:(n:RuntimeNotice)=>pendingNotice(n)&&obsoleteRoomAdvice(n)?'cancelled' as const:reader.status(effect(n))};
 }
 const revoke=(n:RuntimeNotice)=>{n.state='denied';n.error='notice scope changed';delete n.retainUntilReconciled;};
 const countsText=(c:DeliveryCounts)=>((Object.entries({unsent:c.accepted,sending:c.sending,'queued-unread':c.runtimeQueued,held:c.held,unknown:c.unknown}).filter(([,count])=>count).map(([label,count])=>`${label}=${count}`).join(', '))||'none');
@@ -446,11 +448,12 @@ export class DeliveryHealth {
   }
 
   noticeProof(group:string,recipient:string,id:string,attemptId:string,afterRestart=false){
-    const batch=this.storage.setting<DeliveryIncident>(deliveryHealthKey(group,recipient))?.notices.filter(n=>n.batchId===id&&n.attemptId===attemptId);
+    const value=this.storage.setting<DeliveryIncident>(deliveryHealthKey(group,recipient));
+    const batch=value?.notices.filter(n=>n.batchId===id&&n.attemptId===attemptId);
     const anchor=batch?.find(n=>n.id===id);
-    if(!batch||!anchor||anchor.state!=='unknown'&&!(afterRestart&&anchor.state==='submitted')||
+    if(!value||!batch||!anchor||anchor.state!=='unknown'&&!(afterRestart&&anchor.state==='submitted')||
       batch.some(n=>n.submissionOpen||!n.admitted||n.state!==anchor.state)||
-      !afterRestart&&!this.submissionCurrent(group,recipient,id,attemptId,'replay'))return;
+      !afterRestart&&(!attemptId||!this.batchCurrent(group,recipient,value,batch,anchor,'proof')))return;
     return {id,attemptId,ordinal:anchor.attempts??1,components:batch.map(n=>n.id),messages:batch.flatMap(n=>n.affectedMessageIds??[]),state:anchor.state};
   }
   submissionOpen(group:string,recipient:string):boolean{
@@ -473,12 +476,18 @@ export class DeliveryHealth {
     const value=this.storage.setting<DeliveryIncident>(deliveryHealthKey(group,recipient));
     const batch=value?.notices.filter(n=>n.batchId===id&&n.attemptId===attemptId);
     const anchor=batch?.find(n=>n.id===id);
-    if(!attemptId||!batch||!anchor)return false;
-    if(phase==='replay'&&anchor.batchSize!==undefined&&batch.length!==anchor.batchSize)return false;
+    if(!attemptId||!value||!batch||!anchor)return false;
+    return this.batchCurrent(group,recipient,value,batch,anchor,phase,visible);
+  }
+  private batchCurrent(group:string,recipient:string,value:DeliveryIncident,batch:RuntimeNotice[],anchor:RuntimeNotice,
+    phase:'submit'|'replay'|'continue'|'proof',visible?:(notice:RuntimeNotice)=>boolean):boolean{
+    const history=phase==='replay'||phase==='proof';
+    if(history&&anchor.batchSize!==undefined&&batch.length!==anchor.batchSize)return false;
     const reader=effectReader(this.storage,group,recipient);
     const view=this.nativeUserView(recipient,value,n=>batch.includes(n));
-    const current=(n:RuntimeNotice)=>n.admitted&&!n.conditionResolved&&reader.status(n.effect)==='ready'&&nativeUserVisible(n,view)&&(!visible||visible(n));
-    return phase==='continue'?batch.some(current):batch.every(n=>current(n)&&(phase==='replay'||n.submissionOpen&&n.state==='unknown'));
+    const current=(n:RuntimeNotice)=>n.admitted&&!n.conditionResolved&&(phase==='proof'||!obsoleteRoomAdvice(n))&&
+      reader.status(n.effect)==='ready'&&nativeUserVisible(n,view)&&(!visible||visible(n));
+    return phase==='continue'?batch.some(current):batch.every(n=>current(n)&&(history||n.submissionOpen&&n.state==='unknown'));
   }
   recordedCanWake(pairId:string,recipient:string,id:string,visible?:(notice:RuntimeNotice)=>boolean,attemptId?:string|null):boolean{
     const value=this.storage.setting<DeliveryIncident>(deliveryHealthKey(pairId,recipient));
@@ -487,7 +496,8 @@ export class DeliveryHealth {
 
     const view=this.nativeUserView(recipient,value,matches);
     const reader=noticeReader(this.storage,pairId,recipient);
-    return value?.notices.some(n=>matches(n)&&!n.conditionResolved&&n.state!=='denied'&&reader.noticeStatus(n)==='ready'&&nativeUserVisible(n,view)&&(!visible||visible(n))&&this.policy.canWake(recipient,n))===true;
+    return value?.notices.some(n=>matches(n)&&!n.conditionResolved&&n.state!=='denied'&&!obsoleteRoomAdvice(n)&&
+      reader.noticeStatus(n)==='ready'&&nativeUserVisible(n,view)&&(!visible||visible(n))&&this.policy.canWake(recipient,n))===true;
   }
   eligible(pairId:string,recipient:string,id:string):boolean{const notice=this.get(pairId,recipient,id);return !!notice&&this.policy.eligible(recipient,notice);}
   retryHold(pairId:string,recipient:string,id:string):'notice_retry_held'|undefined{const notice=this.get(pairId,recipient,id);return notice?this.policy.retryHold(recipient,notice):undefined;}

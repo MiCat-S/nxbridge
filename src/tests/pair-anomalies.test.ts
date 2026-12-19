@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pairIssues, type PairObservation } from '../broker/pairing/pair-anomalies.js';
+import { DELIVERY_GRACE_MS, pairIssues, type PairObservation } from '../broker/pairing/pair-anomalies.js';
+import {AgyAdapter} from '../hosts/agy/adapter.js';
+import {MEMBER_RULES} from '../integration/member-rules.js';
+import type {RoomMemberView} from '../shared/room-model.js';
+import {currentMemberStamp} from '../storage/effect-scope.js';
 import {QUIET_MS} from '../shared/status-visibility.js';
 import { SILENCE_MS } from '../broker/health/turn-health.js';
 import { fixture } from './support/broker-fixture.js';
@@ -62,6 +66,41 @@ test('逐类异常有故障与正常对照：投递、上下文、Mod、hooks、
   assert.equal(pairIssues({...base,health:{...health,state:'ready'}}).some(issue=>issue.kind==='turn_silent'),false,'原生轮次已经结束，不能用旧进展时间报告停滞');
   assert.equal(pairIssues({...base,peer:{...f.x,state:'busy'},endpoint:{...f.store.endpoint(f.x.id)!,mode:'embedded'},health}).some(issue=>issue.kind==='turn_silent'),true,'前台 Codex 没有 App Server 的轮次监测，仍须保留原生进展停滞提醒');
   assert.deepEqual(pairIssues({...base,peer:{...base.peer,state:'offline'},integration:{...base.integration,hookError:'错误',modVersion:'0.1.0',modSeenAt:0}}),[],'关闭的窗口不报告 Mod 或 hooks 缺失');
+});
+
+test('升房后各宿主不再用配对回复协议判断规则，首次读取旧健康记录仍保留轮次故障和规则缺口',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {store,broker,c,x}=fixture(t,{agyRooms:true}),pair=store.pair(c.id,x.id),anomalies=broker.pairAnomalies;
+  const g=store.register(registration('agy','g',{state:'ready',endpoint:{
+    mode:'agy-acp',address:'agy:g',epoch:'g',runtimeId:'g',pid:process.pid,procStart:'test'}}));
+  const peers=[c,x,store.updatePeer(g.id,{owner:'nxbridge'})],gap={code:'delivery_unverified' as const};
+  store.saveEndpoint({...store.endpoint(c.id)!,neutralRulesGap:gap});
+  for(const peer of peers){store.deleteSetting('replyContract:'+peer.id);anomalies.evidence(peer);}
+  t.mock.timers.tick(DELIVERY_GRACE_MS+1);
+  anomalies.observe(pair,x);
+  const legacy=anomalies.issues(x.id).find(issue=>issue.kind==='contract_inactive');
+  assert.ok(legacy,'旧配对仍需报告回复协议未启用');
+
+  const room=store.rooms.promotePair(pair.id,g.id,store.rooms.room(pair.id)!.revision);
+  for(const peer of peers){
+    const issues=anomalies.roomIssues(room,peer,{turnId:'失败轮次',state:'failed',lastEventAt:Date.now(),lastProgressAt:Date.now(),tools:[]});
+    assert.equal(issues.some(issue=>issue.kind==='contract_inactive'),false,peer.host);
+
+    const scope=currentMemberStamp(store,peer,store.cooperationFor(peer.id),store.bindings.current(peer.id));
+    store.setSetting('groupHealthFacts:'+peer.id,{groupId:room.id,scope,issues:[legacy,...issues],notices:[]});
+  }
+  Object.assign(broker.adapters,{agy:new AgyAdapter(broker.home,{},async()=>{throw new Error('夹具不启动原生宿主');})});
+  broker.installRoomSupport(MEMBER_RULES);
+  const {members,integrationIssues}=broker.status({host:x.host,sessionId:x.sessionId!,memberId:x.id,binding:store.bindings.current(x.id),
+    callId:'房间状态'}) as {members:(RoomMemberView&{rules_ready?:boolean})[];integrationIssues:{code:string}[]};
+  assert.equal(integrationIssues.some(issue=>issue.code==='contract_inactive'),false,'原配对告警不能带入房间状态');
+  for(const peer of peers){
+    const member=members.find(row=>row.member_id===peer.id)!;
+    const kinds=member.health_issues?.map(issue=>issue.kind)??[];
+    assert.ok(kinds.includes('turn_failed'),peer.host);
+    assert.equal(kinds.includes('contract_inactive'),false,peer.host);
+    if(peer.id===c.id){assert.deepEqual(member.rules_gap,gap);assert.equal(member.rules_ready,false);}
+  }
 });
 
 test('配对只为超时待送消息查询阻塞原因，写锁内重新核对尚未记入额度账本的暂停',t=>{
@@ -342,14 +381,24 @@ test('对方长时间没有进展：旧的沉默遇上新的等待不立即提�
   assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false,'对方已回复，撤回未送出的提醒');
 });
 
-test('拿不到最新一步的进度证据时只说无法观测，不当作没有进展',t=>{
+test('进度只有摘要或无法观测时不判停滞，只有用户自开的窗口才提示去原窗口检查',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),now=2000000;
   const base:PairObservation={pair,peer:{...f.x,state:'busy',stateSince:now-700000,activityAt:now-700000},endpoint:{...f.store.endpoint(f.x.id)!,mode:'embedded'},now,messages:[],transitioning:false,questionPending:false,integration:{scope:'test',since:now-120001,turnsWithoutHook:0},version:'0.1.1'};
   const health={turnId:'t',lastProgressAt:now-660000,lastEventAt:now,state:'running' as const,tools:[]};
-  const kinds=(value:any)=>pairIssues({...base,health:value}).map(issue=>issue.kind);
-  assert.ok(kinds(health).includes('turn_silent'),'有进度证据时照旧判定没有进展');
-  const unverified=kinds({...health,progressEvidence:false});
-  assert.ok(unverified.includes('progress_unverified'));assert.equal(unverified.includes('turn_silent'),false,'只读到摘要时不断言没有进展');
+  assert.ok(pairIssues({...base,health}).some(issue=>issue.kind==='turn_silent'),'有进度证据时照旧判定没有进展');
+  const endpoint=f.store.endpoint(f.x.id);
+  for(const observed of [{...health,progressEvidence:false},undefined])for(const owner of ['user','nxbridge'] as const){
+    const issues=pairIssues({...base,health:observed,peer:{...base.peer,owner},endpoint});
+    assert.equal(issues.some(issue=>issue.kind==='turn_silent'),false);
+    const warning=issues.find(issue=>issue.kind==='progress_unverified');
+    assert.ok(warning);
+    if(owner==='user')assert.match(warning.message,/window/i);
+    else{
+      assert.doesNotMatch(warning.message,/window/i);
+      assert.match(warning.message,/status/i);
+      assert.match(warning.message,/do(?: not|n't) resend/i);
+    }
+  }
 });
 
 test('搭档这一轮失败（原生重试用尽）：停下 30 秒后叫醒对方一次，不要求本方在等回复；短暂离线不撤回，同一轮不重复，新的失败轮次限频后再提醒',t=>{
