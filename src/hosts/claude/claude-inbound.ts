@@ -5,7 +5,11 @@ import {noticeScope} from '../../broker/health/contracts.js';
 import {type DeliveryHealth} from '../../broker/health/delivery.js';
 
 
-export const claudePermissionClass=(mode?:string):PermissionClass=>['bypassPermissions','plan','bypass'].includes(mode??'')?'bypass':['default','acceptEdits','dontAsk','auto','prompting'].includes(mode??'')?'prompting':'unknown';
+export const claudePermissionModes:ReadonlyMap<string,Exclude<PermissionClass,'unknown'>>=new Map([
+  ['bypassPermissions','bypass'],['plan','bypass'],['bypass','bypass'],
+  ['default','prompting'],['acceptEdits','prompting'],['dontAsk','prompting'],['auto','prompting'],['prompting','prompting'],
+]);
+export const claudePermissionClass=(mode?:string):PermissionClass=>claudePermissionModes.get(mode??'')??'unknown';
 
 export function claudeObservedPermission(mode?:string,decision?:Endpoint['nativeDecision']):PermissionClass{
   const permission=claudePermissionClass(mode);

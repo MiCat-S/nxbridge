@@ -154,6 +154,7 @@ import {agyForegroundWait} from './rooms/agy-foreground-turn.js';
 import {agyClosurePatrol,replayClosedAgyGenerations} from './rooms/agy-closure.js';
 import {resolveRoomReceiptByToken,roomReceiptMembership} from './rooms/batch-receipt.js';
 import {claudeRefusalId,claudeRefusalResolved,observeClaudeRoomReceipt} from './rooms/claude-receipt.js';
+import {roomApprovalPolicy,roomClaudeApprovalStatus,sweepRoomClaudeApprovals} from './rooms/claude-approval.js';
 import {RoomFormationService} from './rooms/formation-service.js';
 import {AgyTypedPrompts} from './rooms/agy-typed-prompts.js';
 import {AGY_TYPED_PROOF} from './rooms/agy-typed-formation.js';
@@ -751,6 +752,7 @@ export class Broker {
     });
     store.onRoomAccepted=message=>this.communicationTips.cooperation.roomContact(message);
     store.onRoomDelivery=(copy,previous,effect)=>{
+      if(previous==='held')this.sweepRoomClaudeApprovals(copy.messageId);
       if(previous==='refused'&&store.getPeer(copy.peerId)?.host==='claude'){
         const message=store.rooms.message(copy.messageId);
         if(message)this.deliveryHealth.reconcileNotice(copy.roomId,message.senderId,claudeRefusalId(copy));
@@ -2324,7 +2326,13 @@ export class Broker {
     let members:Set<string>|undefined;
     let replyNotices:Set<string>|undefined;
     const retries=new Map<string,boolean>();
+    const approvals=new Map<string,ReturnType<typeof roomClaudeApprovalStatus>>();
+    const approval=(id:string)=>{
+      if(!approvals.has(id))approvals.set(id,roomClaudeApprovalStatus(this.store,this.config,id));
+      return approvals.get(id);
+    };
     const resolved=(notice:RuntimeNotice)=>{
+      if(notice.kind==='room:claude_approval_timeout')return approval(notice.id)==='cancelled';
       if(notice.kind==='room:broker_degraded')return notice.factKey!==this.store.faults.degradation()?.id;
       if(roomManualCopyResolved(this.store,notice))return true;
       if(notice.kind==='room:delivery_terminal')return claudeRefusalResolved(this.store,notice.id);
@@ -2358,13 +2366,14 @@ export class Broker {
         if(isGroupHealthWake(notice.kind))subjects.add(notice.kind!.split(':')[2]!);
         return isRoomHealthNotice(notice)&&
           (notice.scope!==scope||endedRequest(notice)||left(notice)||obsoleteRelay(notice)||joinResult(notice)==='obsolete'||
-            (isRetryPickup(notice)||notice.kind==='room:delivery_terminal')&&resolved(notice));
+            (isRetryPickup(notice)||notice.kind==='room:delivery_terminal'||notice.kind==='room:claude_approval_timeout')&&resolved(notice));
       });
       if(subjects.size)this.withNoticeObservation(()=>this.runtimeHealth.recheckRoomHealthNotices(room.id,peer,subjects));
     }
     const busyVisible=busyReplyView(this.store,this.communicationTips.cooperation,peer.id);
     return{room,scope,nativePending:requests.size>0,visible:(notice:RuntimeNotice)=>{
       if(!isRoomHealthNotice(notice)||notice.scope!==scope||left(notice)||resolved(notice)||obsoleteRelay(notice)||!busyVisible(notice))return false;
+      if(notice.kind==='room:claude_approval_timeout')return approval(notice.id)==='ready';
       if(isRetryPickup(notice))return !room.paused&&this.enabled(peer.id)&&!!currentMemberEndpoint(this.store,peer)&&
         !assertedTakeover(this.store,peer.id)&&!this.providerPauses.waiting(peer);
       if(notice.detachedJoin)return joinResult(notice)==='ready';
@@ -2466,6 +2475,10 @@ export class Broker {
     catch(error){this.store.faults.failed(stage,error);}
     return{...result,mcp_hint:hint};
   }
+  private sweepRoomClaudeApprovals(messageId?:string):void{
+    sweepRoomClaudeApprovals(this.store,this.config,this.deliveryHealth,(sender,id,text,subjectId)=>
+      this.enqueueRoomNotice(sender,id,text,'claude_approval_timeout',false,{subjectId}),messageId);
+  }
 
   private roomApprovalHint(sender:Peer,message:RoomMessage,deliveries:readonly RoomDelivery[]):string{
     if(sender.permission==='unknown')return '';
@@ -2474,15 +2487,8 @@ export class Broker {
       if(copy.state!=='accepted'||copy.eligibility!=='ready')continue;
       const recipient=this.store.getPeer(copy.peerId);
       if(recipient?.host!=='claude'||!this.deliveryNoticeCurrent(message,copy))continue;
-      const endpoint=currentMemberEndpoint(this.store,recipient);
-      if(endpoint?.mode!=='claude-inbox'||!endpoint.address||!endpoint.nativeInbound||
-        inboundAdmission(sender.permission,endpoint)!=='approval_required')continue;
-
-      const binding=this.store.bindings.current(recipient.id),permission=endpoint.nativePermission;
-      const start=Math.max(binding?.activatedAt??0,binding?.contextEndAt??0),now=Date.now();
-      const current=(at:number)=>at>=start&&at<=now;
-      if(!current(endpoint.nativeInbound.observedAt)||permission&&(!current(permission.modeObservedAt??permission.observedAt)||
-        permission.permission!==endpoint.nativeInbound.permission))continue;
+      const endpoint=roomApprovalPolicy(this.store,recipient,sender.permission)?.endpoint;
+      if(!endpoint)continue;
       if(recipient.launchFailure||recipient.state==='starting'||!this.memberLifecycle.ownedClaudeLaunchReady(recipient)||
         this.groupNoticesHeld(recipient)||this.providerPauses.waiting(recipient))continue;
       const incident=this.incidents.current(recipient,endpoint);
@@ -5606,6 +5612,7 @@ export class Broker {
     });
     try{
       if(!this.producersPaused&&this.roomRuntime?.pump){
+        await this.pumpStage('room_claude_approvals',()=>this.sweepRoomClaudeApprovals());
         await this.pumpStage('room_health_notices',()=>this.withNoticeObservation(()=>this.runtimeHealth.refreshRoomNotices()));
         await this.pumpStage('room_delivery',()=>{
           if(this.producersPaused)return;
@@ -8533,7 +8540,8 @@ export class Broker {
           }
           const state=p.state==='observed'?(p.admission==='approval_required'?'held':'runtimeQueued'):p.state;
           return{recorded:runtime?.observed(peer,{messageId:token.anchor,roomReceipt:token,turnId:p.turn_id,itemId:p.item_id},
-            {sessionId:p.actor.sessionId,epoch:endpoint.epoch,wholeBatch:true,messageIds:ids,...(outOfBand?{strictBatch:true as const}:{}),...(state!=='contextObserved'?{stage:state}:{nativeAppend:true})})??false};
+            {sessionId:p.actor.sessionId,epoch:endpoint.epoch,wholeBatch:true,messageIds:ids,...(outOfBand?{strictBatch:true as const}:{}),
+              ...(p.admission==='approval_required'?{approvalRequired:true}:{}),...(state!=='contextObserved'?{stage:state}:{nativeAppend:true})})??false};
         }
         if(!m)throw new BridgeError('message_missing','消息不存在。');
         if(m.to!==peer.id)throw new BridgeError('receipt_target','观察回执不属于当前会话。');

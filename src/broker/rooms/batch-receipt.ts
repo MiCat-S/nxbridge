@@ -1,6 +1,6 @@
 import type {Store} from '../../storage/store.js';
 import {effectReader,type DeliveryScope} from '../../storage/effect-scope.js';
-import type {Endpoint,Message,Peer} from '../../types.js';
+import type {Endpoint,Message,Peer,PermissionClass} from '../../types.js';
 import type {RoomDelivery} from '../../shared/room-model.js';
 import type {CodexClaim} from '../../hosts/codex/codex-direct.js';
 import type {CodexContextReceipt} from '../../hosts/codex/adapter.js';
@@ -19,6 +19,8 @@ export interface BatchReceipt {
   claudePickup?:true;
 
   claudeEnvelope?:{boundary?:string};
+
+  claudeInbox?:{permission:PermissionClass;senderBoundary?:string;recipientBoundary?:string;passive?:string[]};
   hook?:CodexHookBatch;
   agyKind?:AgyTranscriptBatchKind;
   agyStep?:number;
@@ -34,6 +36,7 @@ export interface RoomBatchTarget {
   agyPromptId?:string;
   claudePickup?:true;
   claudeEnvelope?:BatchReceipt['claudeEnvelope'];
+  claudeInbox?:BatchReceipt['claudeInbox'];
 }
 export type NativeRoomReceipt=Pick<CodexContextReceipt,'messageId'|'roomReceipt'>&Partial<Pick<CodexContextReceipt,'turnId'|'itemId'>>;
 export interface NativeRoomContext {
@@ -44,6 +47,7 @@ export interface NativeRoomContext {
   hookFrame?:Pick<SampledRoomHookFrame,'fingerprint'|'carrier'|'roomId'>;
   agyKind?:AgyTranscriptBatchKind;
   stage?:'runtimeQueued'|'held'|'refused';
+  approvalRequired?:true;
 }
 export const closeClaim=()=>new DeliveryError('room_claim_changed','房间收件记录已改变，未提交原文。');
 export const sameAttempt=(copy:RoomDelivery,claim:CodexClaim)=>copy.attempts===claim.attempts&&copy.epoch===claim.epoch;
@@ -102,6 +106,7 @@ export function saveRoomBatch(store:Store,target:RoomBatchTarget,token:RoomRecei
     ...(notices.length&&target.noticeAttempts?{noticeAttempts:target.noticeAttempts}:{}),
     ...(target.bindingEpoch?{bindingEpoch:target.bindingEpoch}:{}),...(target.claudePickup?{claudePickup:true}:{}),
     ...(target.claudeEnvelope?{claudeEnvelope:target.claudeEnvelope}:{}),
+    ...(target.claudeInbox?{claudeInbox:target.claudeInbox}:{}),
     ...(target.agyStep!==undefined?{agyStep:target.agyStep}:{}),
     ...(target.agyPromptId?{agyPromptId:target.agyPromptId}:{}),
     ...(target.agyKind&&target.agyKind!=='midturn'?{agyKind:target.agyKind}:{}),...(notices.length?{notices:[...notices]}:{}),...(hook?{hook}:{})};
@@ -221,6 +226,8 @@ export function verifiedNativeReceipt(store:Store,peer:Peer,roomId:string,member
   if(!issued)return;
   const {batch}=issued,scope=receiptScope(batch,roomId,token,receipt,context);
   if(!scope)return;
+
+  if(context.stage==='held'&&batch.claudeEnvelope)return;
   const claims=scope==='single'?batch.claims.filter(entry=>entry.id===receipt.messageId):batch.claims;
   const notices=scope==='single'?(batch.notices??[]).filter(id=>id===receipt.messageId):batch.notices??[];
   if(claims.length||notices.length)return{...issued,claims,notices,sampledHook:scope==='hook'};
@@ -277,12 +284,14 @@ export function observeBatchClaims(
   evidence:string,
   observed?:string[],
   historyOnly?:true,
+  onHeld?:(before:RoomDelivery)=>void,
 ):boolean{
   let proved=false;
   for(const {id,claim,effect} of claims){
     const key={messageId:id,membershipId},copy=store.rooms.delivery(key);
     if(!copy||copy.eligibility!=='ready'||!sameAttempt(copy,claim)||copy.state==='accepted'||copy.state==='expired')continue;
     if(copy.state===state||store.rooms.transition(key,state,{expected:claim,evidence,effect,historyOnly})){
+      if(state==='held'&&copy.state!=='held')onHeld?.(copy);
       proved=true;observed?.push(id);
     }
   }

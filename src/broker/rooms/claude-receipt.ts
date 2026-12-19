@@ -4,6 +4,7 @@ import {effectReader,memberStamp,runtimeStamp} from '../../storage/effect-scope.
 import type {Store} from '../../storage/store.js';
 import {memberEnabled} from '../member-control.js';
 import {readVerifiedRoomBatch,roomReceiptIndex} from './batch-receipt.js';
+import {recordRoomClaudeApproval} from './claude-approval.js';
 import {currentMemberEndpoint} from './member-facts.js';
 
 type Rejection='refused'|'expired';
@@ -48,6 +49,7 @@ export function observeClaudeRoomReceipt(store:Store,receipt:Receipt,
       const copy=store.rooms.delivery({messageId,membershipId});
       if(!copy||copy.eligibility!=='ready'||copy.state==='runtimeQueued'&&state==='held')continue;
       const changed=store.rooms.transition(copy,state,{expected:claim,evidence,effect,error:reason?'claude_inbox_'+reason:undefined});
+      if(changed&&state==='held')recordRoomClaudeApproval(store,batch,copy,'envelope');
       if(!changed||!reason||!('subjectId'in effect)||reader.deliveryStatus(effect)==='cancelled')continue;
       const message=store.rooms.message(messageId);
       if(message?.senderId===effect.subjectId)rejected(message,changed,reason);

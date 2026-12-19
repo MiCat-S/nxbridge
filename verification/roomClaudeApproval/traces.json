@@ -1,0 +1,1232 @@
+{
+  "specHash": "6e1b0995398f3ce17521bb1ee89107a1dad6ee6f7ce707d3129be337476dd7b6",
+  "runs": {
+    "admitted": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "envelope",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "context",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "unwritten",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      }
+    ],
+    "approvalOnly": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "envelope",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "default",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      }
+    ],
+    "deadline": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "envelope",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "diagnostic",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "oldToken",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "wrongRoute",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "lastMs",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      }
+    ],
+    "expiry": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "envelope",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "expired",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      }
+    ],
+    "gates": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "envelope",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "claudeOff",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "topicClose",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "claudeOn",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "topicOpen",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "authorOff",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "authorOn",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "topicClose",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "topicOpen",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "claudeOff",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "unwritten",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "claudeOn",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "topicClose",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "topicOpen",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      }
+    ],
+    "inline": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "seconds",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "inline",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "default",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "inline",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      }
+    ],
+    "once": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "envelope",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "prune",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      }
+    ],
+    "recipient": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "envelope",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "moveBack",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      }
+    ],
+    "refused": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "envelope",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "refused",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      }
+    ],
+    "sender": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "envelope",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "senderSwitch",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      }
+    ],
+    "settled": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "inline",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "claudeOff",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "claudeOn",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      }
+    ],
+    "suspended": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "override",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "envelope",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": false,
+          "visible": false
+        }
+      }
+    ],
+    "unknown": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "immediate",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "envelope",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "unwritten",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      }
+    ],
+    "unwritten": [
+      {
+        "event": "init",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "envelope",
+        "state": {
+          "covered": false,
+          "issued": 0,
+          "tracking": false,
+          "visible": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "covered": true,
+          "issued": 0,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "unwritten",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": true
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "covered": true,
+          "issued": 1,
+          "tracking": true,
+          "visible": false
+        }
+      }
+    ]
+  }
+}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import { spawnSync } from 'node:child_process';
 import { RUNTIME_NOTICE_SUMMARY } from '../broker/health/runtime-notice-delivery.js';
@@ -17,6 +17,7 @@ import {composerAuthority} from './support/composer.js';
 import {registration} from './support/registration.js';
 import {processIdentity} from '../process/process.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
+import {claudePermissionClass,claudePermissionModes} from '../hosts/claude/claude-inbound.js';
 import {hook} from '../integration/hooks/hook-control.js';
 import {formatGlobalStatus,formatStatus} from '../integration/mcp/presentation.js';
 import {reloadAction, reloadStatusView, MOD_RELOAD_SETTLE_MS, MOD_RELOAD_STABLE_MS} from '../integration/mod/mod-reload.js';
@@ -1172,7 +1173,14 @@ test('Mod 房间断线的被动正文被宿主丢弃后，恢复、重新认领�
 });
 
 test('Mod 被动断线正文被明确丢弃后，接收策略从 accept 改回 default 时只凭已知权限模式重附',async()=>{
-  for(const [mode,allowed] of [[undefined,false],['unknown',false],['futureMode',false],['default',true],['bypassPermissions',true]] as const){
+
+  const source=readFileSync(path.join(PACKAGE_ROOT,'plugins/claude/hooks/notices.js'),'utf8');
+  const list=/\boutagePermissionModes\s*=\s*new Set\(\s*\[([^\]]*)\]/.exec(source);
+  assert.ok(list);
+  const modes=new Set(Array.from(list[1]!.matchAll(/['"]([^'"]+)['"]/g),match=>match[1]!));
+  assert.deepEqual(modes,new Set(claudePermissionModes.keys()));
+  for(const mode of [undefined,'unknown','futureMode',...modes]){
+    const allowed=claudePermissionClass(mode)!=='unknown';
     const {h,context,drop}=await passiveRoomOutage();
     await drop();
     h.response('settings',{});

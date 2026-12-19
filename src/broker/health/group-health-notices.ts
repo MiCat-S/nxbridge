@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {currentMemberStamp,effectEndpoint,effectReader,functionalDeliveryAt} from '../../storage/effect-scope.js';
 import {memberEnabled} from '../member-control.js';
+import {skipClaudeHoldNotice} from '../rooms/claude-approval.js';
 import type {MessageFacts,Store} from '../../storage/store.js';
 import type {Peer} from '../../types.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
@@ -145,6 +146,8 @@ export class GroupHealthNotices {
 
       rows=work?.messages.filter(m=>deliveryOverdue(m,now)&&
         !(m.state==='accepted'&&acceptedCovered)&&
+        !(issue.kind==='delivery_held'&&m.state==='held'&&subject.host==='claude'&&input.kind==='room'&&input.membershipId&&
+          skipClaudeHoldNotice(this.store,m.id,input.membershipId))&&
         (issue.kind==='context_stuck'?!(pause&&m.state==='accepted'):issue.kind==='delivery_'+m.state))??[];
       if(!rows.length)return;
       const since=rows.reduce((min,m)=>Math.min(min,m.updatedAt+DELIVERY_GRACE_MS),now);
