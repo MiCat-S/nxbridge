@@ -24,7 +24,8 @@ for(const mode of ['embedded','websocket','unix'] as const)test(`${mode} 空闲 
     const f=fixture(sub),input=registration('codex','passive-'+index),home=path.join(parent,String(index));mkdirSync(home);
     input.endpoint={...input.endpoint,mode:mode==='embedded'?'embedded':'app-server',address:mode==='unix'?'unix://passive-test':mode==='websocket'?'ws://passive-test':'',configHome:home};
     const x=f.store.register(input),pair=f.store.pair(f.c.id,x.id),binding=f.store.bindings.current(x.id),actor={host:'codex' as const,sessionId:x.sessionId!,callId:'natural',...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{})};
-    let queued=0;(f.broker as any).wakeSignals={signal:async()=>{queued++;return null;},consumed:()=>{}};
+    let queued=0;
+    sub.mock.method(f.broker['wakeSignals'],'signal',async()=>{queued++;return null;});
     const marker='保留到正常取件的事实'+index;
     f.broker.deliveryHealth.enqueue(pair.id,x.id,{id:'passive',state:'pending',message:marker,...fields});
     await (f.broker as any).runtimeHealth.checkDeliveryHealth();
@@ -119,7 +120,7 @@ test('新的可达性故障只撤销旧故障分量，不吞掉待取件的重�
 for(const mode of ['embedded','websocket','unix'] as const)test(`${mode} 明确授权恢复仍能唤醒一次并保留被动分量`,async t=>{
   const f=fixture(t),input=registration('codex','action-'+mode);input.endpoint={...input.endpoint,mode:mode==='embedded'?'embedded':'app-server',address:mode==='unix'?'unix://action-test':mode==='websocket'?'ws://action-test':'',configHome:temporary(t)};
   const x=f.store.register(input),pair=f.store.pair(f.c.id,x.id);let queued=0;
-  (f.broker as any).wakeSignals={signal:async()=>{queued++;return null;}};
+  t.mock.method(f.broker['wakeSignals'],'signal',async()=>{queued++;return null;});
   f.broker.deliveryHealth.enqueue(pair.id,x.id,{id:'first-passive',state:'pending',kind:'info',message:'附带信息'});
   f.broker.deliveryHealth.enqueue(pair.id,x.id,{id:'required-action',state:'pending',kind:'explicit_recovery',message:'继续已授权任务'});
   await (f.broker as any).runtimeHealth.checkDeliveryHealth();

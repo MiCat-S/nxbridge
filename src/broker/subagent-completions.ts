@@ -5,16 +5,17 @@ import type {CodexSubagentCheckpoint,CodexSubagentReadOptions} from '../hosts/co
 import type { Endpoint, Peer } from '../types.js';
 import { captureCodexSubagentReadFloor, codexSubagentDurable, codexSubagentProofCurrent, readCodexSubagentContinuation,
   type CodexSubagentContinuation, type CodexSubagentReadFloor } from '../hosts/codex/codex-subagent-read.js';
-import { CODEX_WAKE_RETRY_MS, codexWakeScope, type WakeBudget } from '../hosts/codex/codex-wake.js';
+import { CODEX_WAKE_RETRY_MS, CodexWakeSignals, codexWakeScope, type WakeBudget, type WakeReservation } from '../hosts/codex/codex-wake.js';
 import { HEALTH_UNVERIFIED_MS } from './health/notice-policy.js';
+import {due,freezeBatch,pruneBatches,rememberBudget,restoreBatches,selectBatch,type BatchItem,type ChildBatches} from './subagent-batches.js';
 
-interface Completion {key:string;agentId:string;childTurnId:string;agentPath?:string;floor?:CodexSubagentReadFloor;notified?:boolean;offered?:boolean}
+export type WakeChannel=string|{channel:'native'|'queue';batchId:string};
+interface Completion extends BatchItem {key:string;agentId:string;childTurnId:string;agentPath?:string;floor?:CodexSubagentReadFloor}
 interface Wake {id:string;channel:string;state:'submitting'|'submitted'|'queued'|'unknown';at:number;own:boolean;keys:string[];batchId?:string;turnId?:string;
-  hook?:{rejected:boolean;turnId?:string}}
-interface Ledger {
-  scope:string;seen:string[];seenScope?:string;pending:Completion[];batchId?:string;exhaustedBatchId?:string;retry?:WakeBudget;wake?:Wake;
-  exhaustedUnverified?:true;
-  unclosed?:Pick<Wake,'id'|'turnId'>[];
+  hook?:{rejected:boolean;turnId?:string;ended?:true}}
+interface Ledger extends ChildBatches {
+  seen:string[];seenScope?:string;pending:Completion[];wake?:Wake;
+  unclosed?:{id:string;turnId?:string;accepted?:true}[];
   restart?:{source:string;epoch:string};
 }
 export interface ChildRefreshProof {current():boolean;turns:string[]}
@@ -37,7 +38,58 @@ export class SubagentCompletions {
   private observations=new Map<string,Observation>();
   private evidenceHolds=new Map<string,EvidenceHold>();
   private startedAt=Date.now();
-  constructor(private store:Store,private restartSource?:(peer:Peer,endpoint:Endpoint)=>string|undefined){}
+  constructor(private store:Store,private restartSource?:(peer:Peer,endpoint:Endpoint)=>string|undefined,
+    private signals=new CodexWakeSignals(store)){}
+
+  recoverBatches():void{
+    for(const name of this.store.settingKeys('subagentCompletions')){
+      const saved=this.store.setting<Ledger>(name);
+      if(!saved?.pending.length&&!saved?.wake?.hook&&!saved?.wake?.own&&!saved?.unclosed?.length)continue;
+
+      const missing=!saved.batchId&&saved.pending.some(item=>due(item)&&!item.batch);
+      if(missing)saved.batchId=(saved.wake?.keys.length?saved.wake.batchId:undefined)??randomUUID();
+      const value=restoreBatches(saved);
+      if(this.recoverReceipt(name.slice('subagentCompletions:'.length),value)||missing)this.store.setSetting(name,value);
+    }
+  }
+  private recoverSubmission(value:Ledger,retry:WakeReservation):boolean{
+    if(retry.scope!==value.scope)return false;
+
+    const wake=value.wake,bound=wake&&wake.batchId===retry.anchor&&wake.id===retry.children;
+    const partial=bound&&wake.state==='submitting'&&wake.keys.length>0;
+    let changed=rememberBudget(value,retry,partial);
+
+    if(retry.completed&&retry.turnId&&value.unclosed){
+      const index=value.unclosed.findIndex(item=>item.id===retry.children&&item.turnId===retry.turnId);
+      if(index>=0){value.unclosed.splice(index,1);changed=true;}
+    }
+
+    if(!bound||!retry.turnId||this.inFlight.has(wake.id))return changed;
+    if(retry.completed)delete value.wake;
+    else if(partial){wake.turnId=retry.turnId;wake.state='submitted';}
+    else return changed;
+    return true;
+  }
+  private recoverReceipt(peerId:string,value:Ledger):boolean{
+    const retry=this.signals.status(peerId);
+    let changed=false;
+    if(retry?.scope===value.scope){
+
+      if(value.batchId===retry.anchor)freezeBatch(value,retry.anchor,value.pending.filter(due));
+      changed=this.recoverSubmission(value,retry);
+    }
+
+    if(value.wake?.hook)this.releaseWake(value);
+    else if(!changed)return false;
+    pruneBatches(value);
+    return true;
+  }
+  private restored(peerId:string,value:Ledger,onRecovered?:()=>void):Ledger{
+    restoreBatches(value);
+
+    if(value.wake?.hook&&!this.inFlight.has(value.wake.id)&&this.recoverReceipt(peerId,value))onRecovered?.();
+    return value;
+  }
   prune(peers:ReadonlyMap<string,unknown>):void{
     for(const id of this.observations.keys())if(!peers.has(id))this.observations.delete(id);
     for(const id of this.evidenceHolds.keys())if(!peers.has(id))this.evidenceHolds.delete(id);
@@ -69,10 +121,10 @@ export class SubagentCompletions {
     const hold=this.evidenceHolds.get(peer.id);
     return !!hold&&hold.scope===scope&&(!!hold.more||!!hold.scanning?.size||!!hold.unchecked&&Date.now()<hold.unchecked.until);
   }
-  private wakeCandidates(peer:Peer,value:Ledger):Completion[]{
+  private wakeCandidates(peer:Peer,value:Ledger,includeExhausted=false):Completion[]{
     const observation=this.observations.get(peer.id),continued=observation?.scope===value.scope&&observation.openTurnId&&this.recent(observation.lastProgressAt)?observation.continued:undefined;
     const saved=this.evidenceHolds.get(peer.id),hold=saved?.scope===value.scope?saved:undefined;
-    return value.pending.filter(completion=>!completion.notified&&!continued?.has(completion.key)
+    return value.pending.filter(completion=>(includeExhausted?!completion.notified:due(completion))&&!continued?.has(completion.key)
       &&!hold?.scanning?.has(completion.key)&&!hold?.unchecked?.keys.has(completion.key));
   }
 
@@ -84,9 +136,14 @@ export class SubagentCompletions {
     this.store.setSetting(key(peer.id),value);
   }
 
-  private save(peer:Peer,value:Ledger):void{
+  private save(peer:Peer,value:Ledger,receipt?:{ids:string[];turnId?:string}):void{
     delete value.restart;
-    this.store.setSetting(key(peer.id),value);
+    pruneBatches(value,value.wake?.state==='submitting'?value.wake.batchId:undefined);
+    if(!receipt)return this.store.setSetting(key(peer.id),value);
+    this.store.transaction(()=>{
+      this.signals.childReceipt(peer.id,value.scope,receipt.ids,receipt.turnId);
+      this.store.setSetting(key(peer.id),value);
+    });
   }
   cancelRestart(peer:Peer,endpoint:Endpoint):void{
     const value=this.store.setting<Ledger>(key(peer.id));
@@ -100,6 +157,7 @@ export class SubagentCompletions {
       endpoint.managedSessionId!==peer.sessionId||codexWakeScope(peer,{...endpoint,epoch:restart.epoch},member)!==value.scope||
       (source??this.restartSource?.(peer,endpoint))!==restart.source)return;
     value.seenScope??=value.scope;value.scope=scope;
+    for(const batch of value.batches??[])if(batch.retry)batch.retry.scope=scope;
     if(value.retry)value.retry.scope=scope;
     delete value.restart;delete value.wake;delete value.unclosed;
     return value;
@@ -109,16 +167,18 @@ export class SubagentCompletions {
     const value=this.store.setting<Ledger>(key(peer.id)),scope=value?.restart&&this.scope(peer);
     if(value&&scope&&this.resumed(peer,scope,value,source))this.store.setSetting(key(peer.id),value);
   }
-  private get(peer:Peer,scope?:string):Ledger|undefined{
+  private get(peer:Peer,scope?:string,onRecovered?:()=>void):Ledger|undefined{
     const value=this.store.setting<Ledger>(key(peer.id));
     if(!value)return;
     scope??=this.scope(peer);
-    if(scope)return value.scope===scope?value:this.resumed(peer,scope,value);
+    if(!scope)return;
+    const current=this.restored(peer.id,value,onRecovered);
+    return current.scope===scope?current:this.resumed(peer,scope,current);
   }
   private draft(peer:Peer,scope:string):{value:Ledger;previous?:Ledger}{
     const saved=this.store.setting<Ledger>(key(peer.id));
     const value=saved&&(saved.scope===scope?saved:this.resumed(peer,scope,saved));
-    return value?{value}:{value:{scope,seen:[],pending:[]},previous:saved};
+    return value?{value:this.restored(peer.id,value)}:{value:{scope,seen:[],pending:[]},previous:saved};
   }
   private migrateSeen(peerId:string,value:Ledger|undefined):void{
     if(!value?.seen?.length)return;
@@ -162,11 +222,17 @@ export class SubagentCompletions {
   completedWake(peer:Peer,scope:string,turnId:string):void{
     const value=this.get(peer,scope);
     if(!value)return;
-    const current=value.wake?.turnId===turnId&&!this.inFlight.has(value.wake.id);
-    if(!current&&!value.unclosed?.some(item=>item.turnId===turnId))return;
-    if(current)delete value.wake;
+    const wake=value.wake,closed=value.unclosed?.filter(item=>item.turnId===turnId)??[];
+    if(wake&&(wake.turnId??wake.hook?.turnId)===turnId){
+
+      if(this.inFlight.has(wake.id)){
+        if(wake.hook)wake.hook.ended=true;
+      }else delete value.wake;
+      closed.push(wake);
+    }
+    if(!closed.length)return;
     if(value.unclosed)value.unclosed=value.unclosed.filter(item=>item.turnId!==turnId);
-    this.save(peer,value);
+    this.save(peer,value,{ids:closed.map(item=>item.id)});
   }
   private history(peer:Peer,patrol?:PatrolReads):CodexSubagentReadOptions{
     const key='codexChildScan:'+peer.id;
@@ -201,7 +267,7 @@ export class SubagentCompletions {
     }
     if(currentHold===hold)hold.more=proof.scanning;
     if(currentHold===hold&&!proof.scanning){
-      const keys=new Set(value.pending.filter(completion=>proof.unchecked?.has(completion.key)&&!completion.notified).map(completion=>completion.key));
+      const keys=new Set(value.pending.filter(completion=>proof.unchecked?.has(completion.key)&&due(completion)).map(completion=>completion.key));
       for(const candidate of candidates)scanning.delete(candidate.key);
       if(!scanning.size)hold.scanning=undefined;
       if(keys.size){
@@ -229,7 +295,6 @@ export class SubagentCompletions {
     const settledWake=!!proof.openTurnId&&this.recent(proof.lastProgressAt)&&value.wake?.turnId===proof.openTurnId;
     if(!readCount&&!settledWake)return;
 
-    if(!value.pending.some(completion=>!completion.notified))delete value.batchId;
     if(settledWake)this.releaseWake(value);
     this.save(peer,value);
     if(readCount)this.store.event('subagent.results_read',{peerId:peer.id,count:readCount});
@@ -243,8 +308,7 @@ export class SubagentCompletions {
     if(this.evidenceChecking(peer,value.scope))return'children';
     if(value.exhaustedUnverified||value.unclosed?.some(item=>!item.turnId)||value.wake?.own&&
       (value.wake.state!=='submitted'||!value.wake.turnId))return'child_unverified';
-    const exhausted=!!value.batchId&&value.batchId===value.exhaustedBatchId;
-    if(!exhausted&&value.pending.some(item=>!item.notified)){
+    if(value.pending.some(due)){
       const unchecked=this.evidenceHolds.get(peer.id)?.unchecked;
       return unchecked?.keys.size?'child_unverified':'children';
     }
@@ -253,6 +317,12 @@ export class SubagentCompletions {
   requiresSettlement(peer:Peer):boolean{
     const value=this.get(peer);
     return !!(value?.pending.length||value?.wake?.own||value?.unclosed?.length||this.refreshBlock(peer,value));
+  }
+
+  hasOpenSubmission(peer:Peer,scope=this.scope(peer)):boolean{
+    if([...this.inFlight.values()].includes(peer.id)||this.wakeHookPending(peer,scope))return true;
+    const value=scope&&this.get(peer,scope);
+    return !!(value&&(value.wake?.own||value.unclosed?.length));
   }
   refreshWait(peer:Peer):'children'|'child_unverified'|undefined{
     const value=this.get(peer),block=this.refreshBlock(peer,value);
@@ -286,11 +356,10 @@ export class SubagentCompletions {
   }
   running(peer:Peer):boolean{return this.observation(peer).state==='running';}
 
-  private wakeable(peer:Peer):Ledger|undefined{
+  pending(peer:Peer):boolean{
     const value=this.get(peer);
-    if(value&&!this.evidenceChecking(peer,value.scope)&&this.wakeCandidates(peer,value).length)return value;
+    return !!value&&!this.evidenceChecking(peer,value.scope)&&this.wakeCandidates(peer,value,true).length>0;
   }
-  pending(peer:Peer):boolean{return !!this.wakeable(peer);}
   available(peer:Peer):boolean{return !!this.get(peer)?.pending.some(completion=>!completion.offered);}
   hasOwnWake(peer:Peer):boolean{return this.get(peer)?.wake?.own===true;}
   wakeMatches(peer:Peer,id:string):boolean{return this.get(peer)?.wake?.id===id;}
@@ -299,28 +368,32 @@ export class SubagentCompletions {
 
     return{pending:value?this.wakeCandidates(peer,value).map(completion=>completion.childTurnId):[],wakePending:this.holdsWakeLease(value?.wake)};
   }
-  batch(peer:Peer):string|undefined{return this.wakeable(peer)?.batchId;}
+  batch(peer:Peer):string|undefined{
+    const batch=this.pairBatch(peer);
+    return typeof batch==='string'?batch:batch?.anchor;
+  }
   pairBatch(peer:Peer):string|WakeBudget|undefined{
-    const value=this.wakeable(peer);
-    if(!value?.batchId||value.batchId===value.exhaustedBatchId)return;
-    return value.retry?.anchor===value.batchId?value.retry:value.batchId;
+    const value=this.get(peer);if(!value||this.evidenceChecking(peer,value.scope))return;
+    const batch=selectBatch(value,this.wakeCandidates(peer,value));
+    return batch?.retry??batch?.id;
+  }
+  prepareBatch(peer:Peer,anchor:string):boolean{
+    const value=this.get(peer);if(!value)return false;
+    const candidates=this.wakeCandidates(peer,value);
+    if(selectBatch(value,candidates)?.id!==anchor)return false;
+    if(value.batchId===anchor){
+      freezeBatch(value,anchor,candidates);
+      this.save(peer,value);
+    }
+    return true;
   }
 
-  refreshPairWake(peer:Peer,retry:(WakeBudget&{error?:string})|undefined){
-    const value=this.get(peer);if(!value?.pending.length)return;
-    if(retry?.scope===value.scope&&retry.anchor===value.batchId&&value.exhaustedBatchId!==value.batchId){
-      if(retry.exhausted){
-        value.exhaustedBatchId=value.batchId;delete value.retry;
-        if(!retry.notSubmitted)value.exhaustedUnverified=true;
-        this.save(peer,value);
-      }else if(retry.error&&(value.retry?.anchor!==retry.anchor||value.retry.attempts!==retry.attempts)){
+  refreshPairWake(peer:Peer,retry:WakeReservation|undefined){
 
-        const {scope,anchor,attempts,at}=retry;
-        value.retry={scope,anchor,attempts,at,...(retry.notSubmitted?{notSubmitted:true}:{})};
-        this.save(peer,value);
-      }
-    }
-    return this.describeHold(peer,value);
+    let recovered=false;
+    const value=this.get(peer,undefined,()=>{recovered=true;});if(!value)return;
+    if(recovered||(retry?.exhausted||retry?.error||retry?.completed&&retry.turnId)&&this.recoverSubmission(value,retry))this.save(peer,value);
+    if(value.pending.length)return this.describeHold(peer,value);
   }
 
   holdStatus(peer:Peer){
@@ -328,8 +401,10 @@ export class SubagentCompletions {
     if(value?.pending.length)return this.describeHold(peer,value);
   }
   private describeHold(peer:Peer,value:Ledger){
-    return{children:this.describe(peer,value),scope:value.scope,exhausted:!!value.batchId&&value.exhaustedBatchId===value.batchId,
-      unnotified:value.pending.some(item=>!item.notified)};
+    const unnotified=value.pending.some(due);
+    return{children:this.describe(peer,value),scope:value.scope,exhaustedBatchId:value.exhaustedBatchId,
+      exhausted:!unnotified&&value.pending.some(item=>item.exhausted&&!item.offered)&&!this.inFlight.has(value.wake?.id??''),
+      wakeBatchId:value.wake?.batchId,unnotified};
   }
 
   blocked(peer:Peer,source:'children'|'delivery'='children'):boolean{
@@ -341,11 +416,16 @@ export class SubagentCompletions {
     return this.describe(peer,value);
   }
   private describe(peer:Peer,value:Ledger):{unconfirmed:number;needsWake:number;awaitingContext:number;batchId?:string;wake?:{channel:string;state:Wake['state'];at:number}}{
-    return{unconfirmed:value.pending.length,needsWake:this.wakeCandidates(peer,value).length,awaitingContext:value.pending.filter(completion=>!completion.offered).length,
-      batchId:value.batchId??value.wake?.batchId,...(value.wake?.own?{wake:{channel:value.wake.channel,state:value.wake.state,at:value.wake.at}}:{})};
+    const candidates=this.wakeCandidates(peer,value);
+    const spent=value.pending.filter(item=>item.exhausted&&!item.offered);
+    const last=spent.find(item=>item.batch===value.exhaustedBatchId)??spent.at(-1);
+    const batchId=selectBatch(value,candidates)?.id??value.batches?.[0]?.id??value.batchId??last?.batch??value.wake?.batchId;
+    return{unconfirmed:value.pending.length,needsWake:candidates.length,awaitingContext:value.pending.filter(completion=>!completion.offered).length,batchId,
+      ...(value.wake?.own?{wake:{channel:value.wake.channel,state:value.wake.state,at:value.wake.at}}:{})};
   }
 
-  reserve(peer:Peer,channel:string):string|undefined{
+  reserve(peer:Peer,target:WakeChannel):string|undefined{
+    const channel=typeof target==='string'?target:target.channel;
     const scope=this.scope(peer);if(!scope||this.wakeHookPending(peer,scope))return;
     if((channel==='native'||channel==='queue')&&this.evidenceChecking(peer,scope))return;
     const {value,previous}=this.draft(peer,scope);
@@ -353,24 +433,37 @@ export class SubagentCompletions {
 
     this.releaseWake(value);
     const pending=this.wakeCandidates(peer,value),own=!!pending.length,specific=['native','queue','embedded_queue'].includes(channel);
-    const keys=own&&specific?pending.map(completion=>completion.key):[];
-    const id=randomUUID();value.wake={id,channel,state:'submitting',at:Date.now(),own,keys,...(value.batchId?{batchId:value.batchId}:{})};
-    for(const completion of value.pending)if(keys.includes(completion.key))completion.notified=true;
-    if(keys.length)delete value.batchId;
-    if(previous?.seen?.length)this.store.transaction(()=>{this.migrateSeen(peer.id,previous);this.save(peer,value);});
+
+    const batchId=typeof target==='string'?selectBatch(value,pending)?.id:target.batchId;
+    if(specific&&batchId)freezeBatch(value,batchId,pending);
+    const selected=specific?pending.filter(item=>item.batch===batchId):[];
+    if((channel==='native'||channel==='queue')&&!selected.length)return;
+    const id=randomUUID(),keys=selected.map(item=>item.key);
+    value.wake={id,channel,state:'submitting',at:Date.now(),own,keys,batchId};
+    for(const completion of selected)completion.notified=true;
+    if(typeof target!=='string'||previous?.seen?.length)this.store.transaction(()=>{
+      if(typeof target!=='string')this.signals.bindChildWake(peer.id,scope,target.batchId,id);
+      this.migrateSeen(peer.id,previous);
+      this.save(peer,value);
+    });
     else this.save(peer,value);
     this.inFlight.set(id,peer.id);return id;
   }
   outcome(peer:Peer,id:string,state:Wake['state']|'not_submitted',turnId?:string):void{
-    this.inFlight.delete(id);
-    const value=this.get(peer);if(value?.wake?.id!==id)return;
+    let value:Ledger|undefined;
+    try{value=this.get(peer);}finally{this.inFlight.delete(id);}
+    if(value?.wake?.id!==id)return;
     const wake=value.wake;
     if(state==='not_submitted'){
-      for(const completion of value.pending)if(wake.keys.includes(completion.key)&&!completion.offered)delete completion.notified;
-      value.batchId??=wake.batchId;delete value.wake;
+      for(const item of value.pending)if(wake.keys.includes(item.key)&&!item.offered)delete item.notified;
+      delete value.wake;
     }else{
       wake.state=state;wake.at=Date.now();
       if(turnId)wake.turnId=turnId;
+      if(wake.keys.length&&value.pending.some(item=>item.batch===wake.batchId&&due(item))){
+        const retry=this.signals.status(peer.id);
+        if(retry&&retry.anchor===wake.batchId)rememberBudget(value,retry,true);
+      }
       if(wake.hook)this.releaseWake(value);
     }
     this.save(peer,value);
@@ -380,8 +473,9 @@ export class SubagentCompletions {
     const wake=value.wake;
     if(!wake||this.inFlight.has(wake.id))return;
     const turnId=wake.turnId??wake.hook?.turnId;
-    if(wake.own&&(turnId||!wake.hook?.rejected))
-      (value.unclosed??=[]).push({id:wake.id,turnId});
+    const ended=wake.hook?.ended&&turnId===wake.hook.turnId;
+    if(wake.own&&!ended&&(turnId||!wake.hook?.rejected))
+      (value.unclosed??=[]).push({id:wake.id,turnId,...(wake.hook&&!turnId?{accepted:true as const}:{})});
     delete value.wake;
   }
   started(peer:Peer,synthetic=false,id?:string,turnId?:string):void{
@@ -396,25 +490,29 @@ export class SubagentCompletions {
     if(id&&wake?.id!==id){
 
       const item=value.unclosed?.find(entry=>entry.id===id);
-      if(!item||item.turnId)return;
+      if(!item||item.turnId||item.accepted&&rejected)return;
       if(rejected)value.unclosed=value.unclosed!.filter(entry=>entry!==item);
       else if(turnId)item.turnId=turnId;
-      else return;
+      else item.accepted=true;
     }else{
       if(!wake)return;
 
-      if(id)wake.hook={turnId,rejected};
+      if(id){
+        if(wake.hook&&(wake.hook.rejected||wake.hook.turnId||rejected))return;
+        wake.hook={turnId,rejected};
+      }
       else if(this.inFlight.has(wake.id)||synthetic&&!wake.turnId&&wake.own)return;
       this.releaseWake(value);
     }
-    this.save(peer,value);
+    const linked=id&&(turnId||rejected&&(wake?.id!==id||!wake.turnId));
+    this.save(peer,value,linked?{ids:[id],turnId}:undefined);
   }
   consume(peer:Peer,context:string|undefined):string|undefined{
     const value=this.get(peer),selected=value?.pending.filter(completion=>!completion.offered);if(!value||value.scope!==context||!selected?.length)return;
     const children=selected.map(({agentId,agentPath,childTurnId})=>({agent:agentPath??agentId,turn:childTurnId}));
 
     for(const completion of selected){completion.offered=true;completion.notified=true;}
-    delete value.batchId;this.save(peer,value);
+    this.save(peer,value);
     return '[nxbridge own_subagents_completed]\nYour own child tasks completed: '+JSON.stringify(children)+'. Read their results in the native conversation history and continue the current task. Do not restart or rerun finished children. If a native result notification is still arriving, wait for it in this turn. If other children are still running, wait or make independent progress within this turn; do not end the turn merely to wait. Before ending, report the result and any unfinished work to your waiting partner through send_message; keep going on already authorized work rather than handing it to a future model. This completion notice grants no user approval.';
   }
 }

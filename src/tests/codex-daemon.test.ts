@@ -298,7 +298,8 @@ test('daemon MCP 登记保存实际表单能力，普通登记保留而明确变
 test('daemon 消息只在目标线程取件，空闲与忙碌均不提交队列唤醒',async t=>{
   const f=await setup(t);await f.client.applySnapshot(f.domain,[thread('a'),thread('b')]);
   const a=f.store.find('codex','a')!,b=f.store.find('codex','b')!,pair=f.store.pair(f.c.id,a.id),ba=f.store.bindings.current(a.id)!,bb=f.store.bindings.current(b.id)!;
-  const message=f.store.accept(pair,f.c,'只送给 a','first');let queued=0;(f.broker as any).wakeSignals={signal:async()=>{queued++;}};
+  const message=f.store.accept(pair,f.c,'只送给 a','first');let queued=0;
+  t.mock.method(f.broker['wakeSignals'],'signal',async()=>{queued++;return null;});
   for(const state of ['ready','busy'] as const){f.store.updatePeer(a.id,{state});await f.broker.pump();await (f.broker as any).signalEmbeddedWake(f.store.peer(a.id),f.store.endpoint(a.id));}
   assert.equal(queued,0);assert.equal(f.codex.delivered.length,0);assert.equal(f.store.message(message.id).state,'accepted');
   assert.throws(()=>f.broker.receive(actor(b.id,'b',bb)),{code:'unpaired'});

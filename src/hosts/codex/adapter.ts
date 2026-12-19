@@ -1851,12 +1851,13 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       this.requireMember(peer.id);
       const origin=await this.turnOrigin?.(peer,'queue');
       permit.check();
+      const writeAhead=()=>{permit.writeAhead();onSpawn();};
       await queueCodexWake(this.home,this.config,peer,endpoint,{clientUserMessageId:origin?.clientUserMessageId??randomUUID(),message,completionNotice,
         beforeSubmit:async()=>{permit.check();await beforeSpawn();permit.check();this.requireMember(peer.id);},
-        writeAhead:permit.writeAhead,
+        writeAhead,
         ...(endpoint.mode==='app-server'||endpoint.daemon?{requestRemote:async(params:any,authorize:()=>Promise<void>)=>{
           const rpc=await this.connect(endpoint.address);await authorize();if(!endpoint.daemon)this.ownedRoutes.require({peer,endpoint},rpc);
-          return rpc.request('thread/queue/add',params,{mutation:true,writeAhead:()=>{permit.writeAhead();onSpawn();}});
+          return rpc.request('thread/queue/add',params,{mutation:true,writeAhead});
         }}:{})});
     });
   }

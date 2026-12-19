@@ -19,7 +19,8 @@ for(const [mode,recipient] of recipients)test(`${mode}：Claude 终态失败，C
   }
   const failed={turnId:'failed-turn',state:'failed' as const,completion:'failed',lastProgressAt:Date.now(),lastEventAt:Date.now(),tools:[],error:'模型重试已经耗尽'};
   f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,nativeHealth:failed});
-  let queued=0;(f.broker as any).wakeSignals={signal:async()=>{queued++;return null;},consumed:()=>{}};
+  let queued=0;
+  t.mock.method(f.broker['wakeSignals'],'signal',async()=>{queued++;return null;});
   (f.broker as any).runtimeHealth.refreshNoticeConditions(pair,'terminal-test');
   assert.equal(f.broker.deliveryHealth.peek(pair.id,x.id).some(n=>n.kind?.endsWith(':turn_failed')),false,'给原生新轮次和正常投递保留稳定期');
   t.mock.timers.tick(31000);(f.broker as any).runtimeHealth.refreshNoticeConditions(pair,'terminal-test');

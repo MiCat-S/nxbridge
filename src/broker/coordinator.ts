@@ -62,7 +62,7 @@ import { Questions,type PartnerQuestion } from '../integration/mcp/questions.js'
 import type {QuestionPresentation,TaskUserProvenance,UserQuestionDestination} from '../integration/mcp/question-audience.js';
 import { fileHintFields } from './delivery/file-references.js';
 import { References } from './delivery/references.js';
-import { SubagentCompletions, SUBAGENT_PROGRESS_STALE_MS } from './subagent-completions.js';
+import { SubagentCompletions, SUBAGENT_PROGRESS_STALE_MS, type WakeChannel } from './subagent-completions.js';
 import { subagentObservationReason } from './subagent-observation-text.js';
 import { TurnEndCoordinator } from './turn-end.js';
 import {roomNoticeTurn} from './health/room-notice-turn.js';
@@ -505,7 +505,7 @@ export class Broker {
       const runtime=runtimeFor(this.home,{id:endpoint.runtimeId,peerId:peer.id,endpoint:endpoint.address})?.value;
       if(runtime?.kind==='owned'&&runtime.sessionId===peer.sessionId&&runtime.pid===endpoint.pid&&runtime.procStart===endpoint.procStart&&
         runtime.sessionVerification?.sessionId===peer.sessionId)return runtime.sessionVerification?.restartSourceId;
-    });
+    },this.codexWake);
     this.codexDirect=new CodexDirectDelivery(store,{
       injectionState:(peer,endpoint,options)=>this.codexDeliveryTransport(endpoint).injectionState(peer,endpoint,options),
       inject:(peer,endpoint,callId,output,authorize)=>this.codexDeliveryTransport(endpoint).inject(peer,endpoint,callId,output,authorize),
@@ -662,7 +662,7 @@ export class Broker {
       if(peer.host!=='codex')return false;
       const direct=this.codexDirect.status(id);
       return !!(this.codexDirect.inFlight(id)||direct?.attempts.length||direct?.continuation?.uncertain||
-        this.codexWakeWork.has(id)||this.codexWake.inFlight(id)||this.codexWake.pending(id)?.attempts);
+        this.codexWakeWork.has(id)||this.codexWake.inFlight(id)||this.codexWake.pending(id)?.attempts||this.subagentCompletions.hasOpenSubmission(peer));
     };
     this.takeovers.confirmationBlocked=peer=>this.producersPaused||this.startupBlocked(peer.id)||
       this.memberLifecycle.takeoverRestartBlocked(peer)||this.memberLifecycle.isPreparing(peer.id)||this.memberLifecycle.isRetiring(peer.id)||
@@ -1524,6 +1524,7 @@ export class Broker {
     this.store.recover(this.roomServices?.agy?.recoverableClaims(retainedNotices));
     await this.pumpStage('startup_recycle_feedback',()=>pruneRecycleFeedback(this.store));
     this.codexDirect.recoverContinuations();
+    this.subagentCompletions.recoverBatches();
     this.questions.recoverAfterStart(continuedQuestions);
     await this.deliveryHealth.reconcileAtStartup(this.store,interrupted,retainedNotices);
     const interruptedTurns=this.store.settingKeys('codexRecoveryFence').map(key=>this.store.setting<CodexRecoveryFence>(key));
@@ -1729,7 +1730,7 @@ export class Broker {
       if(endpoint.mode==='embedded'&&!endpoint.daemon){
         if(this.config.compatibilityWake!=='notify'||!(endpoint.configHome??this.config.codexHome)){recheck?.(0);return;}
         if(!this.wakeSignals.ready(id,scope,recheck))return;
-        if(!hasMail()&&!this.subagentCompletions.pending(peer))return;
+        if(!hasMail()&&!this.subagentCompletions.pairBatch(peer))return;
       }else{
         if(endpoint.daemon&&!this.daemons.wakeMayAdvance(peer,endpoint,recheck))return;
         const batch=this.subagentWakeAnchor(peer,endpoint,pair);
@@ -3210,7 +3211,8 @@ export class Broker {
           ||hostingGate(this.store,current)||this.takeoverPermissions.blocksControl(id)||this.store.setting('managedSessionConflict:'+id)
           ||this.memberLifecycle.isPreparing(id)||this.memberLifecycle.isRestarting(id)||this.memberLifecycle.isRetiring(id)||this.memberLifecycle.codexRecycle.fenced(id)
           ||this.codexDirect.pending(id)||this.codexDirect.status(id)?.attempts.length||this.codexDirect.status(id)?.continuation?.uncertain
-          ||this.codexWakeWork.has(id)||this.codexWake.inFlight(id)||this.codexWake.pending(id)?.attempts||this.store.partnerRestartUnsettled(membership.id,id)
+          ||this.codexWakeWork.has(id)||this.codexWake.inFlight(id)||this.codexWake.pending(id)?.attempts||this.subagentCompletions.hasOpenSubmission(current)
+          ||this.store.partnerRestartUnsettled(membership.id,id)
           ||this.store.questions(true).some(question=>question.from===id||question.to===id))
           throw new RuntimeRecoveryHold('runtime_duplicate_in_use','成员的原端点、归属或未结算工作仍需核验，已保留重复后台。');
       };
@@ -3355,7 +3357,7 @@ export class Broker {
     const endpoint=this.runtimeEndpoint(peer.id),pair=this.store.pairFor(peer.id),membership=this.store.cooperationFor(peer.id);
     this.adapters[peer.host].setEnabled?.(peer,endpoint,enabled,!enabled&&!this.store.endpoints().some(value=>value.peerId!==peer.id&&value.active&&value.address===endpoint?.address));
     if(!enabled){
-      this.wakeSignals.consumed(peer.id);this.codexWake.clear(peer.id);this.subagentCompletions.started(peer);this.identities.invalidate(peer.id);
+      this.wakeSignals.consumed(peer.id);this.codexWake.clearPickup(peer.id);this.subagentCompletions.started(peer);this.identities.invalidate(peer.id);
       if(pair)for(const id of pairMemberIds(pair))for(const notice of this.deliveryHealth.peek(pair.id,id))this.deliveryHealth.cancel(pair.id,id,notice.id);
     }else{
       if(peer.host==='agy')this.roomServices?.agy.resumeDelivery(peer.id);
@@ -6090,7 +6092,7 @@ export class Broker {
   private wakeTargetsSettled(peer:Peer,wake:NonNullable<ReturnType<CodexWakeSignals['pending']>>,maintenance=false):boolean{
     const member=this.store.cooperationFor(peer.id);
     if(this.store.getPeer(peer.id)?.owner!=='nxbridge'||!member||member.paused&&!maintenance||this.codexWakeWork.has(peer.id)||this.subagentCompletions.blocked(peer)||
-      this.subagentCompletions.pending(peer))return false;
+      !maintenance&&(this.subagentCompletions.pending(peer)||this.subagentCompletions.hasOpenSubmission(peer)))return false;
     const notice=this.deliveryHealth.currentNoticeState(member.id,peer.id,wake.anchor);
     if(notice&&notice!=='submitted'&&notice!=='denied')return false;
 
@@ -6111,7 +6113,7 @@ export class Broker {
     const wake=this.codexWake.status(peer.id);
     if(!wake)return;
     const view=this.subagentCompletions.refreshPairWake(peer,wake);
-    if(view?.exhausted&&view.children.batchId===wake.anchor&&wake.scope===view.scope)
+    if(wake.children||view?.exhaustedBatchId===wake.anchor&&wake.scope===view.scope)
       this.codexWake.settleRejectedBatch(peer.id,wake);
   }
   private refreshSubagentHold(peer:Peer):void{
@@ -6146,6 +6148,7 @@ export class Broker {
       &&health.progressEvidence!==false&&Date.now()-health.lastProgressAt<SUBAGENT_PROGRESS_STALE_MS;
     let reason:string|undefined,observing=false;
     const retry=needsWake?this.codexWake.status(peer.id):undefined;
+    const wake=snapshot.wakeBatchId===view.batchId?view.wake:undefined;
     if(member.paused)reason=pair?'配对已暂停':'房间已暂停';
     else if(!this.enabled(peer.id)||pair&&!this.enabled(pair.claude))reason='nxbridge 已禁用';
     else if(peer.state==='paused')reason=peer.pauseReason==='interrupted'?'用户已中断主线程':'主线程已暂停';
@@ -6158,9 +6161,9 @@ export class Broker {
     else if(waiting)reason='后台 Codex 还没重新接上，Codex 子任务的完成提醒先保留，接上后自动送达';
     else if(endpoint.daemon&&(!daemonWakeAuthorized(this.store,member,peer)||daemonContextChanged(this.store,peer,endpoint)))reason='用户窗口没有当前上下文的主动唤醒授权';
     else if(endpoint.mode==='embedded'&&!endpoint.daemon&&this.config.compatibilityWake!=='notify')reason='此用户窗口未启用兼容唤醒';
-    else if(view.wake?.state==='unknown')reason='上次唤醒结果不明，未重复提交';
-    else if(view.wake&&Date.now()-view.wake.at>=CODEX_WAKE_RETRY_MS)reason=view.wake.state==='queued'?'提醒已入队，尚未观察到主线程消费':'原生已接受提醒，尚未确认主线程继续';
-    else if(needsWake&&snapshot.exhausted)reason='唤醒次数已用完，自动尝试已停止';
+    else if(snapshot.exhausted)reason='唤醒次数已用完，自动尝试已停止';
+    else if(wake?.state==='unknown'||wake?.state==='submitting'&&!this.subagentCompletions.blocked(peer,'delivery'))reason='上次唤醒结果不明，未重复提交';
+    else if(wake&&wake.state!=='submitting'&&Date.now()-wake.at>=CODEX_WAKE_RETRY_MS)reason=wake.state==='queued'?'提醒已入队，尚未观察到主线程消费':'原生已接受提醒，尚未确认主线程继续';
     else if(retry?.scope===snapshot.scope&&retry.anchor===view.batchId&&retry.error)reason='唤醒通道未通过核验：'+retry.error;
     else if(scanning||observation.state==='checking'&&peer.state==='busy'){reason=subagentObservationReason('checking');observing=true;}
     else if(observation.state==='stale'||peer.state==='busy'&&observation.state!=='ended')reason=subagentObservationReason('stale');
@@ -6211,11 +6214,12 @@ export class Broker {
       throw error;
     }
   }
-  private async submitCodexSignal(peer:Peer,channel:string,guard:()=>boolean,submit:(authorize:()=>Promise<boolean>)=>Promise<void|string|undefined>,queued=false,onReserved?:(id:string)=>void,admit?:()=>RoomWakeGrant|undefined):Promise<boolean>{
+  private async submitCodexSignal(peer:Peer,channel:WakeChannel,guard:()=>boolean,submit:(authorize:()=>Promise<boolean>,writeAhead:()=>void)=>Promise<void|string|undefined>,queued=false,onReserved?:(id:string)=>void,admit?:()=>RoomWakeGrant|undefined):Promise<boolean>{
     let id:string|undefined;
     let grant:RoomWakeGrant|undefined;
+    let result:void|string|undefined,writing=false;
     try{
-      const result=await submit(async()=>{
+      result=await submit(async()=>{
         if(!guard())return false;
         id=this.subagentCompletions.reserve(peer,channel);
         if(id&&admit&&!(grant=admit())){
@@ -6224,18 +6228,21 @@ export class Broker {
         }
         if(id)onReserved?.(id);
         return !!id;
-      });
-
-      const submitted=queued||result!==undefined;
-      if(submitted)grant?.sent?.(typeof result==='string'?result:undefined);else grant?.unsent?.();
-      if(id)this.subagentCompletions.outcome(peer,id,!submitted?'not_submitted':queued?'queued':'submitted',typeof result==='string'?result:undefined);
-      return !!id&&submitted;
+      },()=>{writing=true;});
     }catch(error){
-      const notSubmitted=queued?(error as {code?:string}).code!=='queue_result_unknown':(error as {uncertain?:boolean}).uncertain===false;
-      if(notSubmitted)grant?.unsent?.();else grant?.sent?.();
+
+      const failure=queued&&!writing&&(error as {code?:string}|null)?.code!=='queue_result_unknown'
+        ?preSubmitError(error,'thread/queue/add','enqueue'):error;
+      const notSubmitted=(failure as {uncertain?:boolean}|null)?.uncertain===false;
       if(id)this.subagentCompletions.outcome(peer,id,notSubmitted?'not_submitted':'unknown');
-      throw error;
+      if(notSubmitted)grant?.unsent?.();else grant?.sent?.();
+      throw failure;
     }
+
+    const submitted=queued||result!==undefined,turnId=typeof result==='string'?result:undefined;
+    if(id)this.subagentCompletions.outcome(peer,id,!submitted?'not_submitted':queued?'queued':'submitted',turnId);
+    if(submitted)grant?.sent?.(turnId);else grant?.unsent?.();
+    return !!id&&submitted;
   }
   private async signalRoomSubagentWake(peer:Peer,endpoint:Endpoint,guard:()=>boolean):Promise<void>{
     const scope=this.subagentCompletions.context(peer);
@@ -6243,10 +6250,11 @@ export class Broker {
     await this.signalSubagentWake(peer,endpoint,scope,()=>guard()&&this.subagentContextAllowed(peer,true)
       &&this.subagentCompletions.context(peer)===scope&&this.store.peer(peer.id).state==='ready',true);
   }
-  private async signalRoomEmbeddedQueue(peer:Peer,endpoint:Endpoint,scope:string,guard:()=>boolean,submit:()=>Promise<boolean>):Promise<boolean>{
-    if(this.config.compatibilityWake!=='notify'||!endpoint.configHome||!peer.sessionId||!guard())return false;
+  private async signalEmbeddedQueue(peer:Peer,endpoint:Endpoint,scope:string,guard:()=>boolean,submit:()=>Promise<boolean>,pair=false):Promise<boolean>{
+    const home=endpoint.configHome??(pair?this.config.codexHome:undefined);
+    if(this.config.compatibilityWake!=='notify'||!home||!peer.sessionId||!guard())return false;
     let submitted=false;
-    await this.wakeSignals.signal(peer.id,scope,endpoint.configHome,peer.sessionId,async()=>{
+    const error=await this.wakeSignals.signal(peer.id,scope,home,peer.sessionId,async()=>{
       if(!guard())return false;
       try{submitted=await submit();}
       catch(error){
@@ -6256,6 +6264,7 @@ export class Broker {
       }
       if(!submitted)return false;
     },true);
+    if(pair)this.pairAnomalies.integration(peer,{wakeQueueError:error});
     return submitted;
   }
   private async signalRoomCodexWake(peer:Peer,endpoint:Endpoint,guard:(anchor:string)=>boolean,anchors:readonly string[],admit:()=>RoomWakeGrant|undefined):Promise<boolean>{
@@ -6279,10 +6288,10 @@ export class Broker {
       if(!allowed())return false;
       const message=roomWakeNotice(endpoint);
       let reservation:string;
-      if(embedded)return await this.signalRoomEmbeddedQueue(peer,endpoint,scope,allowed,()=>this.submitCodexSignal(peer,'room_queue',allowed,
-        authorize=>this.adapters.codex.queueWake(peer,endpoint,async()=>{
+      if(embedded)return await this.signalEmbeddedQueue(peer,endpoint,scope,allowed,()=>this.submitCodexSignal(peer,'room_queue',allowed,
+        (authorize,writeAhead)=>this.adapters.codex.queueWake(peer,endpoint,async()=>{
           if(!await authorize())throw new DeliveryError('room_wake_unneeded','原生收件范围已改变，未提交唤醒。');
-        },()=>{},message,()=>wakeReservationMarker(reservation)),true,id=>{reservation=id;},admit))?undefined:false;
+        },writeAhead,message,()=>wakeReservationMarker(reservation)),true,id=>{reservation=id;},admit))?undefined:false;
       try{
         const submitted=await this.submitCodexSignal(peer,endpoint.daemon?'room_daemon':'native_existing',allowed,async authorize=>{
           if(!endpoint.daemon)return this.adapters.codex.wake(peer,endpoint,this.runtimeHealth.abortSignal,authorize,message,accepted);
@@ -6301,26 +6310,28 @@ export class Broker {
   private async signalSubagentWake(peer:Peer,endpoint:Endpoint,scope:string,allowed:()=>boolean,room=false):Promise<void>{
     const batch=this.subagentCompletions.pairBatch(peer);
     if(!batch||this.subagentCompletions.blocked(peer))return;
-    const guard=()=>allowed()&&this.subagentCompletions.pending(peer)&&!this.subagentCompletions.blocked(peer);
+    const anchor=typeof batch==='string'?batch:batch.anchor;
+    const guard=()=>allowed()&&!this.subagentCompletions.blocked(peer);
     await this.codexWake.signal(peer.id,scope,batch,async accepted=>{
-      if(!guard())return false;
+      if(!guard()||!this.subagentCompletions.prepareBatch(peer,anchor))return false;
       let reservation:string;
       const marker=()=>ownChildrenWakeMarker(reservation);
       const remember=(id:string)=>{reservation=id;};
       const message=()=>OWN_CHILDREN_WAKE_NOTICE+'\n'+marker();
       const queue=async(embedded:boolean)=>{
-        const submit=()=>this.submitCodexSignal(peer,'queue',guard,authorize=>this.adapters.codex.queueWake(peer,endpoint,async()=>{
+        const legacy=embedded&&!room;
+        const submit=()=>this.submitCodexSignal(peer,{channel:'queue',batchId:anchor},guard,(authorize,writeAhead)=>this.adapters.codex.queueWake(peer,endpoint,async()=>{
           let conflict:BridgeError|undefined;
           const ready=embedded||await this.codexDeliveryTransport(endpoint).queueWakeReady(peer,endpoint,error=>{conflict=error;});
           if(conflict)throw preSubmitError(conflict,'thread/queue/add','enqueue');
           if(!ready||!await authorize())
             throw new DeliveryError(embedded?'room_wake_unneeded':'wake_unavailable','父会话已不再满足唤醒条件。');
-        },()=>{},OWN_CHILDREN_WAKE_NOTICE,marker),true,remember);
-        if(!(await(embedded?this.signalRoomEmbeddedQueue(peer,endpoint,scope,guard,submit):submit())))return false;
+        },writeAhead,legacy?HEALTH_WAKE_NOTICE:OWN_CHILDREN_WAKE_NOTICE,legacy?()=>wakeReservationMarker(reservation):marker),true,remember);
+        if(!(await(embedded?this.signalEmbeddedQueue(peer,endpoint,scope,guard,submit,legacy):submit())))return false;
       };
-      if(room&&endpoint.mode==='embedded'&&!endpoint.daemon)return queue(true);
+      if(endpoint.mode==='embedded'&&!endpoint.daemon)return queue(true);
       try{
-        return await this.submitCodexSignal(peer,'native',guard,async authorize=>{
+        return await this.submitCodexSignal(peer,{channel:'native',batchId:anchor},guard,async authorize=>{
           const turnId=await(endpoint.daemon?this.daemons.wake(peer,endpoint,authorize,message,'children'):this.adapters.codex.wakeSubagents(peer,endpoint,this.runtimeHealth.abortSignal,authorize,message));
           if(turnId)accepted(turnId);return turnId;
         },false,remember)?undefined:false;
@@ -6331,7 +6342,7 @@ export class Broker {
         this.store.event('subagent.wake.fallback',{peerId:peer.id,batchId:typeof batch==='string'?batch:batch.anchor,reason:error.code});
         return queue(false);
       }
-    }).finally(()=>this.syncSubagentWake(peer));
+    },'children').finally(()=>this.syncSubagentWake(peer));
   }
   private async signalEmbeddedWake(peer:Peer,endpoint:Endpoint):Promise<void>{
     try{await this.serialCodexWake(peer,()=>this.signalEmbeddedWakeInner(peer,endpoint));}finally{this.refreshSubagentHold(this.store.peer(peer.id));}
@@ -6343,19 +6354,23 @@ export class Broker {
     if(!pair||endpoint.mode!=='embedded'||endpoint.daemon||!peer.sessionId||!this.codexWakeAllowed(peer,endpoint,pair.id)||this.subagentCompletions.blocked(peer,'delivery'))return;
     const config={...this.config,...(endpoint.configHome?{codexHome:endpoint.configHome}:{})},home=config.codexHome;
     if(!home)return;
-    const needed=()=>this.store.pendingCount(peer.id)>0||this.wakeNotices(pair,peer).length>0||this.subagentCompletions.pending(peer);
-    if(!needed())return;
-    if(!this.store.pendingCount(peer.id)&&!this.subagentCompletions.pending(peer)&&this.wakeNotices(pair,peer).some(n=>n.source==='background_completed')){
+    const scope=this.wakeScope(peer,endpoint,pair);
+    const needed=()=>this.store.pendingCount(peer.id)>0||this.wakeNotices(pair,peer).length>0;
+    if(!needed()){
+      if(this.wakeSignals.ready(peer.id,scope))
+        await this.signalSubagentWake(peer,endpoint,scope,()=>this.codexWakeAllowed(peer,endpoint,pair.id));
+      return;
+    }
+    if(!this.store.pendingCount(peer.id)&&!this.subagentCompletions.pairBatch(peer)&&this.wakeNotices(pair,peer).some(n=>n.source==='background_completed')){
       await this.signalCompletionNotice(peer,endpoint,pair,true);return;
     }
-    const scope=this.wakeScope(peer,endpoint,pair);
     const error=await this.wakeSignals.signal(peer.id,scope,home,peer.sessionId,async()=>{
       if(!this.codexWakeAllowed(peer,endpoint,pair.id)||this.subagentCompletions.blocked(peer,'delivery')||!needed())return;
       const message=this.store.pendingCount(peer.id)?wakeNotice(endpoint):HEALTH_WAKE_NOTICE;
       let reservation:string;
-      await this.submitCodexSignal(peer,'embedded_queue',()=>this.codexWakeAllowed(peer,endpoint,pair.id)&&needed(),authorize=>this.adapters.codex.queueWake(peer,endpoint,async()=>{
+      await this.submitCodexSignal(peer,'embedded_queue',()=>this.codexWakeAllowed(peer,endpoint,pair.id)&&needed(),(authorize,writeAhead)=>this.adapters.codex.queueWake(peer,endpoint,async()=>{
         if(!await authorize())throw new DeliveryError('wake_unavailable','父会话已不再满足唤醒条件。');
-      },()=>{},message,()=>wakeReservationMarker(reservation)),true,id=>{reservation=id;});
+      },writeAhead,message,()=>wakeReservationMarker(reservation)),true,id=>{reservation=id;});
     });
     this.pairAnomalies.integration(current,{wakeQueueError:error});
   }
@@ -6408,7 +6423,7 @@ export class Broker {
       await this.signalCompletionNotice(peer,endpoint,pair,false);return;
     }
     const anchor=pickup?.anchor??this.wakeNotices(pair,peer)[0]?.id;
-    if(!anchor){this.codexWake.clear(peer.id);return;}
+    if(!anchor){this.codexWake.clearPickup(peer.id);return;}
     const needed=()=>pickup?.after?!!this.store.firstPendingId(peer.id,pickup.after):this.store.pendingCount(peer.id)>0||this.wakeNotices(pair,peer).length>0;
     await this.codexWake.signal(peer.id,scope,anchor,async accepted=>{
       if(!await this.submitCodexSignal(peer,'native_existing',()=>this.codexWakeAllowed(peer,endpoint,pair.id)&&needed(),authorize=>this.adapters.codex.wake(peer,endpoint,this.runtimeHealth.abortSignal,authorize,wakeNotice(endpoint),accepted)))return false;
@@ -6709,7 +6724,8 @@ export class Broker {
     if(!wake)return;
     const pending=room.kind==='room'?this.store.rooms.pendingGroupActivity(peer.id).length:this.store.pendingCount(peer.id);
 
-    if(pending||this.store.restartUnsettled(peer.id,undefined,{checkUnknown:verifiedUnknown!==undefined,verifiedUnknown})||this.subagentCompletions.pending(peer)||this.subagentCompletions.blocked(peer))return;
+    if(pending||this.store.restartUnsettled(peer.id,undefined,{checkUnknown:verifiedUnknown!==undefined,verifiedUnknown})||
+      this.subagentCompletions.pending(peer)||this.subagentCompletions.blocked(peer)||this.subagentCompletions.hasOpenSubmission(peer))return;
     const visible=room.kind==='room'?this.roomNoticeView(peer,false)?.visible:undefined;
     if(this.deliveryHealth.hasPending(room.id,peer.id,visible))return;
     return wake;
@@ -6784,6 +6800,8 @@ export class Broker {
     }
     if(options.refresh){
       if(!beforeReconcile)options.refresh.guard(peer,checkDelivery);
+    }else if(this.subagentCompletions.hasOpenSubmission(peer,membership&&codexWakeScope(peer,endpoint,membership))){
+      throw new BridgeError('delivery_unsettled','原生投递或唤醒仍在提交或等待回执，未执行重启。');
     }else if(!identityMigration){
       const direct=this.codexDirect.status(peer.id),wake=this.codexWake.pending(peer.id);
       if(direct?.attempts.length||direct?.continuation?.uncertain||this.codexWakeWork.has(peer.id)||this.codexWake.inFlight(peer.id))
@@ -7775,7 +7793,7 @@ export class Broker {
         if(this.store.cooperationFor(receiver.id)?.kind==='room')return deliver(result);
         if(result.status==='paused'||result.status==='automatic'||result.status==='held'&&result.partner_profile)return result;
         const notices=await this.runtimeHealth.prepareNotices(actor);
-        if(!this.store.pendingCount(receiver.id)){this.codexWake.clear(receiver.id);this.pairAnomalies.integration(receiver,{pickup:null});}
+        if(!this.store.pendingCount(receiver.id)){this.codexWake.clearPickup(receiver.id);this.pairAnomalies.integration(receiver,{pickup:null});}
         const value={...result,...(notices.length?{notices:notices.map(receivedNotice)}:{})};
         return deliver(value);
       }

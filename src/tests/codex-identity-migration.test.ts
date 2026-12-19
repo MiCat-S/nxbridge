@@ -320,6 +320,37 @@ test('身份迁移独立核实旧唤醒，不借用其他轮次或替代预约 '
   }
 });
 
+for(const inactive of [false,true])test('身份迁移等待已让出公共预约的子任务唤醒回执'+(inactive?'（停用端点的原生轮次）':'（活动端点的队列提交）'),async t=>{
+  const {broker,store,peer,member,codex,endpoint}=reservedIdentity(t,false);
+  const scope=codexWakeScope(peer,endpoint,member),id=randomUUID(),turnId='child-turn';
+
+  store.setSetting('subagentCompletions:'+peer.id,{scope,seen:[],pending:[],unclosed:[inactive?{id,turnId}:{id}]});
+  if(inactive){
+    store.deactivate(peer.id);
+    store.updatePeer(peer.id,{state:'offline'});
+  }else store.setSetting('codexWake:'+peer.id,{scope,anchor:'batch',attempts:2,at:1,children:true,notSubmitted:true,completed:true});
+  const source=store.endpoints(peer.id).find(item=>item.epoch===endpoint.epoch)!;
+  const conflict=new BridgeError('codex_identity_conflict','原身份冲突');
+  const migrate=()=>broker['identityFailure'](store.peer(peer.id),source,conflict,member);
+  let stops=0;
+  Object.assign(codex,{restart:async(target:Peer,old:Endpoint,guard:(stage?:'prepare')=>void,options:CodexRestartOptions)=>{
+    guard('prepare');
+    await options.verifyDelivery!({id:target.sessionId!,cwd:target.cwd,turns:[]});
+    guard();stops++;
+    return registerMigration(store,target,old);
+  }});
+  const ledger=broker.subagentCompletions;
+  ledger.completedWake(peer,scope,'other-turn');
+  await assert.rejects(migrate,error=>error===conflict);
+  assert.equal(stops,0);
+  assert.ok(identityHold(store,peer,source,member));
+  if(!inactive)ledger.started(peer,true,id,turnId);
+  ledger.completedWake(peer,scope,turnId);
+  await migrate();
+  assert.equal(stops,1);
+  assert.equal(store.endpoint(peer.id)?.epoch,'migrated');
+});
+
 for(const mode of ['续跑','停放续跑','配对通知','房间通知','另一轮未采样','另一调用','同一基准轮次','错会话','错开始线程','错结束线程','尚未续跑','手动续接'] as const)
 test('身份迁移只按原调用的回执和后续采样结算直投预约 '+mode,async t=>{
   const room=mode==='房间通知',notice=mode.endsWith('通知');

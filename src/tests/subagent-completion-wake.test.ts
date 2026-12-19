@@ -57,6 +57,26 @@ test('独立唤醒的 Hook 先于原生回执，仍以原提交编号跟踪到�
   assert.deepEqual(f.ledger.wakeTurns(peer,scope),[]);
 });
 
+for(const restart of [false,true])test('早到的 Hook 缺轮号，终态先于原生响应时按原预约结清'+(restart?'（进程重建）':''),async t=>{
+  const f=setup(t),peer=f.peer(),scope=f.ledger.context(peer)!;
+  await f.child();
+  if(restart)t.mock.method(f.broker,'syncSubagentWake',()=>{});
+  Object.assign(f.codex,{wakeSubagents:async(_peer:unknown,_endpoint:unknown,_signal:unknown,authorize:()=>Promise<boolean>,message:()=>string)=>{
+    assert.ok(await authorize());
+    const id=ownChildrenWakeId(message());assert.ok(id);
+    f.ledger.started(peer,true,id);
+    f.broker.completeCodexWake(peer,scope,'parent-next');
+    return 'parent-next';
+  }});
+  await f.signal();
+  assert.equal(f.broker.codexWake.status(peer.id)?.completed,true);
+  const ledger=restart?new SubagentCompletions(f.store):f.ledger;
+  if(restart)ledger.recoverBatches();
+  assert.deepEqual(ledger.wakeTurns(peer,scope),[]);
+  assert.equal(ledger.hasOpenSubmission(peer),false);
+  assert.equal(ledger.available(peer),true);
+});
+
 test('无编号旧 Hook 不吞掉在途提交的回滚，晚到的队列回调只结算原预约',async t=>{
   const f=setup(t),peer=f.peer(),scope=f.ledger.context(peer)!;
   await f.child();
@@ -97,9 +117,9 @@ async function observedChild(t:TestContext){
   writeFileSync(file,row({type:'session_meta',payload:{id:'x'}})+row({type:'event_msg',payload:{type:'task_started',turn_id:'parent'}}),'utf8');
   await f.child('child','run',file);
   append({type:'event_msg',payload:{type:'item_completed',thread_id:'x',turn_id:'parent',item:{type:'SubAgentActivity',kind:'completed',id:'subagent-completed-run',agent_thread_id:'child',agent_path:'/root/child'}}});
-  const result=()=>{
+  const result=(agent='child',sequence=10)=>{
     append({type:'inter_agent_communication_metadata',payload:{trigger_turn:false}});
-    append({type:'response_item',metadata:{history_sequence:10},payload:{type:'agent_message',author:'/root/child',recipient:'/root',content:[{type:'input_text',text:'Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/child\nPayload:\n完成'}],internal_chat_message_metadata_passthrough:{turn_id:'parent',content_item_metadata:[{provenance:{type:'tool',namespace:'collaboration'}}]}}});
+    append({type:'response_item',metadata:{history_sequence:sequence},payload:{type:'agent_message',author:'/root/'+agent,recipient:'/root',content:[{type:'input_text',text:'Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/'+agent+'\nPayload:\n完成'}],internal_chat_message_metadata_passthrough:{turn_id:'parent',content_item_metadata:[{provenance:{type:'tool',namespace:'collaboration'}}]}}});
   };
   const tool=()=>append({type:'event_msg',payload:{type:'mcp_tool_call_begin',turn_id:'parent'}});
   const end=()=>append({type:'event_msg',payload:{type:'task_complete',turn_id:'parent'}});
@@ -198,6 +218,139 @@ for(const inRoom of [false,true])test('明确未写入的子任务重试耗尽�
   assert.equal(f.ledger.refreshWait(peer),undefined);
   assert.ok((await f.ledger.verifyRefresh(peer,f.file))?.current());
   assert.equal(f.ledger.status(peer)?.unconfirmed,1);
+});
+
+async function observedChildren(t:TestContext){
+  const f=await observedChild(t);
+  f.result();await f.child('second','run2',f.file);
+  f.append({type:'event_msg',payload:{type:'item_completed',thread_id:'x',turn_id:'parent',item:{
+    type:'SubAgentActivity',kind:'completed',id:'subagent-completed-run2',agent_thread_id:'second',agent_path:'/root/second'}}});
+  f.result('second',11);f.end();await f.observe();
+  return f;
+}
+
+function onlySecondCandidate(t:TestContext,ledger:SubagentCompletions){
+  const candidates=ledger['wakeCandidates'].bind(ledger);
+  return t.mock.method(ledger as any,'wakeCandidates',(...args:Parameters<typeof candidates>)=>
+    candidates(...args).filter(item=>item.childTurnId==='run2'));
+}
+
+for(const unknown of [false,true])test('同批仅部分写出后剩余项耗尽，维护仍核对原生'+(unknown?'未知提交':'实际轮次'),async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=await observedChildren(t),peer=f.peer();
+  const batch=f.ledger.batch(peer);
+  let attempts=0;
+  Object.assign(f.codex,{wakeSubagents:async(_p:unknown,_e:unknown,_s:unknown,authorize:()=>Promise<boolean>)=>{
+    if(!await authorize())return;
+    if(++attempts!==2)throw new DeliveryError('wake_route_unverified','写入前路由失效');
+    if(unknown)throw new DeliveryError('timeout','未收到原生回执',true);
+    return 'partial-turn';
+  }});
+  await f.signal();t.mock.timers.tick(CODEX_WAKE_RETRY_MS);
+
+  const filter=onlySecondCandidate(t,f.ledger);
+  await f.signal();filter.mock.restore();
+  assert.deepEqual(f.ledger.forwardChildren(peer).pending,['run']);
+  assert.equal(f.broker.codexWake.status(peer.id)?.anchor,batch);
+  for(let n=0;n<2;n++){t.mock.timers.tick(CODEX_WAKE_RETRY_MS);await f.signal();}
+  assert.equal(attempts,3);assert.equal(f.ledger.pairBatch(peer),undefined);
+  const refresh=f.broker.refreshDelivery(undefined,false,true);
+  if(unknown){
+    assert.equal(f.ledger.refreshWait(peer),'child_unverified');
+    assert.throws(()=>refresh.guard(peer,false),{code:'delivery_unsettled'});
+  }else{
+    const verify=(status:string)=>refresh.verify(peer,f.endpoint(),{id:peer.sessionId,path:f.file,
+      turns:[{id:'partial-turn',status,items:[]}]},undefined,()=>refresh.guard(peer,false));
+    await assert.rejects(verify('inProgress'),{code:'wake_turn_unverified'});
+    await verify('completed');refresh.guard(peer,true);
+  }
+});
+
+for(const terminal of ['failed','interrupted'] as const)test('同批最后一次仅部分入队，剩余项耗尽后维护核实'+
+  (terminal==='failed'?'失败轮次':'回执保存失败后的中断轮次'),async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=await observedChildren(t);
+  f.store.updatePeer(f.x.id,{owner:'nxbridge'});
+  const peer=f.peer(),save=f.store.setSetting.bind(f.store);
+  let attempts=0,lost=false;
+  Object.assign(f.codex,{wakeSubagents:async(_p:unknown,_e:unknown,_s:unknown,authorize:()=>Promise<boolean>)=>{
+    if(++attempts===3)throw new DeliveryError('-32601','不支持唤醒');
+    if(await authorize())throw new DeliveryError('wake_route_unverified','写入前路由失效');
+  }});
+  for(let n=0;n<2;n++){await f.signal();t.mock.timers.tick(CODEX_WAKE_RETRY_MS);}
+
+  const filter=onlySecondCandidate(t,f.ledger);
+  const fault=t.mock.method(f.store,'setSetting',(key:string,value:unknown)=>{
+    if(terminal==='interrupted'&&!lost&&key==='subagentCompletions:'+peer.id&&(value as {wake?:{state:string}})?.wake?.state==='queued'){
+      lost=true;throw new Error('入队回执保存失败');
+    }
+    save(key,value);
+  });
+  try{await f.signal();}finally{fault.mock.restore();filter.mock.restore();}
+  assert.equal(lost,terminal==='interrupted');
+  const id=ownChildrenWakeId(f.queuedPrompt());assert.ok(id);
+  assert.deepEqual(f.ledger.forwardChildren(peer).pending,['run']);
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS);await f.signal();
+  assert.equal(attempts,3);assert.equal(f.counts().queued,1);
+  assert.equal(f.ledger.holdStatus(peer)?.exhausted,true);
+  assert.equal(f.broker.codexWake.pending(peer.id)?.children,id,'耗尽第一项的额度不能抹掉第二项的预约编号');
+
+  const verify=async(turn:string,status:string)=>{
+    const refresh=f.broker.refreshDelivery(undefined,false,true);
+    refresh.guard(peer,false);
+    await refresh.verify(peer,f.endpoint(),{id:peer.sessionId,path:f.file,turns:[{id:turn,status,items:[]}]},undefined,()=>refresh.guard(peer,false));
+    refresh.guard(peer,true);
+  };
+  f.ledger.started(peer,true,'other-id','queued-turn');
+  await assert.rejects(verify('queued-turn',terminal),{code:'delivery_unsettled'});
+  f.ledger.started(peer,true,id,'queued-turn');
+  await assert.rejects(verify('other-turn',terminal),{code:'wake_turn_unverified'});
+  await assert.rejects(verify('queued-turn','inProgress'),{code:'wake_turn_unverified'});
+  await verify('queued-turn',terminal);
+  assert.equal(f.ledger.status(peer)?.unconfirmed,2,'核实唤醒轮次不代表父会话已读子结果');
+});
+
+for(const promote of [false,true])test('新子结果独享下一批唤醒次数，'+(promote?'升房后在第三次回滚前到达':'配对旧批耗尽后到达'),async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=setup(t),peer=f.peer(),covered:string[][]=[];
+  const first=JSON.stringify(['child','first']),next=JSON.stringify(['child','next']);
+  await f.child('child','first');
+  Object.assign(f.codex,{wakeSubagents:async(_p:unknown,_e:unknown,_s:unknown,authorize:()=>Promise<boolean>)=>{
+    if(!await authorize())return;
+    covered.push(f.store.setting<{wake:{keys:string[]}}>('subagentCompletions:'+peer.id)!.wake.keys);
+    if(promote&&covered.length===3)await f.child('child','next');
+    if(covered.length<6)throw new DeliveryError('wake_route_unverified','写入前路由失效');
+    if(promote)throw new DeliveryError('timeout','提交结果未知',true);
+    return 'parent-wake';
+  }});
+  for(let n=0;n<2;n++){await f.signal();t.mock.timers.tick(CODEX_WAKE_RETRY_MS);}
+
+  if(promote)f.store.rooms.adoptPair(f.pair.id,f.store.rooms.room(f.pair.id)!.revision);
+  const signal=()=>promote?f.broker.signalRoomSubagentWake(peer,f.endpoint(),()=>true):f.signal();
+  await signal();await signal();
+  assert.equal(covered.length,3,'回滚后仍须退避');
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS);await signal();
+  assert.equal(covered.length,3,'确认耗尽的本轮不同时提交新批');
+  if(!promote)await f.child('child','next');
+  for(let n=0;n<4;n++){await signal();t.mock.timers.tick(CODEX_WAKE_RETRY_MS);}
+  assert.deepEqual(covered,[[first],[first],[first],[next],[next],[next]]);
+  assert.equal(f.ledger.status(peer)?.wake?.state,promote?'unknown':'submitted');
+  const context=(await f.prompt('继续')).hookSpecificOutput.additionalContext;
+  assert.match(context,/"turn":"first"/);assert.match(context,/"turn":"next"/);
+  assert.equal(f.ledger.available(peer),false);
+});
+
+test('旧版耗尽记录在共用预约清空后仍保护原批，新结果可独立唤醒',async t=>{
+  const f=setup(t),peer=f.peer(),scope=f.ledger.context(peer)!,key='subagentCompletions:'+peer.id;
+  const old=JSON.stringify(['old','done']);
+  f.store.setSetting(key,{scope,seen:[old],batchId:'prior',exhaustedBatchId:'prior',
+    pending:[{key:old,agentId:'old',childTurnId:'done'}]});
+  await f.signal();
+  assert.equal(f.counts().native,0);
+  await f.child('new','done');await f.signal();
+  assert.equal(f.counts().native,1);
+  assert.deepEqual(f.store.setting<{wake:{keys:string[]}}>(key)!.wake.keys,[JSON.stringify(['new','done'])]);
+  assert.equal(new SubagentCompletions(f.store).status(peer)?.awaitingContext,2);
 });
 
 test('交接后原端点继续登记结果，旧的重启资格失效',async t=>{
@@ -575,6 +728,29 @@ test('实际提交结果不明的唤醒不受派生继续状态和父轮次终�
   assert.equal(hold.observing,undefined);assert.match(hold.reason,/结果不明.*未重复提交/);
 });
 
+for(const previous of ['已耗尽','已提交未结束'])test('前批'+previous+'时，后批耗尽提示仍归属后批',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=setup(t),peer=f.peer(),scope=f.ledger.context(peer)!;
+  const exhaust=async()=>{
+    for(let n=0;n<3;n++){await f.signal();t.mock.timers.tick(CODEX_WAKE_RETRY_MS);}
+    await f.signal();
+  };
+  await f.child('child','first');
+  const first=f.ledger.batch(peer);
+  if(previous==='已提交未结束'){await f.signal();t.mock.timers.tick(CODEX_WAKE_RETRY_MS);}
+
+  Object.assign(f.codex,{wakeSubagents:async()=>{throw new DeliveryError('wake_route_unverified','写入前未通过核验');}});
+  if(previous==='已耗尽')await exhaust();
+  await f.child('child','next');
+  const next=f.ledger.batch(peer);
+  assert.ok(next&&next!==first);
+  await exhaust();
+  const view=f.patrolStatus({host:'claude',sessionId:'c',callId:'latest-held'}).partner.childCompletions;
+  assert.equal(view.hold.batchId,next);
+  assert.match(view.hold.reason,/用完|耗尽/);
+  if(previous==='已提交未结束')assert.deepEqual(f.ledger.wakeTurns(peer,scope),['wake-1']);
+});
+
 test('历史已结束而忙闲广播持续没有跟上时仍会提醒，短暂收尾间隙不抢先告警',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.UTC(2026,10,26,20)});
   const f=await observedChild(t);f.result();f.tool();await f.observe();f.store.updatePeer(f.x.id,{state:'busy'});
@@ -720,6 +896,23 @@ test('健康核验超过 Hook 期限时放行新占用，迟到回调不消费�
   assert.deepEqual(f.counts(),{native:1,queued:0});
 });
 
+test('原生获准后明确不支持写入，只有兼容队列的预约号能补齐本次轮号',async t=>{
+  const f=setup(t),peer=f.peer();
+  await f.child();
+  let first:string|undefined;
+  Object.assign(f.codex,{wakeSubagents:async(_peer:unknown,_endpoint:unknown,_signal:unknown,authorize:()=>Promise<boolean>,message:()=>string)=>{
+    assert.ok(await authorize());first=ownChildrenWakeId(message());
+    throw new DeliveryError('-32601','不支持唤醒');
+  }});
+  await f.signal();
+  const queued=ownChildrenWakeId(f.queuedPrompt());
+  assert.ok(first&&queued&&first!==queued);
+  f.ledger.started(peer,true,first,'other-turn');
+  assert.equal(f.broker.codexWake.pending(peer.id)?.turnId,undefined);
+  f.ledger.started(peer,true,queued,'queued-turn');
+  assert.equal(f.broker.codexWake.pending(peer.id)?.turnId,'queued-turn');
+});
+
 test('确定未写入的传输拒绝走一次队列；已排队后自然恢复不丢失原预约',async t=>{
   const f=setup(t);await f.child();let primary=0;
   (f.codex as any).wakeSubagents=async()=>{primary++;throw new DeliveryError('-32601','不支持唤醒');};
@@ -735,23 +928,61 @@ test('确定未写入的传输拒绝走一次队列；已排队后自然恢复�
 });
 
 test('主通道和队列提交结果不明都不重放，明确写入前失败则释放预约并受原预算限制',async t=>{
-  for(const channel of ['native','queue'] as const)await t.test(channel,async sub=>{
+  for(const channel of ['native','queue','队列显式未确认','队列写入后异常'] as const)await t.test(channel,async sub=>{
+    sub.mock.timers.enable({apis:['Date'],now:1000000});
     const f=setup(sub);await f.child();let calls=0;
     (f.codex as any).wakeSubagents=async(_p:any,_e:any,_s:any,authorize:()=>Promise<boolean>)=>{
-      if(channel==='queue')throw new DeliveryError('-32601','不支持');
+      if(channel!=='native')throw new DeliveryError('-32601','不支持');
       calls++;await authorize();throw new DeliveryError('timeout','确认超时',true);
     };
-    (f.codex as any).queueWake=async(_p:any,_e:any,authorize:()=>Promise<void>)=>{calls++;await authorize();throw new DeliveryError('queue_result_unknown','入队未知',true);};
+    (f.codex as any).queueWake=async(_p:any,_e:any,authorize:()=>Promise<void>,written:()=>void)=>{
+      calls++;await authorize();
+      if(channel==='队列显式未确认')throw new DeliveryError('timeout','控制连接状态未知',true);
+      written();
+      if(channel==='队列写入后异常')throw new Error('控制连接丢失');
+      throw new DeliveryError('queue_result_unknown','入队未知',true);
+    };
     await f.signal();assert.equal(calls,1);
+    assert.equal(f.broker.codexWake.pending(f.x.id)?.attempts,1);
     assert.equal(new SubagentCompletions(f.store).pending(f.peer()),false);
+    sub.mock.timers.tick(CODEX_WAKE_RETRY_MS);
     await f.signal();assert.equal(calls,1);assert.equal(f.ledger.available(f.peer()),true);
   });
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=setup(t);await f.child();let attempts=0;
   (f.codex as any).wakeSubagents=async()=>{throw new DeliveryError('-32601','不支持');};
   (f.codex as any).queueWake=async(_p:any,_e:any,authorize:()=>Promise<void>)=>{attempts++;await authorize();throw new BridgeError('queue_route_unverified','写入前路由失效');};
-  for(let i=0;i<6;i++){await f.signal();t.mock.timers.tick(30000);}
+  for(let n=1;n<=3;n++){
+    await f.signal();assert.equal(attempts,n);
+    assert.equal(f.broker.codexWake.pending(f.x.id),undefined,'明确未写入就应释放公共预约');
+    t.mock.timers.tick(CODEX_WAKE_RETRY_MS-1);
+    await f.signal();assert.equal(attempts,n,'释放公共预约不能缩短退避');
+    t.mock.timers.tick(1);
+  }
+  await f.signal();await f.signal();
   assert.equal(attempts,3);assert.equal(f.ledger.pending(f.peer()),true);assert.equal(f.ledger.blocked(f.peer()),false);
+  assert.equal(f.ledger.pairBatch(f.peer()),undefined);
+});
+
+test('子结果已入队后本地回执保存失败，重建账本也不能恢复待发或重复入队',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const f=setup(t),save=f.store.setSetting.bind(f.store);
+  await f.child();
+  (f.codex as any).wakeSubagents=async()=>{throw new DeliveryError('-32601','不支持');};
+  let failed=false;
+  t.mock.method(f.store,'setSetting',(key:string,value:unknown)=>{
+    if(!failed&&key==='subagentCompletions:'+f.x.id&&(value as {wake?:{state:string}})?.wake?.state==='queued'){
+      failed=true;throw new Error('入队回执保存失败');
+    }
+    save(key,value);
+  });
+  await f.signal();assert.ok(failed);assert.equal(f.counts().queued,1);
+  const restored=new SubagentCompletions(f.store);
+  Object.assign(f.broker,{subagentCompletions:restored});
+  assert.equal(restored.pending(f.peer()),false);assert.equal(restored.available(f.peer()),true);
+  assert.ok(f.broker.codexWake.pending(f.x.id));
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS);
+  await f.signal();assert.equal(f.counts().queued,1);
 });
 
 for(const remote of [false,true])test('子任务独立唤醒耗尽后，搭档来信只推进普通投递：'+(remote?'远端取件':'本机直投'),async t=>{
@@ -780,6 +1011,15 @@ for(const remote of [false,true])test('子任务独立唤醒耗尽后，搭档�
   assert.equal(attempts,4,'消费后新批次可独立唤醒');
 });
 
+async function pickupWhileCheckingChildren(t:TestContext,f:ReturnType<typeof setup>){
+  const checking=t.mock.method(f.ledger as any,'evidenceChecking',()=>true);
+  f.store.accept(f.pair,f.c,'核对期间的普通消息','during-check');
+  await f.signal();assert.equal(f.codex.woken.length,1);
+  await f.broker.dispatch('receive',{host:'codex',sessionId:'x',callId:'pickup'});
+  checking.mock.restore();
+  f.ledger.started(f.peer(),true);
+}
+
 test('子任务重试期间远端取件接管预约，取走正文后原批次仍受原退避和上限限制',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=setup(t);f.store.saveEndpoint({...f.endpoint(),address:'ws://remote-test'});
@@ -787,16 +1027,39 @@ test('子任务重试期间远端取件接管预约，取走正文后原批次�
   let attempts=0;
   (f.codex as any).wakeSubagents=async()=>{attempts++;throw new DeliveryError('wake_route_unverified','未通过核验');};
   await f.signal();
-  const checking=t.mock.method(f.ledger as any,'evidenceChecking',()=>true);
-  f.store.accept(f.pair,f.c,'核对期间的普通消息','during-check');
-  await f.signal();assert.equal(f.codex.woken.length,1);
-  await f.broker.dispatch('receive',{host:'codex',sessionId:'x',callId:'pickup'});
-  checking.mock.restore();
-  f.ledger.started(f.peer(),true);
+  await pickupWhileCheckingChildren(t,f);
   await f.signal();assert.equal(attempts,1);
   for(let i=0;i<4;i++){t.mock.timers.tick(CODEX_WAKE_RETRY_MS);await f.signal();}
   assert.equal(attempts,3);
   assert.equal(f.ledger.available(f.peer()),true);
+});
+
+for(const saved of [false,true])test('旧版子任务'+(saved?'已保存退避':'准备中断')+'，普通取件后新旧结果各用原额度',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const f=setup(t),peer=f.peer();f.store.saveEndpoint({...f.endpoint(),address:'ws://remote-test'});
+  const scope=f.ledger.context(peer)!,old=JSON.stringify(['child','first']);
+  const budget={scope,anchor:'prior',attempts:2,at:Date.now()};
+  f.store.setSetting('subagentCompletions:'+peer.id,{scope,seen:[old],batchId:budget.anchor,
+    pending:[{key:old,agentId:'child',childTurnId:'first'}],...(saved?{retry:{...budget,notSubmitted:true}}:{})});
+  if(!saved)f.store.setSetting('codexWake:'+peer.id,budget);
+  f.ledger.recoverBatches();
+  await pickupWhileCheckingChildren(t,f);
+
+  new SubagentCompletions(f.store).record(peer,'child','next',undefined,undefined);
+  let attempts=0,remaining:string[]|undefined;
+  Object.assign(f.codex,{wakeSubagents:async(_p:unknown,_e:unknown,_s:unknown,authorize:()=>Promise<boolean>)=>{
+    if(!await authorize())return;
+    remaining??=f.ledger.forwardChildren(peer).pending;
+    attempts++;throw new DeliveryError('wake_route_unverified','写入前路由失效');
+  }});
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS-1);await f.signal();assert.equal(attempts,0);
+  t.mock.timers.tick(1);await f.signal();
+  assert.deepEqual(remaining,['next'],'旧批授权不能覆盖迟到结果');
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS);await f.signal();
+  assert.equal(attempts,1,'旧批只剩最后一次尝试，下一次调度确认耗尽');
+  for(let n=0;n<5;n++){await f.signal();t.mock.timers.tick(CODEX_WAKE_RETRY_MS);}
+  assert.equal(attempts,4,'迟到结果另有三次尝试');
+  assert.equal(f.ledger.pairBatch(peer),undefined);
 });
 
 test('迟到的子任务沿用远端取件退避，独立唤醒也不能让旧正文重新获得次数',async t=>{
@@ -852,6 +1115,13 @@ test('没有消费边界的历史唤醒预约有期限，完成事实和通知�
     assert.equal(f.ledger.status(f.peer())?.wake?.state,state,'保留未确认唤醒的诊断事实');
     assert.equal(f.ledger.pending(f.peer()),false,'同一完成提醒仍然不能自动重放');
     assert.equal(f.ledger.available(f.peer()),true,'未读结果仍可随之后的正常输入领取');
+    if(state==='submitting'){
+      Object.assign(f.broker,{subagentCompletions:restored});
+      const view=f.patrolStatus({host:'claude',sessionId:'c',callId:'interrupted-submit'}).partner.childCompletions;
+      assert.match(view.hold.reason,/不明|未知|未确认/);
+      assert.doesNotMatch(view.hold.reason,/已接受|已入队/);
+      assert.ok(restored.requiresSettlement(f.peer()),'占用期满不能代替原生回执');
+    }
     assert.ok(restored.reserve(f.peer(),'native_existing'),'既有搭档投递也必须能取得合并预约');
   });
 });
