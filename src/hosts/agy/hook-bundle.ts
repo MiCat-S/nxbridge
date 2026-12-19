@@ -856,9 +856,9 @@ export async function scanAgyTranscriptBatchesAsync(
 export async function readAgyTranscriptChunk(
   transcriptPath:string,conversationId:string|undefined,cursor:AgyTranscriptCursor,
   allowedRoot?:string|AgyTranscriptRoot,claim?:(bytes:number)=>number,
-):Promise<boolean|'limited'>{
+):Promise<boolean|'limited'|undefined>{
   const file=resolveSafeAgyTranscriptPath(transcriptPath,conversationId,allowedRoot);
-  if(!file)return false;
+  if(!file)return;
   const opened=openVerifiedTranscriptFd(file);
   if(!opened)return false;
   const {fd,stat}=opened;

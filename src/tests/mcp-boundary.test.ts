@@ -565,7 +565,7 @@ test('Gemini 先列出房间工具，每次调用按实际进程和原生房间�
   }
   const status=await invoke('status');
   assert.notEqual(status.isError,true);
-  assert.deepEqual(calls.find(call=>call.method==='status')?.params,{actor:identity.actor,model_view:true});
+  assert.deepEqual(calls.find(call=>call.method==='status')?.params,{actor:identity.actor,model_view:true,provider_notes:true});
   const checkpoint={action:'set',path:path.join(home,'CURRENT.md')};
   assert.notEqual((await invoke('checkpoint',checkpoint)).isError,true);
   assert.deepEqual(calls.find(call=>call.method==='checkpoint')?.params,{actor:identity.actor,input:checkpoint});
@@ -642,7 +642,7 @@ for(const [label,entry] of [['CLI',CLI_PATH],['stdio',path.join(PACKAGE_ROOT,'di
         assert.equal((params as any).form_supported,false);
         return{request_id:'user-q',status:'pending',forwarding_member_id:'claude'};
       }
-      assert.equal(method,'status');assert.deepEqual(params,{actor,model_view:true});
+      assert.equal(method,'status');assert.deepEqual(params,{actor,model_view:true,provider_notes:true});
       return{capabilities:{room:true,images:true},self_member_id:actor.memberId};
     });
     const launch=agyMcpServer(entry,home,scope,token),env=Object.fromEntries(Object.entries(process.env).filter((entry):entry is [string,string]=>entry[1]!==undefined));

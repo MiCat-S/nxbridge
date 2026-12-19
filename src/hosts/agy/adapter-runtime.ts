@@ -53,6 +53,7 @@ export interface Runtime {
   promptSent: boolean;
   promptActivity?:boolean;
   turnProducedOutput?:boolean;
+  turnModelResponse?:true;
   turnProgress?:AgyTurnProgress;
   opening: boolean;
   activeRoute?:true;

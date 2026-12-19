@@ -29,6 +29,7 @@ export type AgyHolderFlight = AgyHolderCommand & {
   readonly state:'writing'|'submitted';
   readonly activity:boolean;
   readonly producedOutput:boolean;
+  readonly modelResponse?:true;
   readonly progress?:AgyTurnProgress;
 };
 
@@ -218,12 +219,12 @@ export class AgyHolderStream<T> {
   }
 
 
-  progress(id:number,producedOutput:boolean,progress?:AgyTurnProgress):boolean{
+  progress(id:number,producedOutput:boolean,progress?:AgyTurnProgress,modelResponse=false):boolean{
     const command=this.running.get(id);
     if(command?.kind!=='prompt')return false;
-    if(command.activity&&(!producedOutput||command.producedOutput)&&!progress)return true;
-    this.running.set(id,{...command,activity:true,producedOutput:command.producedOutput||producedOutput,
-      ...(progress?{progress}:{})});
+    if(command.activity&&(!producedOutput||command.producedOutput)&&(!modelResponse||command.modelResponse)&&!progress)return true;
+    this.running.set(id,{...command,activity:true,producedOutput:command.producedOutput||producedOutput||modelResponse,
+      ...(modelResponse?{modelResponse:true as const}:{}),...(progress?{progress}:{})});
     this.changed();
     return true;
   }

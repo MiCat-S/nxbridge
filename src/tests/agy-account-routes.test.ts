@@ -89,8 +89,8 @@ for(const source of ['Gemini API key','ADC 环境','ADC 设置'] as const)test(`
     origin:{messageId:'draft',senderMemberId:'sender',senderSessionId:'original'},
     content:[{type:'text',text:'fixture text'},{type:'image',mimeType:'image/png',data:'AQ=='}],
     beforeSubmit:()=>true,receipt:value=>{receipts.push(value);},
-  }),{state:'observed',stopReason:'end_turn',producedOutput:true});
-  assert.deepEqual(receipts,[{state:'submitted'},{state:'observed',stopReason:'end_turn',producedOutput:true}]);
+  }),{state:'observed',stopReason:'end_turn',producedOutput:true,modelResponse:true});
+  assert.deepEqual(receipts,[{state:'submitted'},{state:'observed',stopReason:'end_turn',producedOutput:true,modelResponse:true}]);
   receipts.length=0;
   const refused={state:'unknown',code:adc?'agy_quota':'agy_login_required',retryReady:true,producedOutput:false,
     providerError:{code:adc?'agy_quota':'agy_login_required',httpStatus:adc?403:400,

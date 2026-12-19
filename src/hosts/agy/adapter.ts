@@ -21,7 +21,7 @@ import type {
   AgyCustodyPort,AgyCustodySnapshot,AgyCustodyPrompt,AgyReattachOptions,
 } from './contracts.js';
 import {pinAgyTranscriptRoot,refreshPinnedTranscriptRoot} from './hook-bundle.js';
-import {activeModelInput, capabilitiesOf, configOptionsOf, contextUsage, decisionResult, knownSessionProfileOptions, modelProgress, offersCompact, permissionOptions, profileOptionsShape, sessionProfileOptions, stopReasonOf, toolActivity,
+import {activeModelInput, capabilitiesOf, configOptionsOf, contextUsage, decisionResult, hasModelResponse, knownSessionProfileOptions, modelProgress, offersCompact, permissionOptions, profileOptionsShape, sessionProfileOptions, stopReasonOf, toolActivity,
   type AgyOption} from './protocol.js';
 import {AGY_CONTEXT_TARGET, agyContextAllowsCompaction, agyContextPreferences} from './context-policy.js';
 import {AgyRuntimeRecords, agyCommandKey, closedAgyRoute, decodeTranscriptRoot, encodeTranscriptRoot, sameAgyHolder, scopeKey, type AgyRuntimeRecord} from './runtime-record.js';
@@ -58,6 +58,7 @@ function resolveOption(runtime:Runtime,category:AgyOption['category'],value:stri
 type ProfileStep={field:RecommendedProfileField;option:AgyOption;value:string;recommended:boolean};
 const catalogKnown=(runtime:Runtime)=>!!runtime.profileOptionsKnown&&runtime.options.every(option=>option.valuesKnown!==false);
 const profilePending=({profileRecovery,custody}:Runtime)=>!!profileRecovery||!!custody&&(!custody.wire.prefixConfirmed||custody.detached);
+const profileRejected=(error:unknown)=>error instanceof AgyRpcError&&(error.rpcCode===-32601||error.rpcCode===-32602);
 function canSetProfile(runtime:Runtime|undefined):runtime is Runtime{
   return !!runtime&&runtime.enabled&&runtime.state==='ready'&&!runtime.attempt&&!runtime.configuring&&
     !runtime.wire.closed&&!runtime.closing&&!profilePending(runtime);
@@ -134,6 +135,7 @@ type AgyLauncher = typeof openAgyStdio;
 
 export class AgyAdapter implements AgyHostOps {
   private readonly runtimes = new Map<string, Runtime>();
+  private readonly modelWrites=new WeakMap<Runtime,{id:number;options:AgyOption[]}>();
   private readonly openings = new Set<string>();
   private readonly attaching=new Map<string,object>();
   private readonly unsaved = new Map<string,{record:AgyRuntimeRecord;sessionId:string}>();
@@ -718,15 +720,20 @@ export class AgyAdapter implements AgyHostOps {
     for(const command of wire.snapshot.inFlight)if(command.kind==='request')
       (runtime.profileRecovery??=new Set()).add(command.id);
     const closed=(event:AgyWireEvent)=>{
+      if((event.kind==='result'||event.kind==='unknown')&&event.command.kind==='request'){
+        if(snapshot&&event.command.id<=wire.snapshot.lastCommand){
 
-      if(snapshot&&(event.kind==='result'||event.kind==='unknown')&&
-        event.command.kind==='request'&&event.command.id<=wire.snapshot.lastCommand){
+          (runtime.profileRecovery??=new Set()).delete(event.command.id);
+          runtime.profileStale=true;
+          const response=event.kind==='result'?rpcObject(event.value.result):undefined;
 
-        (runtime.profileRecovery??=new Set()).delete(event.command.id);
-        runtime.profileStale=true;
-        const response=event.kind==='result'?rpcObject(event.value.result):undefined;
+          if(configOptionsOf(response)!==undefined||rpcObject(response?.models))this.observeCatalog(runtime,response,!snapshot.sessionId);
+          else if(snapshot.sessionId&&!profileRejected(event.value.error))this.unverifiedModel(runtime);
+        }else{
 
-        if(configOptionsOf(response)!==undefined||rpcObject(response?.models))this.observeCatalog(runtime,response,!snapshot.sessionId);
+          const write=this.modelWrites.get(runtime);
+          if(write?.id===event.command.id&&runtime.options===write.options&&!profileRejected(event.value.error))this.unverifiedModel(runtime);
+        }
       }
       if(!('closedRequests'in event))return;
       const route=this.route(runtime);
@@ -814,6 +821,7 @@ export class AgyAdapter implements AgyHostOps {
         runtime.promptSent=true;
         runtime.promptActivity=pending?.activity;
         runtime.turnProducedOutput=pending?.producedOutput;
+        runtime.turnModelResponse=pending?.modelResponse;
         if(input.origin||input.noticeOnly)runtime.turnProgress=pending?.progress??{kind:'submitted',at:prompt.startedAt};
         tasks.push(()=>start(this.runTurn(route,input,prompt)));
       }
@@ -978,6 +986,7 @@ export class AgyAdapter implements AgyHostOps {
         const progress=activity?(this.advanceTool(runtime,activity,currentPrompt,message.receivedAt)?'tool':undefined):modelProgress(update);
 
         if(currentPrompt&&(progress==='response'||progress==='tool'||activity&&update?.sessionUpdate==='tool_call'))runtime.turnProducedOutput=true;
+        if(currentPrompt&&progress==='response'&&!runtime.turnModelResponse&&hasModelResponse(update))runtime.turnModelResponse=true;
         if(progress&&currentPrompt&&runtime.turnProgress)runtime.turnProgress={kind:progress,at:Date.now()};
       }
       return;
@@ -1119,6 +1128,7 @@ export class AgyAdapter implements AgyHostOps {
       runtime.idleProof=false;
       runtime.promptActivity=false;
       runtime.turnProducedOutput=false;
+      runtime.turnModelResponse=undefined;
       runtime.completedTools.clear();
       runtime.promptSent=true;
       const startedAt=Date.now();
@@ -1160,7 +1170,8 @@ export class AgyAdapter implements AgyHostOps {
         try{this.phase(runtime,runtime.record.phase,'rearm');}
         catch{this.diagnostic('AGY 已结束轮次的恢复配额未能写入持久记录。');}
       }
-      const observed = {state: 'observed', stopReason,producedOutput:Boolean(runtime.turnProducedOutput)} as const;
+      const observed = {state: 'observed', stopReason,producedOutput:Boolean(runtime.turnProducedOutput),
+        ...(runtime.turnModelResponse===true?{modelResponse:true as const}:{})} as const;
       this.finishNative(runtime, stopReason === 'cancelled' ? 'cancelled' : 'completed', input.origin?.messageId);
       await deliver(observed);
       if(input.origin&&stopReason!=='refusal'&&stopReason!=='cancelled'&&this.currentRuntime(route)===runtime){
@@ -1599,8 +1610,10 @@ export class AgyAdapter implements AgyHostOps {
       checked_at: Date.now(), nativeState: 'alive', threadConfirmed: true};
   }
 
-  modelProfile(peer: Peer): ModelProfile {
-    return this.readObservedProfile(this.forPeer(peer))??{};
+  modelProfile(peer: Peer, purpose?:'provider'): ModelProfile {
+    const runtime=this.forPeer(peer),profile:ModelProfile=this.readObservedProfile(runtime)??{};
+    if(purpose==='provider'&&(runtime?.modelUnverified||runtime?.profileRecovery))delete profile.model;
+    return profile;
   }
 
 
@@ -1635,13 +1648,31 @@ export class AgyAdapter implements AgyHostOps {
     return inputModalities?{...profile,inputModalities}:profile;
   }
 
+  private invalidateProvider(runtime:Runtime):void{
+    const route=this.route(runtime);
+    if(runtime.activeRoute&&route&&this.currentRuntime(route)===runtime)this.report(()=>this.events.providerInvalidated?.(route));
+  }
+
+  private unverifiedModel(runtime:Runtime):void{
+    if(runtime.modelUnverified)return;
+    runtime.modelUnverified=true;
+    this.invalidateProvider(runtime);
+  }
+
   private observeCatalog(runtime:Runtime,value:unknown,publish=true):void{
-    if(runtime.profileRecovery?.size)return;
+    if(runtime.profileRecovery?.size){
+
+      const model=sessionProfileOptions(value).find(option=>option.category==='model')?.current;
+      if(model&&runtime.options.some(option=>option.category==='model'&&option.current!==model))this.invalidateProvider(runtime);
+      return;
+    }
 
     runtime.profileOptionsKnown=knownSessionProfileOptions(value);
     this.observeOptions(runtime,sessionProfileOptions(value),publish);
   }
   private observeOptions(runtime:Runtime,options:AgyOption[],publish=true):void{
+    const model=runtime.options.find(option=>option.category==='model')?.current;
+    const current=options.find(option=>option.category==='model')?.current;
     if(options.some(option=>runtime.options.find(previous=>previous.id===option.id)?.current!==option.current)){
       runtime.compactUsage=undefined;
       runtime.turnUsage=undefined;
@@ -1649,12 +1680,13 @@ export class AgyAdapter implements AgyHostOps {
     runtime.options=options;
     if(options.length)runtime.profileRecovery=undefined;
     runtime.profileStale=!!runtime.profileRecovery;
-    if(options.some(option=>option.category==='model'))runtime.modelUnverified=false;
+    if(current!==undefined)runtime.modelUnverified=false;
+    if(model!==undefined&&model!==current)this.invalidateProvider(runtime);
     if(publish)this.reportProfile(runtime);
   }
 
   private reportProfile(runtime:Runtime):void{
-    if(runtime.profileRecovery||runtime.custody?.detached)return;
+    if(runtime.profileRecovery||runtime.custody&&(runtime.custody.detached||runtime.custody.wire.snapshot.access!=='control'))return;
     if(runtime.custody?.wire.prefixConfirmed===false){
 
       const {options}=runtime;
@@ -1726,28 +1758,31 @@ export class AgyAdapter implements AgyHostOps {
 
             if(!changed)return ()=>{submitted=false;application.unsubmitted?.();};
           };
-          await issueNative(runtime,()=>this.control(runtime.wire,legacy?'session/set_model':'session/set_config_option',legacy?
-            {sessionId:runtime.record.sessionId,modelId:selected.value}:
-            {sessionId:runtime.record.sessionId,configId:selected.option.id,value:selected.value},result=>{
-              answered=true;
+          await issueNative(runtime,()=>{
+            if(category==='model'&&runtime.custody)this.modelWrites.set(runtime,{id:runtime.custody.wire.nextId,options:previous});
+            return this.control(runtime.wire,legacy?'session/set_model':'session/set_config_option',legacy?
+              {sessionId:runtime.record.sessionId,modelId:selected.value}:
+              {sessionId:runtime.record.sessionId,configId:selected.option.id,value:selected.value},result=>{
+                answered=true;
 
-              const response=rpcObject(result);
-              if(!response)return;
-              if(configOptionsOf(response)!==undefined||rpcObject(response.models))this.observeCatalog(runtime,response);
+                const response=rpcObject(result);
+                if(!response)return;
+                if(configOptionsOf(response)!==undefined||rpcObject(response.models))this.observeCatalog(runtime,response);
 
-              else if(legacy&&runtime.options===previous)this.observeOptions(runtime,
-                previous.map(option=>option.id===selected.option.id?{...option,current:selected.value}:option));
-            },undefined,beforeSubmit));
+                else if(legacy&&runtime.options===previous)this.observeOptions(runtime,
+                  previous.map(option=>option.id===selected.option.id?{...option,current:selected.value}:option));
+              },undefined,beforeSubmit);
+          });
           if(runtime.options===previous)throw new DeliveryError('agy_profile_unverified','Gemini 没有返回当前的模型设置。',true);
         } catch (error) {
           if(runtime.custody&&error instanceof DeliveryError&&
             (error.code==='agy_not_received'||!submitted&&error.code==='agy_holder_detached'))
             throw hold('agy_profile_busy','Gemini 尚未受理这次设置。');
-          const rejected=error instanceof AgyRpcError&&(error.rpcCode===-32601||error.rpcCode===-32602);
+          const rejected=profileRejected(error);
           if(!rejected&&(answered||error instanceof DeliveryError&&error.uncertain)){
             if(runtime.options===previous){
               runtime.profileStale=true;
-              if(category==='model')runtime.modelUnverified=true;
+              if(category==='model'&&submitted)this.unverifiedModel(runtime);
             }
 
             this.refreshIdle(runtime);
@@ -1755,7 +1790,7 @@ export class AgyAdapter implements AgyHostOps {
           if(submitted)checkResult();
           if(rejected)throw hold('agy_profile_unsupported','Gemini 拒绝了当前会话的模型设置。');
           throw error;
-        }
+        }finally{this.modelWrites.delete(runtime);}
         changed = true;
         checkResult();
         checkReadback();

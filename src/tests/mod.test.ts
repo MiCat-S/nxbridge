@@ -21,7 +21,7 @@ import {formatGlobalStatus,formatStatus} from '../integration/mcp/presentation.j
 import {reloadAction, reloadStatusView, MOD_RELOAD_SETTLE_MS, MOD_RELOAD_STABLE_MS} from '../integration/mod/mod-reload.js';
 import {MOD_REVISION} from '../mod-revision.js';
 import {QUIET_MS} from '../shared/status-visibility.js';
-import {temporaryAlias} from './support/temporary.js';
+import {temporary,temporaryAlias} from './support/temporary.js';
 import {assertRegisteredToolSchemas} from './support/tool-schemas.js';
 import {modQuestionControlSchema} from '../integration/mcp/question-control-protocol.js';
 import {modContextSchema} from '../integration/mod/mod-protocol.js';
@@ -2586,6 +2586,39 @@ test('Mod ListAgents 保留原列表并让宿主重绘增加的搭档',async()=>
   assert.equal(unavailable.result.listing,'原生列表\nmember status unavailable');assert.equal(unavailable.ref,undefined);assert.equal(unavailable.text,original.text);
   assert.equal(unavailable.metadata,original.metadata);assert.equal(unavailable.result.native_field,original.result.native_field);assert.deepEqual(unavailable.context,original.context);
   assert.equal(h.toasts.at(-1),'成员状态暂时读不到');
+});
+
+test('ListAgents 只在根会话有可显示的列表时领取供应商恢复摘要',async()=>{
+  const h=await harness(),original={result:{listing:'本机列表'}},missing={result:{}};
+  h.response('status',(input:any)=>({paired:true,partner:{state:'ready'},notes:input.provider_notes?[{text:'供应商已恢复'}]:[]}));
+  const child=await h.run('tool.call',{tool:'ListAgents',agentId:'child'},async()=>original);
+  assert.match(child.result.listing,/^本机列表\ncodex peer:/);
+  assert.doesNotMatch(child.result.listing,/供应商已恢复/);
+  assert.equal(await h.run('tool.call',{tool:'ListAgents'},async()=>missing),missing);
+  const root=await h.run('tool.call',{tool:'ListAgents'},async()=>original);
+  assert.match(root.result.listing,/\n供应商已恢复$/);
+  const requests=h.calls.filter(row=>row.operation==='status');
+  assert.deepEqual(requests.map(row=>row.model_view),[true,true,true]);
+  assert.deepEqual(requests.map(row=>Object.hasOwn(row,'provider_notes')),[false,false,true]);
+  assert.equal(requests[2].provider_notes,true);
+});
+
+test('Mod 仅为显式请求摘要的根会话模型直读转发 provider_notes',async t=>{
+  const home=temporary(t),native={pid:process.pid,parentPid:process.ppid,name:'claude',startedAt:'2026-01-01T00:00:00.000Z'};
+  const record={sessionId:'session',cwd:home,procStart:native.startedAt};
+  const execution:ModExecution={home,configHome:home,identity:{pid:native.pid,record,native},
+    request:async<T>(method:string,params:unknown)=>(method==='status'?params:{}) as T};
+  const status=async(extra:Record<string,unknown>)=>{
+    const reply=await executeMod({operation:'status',sessionId:record.sessionId,inbox:'test-inbox',contextStart:false,model_view:true,...extra},execution) as {value:Record<string,unknown>};
+    return reply.value;
+  };
+  const legacy=await status({});
+  assert.equal(legacy.model_view,true);
+  assert.equal(Object.hasOwn(legacy,'provider_notes'),false);
+  for(const extra of [{agentId:'child'},{via:'child'},{heartbeat:true},{model_view:false}]){
+    assert.equal(Object.hasOwn(await status({provider_notes:true,...extra}),'provider_notes'),false,JSON.stringify(extra));
+  }
+  assert.equal((await status({provider_notes:true})).provider_notes,true);
 });
 
 test('ListAgents 原样显示后台给模型的 Gemini 纳入说明',async()=>{

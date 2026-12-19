@@ -11,13 +11,13 @@ import type {CooperationTips} from '../delivery/cooperation-tips.js';
 import {projectBusyReplies} from './room-busy.js';
 import type {DeliveryHealth} from './delivery.js';
 import {refreshHealth,type ApplyChange} from './refresh.js';
-import {terminalIssue,terminalWake} from './notice-policy.js';
+import {noticeTier,terminalIssue,terminalWake} from './notice-policy.js';
 import {deliveryHealthKey,roomNoticeScope,type RuntimeNotice} from './contracts.js';
 import type {TurnHealth} from './turn-health.js';
 import {displayTimestamp} from '../../shared/time.js';
 import {codexImageNotice} from '../../hosts/codex/codex-model-request.js';
-import type {ManagedIncident} from '../recovery/managed-recovery.js';
-import type {IncidentStatus} from './runtime-incidents.js';
+import {currentRecoveryScope,type ManagedIncident} from '../recovery/managed-recovery.js';
+import {missingClaudeInboxModelText,missingCodexSocketModelText,missingPath,type IncidentStatus} from './runtime-incidents.js';
 
 interface Destination {peer:Peer;scope:string}
 export interface NoticeRef {id:string;kind:string;target:string;scope:string;fact:string;held?:true}
@@ -125,7 +125,7 @@ export class GroupHealthNotices {
     return work;
   }
 
-  private notice(input:GroupObservation,issue:PairIssue,work:Work|undefined,now:number){
+  private notice(input:GroupObservation,issue:PairIssue,work:Work|undefined,now:number,acceptedCovered:boolean){
     const {subject,health,pause}=input;
     const waiting=work?.dependencySince!==undefined;
     let rows:MessageFacts[]=[];
@@ -144,6 +144,7 @@ export class GroupHealthNotices {
     if(isDelivery(issue)){
 
       rows=work?.messages.filter(m=>deliveryOverdue(m,now)&&
+        !(m.state==='accepted'&&acceptedCovered)&&
         (issue.kind==='context_stuck'?!(pause&&m.state==='accepted'):issue.kind==='delivery_'+m.state))??[];
       if(!rows.length)return;
       const since=rows.reduce((min,m)=>Math.min(min,m.updatedAt+DELIVERY_GRACE_MS),now);
@@ -192,14 +193,14 @@ export class GroupHealthNotices {
     const save=()=>{if(JSON.stringify(value)!==JSON.stringify(previous))apply(()=>this.store.setSetting(key,value));};
     const candidates=issues.filter(issue=>!(pause&&issue.kind==='turn_failed')&&
       (dependencyTimed(issue)||issueTier(issue,subject,now,health,{})>=3));
-    const {incident,recovery}=input;
+    const {incident}=input;
+    const recovery=input.recovery&&input.recovery.sessionId===subject.sessionId&&currentRecoveryScope(input.recovery,member)?input.recovery:undefined;
 
     if(incident?.code==='reply_socket_conflict'&&incident.state!=='recovering'){
       const path=incident.message.match(/占用：([^\r\n]+)$/)?.[1];
       candidates.push({kind:incident.code,message:'Claude reply socket occupied'+(path?' at '+path.slice(0,500):'')+'. Blocked before submission. Leave the file in place.'});
     }
-    if(recovery?.state==='blocked'&&recovery.sessionId===subject.sessionId&&recovery.pairId===id&&
-      (recovery.membershipId===undefined||recovery.membershipId===input.membershipId)){
+    if(recovery?.state==='blocked'){
       const code=recovery.preconditionCode;
       if(code==='delivery_unsettled'||code==='claude_inbox_delivery_unsettled')
         candidates.push({kind:'delivery_unsettled',message:'Restart deferred until the host confirms delivery.'});
@@ -209,6 +210,11 @@ export class GroupHealthNotices {
           (recovery.changedFields?.length?' Changed fields: '+recovery.changedFields.join(', ')+'.':'')+
           ' No substitute profile was applied. Check the original launch settings'+(recovery.configHome?' in '+recovery.configHome.slice(0,400):'')+'.'});
     }
+    const missing=kind==='room'&&incident?.state==='blocked'&&missingPath(incident.code)?incident.code:undefined;
+    const managed=missing&&subject.owner==='nxbridge'&&recovery?.state!=='closed'?recovery:undefined;
+    const pathIssue=missing&&!pause&&managed?.state!=='pending'&&managed?.state!=='recovering'&&
+      !candidates.some(issue=>issue.kind==='settings_unverified')?{kind:'delivery_'+missing,message:''}:undefined;
+    if(pathIssue)candidates.push(pathIssue);
     if(kind==='room'&&input.cooperation)notices.push(...projectBusyReplies(this.store,this.delivery,input.cooperation,
       id,subject,input.peers,previous?.groupId===id?previous.notices:[],now,apply));
     if(!candidates.length&&!previous?.notices?.length){save();return;}
@@ -223,7 +229,8 @@ export class GroupHealthNotices {
     for(const issue of candidates)for(const target of targets){
       const member=target.peer.id;
       if((member===subject.id)!==isOwn(issue))continue;
-      const next=this.notice(input,issue,work.get(member),now);
+      const next=issue===pathIssue?this.pathNotice(id,subject,target,work.get(member),managed):
+        this.notice(input,issue,work.get(member),now,!!missing);
       if(!next)continue;
       const {tier,wake,message,fact,held}=next;
 
@@ -262,5 +269,20 @@ export class GroupHealthNotices {
       }
     }
     save();
+  }
+
+  private pathNotice(id:string,subject:Peer,target:Destination,work:Work|undefined,recovery?:ManagedIncident){
+    const ids=work?.messages.filter(row=>row.state==='accepted').map(row=>row.id);
+    if(!ids?.length)return;
+
+    if(recovery&&this.delivery.recordedForSource(id,target.peer.id,'managed_recovery').some(n=>
+      n.kind==='room:managed_recovery:'+subject.id&&n.scope===target.scope&&n.incidentId===recovery.id&&
+      n.state!=='denied'&&!n.conditionResolved&&noticeTier(n)>=3))return;
+    const busy=subject.host==='codex'&&['session_busy','runtime_workload_active'].includes(recovery?.preconditionCode??'');
+    const recoveryHeld=!busy&&!!recovery&&['blocked','exhausted','unknown'].includes(recovery.state);
+    const describe=subject.host==='claude'?missingClaudeInboxModelText:missingCodexSocketModelText;
+    const body=describe({roomName:subject.name,owner:subject.owner,recoveryHeld});
+    const message=redactDiagnosticText(`nxbridge runtime monitor. ${body} Your pending messages: ${ids.slice(-5).join(', ')}.`).slice(0,1400);
+    return {tier:3,wake:false,message,fact:JSON.stringify(ids),held:false} as const;
   }
 }

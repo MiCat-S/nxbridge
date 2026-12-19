@@ -65,6 +65,13 @@ export function modelProgress(update:AgyObject|undefined):'thinking'|'response'|
   }
 }
 
+
+export function hasModelResponse(update:AgyObject|undefined):boolean{
+  if(update?.sessionUpdate!=='agent_message_chunk')return false;
+  const content=rpcObject(update.content);
+  return content?.type==='text'&&typeof content.text==='string'&&content.text.trim().length>0;
+}
+
 export interface AgyOption {
   id: string;
   category: 'model' | 'thought_level';

@@ -250,7 +250,11 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     case'pair-code':return request('pair.code',{actor});
     case'pair-code-commit':{if(input.origin!=='composer'||input.agentId)throw new BridgeError('pairing_human_origin_required','配对码必须由本窗口用户输入。');return request('pair.code.commit',{actor,code:input.code,origin:'composer',composer_credential:input.composer_credential},{mutation:true});}
     case'switch':return request('member.switch',{actor,...switchParams(input)},{mutation:true});
-    case'status':return request('status',{actor,model_view:input.model_view===true,...(heartbeat?{heartbeat:true}:{})});
+    case'status':{
+      const modelView=input.model_view===true;
+      const providerNotes=modelView&&input.provider_notes===true&&!input.via&&!input.agentId&&!input.heartbeat;
+      return request('status',{actor,model_view:modelView,...(heartbeat?{heartbeat:true}:{}),...(providerNotes?{provider_notes:true}:{})});
+    }
     case'status-human':return{text:formatStatus(await request('status',{actor}))};
     case'observe':return request('observe',{actor,message_id:input.message_id,message_ids:input.message_ids,room_receipt:input.room_receipt,
       credential:input.read_credential,turn_id:input.turn_id,item_id:input.item_id,receipt_token:input.receipt_token,state:input.state,admission:input.admission},{mutation:true});

@@ -13,6 +13,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {RoomWakeAdmission,type RoomWakeGrant} from './wake-admission.js';
 import {roomNoticeTurn} from '../health/room-notice-turn.js';
+import {agyProviderScope,forgetRoomProvider,recordRoomProvider} from '../recovery/room-provider.js';
 import {payloadWakeWork} from './wake-policy.js';
 import {isDeepStrictEqual} from 'node:util';
 import type {
@@ -218,6 +219,7 @@ export interface Live {
     promptToken?:RoomReceiptToken;
     providerReview?:AgyProviderReview;
     providerBoundary?:string|null;
+    providerScope?:string;
     reviewRevoked?:true;
     promptCursor:AgyTranscriptCursor;
     confirmedMessageIds:string[];
@@ -303,6 +305,20 @@ export class AgyRoomRuntime {
         if(entry&&sameRoute(route,entry.opened.route))entry.counters.acpUpdates++;
       },
       stateChanged:(route,state)=>this.nativeState(route,state),
+      providerInvalidated:route=>{
+        const entry=this.live.get(route.roomId);
+        if(!entry||entry.evidence==='departed'||!sameRoute(entry.opened.route,route))return;
+
+        this.store.transaction(()=>{
+          if(entry.active?.providerScope){
+            delete entry.active.providerScope;
+            this.custody?.update(route,entry.active);
+          }
+          if(this.find(route)?.peer.sessionId===route.sessionId&&this.store.activeEndpoints(route.memberId)
+            .some(endpoint=>endpoint.mode==='agy-acp'&&endpoint.runtimeId===route.generation))
+            forgetRoomProvider(this.store,route.memberId);
+        });
+      },
       profileObserved:(route,profile)=>{
         const current=this.current(route);
         if(!current)return;
@@ -2444,6 +2460,8 @@ export class AgyRoomRuntime {
                 attempts:claimed[index]!.attempts,epoch:route.generation,
               }));
               activeState.submittedAt=Date.now();
+              if(current.peer.model&&this.adapter.modelProfile(current.peer,'provider').model===current.peer.model)
+                activeState.providerScope=agyProviderScope(this.store,current.peer,route.generation);
               commandId=id;
               if(id!==undefined)this.custody!.reserve({route,commandId:id,origin,noticeId:notice?.id,noticeAttemptId:notice?.attemptId,
                 rules:rulesDelivery,grant:grant.reservation},activeState);
@@ -2562,6 +2580,10 @@ export class AgyRoomRuntime {
     return{roomMessageIds:[...ids],promptStep:work.promptStep,lastWorkStep:work.lastWorkStep,mcpSteps:work.mcpSteps};
   }
 
+  private providerSignal(peer:Peer,scope:string,turn:string,kind:'failure'|'output'){
+    recordRoomProvider(this.store,peer,scope,turn,kind);
+  }
+
 
   private async settle(live:Live,active:NonNullable<Live['active']>,route:AgyRoute,claims:readonly DeliveryClaim[],
     receipt:AgyPromptReceipt,rules?:MemberRuleDelivery,notice?:Pick<RuntimeNotice,'id'|'attemptId'>,commandId?:number,grant?:RoomWakeGrant):Promise<boolean>{
@@ -2572,14 +2594,23 @@ export class AgyRoomRuntime {
     const detached=()=>commandId!==undefined&&(this.holdersDetached||this.live.get(route.roomId)!==entry);
     if(detached())return false;
     const member=this.current(route,'receipt');
-    let transcriptScanned=false,workFile:string|undefined;
+
+    const nativeFailure=receipt.state==='unknown';
+    let transcriptScanned=false,incomplete=false,workFile:string|undefined,providerFile:string|undefined;
     if((claims.length>0||active.providerReview)&&(receipt.state==='unknown'||receipt.state==='observed')){
       const candidate=this.transcriptCandidate(active,route,entry.opened.transcriptRoot);
       if(candidate){
-        const cursor=active.promptCursor;
+        const cursor=active.promptCursor,{file,dev,ino,offset}=cursor;
         if(active.roomActivity&&receipt.state==='observed'&&receipt.stopReason==='end_turn')cursor.workPromptId=active.promptToken?.id;
         const read=await readAgyTranscriptChunk(candidate,route.sessionId,cursor,entry.opened.transcriptRoot);
-        if(read===true&&cursor.turnSteps?.work?.lastWorkStep!==undefined&&cursor.offset===cursor.size&&!cursor.remainder)workFile=candidate;
+        const complete=read===true&&cursor.offset===cursor.size&&!cursor.remainder;
+        if(complete&&cursor.turnSteps?.work?.lastWorkStep!==undefined)workFile=candidate;
+        if(active.providerScope&&!nativeFailure){
+
+          incomplete=complete?!!file&&(cursor.file!==file||cursor.dev!==dev||cursor.ino!==ino||cursor.offset<offset):
+            read!==undefined||!!file;
+          if(complete&&!incomplete)providerFile=candidate;
+        }
         transcriptScanned=true;
       }
     }
@@ -2607,7 +2638,8 @@ export class AgyRoomRuntime {
       profileSource:this.profileSource(member.peer),partial:producedWork(),phase:'turn',at:Date.now()};
     if(member&&receipt.state==='observed'&&receipt.stopReason==='refusal')
       failure={code:'agy_refusal',model:member.peer.model,profileSource:this.profileSource(member.peer),partial:false,phase:'turn',at:Date.now()};
-    if(failure)failure.turnId=active.promptToken?.id??(active.providerReview?active.originMessageId:undefined);
+    const providerTurn=active.promptToken?.id??(active.providerReview?active.originMessageId:undefined);
+    if(failure)failure.turnId=providerTurn;
     if(failure&&!failure.partial&&receipt.state==='observed'&&receipt.stopReason==='end_turn')
       receipt={state:'unknown',code:failure.code,retryReady:true};
     const safelyRejected=receipt.state==='not_submitted'||receipt.state==='not_processed';
@@ -2617,9 +2649,13 @@ export class AgyRoomRuntime {
     await this.settleUnverifiedMidturn(live,active,route);
     if(detached())return false;
 
-    if(workFile)try{
-      if(!isAgyTranscriptCursorUnchanged(active.promptCursor,{file:workFile,root:entry.opened.transcriptRoot},route.sessionId))workFile=undefined;
-    }catch{workFile=undefined;}
+    const scannedFile=workFile??providerFile;
+    if(scannedFile){
+      let unchanged=false;
+      try{unchanged=isAgyTranscriptCursorUnchanged(active.promptCursor,{file:scannedFile,root:entry.opened.transcriptRoot},route.sessionId);}
+      catch{                     }
+      if(!unchanged){workFile=undefined;incomplete=true;}
+    }
     return this.store.transaction(()=>{
       const command=commandId!==undefined?this.custody!.commit(route,commandId):undefined;
       if(commandId!==undefined&&!command)return false;
@@ -2663,6 +2699,19 @@ export class AgyRoomRuntime {
         observed?'submitted':'unknown',route.roomId,notice.attemptId);
       const issued=current&&receipt.state==='observed'&&active.promptToken?
         readVerifiedRoomBatch(this.store,this.batchTarget(route,'prompt'),active.promptToken):undefined;
+
+      if(current&&providerCurrent&&providerTurn&&active.providerScope&&!entry.evidence&&entry.opened.state!=='offline'&&
+        entry.active===active&&this.live.get(route.roomId)===entry&&
+        active.providerScope===agyProviderScope(this.store,current.peer,route.generation)&&
+        this.adapter.modelProfile(current.peer,'provider').model===current.peer.model){
+        const scope=active.providerScope;
+        if(failure&&agyTransientProviderFailure(failure)&&(nativeFailure||!incomplete))
+          this.providerSignal(current.peer,scope,providerTurn,'failure');
+        else if(failure)recordRoomProvider(this.store,current.peer,scope,providerTurn,'invalidate');
+        else if(receipt.state==='observed'&&receipt.stopReason==='end_turn'&&receipt.modelResponse&&!incomplete&&
+          (active.promptToken?issued:active.providerReview))
+          this.providerSignal(current.peer,scope,providerTurn,'output');
+      }
       if(owner&&failure){
 
 

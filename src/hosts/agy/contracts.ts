@@ -152,7 +152,7 @@ export type AgyPromptReceipt =
   | {state: 'submitted'}
   | {state: 'not_submitted'; code: string}
   | {state: 'not_processed'; code: string}
-  | {state: 'observed'; stopReason: AgyStopReason; producedOutput?:boolean}
+  | {state: 'observed'; stopReason: AgyStopReason; producedOutput?:boolean; modelResponse?:true}
   | {state: 'unknown'; code: string; producedOutput?:boolean; providerError?:AgyProviderError; imageRejection?: ImageAdmissionRejection; recoveryPossible?:true; retryReady?:true};
 
 interface AgyPromptWork {
@@ -196,6 +196,8 @@ export interface AgyRuntimeEvents {
   generationClosed?(route:AgyClosedRoute):void;
   toolActivity?(route:AgyRoute):void;
   stateChanged?(route: AgyRoute, state: AgyReadyState): void;
+
+  providerInvalidated?(route:AgyRoute):void;
   profileObserved?(route:AgyRoute,profile:ModelProfile):void;
   profileOptionsObserved?(route:AgyRoute,shape:Record<string,unknown>):void;
   nativeRequest?(request: AgyNativeRequest): void | Promise<void>;
@@ -258,6 +260,7 @@ export interface AgyHostOps {
   ownedTranscriptRoot?(scope:AgyMemberScope):AgyTranscriptRoot|undefined;
   ownedProcess(route:AgyRoute):AgyOwnedProcess|undefined;
   previousProcessState(scope:AgyMemberScope):Promise<'none'|'alive'|'dead'|'unknown'>;
-  modelProfile(peer: Peer): ModelProfile;
+
+  modelProfile(peer: Peer, purpose?:'provider'): ModelProfile;
   setProfile(peer: Peer, endpoint: Endpoint, profile: ModelProfile, guard: () => void): Promise<ModelProfile>;
 }

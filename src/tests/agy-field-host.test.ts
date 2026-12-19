@@ -141,7 +141,7 @@ test('AGY 启动命令前缀实际传入原生进程，配置更新同时报告�
   for(const [text,producedOutput] of [['model-change',true],['thinking',false],['tool',true],['no-output',false]] as const){
     const receipt=await f.adapter.sendOwned(route,{origin:{messageId:text,senderMemberId:'s',senderSessionId:'ss'},
       content:[{type:'text',text}],beforeSubmit:()=>true,receipt:()=>{}});
-    assert.deepEqual(receipt,{state:'observed',stopReason:'end_turn',producedOutput});
+    assert.deepEqual(receipt,{state:'observed',stopReason:'end_turn',producedOutput,...(text==='model-change'?{modelResponse:true}:{})});
   }
   assert.equal(f.adapter.modelProfile(peer).model,'model-b');
   assert.deepEqual(observed.at(-1),{model:'model-b',effort:undefined});
@@ -339,6 +339,6 @@ test('POSIX 在提示开始前固定实际 ACP 宿主，后续轮次不改写证
   await f.adapter.sendOwned(opened.route,{origin:{messageId:'text',senderMemberId:'s',senderSessionId:'ss'},content:[{type:'text',text:'text'}],
     beforeSubmit:()=>true,receipt:receipt=>{receipts.push(receipt);}});
   assert.deepEqual(f.adapter.ownedProcess(opened.route)?.pinnedAcpHost,before);
-  assert.deepEqual(receipts.at(-1),{state:'observed',stopReason:'end_turn',producedOutput:true});
+  assert.deepEqual(receipts.at(-1),{state:'observed',stopReason:'end_turn',producedOutput:true,modelResponse:true});
   await f.adapter.closeOwned(opened.route);
 });

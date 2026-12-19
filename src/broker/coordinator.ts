@@ -227,6 +227,7 @@ import {takeoverRestoreUnavailable} from '../hosts/codex/codex-takeover-permissi
 import {takeoverPermissionStatus} from './recovery/takeover-permission-copy.js';
 import type {TakeoverPermissionEvidence} from '../hosts/takeover-permission.js';
 import { ProviderRecovery } from './recovery/provider-recovery.js';
+import {codexProviderScope,observeRoomCodexProvider,roomProviderStatus,saveProviderBudget} from './recovery/room-provider.js';
 import { captureLegacyTakeovers } from './recovery/legacy-takeover.js';
 import {assertedTakeover,hostingRecord,hostingGate,hostingStatus,writeHosting,closeHostedWindow,codexForegroundEnd,codexForegroundEndKey,type CodexForegroundEnd,SessionTransfers} from './recovery/session-hosting.js';
 import {CodexIdentities,IdentityDeliveryHold,identityHold,type IdentityProbe} from './lifecycle/codex-identity.js';
@@ -518,7 +519,7 @@ export class Broker {
     });
     this.questions=new Questions(store,config);
     this.recovery=new Recovery(store,(roomId,viewer)=>this.roomServices?.agy.status(roomId,viewer)?.status_text?.en,
-      (roomId,host)=>this.roomCoordinator?.memberViews(roomId,host));
+      (roomId,host)=>this.roomCoordinator?.memberViews(roomId,host),this.questions);
     this.managedRecovery=new ManagedRecovery(store);
     this.providerRecovery=new ProviderRecovery(store);
     this.takeovers=new Takeovers(store,probeProcesses,undefined,undefined,undefined,undefined,home);
@@ -1020,8 +1021,17 @@ export class Broker {
       if(owner&&observedEndpoint&&message.method==='thread/status/changed'&&message.params?.status?.type==='active'&&
         (!subscription||owner.state==='ready'&&this.codexInput.observing(owner,observedEndpoint)))
         this.codexInput.beginObservation(owner,observedEndpoint);
-      const liveEnd=owner&&observedEndpoint&&subscription&&message.method==='turn/completed'&&
-        subscription===this.adapters.codex.deliveryTurnSubscription?.(owner,observedEndpoint);
+      const providerEvent=message.method==='turn/started'||message.method==='turn/completed'||
+        message.method==='error'&&message.params?.willRetry===true||
+        message.method==='item/completed'&&message.params?.item?.type==='agentMessage';
+      const roomEvent=providerEvent&&owner&&observedEndpoint&&this.store.cooperationFor(owner.id)?.kind==='room';
+      const delivery=owner&&observedEndpoint&&subscription&&(roomEvent||message.method==='turn/completed')?
+        this.adapters.codex.deliveryTurnSubscription?.(owner,observedEndpoint):undefined;
+
+      if(roomEvent&&delivery&&subscription!==delivery){ignoreReplay?.();return;}
+      const providerEventCurrent=roomEvent&&(!subscription||subscription===delivery)&&selectActiveEndpoint(session.active,false)&&
+        (message.params?.turnId===undefined||message.params?.turn?.id===undefined||message.params.turnId===message.params.turn.id);
+      const liveEnd=!!delivery&&subscription===delivery&&message.method==='turn/completed';
       if(owner&&observedEndpoint&&liveEnd&&typeof message.params?.turn?.id==='string'&&['completed','failed','interrupted'].includes(message.params.turn.status))
         this.codexInput.liveEnd(owner,observedEndpoint,subscription,message.params.turn.id);
       if(owner&&observedEndpoint&&message.method==='turn/completed'&&
@@ -1031,8 +1041,12 @@ export class Broker {
         if(roomNoticeTurn(this.store,owner,turn.id,{kind:'start',startedAt:turn.startedAt})==='stale'){
           ignoreReplay?.();return;
         }
-        this.codexInput.started(owner,observedEndpoint,message.params.turn.id);
+        const provider=providerEventCurrent&&turn.id.trim()?
+          codexProviderScope(this.store,observedEndpoint):undefined;
+        this.codexInput.started(owner,observedEndpoint,turn.id,provider);
       }
+      if(providerEventCurrent&&message.method!=='turn/started')
+        observeRoomCodexProvider(this.store,this.codexInput,owner,observedEndpoint,message);
       if(owner&&observedEndpoint&&message.method==='turn/completed'&&typeof message.params?.turn?.id==='string'&&
         ['completed','failed'].includes(message.params.turn.status))
         this.codexInput.terminal(owner,observedEndpoint,message.params.turn.id,'ready');
@@ -1126,7 +1140,7 @@ export class Broker {
         }
       }
     });
-    on(adapters.codex,'providerRetries',({address,budget})=>{this.providerRetries.set(address,budget);this.store.setSetting('providerRetries:'+address,budget);});
+    on(adapters.codex,'providerRetries',({address,budget})=>{saveProviderBudget(this.store,address,budget);this.providerRetries.set(address,budget);});
     on(adapters.codex,'register',async(r:RegisterInput,memberId?:string,observed?:(peer:Peer,endpoint:Endpoint)=>void)=>{
       if(memberId&&!this.enabled(memberId)||this.disabledRegistration(r))return;
       const registered=(peer:Peer)=>{
@@ -2474,6 +2488,32 @@ export class Broker {
     catch(error){this.store.faults.failed(stage,error);}
     return{...result,mcp_hint:hint};
   }
+
+  private roomApprovalHint(sender:Peer,message:RoomMessage,deliveries:readonly RoomDelivery[]):string{
+    if(sender.permission==='unknown')return '';
+    const names:string[]=[];
+    for(const copy of deliveries){
+      if(copy.state!=='accepted'||copy.eligibility!=='ready')continue;
+      const recipient=this.store.getPeer(copy.peerId);
+      if(recipient?.host!=='claude'||!this.deliveryNoticeCurrent(message,copy))continue;
+      const endpoint=currentMemberEndpoint(this.store,recipient);
+      if(endpoint?.mode!=='claude-inbox'||!endpoint.address||!endpoint.nativeInbound||
+        inboundAdmission(sender.permission,endpoint)!=='approval_required')continue;
+
+      const binding=this.store.bindings.current(recipient.id),permission=endpoint.nativePermission;
+      const start=Math.max(binding?.activatedAt??0,binding?.contextEndAt??0),now=Date.now();
+      const current=(at:number)=>at>=start&&at<=now;
+      if(!current(endpoint.nativeInbound.observedAt)||permission&&(!current(permission.modeObservedAt??permission.observedAt)||
+        permission.permission!==endpoint.nativeInbound.permission))continue;
+      if(recipient.launchFailure||recipient.state==='starting'||!this.memberLifecycle.ownedClaudeLaunchReady(recipient)||
+        this.groupNoticesHeld(recipient)||this.providerPauses.waiting(recipient))continue;
+      const incident=this.incidents.current(recipient,endpoint);
+      if(incident?.code==='claude_inbox_missing'&&incident.state!=='recovering')continue;
+      names.push(roomAlias(this.store,message.roomId,recipient.id));
+    }
+    return names.length?'\nnxbridge: Claude may ask for approval in '+names.join(', ')+
+      ' because permission modes differ. If prompted, have the user review this message there. Do not resend.':'';
+  }
   private async sendRoom(input:RoomSendRequest,sender=this.partnerActor(input.actor),modSend?:ModSendScope){
     const coordinator=this.requireRooms();
     if(input.resolves&&!input.message.trim())return coordinator.resolveOnly(input);
@@ -2518,7 +2558,8 @@ export class Broker {
         return agy?.status_text&&agy.state!=='busy'&&delivery.peerId===agy.memberId?[agy.status_text.en]:[];
       });
       const model_text=roomSendResult({messageId:shortRoomMessageId(this.store,message.roomId,message.id),topicId:message.topicId,
-        inReplyTo:message.inReplyTo,replySource:message.replySource,addressees:resolved_addressees,intent:message.intent,broadcast:message.broadcast,unavailable});
+        inReplyTo:message.inReplyTo,replySource:message.replySource,addressees:resolved_addressees,intent:message.intent,broadcast:message.broadcast,unavailable})+
+        (context.room.paused?'':this.roomApprovalHint(sender,message,deliveries));
       let unread_pending:PendingInboxProjection|undefined;
       let tip:string|undefined;
       try{
@@ -7081,7 +7122,10 @@ export class Broker {
       }
     }
 
-    if(method!=='status'&&method!=='room.status'&&this.store.hasWaitingQuestions())this.questions.sweep();
+    if(method!=='status'&&method!=='room.status'&&this.store.hasWaitingQuestions()){
+      const reader=method==='recovery.facts'&&actor?this.store.resolve(actor):undefined;
+      if(!reader||this.store.cooperationFor(reader.id)?.kind!=='room')this.questions.sweep();
+    }
     const preferred=this.store.pairedUserSessions();
     if(preferred!==this.launchPreferences)this.syncLaunchPreferences(preferred);
     if(method.startsWith('room.formation.')){
@@ -7705,7 +7749,7 @@ export class Broker {
       case'health.monitor':return this.runtimeHealth.trackHealth(this.monitorSession(raw).catch(error=>{throw preSubmitError(error,'health.monitor','prepare');}));
       case'status':{
         const p=z.object({actor:actorSchema.optional(),model_view:z.boolean().optional(),heartbeat:z.literal(true).optional(),
-          inspect_agy_plugin:z.literal(true).optional()}).parse(raw??{});
+          provider_notes:z.boolean().optional(),inspect_agy_plugin:z.literal(true).optional()}).parse(raw??{});
         const actor=p.actor;
         if(p.inspect_agy_plugin&&!actor&&!p.model_view&&!p.heartbeat)await this.agyPluginSync?.inspectStatus();
         if(p.heartbeat&&!p.model_view&&actor?.host==='claude'&&actor.binding)this.claudeHeartbeat(actor,this.actor(actor));
@@ -7720,7 +7764,9 @@ export class Broker {
           if(before)await this.store.faults.run('codex_rule_pull:'+before.id,()=>this.reconcileCodexRulePull(before));
           const status=this.readStatus(()=>this.statusSnapshot(actor,{modelView:true},'model'));
           const view=modelStatus(status),peer=before&&rulePeer();
-          return peer&&peer.id===before?.id&&this.roomServices?this.roomServices.instructions.codexStatus(peer,view):view;
+          const project=(value:Record<string,unknown>)=>peer&&peer.id===before?.id&&this.roomServices?
+            this.roomServices.instructions.codexStatus(peer,value):value;
+          return p.provider_notes&&!p.heartbeat?roomProviderStatus(this.store,actor,view,project):project(view);
         }
         if(!actor&&!this.startupActive&&!this.startupRoutes.status().length){
           const [retirements,launches,processes]=await Promise.all([retirementViews(this.home,this.memberLifecycle.retirements()),verifiedLaunchStatus(this.home,this.config),processOwnershipSummary(this.home)]);

@@ -329,12 +329,15 @@ export class Questions {
   private memberView(q:PartnerQuestion){return{...questionResult(q),questions:q.items,from:q.from,to:q.to,format:q.format};}
   view(peer:Peer,id:string):Record<string,unknown>{return this.memberView(this.get(peer,id));}
 
-  status(roomId:string,peer?:Peer){
+  visiblePending(roomId:string,peer?:Peer){
     const now=Date.now();
-    const rows=this.store.pendingQuestionsInRoom(roomId,true).filter(q=>{
+    return this.store.pendingQuestionsInRoom(roomId,true).filter(q=>{
       if(peer&&q.from!==peer.id&&q.to!==peer.id)return false;
       return q.expiresAt>now&&!this.lostAuthority(q,true);
     });
+  }
+  status(roomId:string,peer?:Peer){
+    const rows=this.visiblePending(roomId,peer);
     return peer?rows.map(q=>this.memberView(q)):rows;
   }
   requestUser(route:QuestionRoute,peer:Peer,actor:Actor,input:QuestionInput,destination:UserQuestionDestination):Record<string,unknown>{

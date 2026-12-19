@@ -164,6 +164,7 @@ export class AgyAdapterCustody {
     if(!r.promptSent||this.prompt?.id!==flight.id)return;
     r.promptActivity||=flight.activity;
     r.turnProducedOutput||=flight.producedOutput;
+    if(flight.modelResponse===true)r.turnModelResponse=true;
     if(flight.progress&&r.turnProgress)r.turnProgress=flight.progress;
   }
 

@@ -11,7 +11,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import type {AgyAdapterCustody} from '../hosts/agy/adapter-custody.js';
 import type {Runtime} from '../hosts/agy/adapter-runtime.js';
-import type {AgyCustodyPort,AgyCustodySnapshot} from '../hosts/agy/contracts.js';
+import type {AgyCustodyPort,AgyCustodySnapshot,AgyRoute} from '../hosts/agy/contracts.js';
 import {serveAgyHolder} from '../hosts/agy/holder-transport.js';
 import {terminalResults} from '../hosts/agy/holder-archive.js';
 import {connectAgyHolder,type AgyHolderWire,type AgyWire,type AgyWireEvent} from '../hosts/agy/holder-wire.js';
@@ -108,20 +108,23 @@ test(blocked+'时撤权，旧模型设置不写入且普通命令可复用原编
 });
 
 async function profileFixture(t:TestContext,save:AgyCustodyPort['save'],prior?:{
-  f:Awaited<ReturnType<typeof fixture>>;snapshot:AgyCustodySnapshot;
+  f:Awaited<ReturnType<typeof fixture>>;snapshot:AgyCustodySnapshot;access?:'evidence';
 }){
-  const f=prior?.f??await fixture(t),wire=await f.connect(),ready=signal(),snapshot=prior?.snapshot;
+  const f=prior?.f??await fixture(t),wire=await f.connect({access:prior?.access}),ready=signal(),snapshot=prior?.snapshot;
   const {home,scope,generation}=f.descriptor;
   const peer:Peer={id:scope.memberId,sessionId,host:'agy',cwd:home,name:'Gemini',kind:'root',parentId:null,
     owner:'nxbridge',state:'ready',permission:'bypass',updatedAt:1};
   const endpoint:Endpoint={peerId:peer.id,active:true,mode:'agy-acp',address:'agy:'+generation,
     epoch:generation,runtimeId:generation,pid:null,procStart:null,seenAt:1};
-  const adapter=new AgyAdapter(home,{profileObserved:()=>ready.resolve()},async()=>assert.fail('不启动真实宿主'));
+  const invalidated:AgyRoute[]=[],published:AgyRoute[]=[];
+  const adapter=new AgyAdapter(home,{profileObserved:route=>{published.push(route);ready.resolve();},providerInvalidated:route=>invalidated.push(route)},
+    async()=>assert.fail('不启动真实宿主'));
   const runtime:Runtime={
     record:{version:1,scope,generation,cwd:home,executable:process.execPath,sessionId,ownerMode:'acp',phase:'ready'},
     wire,transcriptRoot:{rawRoot:home,realRoot:home},contextPreferences:{settingsFile:home,override:undefined},
     state:'ready',native:new Map(),options:snapshot?[...snapshot.options]:[],profileStale:!!snapshot,
-    profileOptionsKnown:snapshot?.profileOptionsKnown,enabled:true,closing:false,configuring:false,cancelling:false,
+    profileOptionsKnown:snapshot?.profileOptionsKnown,modelUnverified:snapshot?.modelUnverified,
+    enabled:wire.snapshot.access==='control',closing:false,configuring:false,cancelling:false,
     promptSent:false,opening:false,activeRoute:true,replaying:false,idleProof:true,backgroundTools:new Map(),completedTools:new Set(),
   };
   const owner=adapter as unknown as {
@@ -133,13 +136,13 @@ async function profileFixture(t:TestContext,save:AgyCustodyPort['save'],prior?:{
   runtime.custody.activate();
   t.after(()=>adapter.close());
   if(!snapshot)await f.open(wire);
-  return {f,wire,adapter,peer,endpoint,ready};
+  return {f,wire,adapter,peer,endpoint,ready,invalidated,published};
 }
 
 for(const [change,code,choice] of [['成员资格撤销','session_changed','b'],['同名选项换值','agy_profile_busy','c']] as const)
 test('持有端要求先确认新事件时'+change+'，适配器不能重发旧设置或误报写入不明',async t=>{
   let injected=false,revoked=false;
-  const {f,adapter,peer,endpoint,ready}=await profileFixture(t,()=>{if(injected&&code==='session_changed')revoked=true;});
+  const {f,adapter,peer,endpoint,ready,invalidated}=await profileFixture(t,()=>{if(injected&&code==='session_changed')revoked=true;});
   const catalog=(value:string,currentValue='a')=>({configOptions:[{type:'select',category:'model',id:'model',currentValue,
     options:[{value:'a',name:'Model A'},{value,name:'Model B'}]}]});
   f.send(update('config_option_update',catalog('b')));
@@ -162,7 +165,9 @@ test('持有端要求先确认新事件时'+change+'，适配器不能重发旧�
   assert.deepEqual(attempts,['申请','未占号']);
   assert.deepEqual(f.writes.map(row=>row.method),['session/new']);
   assert.equal(adapter.readProfile(peer,endpoint)?.model,'a');
+  assert.equal(invalidated.length,0);
   assert.equal((await set(()=>{})).model,choice);
+  assert.equal(invalidated.length,1);
   assert.deepEqual(attempts,['申请','未占号','申请']);
   assert.deepEqual(f.writes.slice(1),[{jsonrpc:'2.0',id:2,method:'session/set_config_option',params:{sessionId,configId:'model',value:choice}}]);
 });
@@ -224,6 +229,30 @@ test('模型已经生效，强度申请未占号时撤权，保留模型写入�
 const modelCatalog=(currentValue:string)=>({configOptions:[{type:'select',category:'model',id:'model',currentValue,
   options:[{value:'a',name:'Model A'},{value:'b',name:'Model B'}]}]});
 
+test('空模型回执确认前保留不确定性，只读接管期间仍可撤销旧证明',async t=>{
+  let snapshot!:AgyCustodySnapshot;
+  const first=await profileFixture(t,value=>{snapshot=value;}),{f,peer,endpoint}=first;
+  f.send(update('config_option_update',modelCatalog('a')));
+  await first.ready.promise;
+  f.wire.child.stdin!.once('data',(chunk:Buffer)=>f.send({id:JSON.parse(chunk.toString()).id,result:{}}));
+  await assert.rejects(first.adapter.setProfile(peer,endpoint,{model:'b'},()=>{}),{code:'agy_profile_unverified'});
+  assert.equal((await first.wire.query(2)).state,'released');
+  assert.equal(first.invalidated.length,1);
+  assert.equal(snapshot.modelUnverified,true);
+  first.wire.detach();
+  const done=signal(),last=snapshot.ack+4;
+  const next=await profileFixture(t,value=>{if(value.ack===last)done.resolve();},{f,snapshot,access:'evidence'});
+  assert.equal(next.adapter.modelProfile(peer).model,'a');
+  assert.equal(next.adapter.modelProfile(peer,'provider').model,undefined);
+  f.send(...['a','b','b','a'].map(model=>update('config_option_update',modelCatalog(model))));
+  await done.promise;
+  const route={...f.descriptor.scope,generation:f.descriptor.generation,sessionId};
+  assert.deepEqual(next.invalidated,[route,route]);
+  assert.deepEqual(next.published,[]);
+  assert.equal(next.adapter.modelProfile(peer,'provider').model,'a');
+  assert.equal(next.adapter.readProfile(peer,endpoint),undefined);
+});
+
 for(const allocated of [false,true])
 test('原生退出发生在模型设置占号'+(allocated?'后':'前')+'，只有明确未受理时撤销一次提交凭据',async t=>{
   const {f,adapter,peer,endpoint,ready}=await profileFixture(t,()=>{});
@@ -256,10 +285,11 @@ test('接管时旧设置'+(replay?'仍在重放前缀':'仍在执行')+'，终�
 
   const interim=update('config_option_update',modelCatalog('a')),terminal={id:2,result:echoed?modelCatalog('b'):{}};
   if(replay)f.send(interim,terminal);
-  const seen=signal(),finished=signal(),fresh=signal();
-  const {adapter,wire,peer,endpoint}=await profileFixture(t,({ack})=>{
+  const seen=signal(),finished=signal<AgyCustodySnapshot>(),fresh=signal();
+  const {adapter,wire,peer,endpoint,invalidated}=await profileFixture(t,value=>{
+    const {ack}=value;
     if(ack===snapshot.ack+1)seen.resolve();
-    if(ack===snapshot.ack+2)finished.resolve();
+    if(ack===snapshot.ack+2)finished.resolve(value);
     if(ack===snapshot.ack+3)fresh.resolve();
   },{f,snapshot});
   assert.equal(wire.snapshot.inFlight.some(item=>item.kind==='request'&&item.id===2),!replay);
@@ -275,16 +305,22 @@ test('接管时旧设置'+(replay?'仍在重放前缀':'仍在执行')+'，终�
   if(!replay)f.send(interim);
   await seen.promise;
   await blocked();
+  if(!replay)assert.equal(adapter.modelProfile(peer,'provider').model,undefined);
   if(!replay)f.send(terminal);
-  await finished.promise;
+  const saved=await finished.promise;
   assert.equal((await wire.query(2)).state,'released');
+  assert.equal(invalidated.length,1);
   if(!echoed){
+    assert.equal(saved.modelUnverified,true);
+    assert.equal(adapter.modelProfile(peer).model,'a');
+    assert.equal(adapter.modelProfile(peer,'provider').model,undefined);
     await blocked();
     f.send(update('config_option_update',modelCatalog('b')));
     await fresh.promise;
   }
   assert.equal((await wire.query(3)).state,'not_received');
   assert.equal(adapter.readProfile(peer,endpoint)?.model,'b');
+  assert.equal(adapter.modelProfile(peer,'provider').model,'b');
   assert.equal((await adapter.setProfile(peer,endpoint,{model:'Model A'},()=>{})).model,'a');
   assert.deepEqual(f.writes.slice(1),[
     {jsonrpc:'2.0',id:2,method:'session/set_config_option',params},
@@ -407,7 +443,7 @@ test('模型活动合并为证据，同一批终态后的新工具阻止退役�
   const at=next.snapshot.tools[0]?.at;
   assert.ok(at&&at<=Date.now());
   assert.deepEqual(next.snapshot.tools,[{id:'live',state:'pending',at}]);
-  assert.ok(events.some(row=>row.kind==='result'&&row.command.id===2&&row.command.producedOutput));
+  assert.ok(events.some(row=>row.kind==='result'&&row.command.id===2&&row.command.producedOutput&&row.command.modelResponse));
   assert.doesNotMatch(JSON.stringify(events),/secret-text/);
   const finished=signal();
   next.onInbound=message=>{
@@ -433,6 +469,8 @@ test('持有端不把上一轮的工具终态补丁计为本轮产出，保留�
   const f=await fixture(t),wire=await f.connect(),{events}=activate(wire);
   await f.open(wire);
   for(const [updates,produced] of [
+    [[update('agent_message_chunk',{content:{type:'text',text:'  \n'}})],true],
+    [[update('agent_message_chunk',{content:{type:'resource',resource:{text:'附件'}}})],true],
     [[update('tool_call',{toolCallId:'first',status:'completed'})],true],
     [[update('tool_call_update',{toolCallId:'first',status:'completed'})],false],
     [[update('tool_call_update',{toolCallId:'next',status:'in_progress'}),
@@ -446,6 +484,7 @@ test('持有端不把上一轮的工具终态补丁计为本轮产出，保留�
     assert.ok(event.kind==='result');
     assert.equal(event.command.activity,true);
     assert.equal(event.command.producedOutput,produced);
+    assert.equal(event.command.modelResponse,undefined);
   }
   await wire.close();
 });
@@ -666,9 +705,13 @@ test('卸载检查前已完成的轮次按原资格、会话和命令号交存�
   assert.throws(()=>terminalResults(home,{...snapshot,sessionId:'other'}));
   assert.throws(()=>terminalResults(home,{...snapshot,scope:{...scope,membershipId:'other'}}));
   const saved=terminalResults(home,snapshot)!;
-  assert.deepEqual(saved.prompt(2),{state:'observed',stopReason:'end_turn',producedOutput:true});
+  assert.deepEqual(saved.prompt(2),{state:'observed',stopReason:'end_turn',producedOutput:true,modelResponse:true});
   assert.equal(saved.prompt(3).state,'not_submitted');
   assert.equal(saved.prompt(4).state,'unknown');
+  const old=JSON.parse(readFileSync(file,'utf8'));
+  delete old.prompts[0].modelResponse;
+  writeFileSync(file,JSON.stringify(old));
+  assert.deepEqual(terminalResults(home,snapshot)!.prompt(2),{state:'observed',stopReason:'end_turn',producedOutput:true});
   saved.remove();
   assert.equal(existsSync(file),false);
 });

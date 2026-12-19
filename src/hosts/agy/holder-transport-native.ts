@@ -3,7 +3,7 @@ import type {AgyMemberScope} from './contracts.js';
 import {agyHolderLifetime} from './holder-lifetime.js';
 import {AgyHolderStream,type AgyHolderLease,type AgyHolderState} from './holder-stream.js';
 import type {AgyTransportValue,AgyWireCommand,AgyWireSnapshot} from './holder-transport-channel.js';
-import {modelProgress,sessionProfileOptions,stopReasonOf,toolActivity} from './protocol.js';
+import {hasModelResponse,modelProgress,sessionProfileOptions,stopReasonOf,toolActivity} from './protocol.js';
 import {agyToolsStatus,updateAgyTool,type AgyTools} from './background-tools.js';
 import {AgyRpcError,rpcObject,type AgyInbound,type AgyStdio} from './stdio.js';
 
@@ -183,7 +183,8 @@ export class AgyNativeHolder {
     const tool=!this.loading?toolActivity(update):undefined;
     const progress=!this.loading?modelProgress(update):undefined;
     const active=this.stream.active;
-    if(active&&!tool)this.stream.progress(active.id,progress==='response',progress?{kind:progress,at:receivedAt}:undefined);
+    if(active&&!tool)this.stream.progress(active.id,progress==='response',progress?{kind:progress,at:receivedAt}:undefined,
+      progress==='response'&&!active.modelResponse&&hasModelResponse(update));
     if(tool){
       const {id}=tool;
       if(updateAgyTool(this.tools,this.completed,tool,receivedAt)&&active)

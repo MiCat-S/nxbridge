@@ -434,7 +434,7 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
         }
         case'select_partner':{const {service_tier,...args}=z.object({selection_id:z.string(),key:z.string().optional(),action:z.enum(['choose','create','adopt','wait','unpair','cancel']).optional(),...profileFields}).parse(request.params.arguments);value=await brokerCall('pair.selection.commit',{actor,...args,...(service_tier!==undefined?{serviceTier:service_tier}:{})},{mutation:true});break;}
         case'partner_profile':{const {service_tier,...args}=z.object({...profileFields,target_member_id:memberControlFields.target_member_id,action:partnerProfileAction,change_id:z.string().uuid().optional()}).parse(request.params.arguments??{});value=await brokerCall('partner.profile',{actor,...args,...(service_tier!==undefined?{serviceTier:service_tier}:{})},{mutation:args.action!=='get'});break;}
-        case'status':z.object({}).parse(request.params.arguments??{});value=await brokerCall('status',{actor,model_view:true});break;
+        case'status':z.object({}).parse(request.params.arguments??{});value=await brokerCall('status',{actor,model_view:true,provider_notes:true});break;
         case'receive_messages':z.object({}).parse(request.params.arguments??{});
           value=await brokerCall('receive',(await optionalCapabilities()).images?{...actor,result_format:'mcp'}:actor,{mutation:true});break;
         default:throw new BridgeError('unknown_tool','未知的成员工具。');

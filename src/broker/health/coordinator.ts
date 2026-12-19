@@ -15,7 +15,7 @@ import {hasCodexSocketPath,verifiedRuntimeTransport} from './probe.js';
 import type {CooperationMembership,Room} from '../../shared/room-model.js';
 import {brokerRecoveryNotice} from '../broker-outage.js';
 import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
-import {pairMemberIds,partnerOf,type Actor,type BridgeConfig,type Endpoint,type Peer,type Pair} from '../../types.js';
+import {codexUserWindow,pairMemberIds,partnerOf,type Actor,type BridgeConfig,type Endpoint,type Peer,type Pair} from '../../types.js';
 import {codexHome} from '../../shared/local-paths.js';
 import {sameDirectory} from '../../shared/files.js';
 import {Questions} from '../../integration/mcp/questions.js';
@@ -37,7 +37,7 @@ import {noticeScope,roomNoticeScope,unsettledCount,type DeliveryCounts,type Runt
 import {readCodexThread} from '../../hosts/codex/codex-evidence.js';
 import {readCodexPendingTools,type CodexPendingTools} from '../../hosts/codex/codex-pending-tools.js';
 import {QUIET_MS} from '../../shared/status-visibility.js';
-import {RuntimeIncidents,missingClaudeInboxModelText,missingCodexSocketModelText} from './runtime-incidents.js';
+import {RuntimeIncidents,missingClaudeInboxModelText,missingCodexSocketModelText,missingPath} from './runtime-incidents.js';
 import {SKIPPED} from '../fault-boundary.js';
 import {CommunicationTips} from '../delivery/communication-tips.js';
 import {IdleNotices} from './idle-notices.js';
@@ -391,10 +391,16 @@ export class BrokerHealthCoordinator {
       return noticeScope(pair,sender,partner,this.environment.store.bindings.current(sender.id)?.epoch,this.environment.store.bindings.current(partner.id)?.epoch);
     }
 
-  private queuedBehindTurn(peer:Peer,now:number):boolean{
-    if(!['busy','ready'].includes(peer.state))return false;
+  private deferPendingNotice(peer:Peer,now:number,room=false):boolean{
+    const working=['busy','ready'].includes(peer.state);
+    if(!working&&!room)return false;
     const {store}=this.environment,endpoint=currentMemberEndpoint(store,peer);
-    return !!endpoint&&(endpoint.mode==='agy-foreground'||!!this.recentRecipientDeliveryTurn(peer,endpoint,now));
+    if(!endpoint)return false;
+    if(working&&(endpoint.mode==='agy-foreground'||this.recentRecipientDeliveryTurn(peer,endpoint,now)))return true;
+
+    if(!room||peer.host==='agy')return false;
+    const incident=this.roomDeliveryIncident(peer,endpoint);
+    return incident?.state==='blocked'&&missingPath(incident.code);
   }
 
   recentRecipientDeliveryTurn(peer:Peer,endpoint:Endpoint,now=Date.now()):DeliveryTurnEvidence|undefined{
@@ -421,11 +427,22 @@ export class BrokerHealthCoordinator {
     if(turn&&(turn.kind==='completed'?health.state==='ready':health.state!=='ready'))return turn;
   }
 
+  private roomDeliveryIncident(peer:Peer,endpoint:Endpoint|undefined){
+    const incident=this.services.incidents.current(peer,endpoint);
+
+    if(incident?.code==='codex_socket_target_missing'&&
+      (endpoint?.mode!=='app-server'||endpoint.daemon||peer.owner==='user'&&!codexUserWindow(peer)||
+        this.environment.adapters.codex.subscriptionAddresses?.().has(endpoint.address)))return;
+    return incident;
+  }
+
   staleDeliveryFact(sender:Peer,includeRecipient=false){
     const now=Date.now();
-    return this.hooks.enabled(sender.id)?this.environment.store.oldestOutgoing(sender.id,now-STALE_DELIVERY_AGE_MS,
+    if(!this.hooks.enabled(sender.id))return;
+    const {store}=this.environment,room=store.cooperationFor(sender.id)?.kind==='room';
+    return store.oldestOutgoing(sender.id,now-STALE_DELIVERY_AGE_MS,
       peer=>this.hooks.enabled(peer.id),peer=>this.hooks.historyReview?.(peer)===true||this.hooks.providerPauses?.staleDeliveryPaused(peer,now,STALE_DELIVERY_AGE_MS)===true||
-        this.queuedBehindTurn(peer,now),includeRecipient):undefined;
+        this.deferPendingNotice(peer,now,room),includeRecipient);
   }
 
   staleDeliveryNote(sender:Peer):{text:string}|undefined{
@@ -464,7 +481,7 @@ export class BrokerHealthCoordinator {
         recovery:this.services.managedRecovery.get(id),membershipId:store.cooperationFor(id)?.membershipId,
         peers:()=>pairMemberIds(pair).map(id=>store.peer(id)).map(peer=>({peer,scope:this.noticeScope(pair,peer)}))});
       this.services.pairAnomalies.observe(pair,failure?{...peer,launchFailure:failure}:peer,health,
-        this.services.communicationTips.syncReminder(peer,this.environment.config.syncTipMinutes),site,()=>this.queuedBehindTurn(peer,Date.now()));
+        this.services.communicationTips.syncReminder(peer,this.environment.config.syncTipMinutes),site,()=>this.deferPendingNotice(peer,Date.now()));
         this.services.idleNotices.observe(pair,peer,this.environment.config.idleNoticeMinutes);
       }
     }
@@ -527,11 +544,11 @@ export class BrokerHealthCoordinator {
           undefined:store.deliveryIssueFacts(room.id,peer.id);
         const hold=peer.host==='codex'?this.hooks.roomSubagentHold?.(peer,health,!recheck):undefined;
         const issues=this.services.pairAnomalies.roomIssues(room,subject,health,this.hooks.roomPickup?.(peer),messages??[],
-          ()=>this.queuedBehindTurn(peer,Date.now()),provider&&!!pause,hold);
+          ()=>this.deferPendingNotice(peer,Date.now()),provider&&!!pause,hold);
         this.groupNotices.refresh({id:room.id,kind:'room',subject,membershipId:member.id,issues,health,messages,
           cooperation:this.services.communicationTips.cooperation,
           recovery:this.services.managedRecovery.get(peer.id),
-          incident:this.services.incidents.current(peer,endpoint),
+          incident:this.roomDeliveryIncident(peer,endpoint),
           peers,invalidatePeers,pause});
       }
   }

@@ -110,6 +110,11 @@ export class DeliveryHealth {
 
       if(notice.submissionOpen)return true;
 
+      if(notice.state==='submitted'&&notice.source==='managed_recovery'&&notice.kind==='room:managed_recovery:'+notice.subjectId){
+        const incident=this.storage.setting<import('../recovery/managed-recovery.js').ManagedIncident>('managedRecovery:'+notice.subjectId);
+        if(incident&&incident.id===notice.incidentId&&incident.state!=='closed')return true;
+      }
+
       if(notice.admitted)this.policy.resolve(recipient,notice.attemptId??notice.batchId??notice.id,true);
       if(notice.admitted&&notice.state==='unknown'){notice.message='';return true;}
       return false;

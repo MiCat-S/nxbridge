@@ -19,7 +19,7 @@ export interface IncidentStatus {
 }
 interface Incident extends IncidentStatus {scope:string;successAt?:number;closed?:boolean}
 
-type SocketTarget=Pick<Peer,'owner'>&{sessionId?:Peer['sessionId'];recoveryHeld?:boolean};
+type SocketTarget=Pick<Peer,'owner'>&{sessionId?:Peer['sessionId'];recoveryHeld?:boolean;roomName?:string};
 type MissingPath='claude_inbox_missing'|'codex_socket_target_missing';
 export const missingPath=(code:string):code is MissingPath=>code==='claude_inbox_missing'||code==='codex_socket_target_missing';
 
@@ -31,16 +31,24 @@ export function missingSocketUserStep(code:MissingPath,sessionId?:Peer['sessionI
     action:{owner:'user' as const,text:`空闲时退出这个 ${host} 窗口，在原目录${command}，积压的消息会自动补发`}};
 }
 
+function roomResumeStep(name:string){
+  return `Tell the user to exit ${name} when it is idle, then resume its original session from its original directory. The exact command is in the status of ${name}'s own window.`;
+}
+
 
 export function missingClaudeInboxModelText(peer:SocketTarget,self=false):string{
-  const subject=self?"Your Claude inbox socket path is missing; you cannot receive partner messages.":'Claude partner inbox socket path missing (possibly OS temporary cleanup); its process is alive.';
+  const subject=self?"Your Claude inbox socket path is missing; you cannot receive partner messages.":
+    (peer.roomName?peer.roomName+' (Claude)':'Claude partner')+' inbox socket path missing (possibly OS temporary cleanup); its process is alive.';
   const action=peer.owner==='nxbridge'?(peer.recoveryHeld?'Check recovery for the original Claude session.':'nxbridge attempts a bounded same-session restart at safe idle.'):
+    peer.roomName?roomResumeStep(peer.roomName):
     `Tell the user to exit ${self?'this':'that'} Claude window at idle, then use its original launch in its cwd ${peer.sessionId?'with --resume '+peer.sessionId:'to resume the original session'}.`;
   return`${subject} ${action} Safely unsent messages flush after re-registration; messages kept, do not resend. Uncertain sends are never replayed.`;
 }
 export function missingCodexSocketModelText(peer:SocketTarget,self=false):string{
-  const subject=self?'Your Codex protected socket pathname is missing; new native connections cannot reach this process.':'Codex partner protected socket pathname is missing (possibly OS temporary cleanup); its process is alive.';
+  const subject=self?'Your Codex protected socket pathname is missing; new native connections cannot reach this process.':
+    (peer.roomName?peer.roomName+' (Codex)':'Codex partner')+' protected socket pathname is missing (possibly OS temporary cleanup); its process is alive.';
   const action=peer.owner==='nxbridge'?(peer.recoveryHeld?'Check recovery for the original Codex session.':'nxbridge attempts a bounded same-session restart only with verified idle work and its original attested live connection; inspect recovery if held.'):
+    peer.roomName?roomResumeStep(peer.roomName):
     `Tell the user to exit ${self?'this':'that'} Codex window at idle, then in its original cwd and launch environment ${peer.sessionId?'run codex --no-daemon resume '+peer.sessionId:'resume the original session'}.`;
   return`${subject} ${action} Messages are kept; do not resend. Uncertain sends are never replayed.`;
 }

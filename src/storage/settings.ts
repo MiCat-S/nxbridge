@@ -21,7 +21,7 @@ const peerFamilies=[
   'codexWake','codexWakeScan','codexChildScan','codexPatrolProfile','codexHealthProfile','communicationTips','communicationTurn','completionWakeBudget','cooperation','cooperationUnpaired',
   'conditionOnset','conditionWork','daemonContinuity','deliveryOnset','embeddedWake','functionalDelivery','functionalDeliveryScope','healthNoticeAdmission','hookCallFailure','idleNotice',
   'integration','legacyTakeoverReturned','managedLaunchSourceReported','memberRuleDelivery','memberRulesAdoption','modReceiptDiagnostic','modReadDiagnostic','modReload','ownedClaudePolicy','pairChange','pairIssues',
-  'partnerProfile','pendingHintTurn','providerRecovery','providerPause','providerPauseProof','providerPauseBypass','providerPauseFailure','groupHealthFacts',
+  'partnerProfile','pendingHintTurn','providerRecovery','roomProvider','providerPause','providerPauseProof','providerPauseBypass','providerPauseFailure','groupHealthFacts',
   'questionHumanTurn','recoveryRevision','replyContract','roomBusy','roomFormationActivation','roomNoticeTurn','roomReplyCompletion','roomReplyIdle','runtimeIncident',
   'subagentCompletions','transportMigration','turnEndFact','turnEndForeground','turnEndIntervention',
   'turnEndOrigins','turnEndStop','roomDeliveryStatus','roomCodexWake','roomBatchHookBoundary','roomPassiveWake',
@@ -35,7 +35,7 @@ const messageFamilies=['agyOrigin','claudeApproval','communicationTip:message','
 const legacyMessageAliases=['communicationTip:message','syncTip:message'] as const;
 const agedFamilies=['codexRecovery','roomReplyCall','roomReplyTurn','roomFollowup'] as const;
 const hookAttemptsKey='codexHookRestarts',hookArchiveFamily=hookAttemptsKey+'.invalid';
-const processFamilies=['codexForegroundEnd','daemonNativeContext','modInboxUntil','providerRetries'] as const;
+const processFamilies=['codexForegroundEnd','daemonNativeContext','modInboxUntil','providerRetries','roomProviderEpoch'] as const;
 const retiredForwardingFamilies=['codexFinalForward','codexFinalForwardStreak'] as const;
 export const AGY_PROMPT_BATCH_CUTOFF_KEY='agyPromptBatchCutoff';
 const globalKeys=[
@@ -164,6 +164,7 @@ export function pruneSettings(db:DatabaseSync,owners:SettingOwners,rooms=false):
     ['codexForegroundEnd',owners.foregroundEnds,owners.now],
     ['modInboxUntil',owners.nativeGenerations,owners.idleCutoff],
     ['providerRetries',owners.endpointAddresses,owners.idleCutoff],
+    ['roomProviderEpoch',owners.endpointAddresses,owners.idleCutoff],
   ] as const)for(const {key} of statement(db,'SELECT key FROM settings WHERE key>=? AND key<? AND updated_at<=?').all(...familyRange(family),since)){
     const name=String(key);if(!live.has(name.slice(family.length+1)))deleteSetting(db,name);
   }

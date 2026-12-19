@@ -842,8 +842,8 @@ test('同一轮独占发送，原生权限和表单保留原窗口与选项，�
   }), {code: 'agy_invalid_native_decision'});
   await a.answerNative(route, question.requestKey, {beforeSubmit, receipt,
     decision:{kind:'form',action:'accept',content:{choice:'b',count:2}}});
-  assert.deepEqual(await sending, {state:'observed',stopReason:'end_turn',producedOutput:true});
-  assert.deepEqual(receipts, [{state:'submitted'},{state:'observed',stopReason:'end_turn',producedOutput:true}]);
+  assert.deepEqual(await sending, {state:'observed',stopReason:'end_turn',producedOutput:true,modelResponse:true});
+  assert.deepEqual(receipts, [{state:'submitted'},{state:'observed',stopReason:'end_turn',producedOutput:true,modelResponse:true}]);
   assert.equal(f.count('session/prompt'), 1);
   assert.deepEqual(f.messages().find(message => message.method === 'session/prompt')?.params.prompt, [{type:'image',mimeType:'image/png',data:'AQ=='}]);
   await assert.rejects(a.answerNative(route, permission.requestKey, {beforeSubmit,receipt,decision:{kind:'permission',outcome:'cancelled'}}),
@@ -1282,15 +1282,22 @@ test('Gemini 选项只列可唯一选回的安全显示名，隐藏凭据、控�
 });
 
 test('Gemini 未核实的旧读数不能免去下一次明确设置，完整回执到达后再确认',async t=>{
-  const f=fixture(t,['no-model-echo']),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const invalidated:AgyRoute[]=[],f=fixture(t,['no-model-echo'],{providerInvalidated:route=>invalidated.push(route)});
+  const adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
   const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
   try{
+    adapter.activateOwned(route);
     await assert.rejects(adapter.setProfile(peer,endpoint,{model:'gemini-b'},()=>{}),{code:'agy_profile_unverified',uncertain:true});
+    assert.deepEqual(invalidated,[route]);
+    assert.deepEqual(adapter.modelProfile(peer),{model:'gemini-a',effort:'low'});
+    assert.deepEqual(adapter.modelProfile(peer,'provider'),{effort:'low'});
     assert.equal(adapter.readProfile(peer,endpoint),undefined);
     assert.equal(adapter.profileChoices(peer,endpoint,{}),undefined);
     await adapter.setProfile(peer,endpoint,{model:'gemini-a'},()=>{});
     assert.equal(f.count('session/set_config_option'),2);
     assert.equal(adapter.readProfile(peer,endpoint)?.model,'gemini-a');
+    assert.equal(adapter.modelProfile(peer,'provider').model,'gemini-a');
+    assert.deepEqual(invalidated,[route]);
   }finally{await adapter.closeOwned(route);}
 });
 
@@ -1418,7 +1425,8 @@ test('Gemini 分步写入时逐项登记，第二步失去提交资格后只回�
 });
 
 for(const mode of ['normal','reject-profile'])test('Gemini 提交后撤权，迟到的设置回执不能改写成员或继续写强度：'+mode,async t=>{
-  const observed:ModelProfile[]=[],f=fixture(t,[mode],{profileObserved:(_route,profile)=>observed.push(profile)});
+  const observed:ModelProfile[]=[],invalidated:AgyRoute[]=[];
+  const f=fixture(t,[mode],{profileObserved:(_route,profile)=>observed.push(profile),providerInvalidated:route=>invalidated.push(route)});
   const adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
   const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
   const prior={model:'gemini-a',effort:'low'};
@@ -1433,6 +1441,7 @@ for(const mode of ['normal','reject-profile'])test('Gemini 提交后撤权，迟
     await assert.rejects(pending,{code:'session_changed',uncertain:true});
     assert.equal(f.count('session/set_config_option'),1);
     assert.deepEqual(observed,[prior]);
+    assert.deepEqual(invalidated,mode==='normal'?[route]:[]);
     assert.deepEqual(adapter.readProfile(peer,endpoint),mode==='normal'?{model:'gemini-b',effort:'low'}:prior);
   }finally{await adapter.closeOwned(route);}
 });

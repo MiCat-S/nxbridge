@@ -1220,9 +1220,14 @@ export function register(on) {
     const result = await next(e);
     if(isOff())return result;
     try {
-
       const context=await captureContext($);
-      const [state,rosterState] = await Promise.allSettled([call($, 'status', {context, model_view: true }),roomEnabled(room)?currentRoster($,room):undefined]);
+
+      const providerNotes=!e.agentId&&typeof result?.result?.listing==='string';
+
+      const [state,rosterState] = await Promise.allSettled([
+        call($, 'status', {context, model_view:true, ...(providerNotes?{provider_notes:true}:{})}),
+        roomEnabled(room)?currentRoster($,room):undefined
+      ]);
       if(!isCurrentContext(context))return result;
       const roster=rosterState.status==='fulfilled'?rosterState.value:undefined;
       if(state.status==='rejected'){

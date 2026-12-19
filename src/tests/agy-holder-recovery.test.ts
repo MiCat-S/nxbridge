@@ -133,6 +133,8 @@ test('持有端受理前先确认'+(prior?'旧命令':'无归属')+'事件，原
   assert.equal(adapter.turnProgress(route)?.kind,'submitted');
   assert.equal(runtime.turnProducedOutput,false);
   const command={id:2,kind:'prompt',state:'submitted',activity:false,producedOutput:false};
+  wire.receive({type:'progress',flight:{...command,id:1,activity:true,producedOutput:true,modelResponse:true}});
+  assert.equal(runtime.turnModelResponse,undefined);
   await send({kind:'written',command});
   await answer('confirm',true);
   const fresh=outcome==='本轮工具',producedOutput=fresh||outcome==='命令产出';
@@ -158,6 +160,7 @@ test('持有端受理前先确认'+(prior?'旧命令':'无归属')+'事件，原
     assert.equal(receipt.stopReason,'end_turn');
   }
   assert.equal(receipt.producedOutput,producedOutput);
+  assert.equal('modelResponse' in receipt,false);
   assert.deepEqual(receipts,[{state:'submitted'},receipt]);
   assert.deepEqual(sent,[]);
 });

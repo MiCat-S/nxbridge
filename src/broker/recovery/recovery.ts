@@ -9,6 +9,7 @@ import { assertedTakeover } from './session-hosting.js';
 import {displayTimestamp} from '../../shared/time.js';
 import type {CooperationMembership,RoomMemberView} from '../../shared/room-model.js';
 import type {Peer} from '../../types.js';
+import type {Questions} from '../../integration/mcp/questions.js';
 import {References} from '../delivery/references.js';
 import {resolveVisibleRoomMessageId,shortRoomMessageId} from '../rooms/message-ids.js';
 import {minimalDisambiguatingPrefixes} from '../../shared/message-ids.js';
@@ -22,7 +23,8 @@ interface Checkpoint {revision:number;path?:string;pairId:string;memberId:string
 
 export class Recovery {
   constructor(private store:Store,private agyStatus?:(roomId:string,viewer:Peer)=>string|undefined,
-    private memberViews?:(roomId:string,viewerHost:Host)=>RoomMemberView[]|undefined){}
+    private memberViews?:(roomId:string,viewerHost:Host)=>RoomMemberView[]|undefined,
+    private questions?:Pick<Questions,'visiblePending'>){}
   private current(actor:Actor){
     const peer=this.store.resolve(actor);
     if(!peer||!['root','fork'].includes(peer.kind)||actor.via)throw new BridgeError('subagent_denied','状态文件入口只接受当前根窗口。');
@@ -172,6 +174,19 @@ export class Recovery {
     if(outstanding.length){
       const suffix=outstandingMore>0?` (+${outstandingMore} more)`:'';
       facts.push(`owed: ${outstanding.map(id=>shortRoomMessageId(this.store,roomId,id)).join(', ')}${suffix}`);
+    }
+
+    const pending=this.questions?.visiblePending(roomId,viewer)??[];
+    for(const role of ['asked','respondent']){
+      const group=pending.filter(q=>(q.from===viewer.id)===(role==='asked'));
+      if(!group.length)continue;
+      const entries=group.slice(0,5).map(q=>{
+        const user=q.status!=='pending'||q.userAudience||q.userRouting||q.userOnly;
+        const source=!user&&role==='respondent'&&q.messageId&&rooms.recoveryMessage(roomId,memberId,q.messageId);
+        return q.id+' ['+q.status+(user?', user':'')+']'+(source?' msg='+shortRoomMessageId(this.store,roomId,source.id):'');
+      });
+      const more=group.length-entries.length;
+      facts.push('questions '+role+' ('+group.length+'): '+entries.join(', ')+(more?' (+'+more+' more)':''));
     }
     const members=this.memberViews?.(roomId,viewer.host);
     if(members)facts.push(this.rosterFacts(members));

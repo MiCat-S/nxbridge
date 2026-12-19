@@ -27,6 +27,8 @@ interface Input {
   observation?:{since:number;missing:number;anchor?:string|null};
   reconnect?:string;
   prompt?:true;
+
+  provider?:{scope:string;retry?:true}|null;
   terminal?:'ready'|'interrupted';
   wait?:{kind:'image'|'interrupt';since:number;file?:string};
 }
@@ -103,7 +105,9 @@ export class CodexInput {
     if(!codexUserWindow(peer)||!endpoint.deliveryRevision||endpoint.daemon||endpoint.runtimeId)return;
     const saved=this.store.setting<Input>(key(peer.id));
     if(!saved?.reconnect||saved.reconnect!==codexInputScope(this.store,peer,{...endpoint,deliveryRevision:undefined}))return;
-    this.store.setSetting(key(peer.id),{...saved,reconnect:undefined,scope:codexInputScope(this.store,peer,endpoint)});
+
+    this.store.setSetting(key(peer.id),{...saved,reconnect:undefined,scope:codexInputScope(this.store,peer,endpoint),
+      ...(saved.kind==='room'&&saved.turnId?{provider:null}:{})});
   }
 
   beginObservation(peer:Peer,endpoint:Endpoint):void{
@@ -216,7 +220,7 @@ export class CodexInput {
     return !health||health.nativeStartedAt===undefined||health.turnId===turnId;
   }
 
-  started(peer:Peer,endpoint:Endpoint,turnId:string):void{
+  started(peer:Peer,endpoint:Endpoint,turnId:string,providerScope?:string):void{
     if(!turnId)return;
     const prior=this.current(peer,endpoint);
 
@@ -226,15 +230,25 @@ export class CodexInput {
     }
     if(prior?.turnId===turnId){
 
-      if(prior.observation?.missing&&prior.observation.anchor!==turnId)
-        this.store.setSetting(key(peer.id),{...prior,observation:undefined});
+      const clear=prior.observation?.missing&&prior.observation.anchor!==turnId;
+      const learn=prior.kind==='room'&&prior.provider===undefined&&!prior.terminal;
+      if(clear||learn)this.store.setSetting(key(peer.id),{...prior,...(clear?{observation:undefined}:{}),
+        ...(learn?{provider:providerScope?{scope:providerScope}:null}:{})});
       return;
     }
     const next=this.frame(peer,endpoint,turnId,Date.now());
+    if(next.kind==='room')next.provider=providerScope?{scope:providerScope}:null;
 
     if(next.kind==='room'&&next.group&&prior?.turnId&&peer.owner==='nxbridge')this.store.rooms.followups.started(next.group,peer.id);
     if(prior?.wait?.kind==='image'&&peer.pauseReason==='interrupted')next.wait={kind:'image',since:prior.wait.since};
     this.store.setSetting(key(peer.id),next);
+  }
+
+  providerTurn(peer:Peer,endpoint:Endpoint,turnId:string,retry:boolean){
+    const current=this.current(peer,endpoint);
+    if(!current?.provider||current.turnId!==turnId||current.terminal||current.observation?.missing)return;
+    if(retry&&!current.provider.retry)this.store.setSetting(key(peer.id),{...current,provider:{...current.provider,retry:true}});
+    return current.provider;
   }
 
   prompt(peer:Peer,endpoint:Endpoint,turnId:string,startedAt:number,file?:string):boolean{
@@ -243,6 +257,7 @@ export class CodexInput {
     if(roomNoticeTurn(this.store,peer,turnId,{kind:'start'})==='stale')return false;
     const next=this.frame(peer,endpoint,turnId,startedAt);
     next.prompt=true;
+    if(same&&prior?.provider!==undefined)next.provider=prior.provider;
 
     if(prior?.observation)next.observation=prior.observation;
     if(file)next.wait={kind:'image',file,since:prior?.wait?.kind==='image'?prior.wait.since:Date.now()};
