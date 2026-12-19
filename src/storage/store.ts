@@ -47,7 +47,7 @@ import { forgetPeerRecovery, repairPeerRecovery } from '../broker/recovery/peer-
 import { FaultBoundary } from '../broker/fault-boundary.js';
 import { deleteSetting, familyRange, retireForwardingSettings, writeSetting } from './settings.js';
 import {roomBusyKey} from './room-busy.js';
-import {clearContextHold,revokeResumes} from './claude-resume-state.js';
+import {claudeAutoKey,clearContextHold,recordManualCopyMode,resumeCurrent,revokeResumes,type ClaudeAutoFallback} from './claude-resume-state.js';
 import {processRetirementsKey,type RetirementRecord} from './process-retirements.js';
 
 type Row = Record<string, unknown>;
@@ -1033,6 +1033,14 @@ export class Store {
     if(!endpoint.nativeBackground&&sameCapabilities&&oldEndpoint?.nativeBackground)endpoint.nativeBackground=oldEndpoint.nativeBackground;
     if(peer.host==='codex'&&peer.kind==='subagent'&&input.state==='offline')endpoint.active=false;
     this.saveEndpoint(endpoint);
+
+    const reportedMode=input.endpoint.nativePermission?.mode&&nativePermission?.mode;
+    if(peer.host==='claude'&&peer.owner==='nxbridge'&&endpoint.mode==='claude-inbox'&&reportedMode&&
+      reportedMode!=='unknown'&&(!sameRuntimeContext||reportedMode!==oldEndpoint?.nativePermission?.mode)){
+      const copy=this.setting<ClaudeAutoFallback>(claudeAutoKey(peer.id));
+      if(copy?.group_kind==='room'&&copy.session_id===peer.sessionId&&resumeCurrent(this,peer,copy))
+        recordManualCopyMode(this,peer.id,copy,reportedMode);
+    }
     if(previous)renewAdoptedWindow(this,peer,endpoint);
     if(input.hookContextKey){
       const key='hookContext:'+input.hookContextKey,prior=this.setting<string>(key);

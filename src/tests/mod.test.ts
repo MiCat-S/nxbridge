@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
@@ -990,6 +991,24 @@ test('Mod 未确认的唤醒只补报原结果，旧协议和已切换的会话�
   }
 });
 
+test('Mod 明确丢弃房间输入后退回原批次，重新领取时只附当前正文',async()=>{
+  const h=await harness();await h.run('session.start',{});
+  const notice={id:'room-info',source:'broker_degraded',wake:false,recheckOnDrop:true,attemptId:'first',message:'旧批次'};
+  h.response('monitor',{notices:[notice]});h.response('monitor-ack',{recorded:true});await h.tick();
+  const prompt={origin:{kind:'composer'},text:'hi'};
+  await h.run('prompt.submit',prompt,async()=>({drop:'host refused'}));
+  const receipt=h.calls.find(c=>c.operation==='monitor-ack');
+  assert.equal(receipt?.attempt_id,'first');assert.equal(receipt?.state,'not_submitted');
+  const tool=()=>h.run('tool.call',{tool:'Bash',tool_use_id:'safe'},async()=>({result:{}}));
+  assert.equal((await tool()).context,undefined);
+  h.response('monitor',{notices:[{...notice,attemptId:'second',message:'重新核验'}]});
+  await h.tick();
+  const body=(await tool()).context.join('\n');
+  assert.match(body,/重新核验/);assert.doesNotMatch(body,/旧批次/);
+  assert.deepEqual(h.calls.filter(c=>c.operation==='monitor-ack').map(c=>[c.attempt_id,c.state]),
+    [['first','not_submitted'],['second','submitted']]);
+});
+
 test('Mod 留在插件里的提醒随下一次输入提交附上；输入被丢弃时放回，已解决的不附',async()=>{
   const h=await harness();await h.run('session.start',{});
   h.response('monitor',{notices:[{id:'info',source:'pair_anomaly',wake:false,message:'info for next prompt'}]});await h.tick();
@@ -1032,6 +1051,146 @@ test('Mod 协调器断线：本地监测给出的 broker_outage 唤醒走原生 
   assert.equal((await q.consumePrompt()).drop,'nxbridge：这条提醒送达前问题已消失，已自动丢弃，无需处理');
   const qa=q.calls.filter(c=>c.operation==='monitor-ack').at(-1);assert.equal(qa.notice_id,'broker-outage:e3');assert.equal(qa.error,'outage_definitive_not_delivered');
   const before=r.calls.filter(c=>c.operation==='monitor-ack').length;await r.run('prompt.submit',{origin:{kind:'plugin',name:'nxbridge'},text:'nxbridge notice pickup plain-1'});assert.equal(r.calls.filter(c=>c.operation==='monitor-ack').length,before);
+});
+
+const roomOutageSignal=(wake=true,epoch=randomUUID())=>({source:'broker_outage',kind:'broker_outage',epoch,wake,
+  id:'broker-outage:'+epoch+':'+(wake?randomUUID():'passive')});
+
+const outageReleases=(calls:any[])=>calls.filter(c=>c.operation==='monitor-ack'&&
+  (c.outage_stage!==undefined||c.error==='outage_definitive_not_delivered')).map(c=>[c.notice_id,c.state,c.error,c.outage_stage]);
+
+test('Mod 房间断线在入队和领取正文前分别回传最新接收策略，后台暂缓时退回原尝试',async()=>{
+  for(const [phase,policy] of [['enqueue','hold'],['prepare','refuse'],['prepare','unknown']] as const){
+    const h=await harness({deferPrompts:true}),notice=roomOutageSignal();await h.run('session.start',{});
+    h.response('monitor',()=>{
+      h.response('settings',{user:{crossSessionInbound:phase==='enqueue'?policy:'accept'}});
+      return{notices:[notice]};
+    });
+    h.response('monitor-'+phase,{deferred:true,notices:[]});
+    await h.tick('monitor');
+    if(phase==='prepare'){
+      if(policy==='unknown')h.$.settings.read=async()=>{throw Error('暂时读不到设置');};
+      else h.response('settings',{project:{crossSessionInbound:policy}});
+      assert.ok((await h.consumePrompt()).drop);
+    }
+    const policies=h.calls.filter(c=>['monitor-enqueue','monitor-prepare'].includes(c.operation)).map(c=>c.nativeInbound?.policy);
+    assert.deepEqual(policies,phase==='enqueue'?[policy]:['accept',policy]);
+    assert.deepEqual(outageReleases(h.calls),[[notice.id,'denied','outage_definitive_not_delivered',phase==='enqueue'?'reserved':'enqueued']]);
+    assert.equal(h.prompts.length,0);
+  }
+});
+
+test('Mod 房间断线入队或领取失败，只在明确未提交时退回原尝试',async()=>{
+  for(const phase of ['enqueue','prepare'])for(const failure of ['存储繁忙','辅助程序未启动','结果不明']){
+    const h=await harness({deferPrompts:true}),notice=roomOutageSignal();await h.run('session.start',{});
+    h.response('monitor',{notices:[notice]});
+    const uncertain=failure==='结果不明';
+    if(failure==='辅助程序未启动')h.response('monitor-'+phase,()=>{throw Error('nxbridge: $.process.run(node) failed to start: ENOENT');});
+    else h.error('monitor-'+phase,{code:'storage_busy',phase,uncertain,message:'存储繁忙'});
+    await h.tick('monitor');
+    if(phase==='prepare')assert.ok((await h.consumePrompt()).drop);
+    assert.equal(h.calls.filter(c=>c.operation==='monitor-'+phase).length,1);
+    assert.deepEqual(outageReleases(h.calls),uncertain?[]:[[notice.id,'denied','outage_definitive_not_delivered',phase==='enqueue'?'reserved':'enqueued']]);
+    assert.equal(h.prompts.length,0);
+  }
+});
+
+test('Mod 同次断线重新认领后只退旧标记，领取新正文后切换会话或宿主丢弃输入均不退',async()=>{
+  for(const outcome of ['宿主丢弃输入','切换会话']){
+    const h=await harness({deferPrompts:true}),old=roomOutageSignal();
+    const current={...roomOutageSignal(true,old.epoch),message:'当前断线任务'};
+    await h.run('session.start',{});
+    h.response('monitor',{notices:[old]});await h.tick('monitor');
+
+    h.response('monitor',{notices:[current]});await h.tick('monitor');
+    assert.ok((await h.consumePrompt()).drop);
+    if(outcome==='切换会话'){
+      h.response('monitor-prepare',()=>{h.session('new-session');return{notices:[current]};});
+      assert.ok((await h.consumePrompt()).drop);
+      assert.ok(h.calls.some(c=>c.operation==='monitor-prepare'&&c.notice_id===current.id));
+      assert.equal(h.prompts.length,0);
+    }else{
+      h.response('prompt',{drop:outcome});
+      assert.equal((await h.consumePrompt()).drop,outcome);
+      assert.equal(h.prompts.length,1);
+      assert.match(h.prompts[0].context.join('\n'),/当前断线任务/);
+    }
+    assert.deepEqual(outageReleases(h.calls),[[old.id,'denied','outage_definitive_not_delivered','enqueued']]);
+  }
+});
+
+async function passiveRoomOutage(){
+  const h=await harness({deferPrompts:true}),old=roomOutageSignal(false);
+  const context={sessionId:randomUUID(),binding:{key:'window',epoch:'epoch'}};
+  h.session(context.sessionId);
+  h.response('context-start',{context,turnScope:'original',value:{registered:true,owner:'user'}});
+  h.response('settings',{user:{crossSessionInbound:'accept'}});
+
+  h.response('tool-check',new Error('无权限判定'));
+  await h.run('session.start',{});
+  h.response('monitor',{notices:[{...old,message:'其他窗口正在处理'}]});await h.tick('monitor');
+  const drop=async(inFlight?:()=>Promise<void>)=>{
+    let attached='';
+    await h.run('prompt.submit',{origin:{kind:'composer'},text:'继续'},async(e:any)=>{
+      attached=e.context.join('\n');
+
+      await inFlight?.();
+      return{drop:'宿主丢弃输入'};
+    });
+    assert.match(attached,/其他窗口正在处理/);
+  };
+  return{h,old,context,drop};
+}
+
+test('Mod 房间断线的被动正文被宿主丢弃后，恢复、重新认领或离房重入都不再附上旧说明',async()=>{
+  for(const [change,inFlight] of [['恢复',false],['认领',false],['恢复',true],['认领',true],['重入',false],['暂缓',false],['仍有效',false]] as const){
+    const {h,old,context,drop}=await passiveRoomOutage();
+    const replace=async()=>{
+      if(change==='仍有效')return;
+      if(change==='暂缓'){h.response('settings',{user:{crossSessionInbound:'hold'}});return;}
+      if(change==='重入'){
+
+        h.response('monitor',{notices:[]});
+        h.response('status',{context,turnScope:'rejoined',value:{paired:true}});await h.snapshot();
+        return;
+      }
+      const next=change==='恢复'?{...old,id:'broker-recovered:'+old.epoch,phase:'recovery',message:'连接已恢复'}:
+        {...roomOutageSignal(true,old.epoch),message:'本窗口负责修复'};
+      h.response('monitor',{notices:[next]});await h.tick('monitor');
+    };
+    await drop(inFlight?replace:undefined);
+    if(!inFlight)await replace();
+    const result=change==='认领'?await h.consumePrompt():
+      await h.run('tool.call',{tool:'Bash',tool_use_id:'safe'},async()=>({result:{},context:['原有上下文']}));
+    const body=result.context.join('\n');
+    assert.match(body,change==='恢复'?/连接已恢复/:change==='认领'?/本窗口负责修复/:/原有上下文/);
+    if(change==='仍有效'){
+      assert.match(body,/其他窗口正在处理/);
+      assert.equal(h.calls.filter(c=>c.operation==='monitor-prepare').length,1);
+    }else assert.doesNotMatch(body,/其他窗口正在处理/);
+  }
+});
+
+test('Mod 被动断线正文被明确丢弃后，接收策略从 accept 改回 default 时只凭已知权限模式重附',async()=>{
+  for(const [mode,allowed] of [[undefined,false],['unknown',false],['futureMode',false],['default',true],['bypassPermissions',true]] as const){
+    const {h,context,drop}=await passiveRoomOutage();
+    await drop();
+    h.response('settings',{});
+    if(mode!==undefined)await h.run('classic.PreToolUse',{session_id:context.sessionId,permission_mode:mode});
+    const boundary=async(id:string)=>{
+      const result=await h.run('tool.call',{tool:'Bash',tool_use_id:id},async()=>({result:{},context:['原有上下文']}));
+      return result.context.join('\n');
+    };
+    const body=await boundary('safe');
+    assert.match(body,/原有上下文/);
+    assert.equal(body.includes('其他窗口正在处理'),allowed,mode??'缺少权限模式');
+
+    h.response('settings',{user:{crossSessionInbound:'accept'}});
+    assert.doesNotMatch(await boundary('later'),/其他窗口正在处理/);
+    assert.deepEqual(h.calls.filter(c=>c.operation==='monitor-prepare'||c.operation==='monitor-enqueue')
+      .map(c=>[c.operation,c.nativeInbound?.policy]),[['monitor-prepare','accept']]);
+    assert.equal(h.prompts.length,0);
+  }
 });
 
 test('Mod 提醒缺省不唤醒：留到安全边界附上不开回合；排队唤醒在消费时已降为告知也不开回合；仍需处理才唤醒',async()=>{

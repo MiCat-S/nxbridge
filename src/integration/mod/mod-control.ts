@@ -49,7 +49,20 @@ export async function mod(input:any,execution?:ModExecution):Promise<unknown>{
     throw input?.operation==='send'?claudeSendError(error):error;
   }
 }
+function modPermissionEvidence(input:any){
+  const observation=modReceiverSchema.shape.nativePermission.parse(input.nativePermission);
+  const decision=modReceiverSchema.shape.nativeDecision.parse(input.nativeDecision);
+  const inbound=modReceiverSchema.shape.nativeInbound.parse(input.nativeInbound);
+  const permission=claudeObservedPermission(observation?.mode,decision);
+
+  const mod={inbox:input.inbox,contextStart:input.contextStart,inbound,
+    permission:observation?claudeObservedPermission(observation.mode):decision?permission:undefined,
+    permissionAt:observation?.observedAt??decision?.observedAt};
+  return{observation,decision,permission,inbound,mod};
+}
 async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
+  if((input.agentId||input.via)&&['monitor','monitor-prepare','monitor-enqueue','monitor-ack'].includes(input.operation))
+    throw new BridgeError('subagent_denied','运行时通知只接受当前 Claude 根窗口操作。');
   if(input.operation==='native-user-status'&&(input.feedback_id||input.feedback_check)&&(input.agentId||input.via))
     throw new BridgeError('subagent_denied','原生反馈只接受当前主窗口领取。');
   const stop=input.operation==='turn-stop-check'?claudeTurnStopSchema.parse({turn_id:input.turn_id,stop_hook_active:input.stop_hook_active,stats:input.stats,background:input.background,deadline_at:input.deadline_at}):undefined;
@@ -65,7 +78,12 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(input.operation==='monitor'&&input.read_credential){
     let receipt;try{receipt=readModReadReceipt(home,input.read_credential);}catch{                      }
     if(receipt&&receipt.sessionId===input.sessionId&&disabledMember(home,{host:'claude',sessionId:receipt.sessionId,pid:receipt.native.pid,procStart:receipt.native.procStart,configHome}))return offValue('monitor');
-    if(receipt&&receipt.sessionId===input.sessionId)return{notices:await collectRuntimeNotices(home,'claude',receipt.sessionId,receipt.native,undefined,input.mod_version,receipt.revision,{admit:false,...(input.binding?{binding:input.binding}:{})})};
+    if(receipt&&receipt.sessionId===input.sessionId&&receipt.revision===input.mod_revision){
+      const binding=modReceiverSchema.shape.binding.parse(input.binding);
+      if(receipt.binding&&(binding?.key!==receipt.binding.key||binding.epoch!==receipt.binding.epoch))return{notices:[]};
+      return{notices:await collectRuntimeNotices(home,'claude',receipt.sessionId,receipt.native,undefined,input.mod_version,receipt.revision,
+        {admit:false,binding,mod:modPermissionEvidence(input).mod})};
+    }
   }
   const finish=input.operation==='compact'&&input.phase==='finish';
   if(input.operation==='compact'||input.operation==='reload-attempt'){
@@ -101,7 +119,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(typeof input.mod_revision==='string'&&input.mod_revision.length>0&&input.mod_revision.length<=128)registration.endpoint.modRevision=input.mod_revision;
   const manualReload=modReceiverSchema.shape.manual_reload.parse(input.manual_reload);
   if(manualReload!==undefined&&!input.via&&!input.agentId)registration.endpoint.manualReload=manualReload;
-  const observation=modReceiverSchema.shape.nativePermission.parse(input.nativePermission),decision=modReceiverSchema.shape.nativeDecision.parse(input.nativeDecision),permission=claudeObservedPermission(observation?.mode,decision);
+  const {observation,decision,permission,inbound,mod:monitorEvidence}=modPermissionEvidence(input);
   if(observation||decision){
     registration.permission=permission;
 
@@ -113,7 +131,6 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
   if(autoMode)registration.endpoint.nativeAutoMode=autoMode;
   const background=modReceiverSchema.shape.nativeBackground.parse(input.nativeBackground);
   if(background)registration.endpoint.nativeBackground=background;
-  const inbound=modReceiverSchema.shape.nativeInbound.parse(input.nativeInbound);
   if(inbound)registration.endpoint.nativeInbound={...inbound,...(observation||decision?{permission}:{})};
   const nativeProfile=modReceiverSchema.shape.nativeProfile.parse(input.nativeProfile);
   if(nativeProfile)registration.endpoint.nativeProfile=nativeProfile;
@@ -141,7 +158,7 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
     return rawRequest('mod.context-recovery.check',{session_id:identity.record.sessionId,credential:input.read_credential,binding,
       boundary_started_at:input.boundary_started_at,completed_at:input.completed_at,blocker:input.blocker},{start:false,timeout:3500});
   }
-  if(input.operation==='monitor-enqueue')return queueRuntimeNotice(home,identity.record.sessionId,native,z.object({key:z.string(),epoch:z.string()}).parse(binding),z.string().min(1).parse(input.inbox),z.string().min(1).max(128).parse(input.notice_id),z.string().min(1).max(128).parse(input.mod_revision),observation||decision?permission:undefined);
+  if(input.operation==='monitor-enqueue')return queueRuntimeNotice(home,identity.record.sessionId,native,z.object({key:z.string(),epoch:z.string()}).parse(binding),z.string().min(1).parse(input.inbox),z.string().min(1).max(128).parse(input.notice_id),z.string().min(1).max(128).parse(input.mod_revision),observation||decision?permission:undefined,monitorEvidence);
 
   const passive=['register','prompt','state','observe','tip-agent','tip-sync','ref-capture','turn-stop-check','turn-completed','native-user-status'].includes(input.operation);
 
@@ -164,11 +181,16 @@ async function modNow(input:any,execution?:ModExecution):Promise<unknown>{
 
   if(input.operation==='monitor'||input.operation==='monitor-prepare'){
     let deferred=false;
-    const notices=await collectRuntimeNotices(home,'claude',identity.record.sessionId,native,undefined,typeof input.mod_version==='string'?input.mod_version:undefined,registration.endpoint.modRevision,{admit:modMonitorAdmission(input),...(binding?{binding}:{}),...(input.operation==='monitor-prepare'?{noticeId:z.string().parse(input.notice_id),readyBoundary:input.ready_boundary===true,onDeferred:()=>{deferred=true;}}:{})});
+    const notices=await collectRuntimeNotices(home,'claude',identity.record.sessionId,native,undefined,typeof input.mod_version==='string'?input.mod_version:undefined,registration.endpoint.modRevision,
+      {admit:modMonitorAdmission(input),binding,mod:monitorEvidence,...(input.operation==='monitor-prepare'?{noticeId:z.string().parse(input.notice_id),readyBoundary:input.ready_boundary===true,onDeferred:()=>{deferred=true;}}:{})});
     return{notices,...(deferred?{deferred:true}:{})};
   }
   if(input.operation==='monitor-ack'){
-    await acknowledgeRuntimeNotice(home,'claude',identity.record.sessionId,native,z.string().parse(input.notice_id),z.enum(['submitted','denied','unknown','not_submitted']).parse(input.state),typeof input.error==='string'?input.error:undefined,undefined,undefined,binding,typeof input.attempt_id==='string'?input.attempt_id:undefined);return{recorded:true};
+    await acknowledgeRuntimeNotice(home,'claude',identity.record.sessionId,native,z.string().parse(input.notice_id),
+      z.enum(['submitted','denied','unknown','not_submitted']).parse(input.state),typeof input.error==='string'?input.error:undefined,
+      undefined,undefined,binding,typeof input.attempt_id==='string'?input.attempt_id:undefined,
+      z.enum(['reserved','enqueued']).optional().parse(input.outage_stage));
+    return{recorded:true};
   }
   registration.contextStart=input.operation==='context-start'||input.contextStart===true;
   if(registration.contextStart)registration.boundaryStartedAt=z.number().finite().optional().parse(input.boundary_started_at)??performance.timeOrigin;

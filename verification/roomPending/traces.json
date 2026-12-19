@@ -1,0 +1,1043 @@
+{
+  "specHash": "d6e547713a2d75a58c831e9bd8c8b107e3d7b90d5bffd10c52b06122d7eaef26",
+  "runs": {
+    "addressed": [
+      {
+        "event": "init",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "namedB",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "peek",
+        "state": {
+          "mcp": "unchanged",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      }
+    ],
+    "any": [
+      {
+        "event": "init",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "any",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "resolveB",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "peek",
+        "state": {
+          "mcp": "unchanged",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      }
+    ],
+    "audience": [
+      {
+        "event": "init",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "namedA",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "rejoinA",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "fresh",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "fresh",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      }
+    ],
+    "author": [
+      {
+        "event": "init",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "namedA",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "authorLeft",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "authorRejoin",
+        "state": {
+          "mcp": "unchanged",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "fresh",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 2,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              },
+              {
+                "addressed": true,
+                "id": "fresh",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 2
+          }
+        }
+      }
+    ],
+    "booked": [
+      {
+        "event": "init",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "bookA",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "peek",
+        "state": {
+          "mcp": "unchanged",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      }
+    ],
+    "legacyTopic": [
+      {
+        "event": "init",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "legacyTopic",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      }
+    ],
+    "named": [
+      {
+        "event": "init",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "named",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "resolveB",
+        "state": {
+          "mcp": "unchanged",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "linkA",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "peek",
+        "state": {
+          "mcp": "unchanged",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      }
+    ],
+    "ordered": [
+      {
+        "event": "init",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "mixed",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 3,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              },
+              {
+                "addressed": false,
+                "id": "op",
+                "op": true,
+                "reply": false
+              },
+              {
+                "addressed": true,
+                "id": "note",
+                "op": false,
+                "reply": false
+              },
+              {
+                "addressed": true,
+                "id": "other",
+                "op": false,
+                "reply": true
+              },
+              {
+                "addressed": false,
+                "id": "cc1",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 1,
+            "total": 7
+          }
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 3,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              },
+              {
+                "addressed": false,
+                "id": "op",
+                "op": true,
+                "reply": false
+              },
+              {
+                "addressed": true,
+                "id": "note",
+                "op": false,
+                "reply": false
+              },
+              {
+                "addressed": true,
+                "id": "other",
+                "op": false,
+                "reply": true
+              },
+              {
+                "addressed": false,
+                "id": "cc1",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 1,
+            "total": 7
+          }
+        }
+      },
+      {
+        "event": "peek",
+        "state": {
+          "mcp": "unchanged",
+          "page": {
+            "addressed": 3,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              },
+              {
+                "addressed": false,
+                "id": "op",
+                "op": true,
+                "reply": false
+              },
+              {
+                "addressed": true,
+                "id": "note",
+                "op": false,
+                "reply": false
+              },
+              {
+                "addressed": true,
+                "id": "other",
+                "op": false,
+                "reply": true
+              },
+              {
+                "addressed": false,
+                "id": "cc1",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 1,
+            "total": 7
+          }
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 2,
+            "items": [
+              {
+                "addressed": false,
+                "id": "op",
+                "op": true,
+                "reply": false
+              },
+              {
+                "addressed": true,
+                "id": "note",
+                "op": false,
+                "reply": false
+              },
+              {
+                "addressed": true,
+                "id": "other",
+                "op": false,
+                "reply": true
+              },
+              {
+                "addressed": false,
+                "id": "cc1",
+                "op": false,
+                "reply": false
+              },
+              {
+                "addressed": false,
+                "id": "cc2",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 1,
+            "total": 6
+          }
+        }
+      }
+    ],
+    "promoted": [
+      {
+        "event": "init",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "peek",
+        "state": {
+          "mcp": "unchanged",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "peek",
+        "state": {
+          "mcp": "unchanged",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      }
+    ],
+    "release": [
+      {
+        "event": "init",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "deferred",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 0,
+            "items": [
+              {
+                "addressed": false,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "peek",
+        "state": {
+          "mcp": "unchanged",
+          "page": {
+            "addressed": 0,
+            "items": [
+              {
+                "addressed": false,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      }
+    ],
+    "topic": [
+      {
+        "event": "init",
+        "state": {
+          "mcp": "empty",
+          "page": {
+            "addressed": 0,
+            "items": [],
+            "op": 0,
+            "total": 0
+          }
+        }
+      },
+      {
+        "event": "namedA",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": true
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "close",
+        "state": {
+          "mcp": "full",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "mcp": "unchanged",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "mcp": "unchanged",
+          "page": {
+            "addressed": 1,
+            "items": [
+              {
+                "addressed": true,
+                "id": "task",
+                "op": false,
+                "reply": false
+              }
+            ],
+            "op": 0,
+            "total": 1
+          }
+        }
+      }
+    ]
+  }
+}

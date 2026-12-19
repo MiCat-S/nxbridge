@@ -2,17 +2,20 @@ import { randomUUID } from 'node:crypto';
 import type {Store} from '../../storage/store.js';
 import {DeliveryError} from '../../shared/errors.js';
 import { connectBroker, installationEnabled } from '../../ipc/ipc.js';
+import {ipcTokenFile} from '../../ipc/token.js';
 import {loadConfig} from '../../config/load.js';
 import { probeProcesses } from '../../process/process.js';
-import {acknowledgeContextSnapshot,acknowledgeRoomHealthNotice,readHealthSnapshot,readMonitorSnapshot,updateHealthSnapshot,type HealthSnapshot} from './snapshot.js';
+import {acknowledgeContextSnapshot,acknowledgeRoomHealthNotice,readMonitorSnapshot,updateHealthSnapshot,withRoomOutageWindow,type CodexRoomHook,type HealthSnapshot,type RoomHealthSnapshot} from './snapshot.js';
 import {probeAppServer,probePeerRuntime} from './probe.js';
 import {type RuntimeNotice} from './contracts.js';
 import type { Actor, Host } from '../../types.js';
 import { lossNotices, pairLossKey } from '../pairing/pair-loss.js';
 import { changeNotices, pairChangeKey } from '../pairing/pair-changes.js';
 import { noticeSignal } from './notice-policy.js';
-import { brokerOutageNotice, isBrokerOutageNotice, releaseBrokerOutageClaim } from '../broker-outage.js';
-import { startupHeldElsewhere } from '../broker-startup.js';
+import { brokerOutageNotice, brokerRecoveryNotice, isBrokerOutageNotice, releaseBrokerOutageClaim } from '../broker-outage.js';
+import {codexHookThread} from '../../hosts/codex/codex-hook-context.js';
+import {claudeRoomOutageAllowed,outageClaimant,type ModOutageEvidence} from './room-outage.js';
+import { startupHeldElsewhere, startupReservationNoticeObserver } from '../broker-startup.js';
 import { retryStorageReceipt } from '../../storage/storage-errors.js';
 import { remainingTime } from '../../shared/time-budget.js';
 import { assertClaudeSession } from '../../hosts/claude/claude-session.js';
@@ -22,18 +25,72 @@ function sameNative(value:Pick<HealthSnapshot,'senderEndpoint'>,native:Native):b
   const endpoint=value.senderEndpoint,recorded=endpoint?.native??(endpoint?.pid?{pid:endpoint.pid,procStart:endpoint.procStart}:undefined);
   return recorded?.pid===native.pid&&recorded.procStart===native.procStart;
 }
+interface MonitorOptions {
+  admit?:boolean;noticeId?:string;binding?:Actor['binding'];deadline?:number;readyBoundary?:boolean;onDeferred?:()=>void;
+  local?:{store:Store;monitor:(params:unknown)=>Promise<unknown>};
+  hook?:CodexRoomHook;mod?:ModOutageEvidence;
+}
 
-export async function collectRuntimeNotices(home:string,host:Host,sessionId:string,native:Native,contextKey?:string,modVersion?:string,modRevision?:string,options:{admit?:boolean;noticeId?:string;binding?:{key:string;epoch:string};deadline?:number;readyBoundary?:boolean;onDeferred?:()=>void;local?:{store:Store;monitor:(params:unknown)=>Promise<unknown>}}={}):Promise<RuntimeNotice[]>{
+export function brokerConnectionFailure(error:unknown,home:string):boolean{
+  const cause=error as NodeJS.ErrnoException;
+
+  if(cause?.code==='ENOENT'&&cause.syscall&&cause.syscall!=='connect')
+    return cause.syscall==='open'&&cause.path===ipcTokenFile(home);
+  return ['ENOENT','ECONNREFUSED','ECONNRESET','EPIPE','disconnected','broker_timeout','timeout','ETIMEDOUT']
+    .includes((error as {code?:string})?.code??'');
+}
+
+
+async function roomOutage(home:string,value:RoomHealthSnapshot,native:Native,options:MonitorOptions,
+  contextKey?:string,revision?:string,observedAt=options.hook?.startedAt):Promise<RuntimeNotice[]>{
+  const {hook,noticeId,admit,deadline}=options,actor=outageClaimant(value,native);
+  const eligible=(current:RoomHealthSnapshot)=>current.sender.host==='codex'?!!hook:
+    !!options.binding&&claudeRoomOutageAllowed(current.sender,current.senderEndpoint,revision,options.mod);
+  if(value.paused||!eligible(value)||noticeId!==undefined&&!isBrokerOutageNotice(noticeId))return[];
+
+  if(hook?.appServer&&!hook.managedDaemon){
+    try{if((await codexHookThread(hook.transcript!,actor.sessionId,deadline)).child)return[];}
+    catch{return[];}
+  }
+  const timeout=()=>remainingTime(deadline,1500);
+  const authorize=(commit:()=>RuntimeNotice|undefined)=>withRoomOutageWindow(home,value,native,(current,_storage,held)=>{
+    if(!installationEnabled(home)||!eligible(current))return;
+    if(held||!suppressed&&startupReservationNoticeObserver(home)()){options.onDeferred?.();return;}
+    if(deadline!==undefined&&performance.now()>=deadline)return;
+    return commit();
+  },contextKey,hook,options.local?.store);
+  let suppressed=false;
+  if(hook?.reachable){
+
+    const pending=brokerRecoveryNotice(home,actor,{admit:false});
+    if(!pending)return[];
+    const recovery=authorize(()=>brokerRecoveryNotice(home,actor,{noticeId:pending.id}));
+    return recovery?[recovery]:[];
+  }
+  try{suppressed=await startupHeldElsewhere(home,timeout());}
+  catch(error){process.stderr.write('nxbridge 启动预约无法核验：'+String((error as Error).message)+'\n');}
+  const notice=await brokerOutageNotice(home,actor,{admit,noticeId,suppressed,observedAt},
+    records=>probeProcesses(records,timeout()),authorize);
+  return notice?[admit===false?noticeSignal(notice) as RuntimeNotice:notice]:[];
+}
+
+
+export async function collectRuntimeNotices(home:string,host:Host,sessionId:string,native:Native,contextKey?:string,modVersion?:string,modRevision?:string,options:MonitorOptions={}):Promise<RuntimeNotice[]>{
   const timeout=(limit:number)=>remainingTime(options.deadline,limit);
   if(!installationEnabled(home))return[];
   timeout(300);
-  const value=readMonitorSnapshot(home,host,sessionId,native,contextKey,options.binding,options.local?.store);
+  const value=readMonitorSnapshot(home,host,sessionId,native,contextKey,options.binding,options.local?.store,options.hook);
   if(!value||!sameNative(value,native))return[];
   if(value.sender.enabled===false)return[];
-  const claimant={host,peerId:value.sender.id,sessionId,...native};
   if(options.binding&&(value.binding?.key!==options.binding.key||value.binding.epoch!==options.binding.epoch))return[];
 
   if(options.admit!==false&&options.deadline!==undefined&&options.deadline-performance.now()<4500)return[];
+  const room='roomId'in value;
+  if(room){
+    if(host==='codex')return roomOutage(home,value,native,options,contextKey);
+    if(options.admit!==false&&!options.binding)return[];
+    if(options.noticeId?.startsWith('broker-recovered:')&&!claudeRoomOutageAllowed(value.sender,value.senderEndpoint,modRevision,options.mod))return[];
+  }
   const requestNotices=async(requesting?:()=>void)=>{
     const rpc=options.local?undefined:await connectBroker(home,timeout(500));
     let timer:NodeJS.Timeout|undefined;
@@ -49,38 +106,41 @@ export async function collectRuntimeNotices(home:string,host:Host,sessionId:stri
       return result.notices;
     }finally{clearTimeout(timer);rpc?.close();}
   };
-
-  if('roomId'in value)return options.admit!==false&&!options.binding?[]:requestNotices();
   const held=(storage:{noticesHeld():boolean})=>{
     if(!storage.noticesHeld())return false;
     options.onDeferred?.();return true;
   };
-  if(value.change&&!value.change.admitted)return updateHealthSnapshot(home,host,sessionId,contextKey,(_health,current,storage)=>
-    sameNative(current,native)&&!held(storage)?changeNotices(storage,current.sender,options):[],native)??[];
-  if(value.pair.archived&&!value.loss)return[];
-  if(value.partner.enabled===false)return[];
+  if(!room){
+    if(value.change&&!value.change.admitted)return updateHealthSnapshot(home,host,sessionId,contextKey,(_health,current,storage)=>
+      sameNative(current,native)&&!held(storage)?changeNotices(storage,current.sender,options):[],native)??[];
+    if(value.pair.archived&&!value.loss)return[];
+    if(value.partner.enabled===false)return[];
 
-  if(value.loss)return updateHealthSnapshot(home,host,sessionId,contextKey,(_health,current,storage)=>{
-    if(!current.loss||current.loss.id!==value.loss!.id||!sameNative(current,native)||held(storage))return[];
-    return lossNotices(storage,current.sender,current.loss,options);
-  },native)??[];
+    if(value.loss)return updateHealthSnapshot(home,host,sessionId,contextKey,(_health,current,storage)=>{
+      if(!current.loss||current.loss.id!==value.loss!.id||!sameNative(current,native)||held(storage))return[];
+      return lossNotices(storage,current.sender,current.loss,options);
+    },native)??[];
+  }
   let brokerState:'blocked'|'unknown'='blocked',brokerFailure='broker endpoint unavailable';
   let requested=false;
+  const observedAt=Date.now();
   try{
     return await requestNotices(()=>{requested=true;});
   }catch(error){
 
-    if(options.local||requested&&options.admit!==false&&(error as {uncertain?:boolean}).uncertain===true)throw error;
+    if(options.local||requested&&(room||options.admit!==false&&(error as {uncertain?:boolean}).uncertain===true))throw error;
     const code=(error as {code?:string}).code??'';
-    if(!['ENOENT','ECONNREFUSED','ECONNRESET','EPIPE','disconnected','broker_timeout','timeout','ETIMEDOUT'].includes(code))throw error;
+    if(!brokerConnectionFailure(error,home))throw error;
     if(['broker_timeout','timeout','ETIMEDOUT'].includes(code)){brokerState='unknown';brokerFailure='broker runtime monitor timed out; delivery unverified';}
   }
+  if(room)return roomOutage(home,value,native,options,contextKey,modRevision,observedAt);
+  const claimant=outageClaimant(value,native);
   let suppressed=false;try{suppressed=await startupHeldElsewhere(home,timeout(1500));}catch(error){process.stderr.write('nxbridge startup reservation unverified: '+String((error as Error).message)+'\n');}
   const inbound=value.senderEndpoint?.nativeInbound,permission=value.senderEndpoint?.nativePermission?.permission??inbound?.permission;
   const eligible=value.sender.owner==='user'&&['root','fork'].includes(value.sender.kind)&&['ready','busy'].includes(value.sender.state)&&!value.pair.paused&&!value.pair.archived&&(!inbound||!['hold','refuse'].includes(inbound.policy))&&(inbound?.policy!=='default'||!!permission&&permission!=='unknown');
 
   let currentWindow=host!=='claude';
-  const outage=await brokerOutageNotice(home,claimant,{...options,suppressed,eligible},records=>probeProcesses(records,timeout(1500)),
+  const outage=await brokerOutageNotice(home,claimant,{...options,suppressed,eligible,observedAt},records=>probeProcesses(records,timeout(1500)),
     host==='claude'?commit=>updateHealthSnapshot(home,host,sessionId,contextKey,(_health,current,storage)=>{
       if(!sameNative(current,native)||current.scope!==value.scope||current.sender.owner!==value.sender.owner||held(storage))return;
       currentWindow=true;
@@ -107,9 +167,17 @@ export async function collectRuntimeNotices(home:string,host:Host,sessionId:stri
     return options.admit===false?fresh.map(n=>noticeSignal(n) as RuntimeNotice):fresh.flatMap(n=>{const prepared=health.prepare(current.pair.id,current.sender.id,n.id,current.scope,true);return prepared?[prepared]:[];});
   },native)??[];
 }
-export async function acknowledgeRuntimeNotice(home:string,host:Host,sessionId:string,native:Native,id:string,state:'submitted'|'denied'|'unknown'|'not_submitted',error?:string,contextKey?:string,timeoutMs=3000,binding?:Actor['binding'],attemptId?:string):Promise<void>{
+export async function acknowledgeRuntimeNotice(home:string,host:Host,sessionId:string,native:Native,id:string,state:'submitted'|'denied'|'unknown'|'not_submitted',error?:string,contextKey?:string,timeoutMs=3000,binding?:Actor['binding'],attemptId?:string,outageStage?:'reserved'|'enqueued'):Promise<void>{
+  if(id.startsWith('broker-recovered:'))return;
   if(isBrokerOutageNotice(id)){
-    if(state==='denied'||state==='not_submitted'){const value=readHealthSnapshot(home,host,sessionId,contextKey,native);if(value&&sameNative(value,native)){if(host==='claude')assertClaudeSession(value.senderEndpoint?.configHome,sessionId,native);releaseBrokerOutageClaim(home,{host,peerId:value.sender.id,sessionId,...native},id);}}
+    if(state==='denied'||state==='not_submitted'){
+      const value=readMonitorSnapshot(home,host,sessionId,native,contextKey,binding);
+      if(!value||!sameNative(value,native))return;
+
+      if('roomId'in value){if(!binding||!outageStage)return;}
+      else if(host==='claude')assertClaudeSession(value.senderEndpoint?.configHome,sessionId,native);
+      releaseBrokerOutageClaim(home,outageClaimant(value,native),id,'roomId'in value?outageStage:undefined);
+    }
     return;
   }
   const deadline=performance.now()+timeoutMs,remaining=()=>Math.max(0,deadline-performance.now());

@@ -1192,13 +1192,16 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
     if(endpoint.configHome)this.configHomes.set(endpoint.address,endpoint.configHome);
     const rpc=await this.connect(endpoint.address),revision=this.nativeStateRevision;
     const source=this.observationSource(endpoint.address,id,rpc);
+    const absent=()=>{
+      if((this.nativeStates.get(endpoint.address+'|'+id)?.revision??0)<=revision)this.emit('state',id,'offline',endpoint.address,endpoint);
+    };
     if(peer.kind==='subagent'&&!source){
       const loaded=await loadedCodexThreads(rpc);
       const scope=this.ownedNativeScope(runtimeFor(this.home,{endpoint:endpoint.address})?.value);
       const thread=loaded.has(id)?(await catalogCodexThreads(rpc,new Set([id]),{independent:true,ancestorThreadId:scope?.root})).get(id):undefined;
       if(!this.sameObservation(endpoint.address,id,rpc,source))return;
       if(thread&&codexSubagent(thread))this.record(thread,endpoint.address,undefined,peer.id,revision);
-      else if(!loaded.has(id)&&(this.nativeStates.get(endpoint.address+'|'+id)?.revision??0)<=revision)this.emit('state',id,'offline',endpoint.address,endpoint);
+      else if(!loaded.has(id))absent();
       return;
     }
     if(!source)throw new RuntimeRecoveryHold('owned_subscription_waiting','后台 Codex 还没重新接上，稍后再读取线程。');
@@ -1208,7 +1211,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
     catch(error){
       if(!current())return;
       if(peer.kind!=='subagent'||String((error as {code?:unknown}).code)!=='-32600'||describeError(error)!=='thread not loaded: '+id)throw error;
-      this.emit('state',id,'offline',endpoint.address,endpoint);
+      absent();
       return;
     }
     this.requireMember(peer.id);
@@ -1822,7 +1825,12 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       if(changed())return;
       let thread:CodexThread;
       try{({thread}=await rpc.request('thread/read',{threadId:peer.sessionId,includeTurns:false},{timeout:5000}));}
-      catch(error){if(signal?.aborted)return;if((error as BridgeError).code==='-32600'&&describeError(error)==='thread not loaded: '+peer.sessionId){this.emit('state',peer.sessionId,'offline',endpoint.address,endpoint);return;}throw error;}
+      catch(error){
+        if(signal?.aborted)return;
+        if(String((error as BridgeError).code)!=='-32600'||describeError(error)!=='thread not loaded: '+peer.sessionId)throw error;
+        if(!changed())this.emit('state',peer.sessionId,'offline',endpoint.address,endpoint);
+        return;
+      }
       if(thread?.id!==peer.sessionId)throw new DeliveryError('session_changed','唤醒读取返回的线程与父会话不符。');
       if(changed())return;
       if(thread.ephemeral||codexSubagent(thread))throw new DeliveryError('session_changed','唤醒读取不再是已登记的父线程。');
@@ -3068,17 +3076,30 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
     return this.threadOperation(peer,endpoint,async()=>{
       const rpc=this.clients.get(endpoint.address);
       if(!codexUserWindow(peer)||!rpc||rpc.closed||!guard())return'retained';
-      const revision=this.nativeStateRevision;let result:any;
-      try{result=await rpc.request('thread/read',{threadId:peer.sessionId,includeTurns:false},{timeout:2000});}
-      catch(error){if(String((error as {code?:unknown}).code)!=='-32600'||!describeError(error).includes('thread not loaded: '+peer.sessionId))throw error;this.attached.delete(key);this.subscriptionOwners.delete(key);return guard()?'unloaded':'retained';}
-      if(!guard()||result.thread?.id!==peer.sessionId)return'retained';
-      const status=result.thread.status,native=this.nativeStates.get(key);
-      if(native&&native.revision>revision&&!['ready','offline',...(closing?['needsHuman']:[])].includes(native.state))return'retained';
-      if(status?.type==='notLoaded'){this.attached.delete(key);this.subscriptionOwners.delete(key);return'unloaded';}
-      const waiting=status?.activeFlags?.some((flag:string)=>/approval|input/i.test(flag));
-      if(!['idle','systemError'].includes(status?.type)&&!(closing&&waiting)||status.activeFlags?.length&&!(closing&&waiting))return'retained';
+      const revision=this.nativeStateRevision,subscription=this.subscriptionOwners.get(key);
+      let status:CodexThread['status'];
+      try{
+        const {thread}=await rpc.request('thread/read',{threadId:peer.sessionId,includeTurns:false},{timeout:2000});
+        if(thread?.id!==peer.sessionId)return'retained';
+        status=thread.status;
+      }catch(error){
+        if(String((error as {code?:unknown}).code)!=='-32600'||describeError(error)!=='thread not loaded: '+peer.sessionId)throw error;
+        status={type:'notLoaded'};
+      }
+
+      if(!status||rpc.closed||this.clients.get(endpoint.address)!==rpc||this.subscriptionOwners.get(key)!==subscription||!guard())return'retained';
+      const native=this.nativeStates.get(key);
+      const newer=native&&native.revision>revision?native.state:undefined;
+      if(status.type==='notLoaded'){
+
+        if(newer&&newer!=='offline')return'retained';
+        this.attached.delete(key);this.subscriptionOwners.delete(key);return'unloaded';
+      }
+      if(newer&&newer!=='ready'&&newer!=='offline'&&!(closing&&newer==='needsHuman'))return'retained';
+
+      const waiting=closing&&this.attached.has(key)&&status.activeFlags?.some(flag=>/approval|input/i.test(flag));
+      if(!waiting&&(!['idle','systemError'].includes(status.type)||status.activeFlags?.length))return'retained';
       if(!this.attached.has(key))return'idle';
-      const subscription=this.subscriptionOwners.get(key);
       const released=()=>{
         if(this.clients.get(endpoint.address)!==rpc||this.subscriptionOwners.get(key)!==subscription)return;
         this.attached.delete(key);this.subscriptionOwners.delete(key);

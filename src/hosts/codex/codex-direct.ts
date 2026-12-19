@@ -41,6 +41,8 @@ interface ImageReceipt {baseline?:string;scopes:string[]}
 interface Reservation {scope:string;attempts:Attempt[];continuation?:Continuation;imageReceipt?:ImageReceipt;parked?:string[];checkedAt?:number;wait?:{route?:string;native_status:string;active_flags:string[];turn_id?:string;since:number;message:string}}
 const RECEIPT_GRACE_MS=3000,RECHECK_MS=10000,RETRY_MS=30000;
 const key=(peerId:string)=>'codexDirect:'+peerId;
+const pendingReservation=(value:Reservation|undefined)=>!!value&&(value.attempts.length>0||
+  !!value.continuation&&(value.continuation.attempts<3||!!value.continuation.uncertain));
 export const uncertainContinuation=(item:Continuation)=>!!(item.attempts&&(item.uncertain||item.parkedUncertain));
 const scope=(peer:Peer,endpoint:Endpoint)=>JSON.stringify([peer.sessionId,endpoint.epoch]);
 const identity=(peer:Peer,endpoint:Endpoint,pairId:string|undefined)=>JSON.stringify([pairId,scope(peer,endpoint)]);
@@ -80,8 +82,12 @@ export class CodexDirectDelivery {
         return !!current&&(phase==='inject'?current.state==='sending':['sending','unknown','runtimeQueued','contextObserved'].includes(current.state));
       }};
   }
-  static pending(store:Store,peerId:string):boolean{const value=store.setting<Reservation>(key(peerId));return !!value&&(value.attempts.length>0||!!value.continuation&&(value.continuation.attempts<3||!!value.continuation.uncertain));}
+  static pending(store:Store,peerId:string):boolean{return pendingReservation(store.setting<Reservation>(key(peerId)));}
   pending(peerId:string):boolean{return CodexDirectDelivery.pending(this.store,peerId);}
+  pendingFor(peer:Peer,endpoint:Endpoint,member:CooperationMembership):boolean{
+    const reservation=this.restartReservation(peer,endpoint,member);
+    return !!reservation?.matches&&pendingReservation(reservation.value);
+  }
 
   recoverContinuations():void{
     for(const name of this.store.settingKeys('codexDirect')){

@@ -29,6 +29,7 @@ import {codexHookApproval,observeCodexPermission} from '../hosts/codex/codex-per
 import { authorizeDaemonWake, daemonContextChanged, daemonWakeAuthorized } from '../hosts/codex/daemon-wake.js';
 import { changeNotices, settleChangedPair } from './pairing/pair-changes.js';
 import { Store, type PendingMessageFacts, type PairClaim, type PairAttempt } from '../storage/store.js';
+import {waitingQuestion} from '../storage/question-state.js';
 import {permissionWritePending,revokePendingAgyTransfers,windowTransferGuard} from '../storage/membership-effects.js';
 import {effectEndpoint,effectReader,memberStamp,runtimeStamp,selectActiveEndpoint} from '../storage/effect-scope.js';
 import { managedRegistration, managedCodexRegistration, canRegisterCodexBackground, managedDescendant, clearManagedChildConflict } from '../hosts/managed-registration.js';
@@ -110,7 +111,7 @@ import {codexHookContextBudget,disabledHookPrompt,hookControlPrompt,hookGuardTim
 import {registeredNeutralRules} from '../shared/member-rule-capability.js';
 import {claudeIdentity,claudePosixHookHost} from '../hosts/claude/identity.js';
 import {CLAUDE_MOD_END_REQUEST_MS,hookBudget,hookDeadline,remainingTime} from '../shared/time-budget.js';
-import {DeliveryHealth,isRoomHealthNotice,isStaleDeliveryNotice,type RetainedNoticeAttempts} from './health/delivery.js';
+import {DeliveryHealth,isRoomHealthNotice,isStaleDeliveryNotice,roomManualCopyResolved,type RetainedNoticeAttempts} from './health/delivery.js';
 import {roomNoticeScope,runtimeNoticeText,type DeliveryCounts,type RuntimeAvailability,type RuntimeNotice} from './health/contracts.js';
 import { readCodexThread } from '../hosts/codex/codex-evidence.js';
 import { codexThreadIdle } from '../hosts/codex/codex-thread-state.js';
@@ -229,7 +230,8 @@ import type {TakeoverPermissionEvidence} from '../hosts/takeover-permission.js';
 import { ProviderRecovery } from './recovery/provider-recovery.js';
 import {codexProviderScope,observeRoomCodexProvider,roomProviderStatus,saveProviderBudget} from './recovery/room-provider.js';
 import { captureLegacyTakeovers } from './recovery/legacy-takeover.js';
-import {assertedTakeover,hostingRecord,hostingGate,hostingStatus,writeHosting,closeHostedWindow,codexForegroundEnd,codexForegroundEndKey,type CodexForegroundEnd,SessionTransfers} from './recovery/session-hosting.js';
+import {assertedTakeover,hostingRecord,hostingGate,hostingStatus,writeHosting,closeHostedWindow,SessionTransfers} from './recovery/session-hosting.js';
+import {CodexSubscriptionChecks} from './lifecycle/codex-subscriptions.js';
 import {CodexIdentities,IdentityDeliveryHold,identityHold,type IdentityProbe} from './lifecycle/codex-identity.js';
 import {CodexIdentityConsent,type IdentityGrant} from './lifecycle/codex-identity-consent.js';
 import {CodexDeliveryGate} from './delivery/codex-delivery-gate.js';
@@ -377,7 +379,7 @@ export class Broker {
   private questionWaits=0;
   private engineAdmission?:RoomEngineAdmission;
   private detachObservers:(()=>void)[]=[];
-  private codexSubscriptionChecks=new Map<string,Promise<unknown>>();
+  private readonly codexSubscriptionChecks:CodexSubscriptionChecks;
   private codexObservationChecks=new Map<string,Promise<void>>();
   private codexObservationRefresh=new Set<string>();
   private codexForeground:CodexForegroundWindows;
@@ -484,6 +486,11 @@ export class Broker {
     this.profiles=this.profileCoordination.profiles;
     this.incidents=new RuntimeIncidents(store);
     this.codexForeground=new CodexForegroundWindows(store,window=>this.endCodexForeground(window));
+    this.codexSubscriptionChecks=new CodexSubscriptionChecks(store,home,adapters.codex,{
+      blocked:id=>this.stopped||!!this.takeovers.get(id)||this.takeoverPermissions.blocksControl(id)||
+        this.memberLifecycle.isPreparing(id)||this.memberLifecycle.isRestarting(id)||this.memberLifecycle.isRetiring(id),
+      pending:(peer,endpoint,selector)=>this.subscriptionWork(peer,endpoint,selector),
+    });
     this.windowRecovery=new WindowRecovery(store,probeProcesses,async (peer,guard)=>{
       const endpoint=this.store.endpoint(peer.id);if(peer.host!=='codex'||!endpoint)return;
       await this.adapters.codex.release(peer,endpoint,guard);guard();this.store.deactivate(peer.id,endpoint.epoch);
@@ -1423,62 +1430,31 @@ export class Broker {
     return !!endpoint&&(this.codexSubscriptionChecks.has(endpoint.address+'|'+peer.sessionId)||
       this.codexObservationChecks.has(codexInputScope(this.store,peer,endpoint)));
   }
-  private async releaseIdleCodexSubscriptions(address?:string,legacySessionId?:string,wait=true):Promise<void>{
-    const adapter=this.adapters.codex;
-    const pending:Promise<unknown>[]=[];
-
-    const targets=new Map<string,{peer:Peer;endpoint:Endpoint}>();
-    this.store.withObservation(()=>{
-
-      const addresses=address?undefined:adapter.subscriptionAddresses?.();
-      const {peers,endpoints}=addresses?this.store.codexSubscriptionRoutes(addresses):this.store.codexPatrolRoutes('window');
-      const windows=new Map(peers.map(peer=>[peer.id,peer]));
-      for(const endpoint of endpoints){
-        if(endpoint.mode!=='app-server'||endpoint.daemon||address&&endpoint.address!==address)continue;
-        const peer=windows.get(endpoint.peerId);
-
-        if(peer&&(endpoint.active||adapter.hasSubscription(peer,endpoint)))
-          targets.set(endpoint.address+'|'+peer.sessionId,{peer,endpoint});
-      }
-    });
-    for(const target of adapter.userSubscriptions())targets.set(target.endpoint.address+'|'+target.peer.sessionId,target);
-    for(const {peer,endpoint} of targets.values()){
-      if(!codexUserWindow(peer)||!codexUserWindow(this.store.peer(peer.id))||endpoint.mode!=='app-server'||endpoint.daemon||address&&endpoint.address!==address)continue;
-      const key=endpoint.address+'|'+peer.sessionId,fenceKey=codexForegroundEndKey(endpoint.address,peer.sessionId!),runtime=address?runtimeFor(this.home,{endpoint:endpoint.address})?.value:undefined;
-
-      if(address&&(!legacySessionId||legacySessionId===peer.sessionId)&&(legacySessionId||adapter.hasSubscription(peer,endpoint)||this.store.pendingCount(peer.id))&&(legacySessionId||runtime?.threadUnloadDelaySecs===0))this.store.setSetting(fenceKey,{runtimeId:runtime?.id,pid:runtime?.pid,procStart:runtime?.procStart,epoch:endpoint.epoch,exact:!!legacySessionId} satisfies CodexForegroundEnd);
-      const checking=this.codexSubscriptionChecks.get(key);
-      if(checking){pending.push(checking);continue;}
-      const observedSession=this.store.peer(peer.id).sessionId;
-      const canRelease=()=>{
-        const current=this.store.peer(peer.id),pair=this.store.pairFor(peer.id);
-        if(this.stopped||!codexUserWindow(current)||current.sessionId!==observedSession||this.takeovers.get(peer.id)||this.takeoverPermissions.blocksControl(peer.id)||
-          this.memberLifecycle.isPreparing(peer.id)||this.memberLifecycle.isRestarting(peer.id)||this.memberLifecycle.isRetiring(peer.id))return false;
-        if(current.sessionId!==peer.sessionId)return true;
-        if(codexForegroundEnd(this.store,peer,endpoint))return true;
-        if(current.state==='needsHuman'||this.codexDirect.pending(peer.id))return false;
-        if(pair){const counts=this.store.deliveryCounts(pair.id,partnerOf(pair,peer.id));if(counts.accepted+counts.sending+counts.runtimeQueued||this.store.questions(true).some(q=>q.pairId===pair.id)||this.deliveryHealth.peek(pair.id,peer.id).some(n=>n.wake))return false;}
-        return true;
-      };
-      if(!canRelease())continue;
-      const work=this.store.faults.run('codex_subscription:'+key,async()=>{
-        const result=await adapter.releaseIdle(peer,endpoint,canRelease,!!codexForegroundEnd(this.store,peer,endpoint));
-
-        const ended=codexForegroundEnd(this.store,peer,endpoint),currentRuntime=ended?runtimeFor(this.home,{endpoint:endpoint.address})?.value:undefined;
-
-        const sameRuntime=currentRuntime?.id===ended?.runtimeId&&currentRuntime?.pid===ended?.pid&&currentRuntime?.procStart===ended?.procStart;
-        const legacyClosed=sameRuntime&&currentRuntime?.kind==='owned'&&currentRuntime.threadUnloadDelaySecs!==0&&ended?.exact&&(result==='released'||result==='idle');
-        if((result==='unloaded'||legacyClosed)&&canRelease()&&this.store.peer(peer.id).sessionId===peer.sessionId&&this.store.endpoint(peer.id)?.epoch===endpoint.epoch){closeHostedWindow(this.store,this.store.peer(peer.id),endpoint.epoch);if(ended)this.store.setSetting(fenceKey,null);}
-        else if(ended&&canRelease()){
-          if(currentRuntime&&!sameRuntime){this.store.setSetting(fenceKey,null);return;}
-
-          if(sameRuntime&&currentRuntime?.threadUnloadDelaySecs===0&&ended.released&&result==='idle')this.store.setSetting(fenceKey,null);
-          else if(result==='released'||result==='idle')this.store.setSetting(fenceKey,{...ended,released:true});
-        }
-      }).finally(()=>{if(this.codexSubscriptionChecks.get(key)===work)this.codexSubscriptionChecks.delete(key);});
-      this.codexSubscriptionChecks.set(key,work);pending.push(work);
-    }
-    if(wait)await Promise.all(pending);
+  private roomSubscriptionWork(peer:Peer,endpoint:Endpoint,room:CooperationMembership):boolean{
+    const {membershipId}=room;
+    if(!membershipId||room.paused||peer.state==='paused'||!this.enabled(peer.id))return false;
+    if(this.roomServices?.runtime.injectingCodex(peer.id,{peer,endpoint,membershipId})||
+      this.codexWake.inFlight(peer.id,codexWakeScope(peer,endpoint,room))||this.codexDirect.pendingFor(peer,endpoint,room))return true;
+    const ledger=this.store.rooms;
+    if(ledger.observingDelivery(room.id,peer.id,membershipId)||roomWakeWork(this.store,ledger.pendingGroupActivity(peer.id),this.config).length||
+      this.questions.visiblePending(room.id,peer).some(waitingQuestion))return true;
+    const view=this.roomNoticeView(peer,false);
+    return !!view&&(view.nativePending||this.deliveryHealth.peek(room.id,peer.id,false,view.visible)
+      .some(notice=>this.roomWakeAdmission.present(peer,notice).wake));
+  }
+  private subscriptionWork(peer:Peer,endpoint:Endpoint,selector=false):boolean{
+    const room=this.store.cooperationFor(peer.id);
+    if(room?.kind==='room')return this.roomSubscriptionWork(peer,endpoint,room);
+    if(selector)return !!this.store.pendingCount(peer.id);
+    if(this.codexDirect.pending(peer.id))return true;
+    const pair=this.store.pairFor(peer.id);
+    if(!pair)return false;
+    const counts=this.store.deliveryCounts(pair.id,partnerOf(pair,peer.id));
+    return !!(counts.accepted+counts.sending+counts.runtimeQueued)||this.store.questions(true).some(q=>q.pairId===pair.id)||
+      this.deliveryHealth.peek(pair.id,peer.id).some(n=>n.wake);
+  }
+  private releaseIdleCodexSubscriptions(address?:string,sessionId?:string,wait=true):Promise<void>{
+    return this.codexSubscriptionChecks.sweep(address,sessionId,wait);
   }
   private async endCodexForeground(window:CodexForegroundWindow):Promise<void>{
     await this.releaseIdleCodexSubscriptions(window.endpoint,window.sessionId,false);
@@ -2349,6 +2325,8 @@ export class Broker {
     let replyNotices:Set<string>|undefined;
     const retries=new Map<string,boolean>();
     const resolved=(notice:RuntimeNotice)=>{
+      if(notice.kind==='room:broker_degraded')return notice.factKey!==this.store.faults.degradation()?.id;
+      if(roomManualCopyResolved(this.store,notice))return true;
       if(notice.kind==='room:delivery_terminal')return claudeRefusalResolved(this.store,notice.id);
       if(isRetryPickup(notice)){
         if(!retries.has(notice.id))retries.set(notice.id,!room.membershipId||
@@ -2385,7 +2363,7 @@ export class Broker {
       if(subjects.size)this.withNoticeObservation(()=>this.runtimeHealth.recheckRoomHealthNotices(room.id,peer,subjects));
     }
     const busyVisible=busyReplyView(this.store,this.communicationTips.cooperation,peer.id);
-    return{room,scope,visible:(notice:RuntimeNotice)=>{
+    return{room,scope,nativePending:requests.size>0,visible:(notice:RuntimeNotice)=>{
       if(!isRoomHealthNotice(notice)||notice.scope!==scope||left(notice)||resolved(notice)||obsoleteRelay(notice)||!busyVisible(notice))return false;
       if(isRetryPickup(notice))return !room.paused&&this.enabled(peer.id)&&!!currentMemberEndpoint(this.store,peer)&&
         !assertedTakeover(this.store,peer.id)&&!this.providerPauses.waiting(peer);
@@ -2416,7 +2394,7 @@ export class Broker {
     if(!admit)return selected;
     return selected.flatMap(notice=>{
       const admitted=this.deliveryHealth.prepare(view.room.id,peer.id,id??notice.id,view.scope,false,false,readyBoundary,visible);
-      return admitted?[admitted]:[];
+      return admitted?[{...admitted,recheckOnDrop:true}]:[];
     });
   }
   private prepareRoomWorkNotice(peer:Peer,maxBytes:number):RuntimeNotice|undefined{
@@ -4381,6 +4359,10 @@ export class Broker {
       return this.store.transaction(()=>{
         const notices=[...this.rotationNotices(sender,{group:true,admit:p.admit!==false,noticeId:p.notice_id}),
           ...this.passiveRoomNotices(sender,p.admit!==false,p.notice_id,p.ready_boundary)];
+        if(sender.host==='claude'&&p.actor.binding){
+          const recovery=this.runtimeHealth.outageRecovery(sender,p.admit!==false,p.notice_id,{scope:this.roomNoticeScope(sender),revision:p.mod_revision});
+          if(recovery)notices.push(recovery);
+        }
         return{notices:p.admit===false?notices.map(noticeSignal):notices};
       });
     }
@@ -4702,9 +4684,10 @@ export class Broker {
     if(operation==='monitor'){
       if(group?.kind==='room'){
         if(!this.roomCoordinator||group.paused||this.groupNoticesHeld(peer))return{notices:[]};
+        const recovery=this.runtimeHealth.outageRecovery(peer,false,undefined,{scope:this.roomNoticeScope(peer),revision:ownEndpoint.modRevision});
         return{notices:[...this.store.contextNotices(peer.id).map(n=>({id:n.id,source:'context_rotation',wake:false})),
 
-          ...(write?this.passiveRoomNotices(peer).map(noticeSignal):[])]};
+          ...(write?this.passiveRoomNotices(peer).map(noticeSignal):[]),...(recovery?[noticeSignal(recovery)]:[])]};
       }
       if(this.claudeSubmissionHeld(peer))return{notices:[]};
       const changed=changeNotices(this.store,peer,{admit:false});if(changed.length)return{notices:changed};
@@ -7994,14 +7977,19 @@ export class Broker {
       case'codex.endpoint':{const p=z.object({cwd:text.optional(),session_id:text.optional(),home:text.optional()}).parse(raw??{});return{endpoint:await this.adapters.codex.ensureEndpoint(p.cwd,undefined,undefined,p.session_id,p.home)};}
       case'codex.foreground.started':{
         const p=z.object({endpoint:text,session_id:text.optional(),foreground:windowProcessSchema}).parse(raw);
-        await prepareWindowScope();
-        const runtimeId=runtimeFor(this.home,{endpoint:p.endpoint})?.value.id;
-        this.codexForeground.register({endpoint:p.endpoint,sessionId:p.session_id,runtimeId,foreground:p.foreground});
-        if(p.session_id)await this.takeovers.remoteWindow(p.session_id,p.endpoint,p.foreground,runtimeId);
-        if(p.session_id)this.store.setSetting(codexForegroundEndKey(p.endpoint,p.session_id),null);
+        await this.codexSubscriptionChecks.reopening(p.endpoint,p.session_id,async()=>{
+          await prepareWindowScope();
+          const runtimeId=runtimeFor(this.home,{endpoint:p.endpoint})?.value.id;
+          this.codexForeground.register({endpoint:p.endpoint,sessionId:p.session_id,runtimeId,foreground:p.foreground});
+          if(p.session_id)await this.takeovers.remoteWindow(p.session_id,p.endpoint,p.foreground,runtimeId);
+        });
         return{registered:true};
       }
-      case'codex.foreground.prepare':{const p=z.object({endpoint:text,session_id:text,cwd:text,home:text}).parse(raw);this.store.setSetting(codexForegroundEndKey(p.endpoint,p.session_id),null);await this.adapters.codex.resumeForeground(p.endpoint,p.home);return{ready:true};}
+      case'codex.foreground.prepare':{
+        const p=z.object({endpoint:text,session_id:text,cwd:text,home:text}).parse(raw);
+        await this.codexSubscriptionChecks.reopening(p.endpoint,p.session_id,()=>this.adapters.codex.resumeForeground(p.endpoint,p.home));
+        return{ready:true};
+      }
       case'codex.foreground.end':{
         const p=z.object({endpoint:text,session_id:text.optional(),foreground:windowProcessSchema}).parse(raw);
 
@@ -9016,7 +9004,9 @@ export class Broker {
     let codexHookScope:string|undefined;
     let postTool:typeof scopes[number]|undefined;
     let recorded:unknown;
-    const execution:HookExecution={home,configHome:p.config_home,configHomeExplicit:p.config_home_explicit,startedAt:p.started_at,deadline,elapsedMs:p.elapsed_ms,call:async<T>(method:string,params:unknown)=>{
+    const active=()=>!this.stopped&&connected?.()!==false;
+    const execution:HookExecution={home,mcp,active,
+      configHome:p.config_home,configHomeExplicit:p.config_home_explicit,startedAt:p.started_at,deadline,elapsedMs:p.elapsed_ms,call:async<T>(method:string,params:unknown)=>{
       remainingTime(deadline,2000);
       try{return await this.dispatchAdmitted(method,params,method==='hook'&&!!postTool?.room,
         {hookDeadline:requestDeadline,connected:mcpInput?connected:undefined,codexHookScope}) as T;}
@@ -9034,7 +9024,6 @@ export class Broker {
       this.hookIdentity??=new WindowsIdentitySession(home);return this.hookIdentity.read(pid,timeout,true,host);
     };
     const scope={host,sessionId,configHome:p.config_home};
-    const active=()=>!this.stopped&&connected?.()!==false;
     if(host==='codex'){
       const read=(timeout:number)=>codexProcessIdentity(timeout,p.hook_pid,process.platform==='win32'?async(pid,_home,_host,limit)=>nativeIdentity(pid,limit):undefined,true);
       execution.runtime=event==='SessionEnd'?await read(remainingTime(deadline,2000)):await this.hookIdentityChecks.verify(scope,deadline,active,read);

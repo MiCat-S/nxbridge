@@ -5,7 +5,7 @@ import type {ClaudeAdapter} from '../../hosts/claude/adapter.js';
 import {claudeChild} from '../../hosts/claude/claude-child.js';
 import {workerExited} from '../../hosts/claude/claude-mode.js';
 import {claudeAutoKey,observeClaudeAuto,rememberCopy,type ClaudeAutoFallback} from '../../hosts/claude/claude-auto-mode.js';
-import {contextKey,holdKey,custodyFor,custodyKey,revokeResumes,physical,physicalHold,recordContextHold,resumeCurrent,resumeMember,
+import {contextKey,holdKey,custodyFor,custodyKey,revokeResumes,physical,physicalHold,recordContextHold,recordManualCopyMode,resumeCurrent,resumeMember,
   resumeScope,sameWriter,retireLegacyPreflight,type ClaudeResume,type ContextResume,type ResumeCustody} from '../../storage/claude-resume-state.js';
 import {nativeLaunchUnsubmitted,nativeOwnership,nativeResumeUnsubmitted,forgetNativeOwnership} from '../../process/owned-native.js';
 import {ownedProcessState} from '../../process/process-stop.js';
@@ -93,13 +93,10 @@ export class ClaudeResumeCoordinator {
       if(group.paused||!this.ports.authorized(peer,group)||this.ports.busy(id))return;
       if(retireLegacyPreflight(store,id,value,ep))return;
       if('reason' in value&&value.phase==='ready'){
-        const mode=ep?.nativePermission?.mode;
-        if(!value.mode_checked&&mode&&mode!=='unknown'){
-          value.mode_checked=true;
-          if(mode!=='default')Object.assign(value,{phase:'unknown',mode_mismatch:true,error:'副本首次上报的权限不是手动模式，未再次创建副本。'});
-          store.setSetting(claudeAutoKey(id),value);
-        }
-        this.ports.notify(peer,value);return;
+        recordManualCopyMode(store,id,value,ep?.nativePermission?.mode);
+
+        if(group.kind==='pair')this.ports.notify(peer,value);
+        return;
       }
       if('reason' in value&&value.mode_mismatch){
         if(ep?.nativePermission?.mode==='default')store.setSetting(claudeAutoKey(id),{...value,phase:'resolved',error:undefined});

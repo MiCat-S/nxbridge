@@ -300,7 +300,15 @@ export class RoomRuntime {
     if(!this.stopped&&current(true))this.poll({only:id});
   }
   delivering(peerId:string):boolean{return this.jobs.has(peerId);}
-  injectingCodex(peerId:string):boolean{return !!this.direct.get(peerId)?.delivery.inFlight(peerId);}
+  private directFor(peer:Peer,endpoint:Endpoint,membershipId:string){
+    const entry=this.direct.get(peer.id);
+    if(entry&&entry.route.membershipId===membershipId&&entry.route.peer.sessionId===peer.sessionId&&
+      entry.route.peer.owner===peer.owner&&sameEndpoint(entry.route.endpoint,endpoint))return entry;
+  }
+  injectingCodex(peerId:string,current?:Pick<Route,'peer'|'endpoint'|'membershipId'>):boolean{
+    const entry=current?this.directFor(current.peer,current.endpoint,current.membershipId):this.direct.get(peerId);
+    return !!entry?.delivery.inFlight(peerId);
+  }
   hasPendingWork(peerId:string):boolean{
     return this.wakeWork(this.work(peerId)).length>0;
   }
@@ -409,9 +417,8 @@ export class RoomRuntime {
       }
 
       if(!mayWake&&!CodexDirectDelivery.pending(this.store,peer.id)){await wakeChildren();return;}
-      let direct=this.direct.get(peer.id);
-      if(!direct||!sameEndpoint(direct.route.endpoint,endpoint)||direct.route.membershipId!==membershipId||
-        direct.route.peer.owner!==peer.owner||direct.route.peer.sessionId!==peer.sessionId){
+      let direct=this.directFor(peer,endpoint,membershipId);
+      if(!direct){
 
         const activeWork=(pending:ReturnType<RoomRuntime['work']>,phase:'inject'|'continue')=>
           this.wakeWork(pending).some(item=>!isPassiveRoomCopy(item)&&(phase==='inject'||!this.store.rooms.replyResolution(item.delivery)));

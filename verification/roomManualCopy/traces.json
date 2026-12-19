@@ -1,0 +1,1239 @@
+{
+  "specHash": "3bcb767a48b1d944b2c1789d7c4315224c632668664833f4050e172661975fd6",
+  "runs": {
+    "audience": [
+      {
+        "event": "init",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "joinB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "copy",
+        "state": {
+          "addedA": true,
+          "addedB": true,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "modeOther",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "sweep",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "claimSelf",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "wakeA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "A",
+          "currentA": true,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": true,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "sentA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "sweep",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "claimB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "B",
+          "currentA": false,
+          "currentB": true,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "unknownB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      }
+    ],
+    "beforeSweep": [
+      {
+        "event": "init",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "copyUnchecked",
+        "state": {
+          "addedA": true,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "modeOther",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "modeDefault",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "sweep",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      }
+    ],
+    "blocked": [
+      {
+        "event": "init",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "disableA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "copy",
+        "state": {
+          "addedA": true,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "enableA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "disableSubject",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "enableSubject",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "A",
+          "currentA": true,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "unsentA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "A",
+          "currentA": true,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      }
+    ],
+    "endpoints": [
+      {
+        "event": "init",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "joinB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "copy",
+        "state": {
+          "addedA": true,
+          "addedB": true,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "A",
+          "currentA": true,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "subjectEndpoint",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": true,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "endpointA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "endpointB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "copy",
+        "state": {
+          "addedA": true,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "joinB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "sweep",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "A",
+          "currentA": true,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "subjectSession",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      }
+    ],
+    "legacy": [
+      {
+        "event": "init",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "legacyReady",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "sweep",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      }
+    ],
+    "mismatch": [
+      {
+        "event": "init",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "joinB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "copyUnchecked",
+        "state": {
+          "addedA": true,
+          "addedB": true,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "A",
+          "currentA": true,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "modeOther",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "sweep",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "modeDefault",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "sweep",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "unsentA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      }
+    ],
+    "pairHistory": [
+      {
+        "event": "init",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "pairReady",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "joinB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "sweep",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      }
+    ],
+    "recipients": [
+      {
+        "event": "init",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "joinB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "copy",
+        "state": {
+          "addedA": true,
+          "addedB": true,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "A",
+          "currentA": true,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "rejoinA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "claimB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "B",
+          "currentA": false,
+          "currentB": true,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "sessionB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      }
+    ],
+    "unbound": [
+      {
+        "event": "init",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "reserveB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "copy",
+        "state": {
+          "addedA": true,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "bindB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "subjectRejoin",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      }
+    ],
+    "verified": [
+      {
+        "event": "init",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "joinB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": false
+        }
+      },
+      {
+        "event": "copyUnchecked",
+        "state": {
+          "addedA": true,
+          "addedB": true,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "modeDefault",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": false,
+          "currentB": false,
+          "pendingA": true,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "A",
+          "currentA": true,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "modeOther",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": true,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "sweep",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "",
+          "currentA": true,
+          "currentB": false,
+          "pendingA": false,
+          "pendingB": true
+        }
+      },
+      {
+        "event": "claimB",
+        "state": {
+          "addedA": false,
+          "addedB": false,
+          "claimed": "B",
+          "currentA": true,
+          "currentB": true,
+          "pendingA": false,
+          "pendingB": false
+        }
+      }
+    ]
+  }
+}

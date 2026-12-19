@@ -25,7 +25,10 @@ export class CodexWakeSignals {
     const value=this.status(peerId);
     if(value&&!value.completed)return value;
   }
-  inFlight(peerId:string):boolean{return this.active.has(peerId);}
+  inFlight(peerId:string,scope?:string):boolean{
+    const work=this.active.get(peerId);
+    return !!work&&(scope===undefined||work.scope===scope);
+  }
   private roomReservations(peerId:string,scope:string):WakeReservation[]{
     const saved=this.store.setting<RoomWakeReservations>('roomCodexWake:'+peerId);
     return saved?.scope===scope?saved.items:[];

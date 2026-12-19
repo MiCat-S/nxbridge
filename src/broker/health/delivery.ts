@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {partnerOf,type Pair,type Peer} from '../../types.js';
 import type {Store} from '../../storage/store.js';
+import {claudeAutoKey,type ClaudeAutoFallback} from '../../storage/claude-resume-state.js';
 import {effectEndpoint,effectReader,sameEffect,type EffectScope} from '../../storage/effect-scope.js';
 import type {OutstandingDeliveryFact} from '../../storage/rooms.js';
 import {HealthNoticePolicy,noticeTier,type WakeNotice} from './notice-policy.js';
@@ -16,12 +17,22 @@ export function matchesNoticeAttempt(notice:RuntimeNotice|undefined,id:string,at
     (attemptId===undefined?(notice.attempts??1)===1:attemptId===notice.attemptId);
 }
 export type RetainedNoticeAttempts=Map<string,Pick<RuntimeNotice,'id'|'attemptId'>>;
+const manualCopyKind='room:claude_auto_mode:';
+
+export function roomManualCopyResolved(store:Store,notice:RuntimeNotice):boolean{
+  if(!notice.kind?.startsWith(manualCopyKind))return false;
+  const subject=notice.subjectSession;
+  if(!subject||!notice.factKey)return true;
+  const value=store.setting<ClaudeAutoFallback>(claudeAutoKey(subject.id));
+  return value?.group_kind!=='room'||value.phase!=='ready'||!!value.mode_mismatch||
+    value.session_id!==subject.sessionId||value.launch_id!==notice.factKey||value.notice_id!==notice.id;
+}
 
 function noticeAuthority(n:RuntimeNotice){
   if(n.source==='takeover_permission_result')return 'pairResult' as const;
   if(n.kind==='bridge_restart'||n.kind==='room:reply_owed'||n.kind==='room:question_result'||n.kind==='room:codex_resume_mismatch')return 'session' as const;
   if(n.source==='takeover_permission_change'||n.source==='idle_unanswered'||n.source==='background_completed'||
-    n.kind==='room:member_joined'||n.kind==='room:member_facts'||n.kind==='room:delivery_terminal')
+    n.kind==='room:member_joined'||n.kind==='room:member_facts'||n.kind==='room:delivery_terminal'||n.kind?.startsWith(manualCopyKind))
     return 'subjectSession' as const;
 }
 function legacyNoticeEffect(storage:HealthStorage,group:string,recipient:string,n:RuntimeNotice,reader:ReturnType<typeof effectReader>){

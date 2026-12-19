@@ -49,6 +49,14 @@ export function resumeScope(store:Store,peer:Peer,endpoint:Endpoint,group:Cooper
     original:endpoint.pid&&endpoint.procStart?{pid:endpoint.pid,startedAt:endpoint.procStart}:undefined};
 }
 
+
+export function recordManualCopyMode(store:Store,id:string,value:ClaudeAutoFallback,mode:string|undefined):void{
+  if(value.phase!=='ready'||value.mode_checked||!mode||mode==='unknown')return;
+  value.mode_checked=true;
+  if(mode!=='default')Object.assign(value,{phase:'unknown',mode_mismatch:true,error:'副本首次上报的权限不是手动模式，未再次创建副本。'});
+  store.setSetting(claudeAutoKey(id),value);
+}
+
 export function resumeMember(store:ResumeReader,peer:Peer,value:ResumeScope){
   const group=store.cooperationFor?.(peer.id);
   if(peer.host!=='claude'||peer.owner!=='nxbridge'||!group||group.id!==value.pair_id)return;

@@ -20,7 +20,9 @@ import {originalPairWindow,pairLossKey,type PairLoss} from '../pairing/pair-loss
 import {pairChangeKey,type PairChange} from '../pairing/pair-changes.js';
 import {storageError} from '../../storage/storage-errors.js';
 import {selectActiveEndpoint} from '../../storage/effect-scope.js';
-import {SessionBindings} from '../../integration/hooks/session-bindings.js';
+import {hookContextMatches,SessionBindings,windowKey} from '../../integration/hooks/session-bindings.js';
+import {sameDirectory} from '../../shared/files.js';
+import {rolloutPathKey} from '../../hosts/codex/codex-rollout.js';
 import { writeSetting } from '../../storage/settings.js';
 import {activePairRow,ledgerVersion,pairRoomDispatchSource} from '../../storage/schema-rooms.js';
 import {visibleDelivery} from '../../storage/room-past-delivery.js';
@@ -29,8 +31,14 @@ import { assertSqliteTransaction, requireSqliteTransaction, rollbackSqlite, stat
 import {expectedReplyRows,deliveryIssueRows} from '../delivery/delivery-facts.js';
 import {type DeliveryCounts,emptyDeliveryCounts,type HealthStorage,noticeScope,roomNoticeScope,type RuntimeNotice} from './contracts.js';
 import {DeliveryHealth} from './delivery.js';
+import {mayHaveBrokerRecovery} from '../broker-outage.js';
 export interface HealthSnapshot {pair:Pair;sender:Peer;partner:Peer;senderEndpoint?:Endpoint;endpoint?:Endpoint;scope:string;binding?:Actor['binding'];loss?:PairLoss;change?:PairChange}
-export interface RoomHealthSnapshot {roomId:string;membershipId:string;sender:Peer;senderEndpoint:Endpoint;scope:string;binding:NonNullable<Actor['binding']>}
+interface RoomWindow {roomId:string;membershipId:string;paused:boolean;joinedAt:number}
+export interface RoomHealthSnapshot extends RoomWindow {sender:Peer;senderEndpoint:Endpoint;scope:string;binding?:Actor['binding']}
+export interface CodexRoomHook {
+  startedAt:number;configHome:string;transcript?:string;appServer:boolean;managedDaemon:boolean;appServerListener?:string;
+  reachable:boolean;active?:()=>boolean;binding?:Actor['binding'];
+}
 interface HealthDeliverySnapshot extends HealthSnapshot {counts:DeliveryCounts;dependencySince?:number}
 function assertSnapshotSession(value:Pick<HealthSnapshot,'sender'|'senderEndpoint'>){
   if(value.sender.host!=='claude')return;
@@ -38,13 +46,21 @@ function assertSnapshotSession(value:Pick<HealthSnapshot,'sender'|'senderEndpoin
   if(!native?.pid||!native.procStart)throw new BridgeError('session_changed','Claude 原生窗口身份无法核验，未消费通知。');
   return assertClaudeSession(endpoint!.configHome,value.sender.sessionId!,{pid:native.pid,procStart:native.procStart});
 }
-function snapshotSender(db:DatabaseSync,host:Host,sessionId:string,native?:{pid:number;procStart:string}):Peer|undefined{
+function snapshotSender(db:DatabaseSync,host:Host,sessionId:string,native?:{pid:number;procStart:string},hook?:CodexRoomHook):Peer|undefined{
   const rows=db.prepare(                          embeddedSource("sql", `SELECT data FROM peers WHERE host=? AND session_id=?`)).all(host,sessionId).filter(row=>{
     if(!native)return true;
     const peer=JSON.parse(row.data as string) as Peer;
     return db.prepare(                          embeddedSource("sql", `SELECT data FROM endpoints WHERE peer_id=?`)).all(peer.id).some(r=>{const e=JSON.parse(r.data as string) as Endpoint,p=e.native??e;return p.pid===native.pid&&p.procStart===native.procStart;});
   });
   if(rows.length===1)return JSON.parse(rows[0]!.data as string) as Peer;
+
+  if(hook&&native&&host==='codex'&&rows.length>1){
+    const matches=rows.map(row=>JSON.parse(row.data as string) as Peer).filter(peer=>snapshotEndpoints(db,peer.id).some(ep=>{
+      const process=ep.native??ep;
+      return ep.active&&process.pid===native.pid&&process.procStart===native.procStart&&ep.configHome&&sameDirectory(ep.configHome,hook.configHome);
+    }));
+    if(matches.length===1&&roomMembership(db,matches[0]!.id))return matches[0];
+  }
 }
 function snapshotBinding(db:DatabaseSync,id:string):SessionBinding|undefined{
   const row=statement(db,'SELECT data FROM window_bindings WHERE peer_id=? AND active=1').get(id);
@@ -80,13 +96,13 @@ function snapshot(db:DatabaseSync,sender:Peer,sessionId:string,contextKey?:strin
   return{pair,sender,partner,senderEndpoint:snapshotRoute(db,sender.id,!!binding),endpoint:snapshotRoute(db,partner.id,!!partnerBinding),
     scope:noticeScope(pair,sender,partner,binding?.epoch,partnerBinding?.epoch),...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{}),...(loss?{loss}:{}),...(validChange?{change:validChange}:{})};
 }
-function roomMembership(db:DatabaseSync,senderId:string):{roomId:string;membershipId:string}|undefined{
+function roomMembership(db:DatabaseSync,senderId:string):RoomWindow|undefined{
   if(!statement(db,"SELECT 1 FROM sqlite_schema WHERE type='table' AND name='room_members'").get())return;
-  const row=statement(db,`SELECT m.room_id,m.id FROM room_members m JOIN rooms r ON r.id=m.room_id
+  const row=statement(db,`SELECT m.room_id,m.id,m.joined_at,r.paused FROM room_members m JOIN rooms r ON r.id=m.room_id
     WHERE m.peer_id=? AND m.left_at IS NULL AND r.kind='room' AND r.archived=0`).get(senderId);
-  return row?{roomId:row.room_id as string,membershipId:row.id as string}:undefined;
+  return row?{roomId:row.room_id as string,membershipId:row.id as string,joinedAt:Number(row.joined_at),paused:!!row.paused}:undefined;
 }
-function roomSnapshot(db:DatabaseSync,sender:Peer,room:{roomId:string;membershipId:string},sessionId:string,
+function roomSnapshot(db:DatabaseSync,sender:Peer,room:RoomWindow,sessionId:string,
   native:{pid:number;procStart:string},expected?:Actor['binding']){
   if(!['root','fork'].includes(sender.kind)||sender.enabled===false)return;
   const binding=snapshotBinding(db,sender.id);
@@ -98,6 +114,40 @@ function roomSnapshot(db:DatabaseSync,sender:Peer,room:{roomId:string;membership
   const value={...room,sender,senderEndpoint,scope,binding:{key:binding.key,epoch:binding.epoch}};
   const session=assertSnapshotSession(value);
   return {value,session};
+}
+
+function codexRoomSnapshot(db:DatabaseSync,sender:Peer,room:RoomWindow,sessionId:string,native:{pid:number;procStart:string},
+  contextKey:string|undefined,hook:CodexRoomHook,expected?:Actor['binding']):RoomHealthSnapshot|undefined{
+  if(room.paused||sender.owner!=='user'||sender.enabled===false||!['root','fork'].includes(sender.kind)||
+    !['ready','busy'].includes(sender.state)||!contextKey||!hookContextMatches(contextKey,sessionId,native)||
+    hook.startedAt<room.joinedAt||hook.startedAt>Date.now()||hook.active?.()===false)return;
+  const storage=healthStorage(db),id=sender.id;
+  if(storage.setting('hookContext:'+contextKey)!==sessionId||hook.startedAt<(storage.setting<{at:number}>('memberHookBoundary:'+id)?.at??0)||
+    storage.setting('managedRuntimeConflict:'+id)||storage.setting('managedSessionConflict:'+id)||storage.setting('takeover:'+id))return;
+  const hosting=storage.setting<{phase?:string;memberId:string;pairId:string;sessionId:string;membershipId?:string}>('hosting:'+id);
+  if(hosting?.phase&&hosting.memberId===id&&hosting.sessionId===sessionId&&hosting.pairId===room.roomId&&
+    (hosting.membershipId===undefined||hosting.membershipId===room.membershipId))return;
+  const binding=snapshotBinding(db,id),active=snapshotEndpoints(db,id).filter(ep=>ep.active);
+  const ep=selectActiveEndpoint(active,!!binding),recorded=ep?.native??ep;
+  if(!ep||ep.pendingContext||!ep.configHome||!sameDirectory(ep.configHome,hook.configHome)||recorded?.pid!==native.pid||
+    recorded.procStart!==native.procStart||ep.bindingEpoch!==binding?.epoch||
+    storage.setting<{epoch:string}>('codexForegroundEnd:'+ep.address+'|'+sessionId)?.epoch===ep.epoch)return;
+  if(hook.appServer&&!hook.managedDaemon){
+
+    const file=ep.nativeSession?.transcriptPath;
+    if(binding||expected||active.length!==1||ep.mode!=='app-server'||ep.daemon||ep.runtimeId||!ep.native||
+      !ep.address||ep.address!==hook.appServerListener||!file||!hook.transcript||!path.isAbsolute(hook.transcript)||
+      rolloutPathKey(file)!==rolloutPathKey(hook.transcript))return;
+  }else{
+    if(!binding?.active||binding.transitioning||binding.sessionId!==sessionId||binding.pid!==native.pid||binding.procStart!==native.procStart||
+      binding.key!==windowKey({host:'codex',configHome:hook.configHome,pid:native.pid,procStart:native.procStart,...(ep.daemon?{threadId:sessionId}:{})})||
+      expected&&(binding.key!==expected.key||binding.epoch!==expected.epoch)||hook.startedAt<(binding.codexRegistrationAt??0)||
+      !storage.bindings.acceptsBoundary(binding,sessionId,hook.startedAt)||!!ep.daemon!==hook.managedDaemon)return;
+    if(ep.daemon?binding.threadId!==sessionId||ep.daemon.rootSessionId&&ep.daemon.rootSessionId!==sessionId||
+      !ep.daemon.address||ep.daemon.address!==ep.address:binding.threadId||ep.mode!=='embedded')return;
+  }
+  return{...room,sender,senderEndpoint:ep,scope:roomNoticeScope(room.roomId,room.membershipId,sender,ep.epoch,binding?.epoch),
+    ...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{})};
 }
 
 function deliverySnapshot(db:DatabaseSync,value:HealthSnapshot):HealthDeliverySnapshot{
@@ -135,11 +185,14 @@ export function readHealthSnapshot(home:string,host:Host,sessionId:string,contex
   });
 }
 export function readMonitorSnapshot(home:string,host:Host,sessionId:string,native:{pid:number;procStart:string},
-  contextKey?:string,binding?:Actor['binding'],store?:Store):HealthSnapshot|RoomHealthSnapshot|undefined{
+  contextKey?:string,binding?:Actor['binding'],store?:Store,hook?:CodexRoomHook):HealthSnapshot|RoomHealthSnapshot|undefined{
   const read=(db:DatabaseSync)=>{
-    const sender=snapshotSender(db,host,sessionId,native);if(!sender)return;
-    const room=host==='claude'?roomMembership(db,sender.id):undefined;
-    return room?roomSnapshot(db,sender,room,sessionId,native,binding)?.value:snapshot(db,sender,sessionId,contextKey);
+    const sender=snapshotSender(db,host,sessionId,native,hook);if(!sender)return;
+    const room=host==='claude'||hook?roomMembership(db,sender.id):undefined;
+    if(!room)return snapshot(db,sender,sessionId,contextKey);
+    if(host==='claude')return roomSnapshot(db,sender,room,sessionId,native,binding)?.value;
+    if(host==='codex'&&hook&&(!hook.reachable||mayHaveBrokerRecovery(home)))
+      return codexRoomSnapshot(db,sender,room,sessionId,native,contextKey,hook,hook.binding);
   };
   return store?store.readSnapshot(read):readSnapshot(home,read);
 }
@@ -151,7 +204,7 @@ interface SnapshotStorage extends HealthStorage {
 
 
 
-function snapshotNoticesHeld(db:DatabaseSync,store:SnapshotStorage,{sender:peer,senderEndpoint:ep}:HealthSnapshot):boolean{
+function snapshotNoticesHeld(db:DatabaseSync,store:SnapshotStorage,{sender:peer,senderEndpoint:ep}:Pick<HealthSnapshot,'sender'|'senderEndpoint'>):boolean{
   if(peer.host!=='claude')return false;
   const id=peer.id;
   if(modDeliveryHeld(store,id)||claudeAutoHolds(store,peer)||detachedModConflict(store,id,peer.sessionId))return true;
@@ -222,6 +275,30 @@ export function updateHealthSnapshot<T>(home:string,host:Host,sessionId:string,c
     if(session)health.bindForegroundWindow(id=>!!storage.setting('takeover:'+id)||claudeForegroundWindow(current.sender,current.senderEndpoint!,session));
     const result=work(health,value,storage);assertSqliteTransaction(db);db.exec(                          embeddedSource("sql", `COMMIT`));return result;
   }catch(error){throw storageError(error,'health.update');}finally{rollbackSqlite(db);db.close();}
+}
+
+
+export function withRoomOutageWindow<T>(home:string,prior:RoomHealthSnapshot,native:{pid:number;procStart:string},
+  work:(current:RoomHealthSnapshot,storage:SnapshotStorage,held:boolean)=>T,contextKey?:string,hook?:CodexRoomHook,store?:Store):T|undefined{
+  const run=(db:DatabaseSync)=>{
+    const {host,sessionId,id}=prior.sender;
+    const sender=snapshotSender(db,host,sessionId!,native,hook);
+    const room=sender?.id===id&&sender.owner==='user'&&roomMembership(db,id);
+    if(!room||room.paused||!sender)return;
+    const current=host==='claude'?roomSnapshot(db,sender,room,sessionId!,native,prior.binding)?.value:
+      hook&&codexRoomSnapshot(db,sender,room,sessionId!,native,contextKey,hook,prior.binding);
+    if(!current||current.scope!==prior.scope||current.senderEndpoint.deliveryRevision!==prior.senderEndpoint.deliveryRevision||
+      current.senderEndpoint.bindingEpoch!==current.binding?.epoch)return;
+    const storage=healthStorage(db);
+    return work(current,storage,snapshotNoticesHeld(db,storage,current));
+  };
+  if(store)return store.transaction(()=>store.readSnapshot(run));
+  const db=openHealthDatabase(home,false);if(!db)return;
+  try{
+    beginHealthWrite(db,'health.room_outage');requireSqliteTransaction(db,true);
+    const result=run(db);
+    assertSqliteTransaction(db);db.exec(                          embeddedSource("sql", `COMMIT`));return result;
+  }catch(error){throw storageError(error,'health.room_outage');}finally{rollbackSqlite(db);db.close();}
 }
 
 

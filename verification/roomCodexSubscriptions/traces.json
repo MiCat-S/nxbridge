@@ -1,0 +1,1461 @@
+{
+  "specHash": "e2f791d607cf7c2f47efaf8142df330eb26f05df7d4524ef89b000ebd6cdfe20",
+  "runs": {
+    "age": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "detached",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "passive",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "lastMs",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "selector",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "unverified",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "halfHour",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "selector",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "unverified",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "unloaded",
+        "state": {
+          "closed": true,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      }
+    ],
+    "connection": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "rebind",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "staleRoute",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": true
+        }
+      }
+    ],
+    "count": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "passive",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "passive",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "passive",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "passive",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "passive",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "passive",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "passive",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      }
+    ],
+    "delivery": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "sending",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "runtimeQueued",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "settle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": true
+        }
+      }
+    ],
+    "filter": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "continuation",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "passive",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": true
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "inject",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "settle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "paused",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "enabled",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "disabled",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": true
+        }
+      }
+    ],
+    "move": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "move",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": true
+        }
+      }
+    ],
+    "obligations": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "duty",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "settle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "settle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "settle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "passiveNotice",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": true
+        }
+      }
+    ],
+    "observer": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "selector",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": false,
+          "unsubscribe": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      }
+    ],
+    "opening": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "opening",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "opening",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "registered",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "selector",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "registered",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": true
+        }
+      }
+    ],
+    "promotion": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "pair",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "settle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": true
+        }
+      }
+    ],
+    "reloaded": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "nativeReady",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "unloaded",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "nativeWaiting",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": false,
+          "unsubscribe": true
+        }
+      }
+    ],
+    "reopen": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "unloaded",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": true
+        }
+      }
+    ],
+    "selector": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "detached",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "selector",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "unloaded",
+        "state": {
+          "closed": true,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      }
+    ],
+    "snapshot": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "snapshot",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "selector",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "unloaded",
+        "state": {
+          "closed": true,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      }
+    ],
+    "switch": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "accepted",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": true
+        }
+      }
+    ],
+    "waiting": [
+      {
+        "event": "init",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "selector",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": false,
+          "unsubscribe": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "waiting",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": false,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "closed": false,
+          "fenced": true,
+          "read": true,
+          "unsubscribe": false
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "closed": false,
+          "fenced": false,
+          "read": false,
+          "unsubscribe": false
+        }
+      }
+    ]
+  }
+}

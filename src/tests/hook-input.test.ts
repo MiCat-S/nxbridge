@@ -96,6 +96,10 @@ test('流式核对只处理完整顶层事件，跨块的转义、空白及伪�
     catch(error){if((error as {code?:string}).code==='input_too_large')return reader.failure();throw error;}
   };
   const submit=(prompt:string)=>parse(JSON.stringify({prompt,session_id:'x',hook_event_name:'UserPromptSubmit'}));
+  const routed={prompt:'来自子代理',session_id:'x',hook_event_name:'UserPromptSubmit',via:'child'};
+  assert.equal((await parse(JSON.stringify(routed))).via,'child');
+  projectCommandInput('codex',routed,2*1024*1024);
+  assert.equal(routed.via,'child');
   const spaces='　 \n'.repeat(160);
   for(const prompt of [spaces+'nxbridge'+spaces+'off',spaces+'nxbridge'+spaces+'收信',spaces+'nxbridge config confirm x','nxbridge pair 1024'+spaces])
     assert.equal((await submit(prompt)).decision,'block');

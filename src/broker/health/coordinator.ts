@@ -10,10 +10,11 @@ import {daemonContextChanged} from '../../hosts/codex/daemon-wake.js';
 import {codexResumeCommand,mcpCleanupMessage} from '../../hosts/codex/codex-hook-text.js';
 import {readMcpCleanup,refreshMcpCleanup} from './mcp-cleanup.js';
 import {Store} from '../../storage/store.js';
-import {effectEndpoint,effectReader,functionalDeliveryAt,reconcileRuntimeIncident,type DeliveryScope} from '../../storage/effect-scope.js';
+import {effectEndpoint,effectReader,functionalDeliveryAt,reconcileRuntimeIncident,runtimeStamp,type DeliveryScope} from '../../storage/effect-scope.js';
 import {hasCodexSocketPath,verifiedRuntimeTransport} from './probe.js';
 import type {CooperationMembership,Room} from '../../shared/room-model.js';
 import {brokerRecoveryNotice} from '../broker-outage.js';
+import {claudeRoomOutageAllowed} from './room-outage.js';
 import {BridgeError,DeliveryError,describeError} from '../../shared/errors.js';
 import {codexUserWindow,pairMemberIds,partnerOf,type Actor,type BridgeConfig,type Endpoint,type Peer,type Pair} from '../../types.js';
 import {codexHome} from '../../shared/local-paths.js';
@@ -488,7 +489,9 @@ export class BrokerHealthCoordinator {
 
   withModelLogs<T>(work:()=>T):T{return this.modelRequests.batch(work);}
   refreshRoomNotices():void{
-    for(const room of this.environment.store.rooms.activeGroups())if(!room.paused)this.refreshGroup(room);
+    const {store}=this.environment,cycle=store.faults.degradation();
+    const degraded=cycle&&{id:cycle.id,message:stageDiagnosis(cycle.stages).en+' No action needed. Do not replay messages.'};
+    for(const room of store.rooms.activeGroups())if(!room.paused)this.refreshGroup(room,undefined,degraded);
 
     const images=this.hooks.codexImages?.(),now=Date.now();
     if(!images||this.imageLogCheckedAt!==undefined&&recent(this.imageLogCheckedAt,MODEL_LOG_INTERVAL_MS,now))return;
@@ -506,7 +509,7 @@ export class BrokerHealthCoordinator {
     const room=this.environment.store.rooms.room(roomId);
     if(room?.kind==='room'&&!room.archived&&!room.paused)this.refreshGroup(room,{recipient,subjects});
   }
-  private refreshGroup(room:Room,recheck?:{recipient:Peer;subjects:ReadonlySet<string>}):void{
+  private refreshGroup(room:Room,recheck?:{recipient:Peer;subjects:ReadonlySet<string>},degraded?:{id:string;message:string}):void{
       const {store}=this.environment;
       const members=store.rooms.members(room.id).filter(member=>this.hooks.enabled(member.peerId));
       if(recheck)for(const subject of recheck.subjects){
@@ -527,6 +530,14 @@ export class BrokerHealthCoordinator {
         destinations.set(peer.id,destination);
         return destination;
       });
+      if(degraded)for(const {peer,scope} of peers()){
+        if(!peer.sessionId||this.hooks.startupPending?.(peer.id))continue;
+        const {id,message}=degraded,delivery=this.services.deliveryHealth;
+        delivery.resolveRetainedWhere(room.id,peer.id,n=>n.kind==='room:broker_degraded'&&n.id!==id);
+        if(!delivery.enqueue(room.id,peer.id,{id,scope,message,source:'broker_degraded',kind:'room:broker_degraded',
+          state:'pending',tier:3,wake:false,factKey:id,retainUntilReconciled:true}))
+          delivery.updatePending(room.id,peer.id,id,message,scope);
+      }
       const readChild=recheck?undefined:(id:string)=>this.observedClaudeChild(id);
       for(const member of members){
         if(recheck&&!recheck.subjects.has(member.peerId))continue;
@@ -609,10 +620,12 @@ export class BrokerHealthCoordinator {
       });
     }
 
-  outageRecovery(peer:Peer,admit:boolean,noticeId?:string):RuntimeNotice|undefined{
+  outageRecovery(peer:Peer,admit:boolean,noticeId?:string,room?:{scope:string;revision?:string}):RuntimeNotice|undefined{
       const endpoint=this.environment.store.endpoint(peer.id),native=endpoint?.native??endpoint;
       if(!peer.sessionId||!['root','fork'].includes(peer.kind)||!native?.pid||!native.procStart)return;
-      return brokerRecoveryNotice(this.environment.home,{host:peer.host,peerId:peer.id,sessionId:peer.sessionId,pid:native.pid,procStart:native.procStart},{admit,noticeId});
+      if(room&&(!endpoint||!claudeRoomOutageAllowed(peer,endpoint,room.revision)||admit&&!noticeId))return;
+      return brokerRecoveryNotice(this.environment.home,{host:peer.host,peerId:peer.id,sessionId:peer.sessionId,pid:native.pid,procStart:native.procStart,
+        ...(room?{roomScope:runtimeStamp(room.scope,endpoint?.deliveryRevision)}:{})},{admit,noticeId});
     }
 
   async notifyDeletedReplacementFailure(peer:Peer,loss:PairLoss):Promise<void>{

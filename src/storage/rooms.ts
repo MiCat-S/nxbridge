@@ -121,6 +121,21 @@ export class RoomLedger {
   savedResolutions(messageId:string):RoomResolution[]|undefined{return this.replyFact(messageId).resolutions;}
   replyPolicy(messageId:string){return this.replyFact(messageId).policy;}
 
+
+  replyPresentation(copy:RoomDelivery){
+    if(!copy.replyRequired)return;
+    const row=statement(this.db,`SELECT d.replied_at,rr.value,(${openRoomReply}) AS reply_open
+      FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
+      JOIN room_members rm ON rm.id=d.membership_id AND rm.left_at IS NULL
+      JOIN rooms r ON r.id=d.room_id AND r.archived=0
+      LEFT JOIN settings rr ON rr.key='roomReply:'||m.id
+      WHERE d.message_id=? AND d.membership_id=?`).get(copy.messageId,copy.membershipId);
+    if(!row)return;
+    const fact=row.value===null?{}:settingObject<RoomReplyFact>(row,roomReplyKey(copy.messageId));
+    return{open:!!row.reply_open,policy:fact.policy,
+      resolution:this.replyResolution({...copy,repliedAt:row.replied_at as number|null},fact)};
+  }
+
   replyResolution(delivery:Pick<RoomDelivery,'messageId'|'membershipId'|'replyRequired'|'repliedAt'>,fact?:RoomReplyFact):RoomReplyResolution|undefined{
     if(delivery.repliedAt!==null)return 'answered';
     if(!delivery.replyRequired)return;
@@ -965,6 +980,14 @@ export class RoomLedger {
         OR (d.state='accepted' AND (NOT ? OR d.attempts>0))
         OR (d.state='contextObserved' AND ${openRoomReply})) LIMIT 1`).get(membershipId,membershipId,Number(allowUnclaimed));
   }
+
+  observingDelivery(roomId:string,peerId:string,membershipId:string):boolean{
+    return !!statement(this.db,`SELECT 1 FROM message_recipients d
+      WHERE d.room_id=? AND d.peer_id=? AND d.membership_id=? AND d.eligibility='ready' AND d.state IN ('sending','runtimeQueued')
+      UNION ALL SELECT 1 ${replyDutySource}
+      AND d.room_id=? AND d.peer_id=? AND d.membership_id=? AND d.state='contextObserved' LIMIT 1`)
+      .get(roomId,peerId,membershipId,roomId,peerId,membershipId);
+  }
   pendingReplyAttempts(membershipId:string){
     return statement(this.db,`SELECT d.message_id,d.attempts,d.delivery_epoch,m.sender_id,${replyClosure} AS closure ${replyDutySource}
       AND d.membership_id=? AND d.state IN ('sending','runtimeQueued','held','unknown')`)
@@ -990,7 +1013,7 @@ export class RoomLedger {
       ORDER BY m.accepted_order`).all(peerId).map(row=>({delivery:deliveryFrom(row),message:pendingMessageFrom(row)}));
   }
 
-  pendingGroupProjection(peerId:string,membershipId:string,limit=5,order:'summary'|'operator-first'='summary'):{total:number;addressed:number;operator:number;items:RoomPendingActivity[]}{
+  pendingGroupProjection(peerId:string,membershipId:string,limit=5,order:'summary'|'operator-first'='summary'):{total:number;addressed:number;operator:number;items:(RoomPendingActivity&{replyOpen:boolean})[]}{
     const counts=statement(this.db,`SELECT count(*) AS total,
       coalesce(sum(CASE WHEN d.addressed=1 THEN 1 ELSE 0 END),0) AS addressed,
       coalesce(sum(CASE WHEN d.addressed=0 AND m.intent='operator' THEN 1 ELSE 0 END),0) AS operator
@@ -1001,14 +1024,20 @@ export class RoomLedger {
       {total:number;addressed:number;operator:number}|undefined;
     const total=Number(counts?.total??0),addressed=Number(counts?.addressed??0),operator=Number(counts?.operator??0);
     if(!total)return{total:0,addressed:0,operator:0,items:[]};
-    const items=statement(this.db,`SELECT d.*,m.id,m.sender_id,m.sender_membership_id,m.accepted_order,m.topic_id,m.intent,m.broadcast,
-      m.in_reply_to,m.original_reply_to,m.created_at,m.content_type
+
+    const items=statement(this.db,`WITH page AS MATERIALIZED (
+      SELECT d.rowid AS rid,CASE WHEN ${order==='operator-first'?"m.intent='operator'":"d.addressed=1 OR m.intent='operator'"} THEN 0 ELSE 1 END AS priority
       FROM message_recipients d JOIN room_members rm ON rm.id=d.membership_id AND rm.left_at IS NULL
       JOIN rooms r ON r.id=d.room_id AND r.kind='room' AND r.archived=0 AND r.paused=0
       JOIN room_messages m ON m.id=d.message_id
       WHERE d.peer_id=? AND d.membership_id=? AND d.eligibility='ready' AND d.state='accepted'
-      ORDER BY CASE WHEN ${order==='operator-first'?"m.intent='operator'":"d.addressed=1 OR m.intent='operator'"} THEN 0 ELSE 1 END,m.accepted_order LIMIT ?`)
-      .all(peerId,membershipId,limit).map(row=>({delivery:deliveryFrom(row),message:pendingMessageFrom(row)}));
+      ORDER BY priority,m.accepted_order LIMIT ?)
+      SELECT d.*,m.id,m.sender_id,m.sender_membership_id,m.accepted_order,m.topic_id,m.intent,m.broadcast,
+        m.in_reply_to,m.original_reply_to,m.created_at,m.content_type,
+        CASE WHEN d.reply_required THEN (${openRoomReply}) ELSE 0 END AS reply_open
+      FROM page CROSS JOIN message_recipients d ON d.rowid=page.rid CROSS JOIN room_messages m ON m.id=d.message_id
+      ORDER BY page.priority,m.accepted_order`)
+      .all(peerId,membershipId,limit).map(row=>({delivery:deliveryFrom(row),message:pendingMessageFrom(row),replyOpen:!!row.reply_open}));
     return{total,addressed,operator,items};
   }
   private pendingDeliveries(peerId:string|undefined,groupOnly:boolean):RoomDelivery[]{

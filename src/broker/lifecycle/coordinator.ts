@@ -13,6 +13,8 @@ import type {PartnerProfileCoordination} from '../profiles/coordination.js';
 import {custody,recordReplacementRelease,releaseStatus,replacementReleaseId,retirement,stageKey} from '../profiles/claude-replacement-ledger.js';
 import type {BrokerHealthCoordinator} from '../health/coordinator.js';
 import type {DeliveryHealth} from '../health/delivery.js';
+import {roomNoticeScope} from '../health/contracts.js';
+import {roomAlias} from '../rooms/presentation.js';
 import type {CodexDaemons} from '../../hosts/codex/codex-daemon.js';
 import {isCodexIdentityError} from '../../hosts/codex/codex-client-identity.js';
 import {effectEndpoint} from '../../storage/effect-scope.js';
@@ -2119,11 +2121,33 @@ export class BrokerLifecycleCoordinator {
     }finally{await takeoverPermissions.synchronize(peerId,true);}
   }
   private notifyClaudeAuto(peer:Peer,value:ClaudeAutoFallback):void{
-    const {store}=this.environment,pair=store.pairFor(peer.id);
-    if(!pair||value.phase!=='ready'||value.notified_phase===value.phase||!resumeCurrent(store,peer,value))return;
-    const id=randomUUID(),recipient=store.peer(pair.codex);
-    const text=`Claude auto mode classifier unavailable. nxbridge used a Manual copy with history and kept the member and pair. old_session_id=${value.old_session_id}, session_id=${value.session_id}. The ${value.tool} action was denied and did not run. No task or message was replayed. Check progress before sending a new instruction.`;
-    this.services.deliveryHealth.enqueue(pair.id,recipient.id,{id,message:'nxbridge runtime notice (not partner task or user approval): '+text,state:'pending',source:'claude_auto_mode',kind:'claude_auto_mode:'+peer.id,factKey:value.old_session_id+':'+value.phase,scope:this.services.runtimeHealth.noticeScope(pair,recipient),wake:true});
+    const {store}=this.environment;
+    if(value.phase!=='ready'||value.notified_phase===value.phase||!resumeCurrent(store,peer,value))return;
+    const id=randomUUID();
+    if(value.group_kind==='room'){
+      const roomId=value.pair_id,sessionId=peer.sessionId;
+      if(!sessionId||sessionId!==value.session_id||!value.launch_id)return;
+      const alias=roomAlias(store,roomId,peer.id);
+      const name=alias===sessionId||alias===value.old_session_id?peer.id:alias;
+      const message=`Claude auto mode classifier unavailable for ${name}. nxbridge switched the same member to a Manual copy with history. The ${value.tool} action was denied and did not run. Nothing was replayed. Check progress before sending a new instruction.`;
+
+      for(const member of store.rooms.members(roomId)){
+        if(member.peerId===peer.id)continue;
+        const recipient=store.peer(member.peerId);
+        if(!recipient.sessionId)continue;
+        const binding=store.bindings.current(recipient.id),endpoint=effectEndpoint(store,recipient,binding);
+        if(endpoint===null)continue;
+        this.services.deliveryHealth.enqueue(roomId,recipient.id,{id,message,state:'pending',source:'claude_auto_mode',
+          kind:'room:claude_auto_mode:'+peer.id,factKey:value.launch_id,subjectId:peer.id,subjectSession:{id:peer.id,sessionId},
+          recipientSessionId:recipient.sessionId,scope:roomNoticeScope(roomId,member.id,recipient,endpoint?.epoch,binding?.epoch),
+          tier:3,wake:false,retainUntilReconciled:true});
+      }
+    }else{
+      const pair=store.pairFor(peer.id);if(!pair)return;
+      const recipient=store.peer(pair.codex);
+      const text=`Claude auto mode classifier unavailable. nxbridge used a Manual copy with history and kept the member and pair. old_session_id=${value.old_session_id}, session_id=${value.session_id}. The ${value.tool} action was denied and did not run. No task or message was replayed. Check progress before sending a new instruction.`;
+      this.services.deliveryHealth.enqueue(pair.id,recipient.id,{id,message:'nxbridge runtime notice (not partner task or user approval): '+text,state:'pending',source:'claude_auto_mode',kind:'claude_auto_mode:'+peer.id,factKey:value.old_session_id+':'+value.phase,scope:this.services.runtimeHealth.noticeScope(pair,recipient),wake:true});
+    }
     store.setSetting(claudeAutoKey(peer.id),{...value,notice_id:id,notified_phase:value.phase});
   }
   async sweepClaudeAuto(scope?:ReadonlySet<string>):Promise<void>{
