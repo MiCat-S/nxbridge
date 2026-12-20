@@ -29,7 +29,7 @@ async function connection(version:string,respond:(message:RpcMessage)=>RpcMessag
   return rpc;
 }
 
-for(const version of ['0.166.0','0.177.4'])test('顺序探针不带设置，只有目标不在或精确的功能拒绝才能确认队列顺序 '+version,async t=>{
+for(const version of ['0.166.0','0.177.3','0.177.4'])test('顺序探针不带设置，只有目标不在或精确的功能拒绝才能确认队列顺序 '+version,async t=>{
   const requests:RpcMessage[]=[];
   let reply:RpcMessage={result:{status:'targetUnavailable'}};
   const rpc=await connection(version,request=>{requests.push(request);return reply;});
@@ -57,7 +57,7 @@ for(const version of ['0.166.0','0.177.4'])test('顺序探针不带设置，只�
 
 test('未核实的握手版本不发送顺序探针',async t=>{
   let requests=0;
-  for(const version of ['0.166.0-preview','0.177.4-preview','0.177.4+local','0.177.5']){
+  for(const version of ['0.166.0-preview','0.177.3-dev','0.177.4-preview','0.177.4+local','0.177.5']){
     const rpc=await connection(version,()=>{requests++;return{result:{status:'targetUnavailable'}};});
     t.after(()=>rpc.close());
     await assert.rejects(drainPermissionQueue(rpc,'thread',()=>{}),{code:'permission_order_unsupported'},version);

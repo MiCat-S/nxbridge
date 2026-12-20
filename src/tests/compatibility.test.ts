@@ -17,6 +17,18 @@ test('版本按数字比较，Codex 最低为 0.164，Claude 保留能力预检'
   assert.match(versionCompatibility('claude','2.0.1 (Claude Code)').notice,/不会仅因版本号拒绝/);
 });
 
+test('协议验收只认正式版本，预发布和本地构建仍按基础版本做能力检查',()=>{
+  for(const [host,version] of [['codex','0.177.3'],['codex','0.177.4'],['claude','2.1.346'],['claude','2.1.353']] as const){
+    for(const suffix of ['','-dev','-alpha.1','+local']){
+      const reported=host==='codex'?`codex-cli ${version}${suffix}`:`${version}${suffix} (Claude Code)`;
+      const result=versionCompatibility(host,reported);
+      assert.equal(result.version,version,reported);
+      assert.equal(result.status,suffix?'untested':'tested',reported);
+    }
+  }
+  assert.throws(()=>requireCodexVersion('codex-cli 0.163.9-dev'),{code:'codex_version'});
+});
+
 test('macOS 明确未验收，原生后台不可用时不能启用 Linux 子进程模式',()=>{
   assert.equal(platformCompatibility('darwin').accepted,false);assert.match(platformCompatibility('darwin').notice,/尚未完成实机验收/);
   assert.equal(claudeBackgroundMode({available:false},'darwin'),'unsupported');assert.equal(claudeBackgroundMode({available:false},'linux'),'child');

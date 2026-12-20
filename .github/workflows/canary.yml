@@ -50,6 +50,11 @@ jobs:
             codex: ''
             claude: ''
             files: '"dist/native-tests/**/*.test.js"'
+          - name: Linux, WSL host versions
+            os: ubuntu-latest
+            codex: 0.177.4
+            claude: 2.1.346
+            files: '"dist/native-tests/**/*.test.js"'
           - name: Windows, hosted-compatible
             os: windows-latest
             codex: ''

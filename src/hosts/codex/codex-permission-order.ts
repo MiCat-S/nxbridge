@@ -11,7 +11,7 @@ import {codexServerVersion} from './codex-client-identity.js';
 
 
 
-const orderedVersions=new Set(['0.164.0','0.166.0','0.167.2','0.170.0','0.177.4']);
+const orderedVersions=new Set(['0.164.0','0.166.0','0.167.2','0.170.0','0.177.3','0.177.4']);
 const disabled='turn settings updates require the step_model_switching feature';
 const unavailable=()=>new BridgeError('policy_unverified','原写入连接或设置处理顺序尚未核实。');
 export function requirePermissionOrder(rpc:RpcClient):void{
