@@ -767,6 +767,10 @@ test('配对、房间、未配对与全局投影仅对启用范围显示一次�
     const view=projectStatus({room,members,agySync},300000);
     assert.match(view.status_bar.info!,/已等 5 分钟/);
     assert.equal(view.problems.filter(p=>p.code==='agy_plugin_sync_pending').length,1);
+
+    const pending=view.problems.find(p=>p.code==='agy_plugin_sync_pending')!;
+    assert.match(pending.zh,/可能是插件文件夹正被使用.*自动重试/);
+    assert.doesNotMatch(pending.zh+pending.en,/仍被占用|暂时被占用|still in use|once its folder is free/);
     assert.equal(projectStatus({room,members:[],agySync},300000).status_bar.info,undefined);
     assert.equal(projectStatus({room,members:[{...member,enabled:false}],agySync},300000).problems.some(p=>p.code==='agy_plugin_sync_pending'),false);
   }

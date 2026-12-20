@@ -9,7 +9,7 @@ import { FakeAdapter } from './support/fake-adapter.js';
 import { registration } from './support/registration.js';
 import { Store } from '../storage/store.js';
 import { Broker } from '../broker/coordinator.js';
-import { listenBroker } from '../ipc/ipc.js';
+import { brokerCall, listenBroker } from '../ipc/ipc.js';
 import {ensureHome} from '../ipc/home.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import {sameDirectory} from '../shared/files.js';
@@ -49,6 +49,33 @@ test('命令式 hook 在恢复等待时停止处理，不能借旧身份执行�
   const uncertain=Object.assign(new DeliveryError(wire.code,wire.message,true),{phase:'prepare'});
   await assert.rejects(invoke('PostToolUse',uncertain,'mcp.register'),{uncertain:true});
   await assert.rejects(invoke('PostToolUse',new DeliveryError('internal','真实错误'),'mcp.register'),{code:'internal'});
+});
+
+test('Codex 命令钩子提交后用剩余预算接收正文，到期结果未知且不重放',async t=>{
+  const home=temporary(t);await ensureHome(home);
+  const runtime={pid:process.pid,procStart:'test',appServer:true,managedDaemon:false};
+  const calls:string[]=[];
+  let now=performance.now();
+  const server=await listenBroker(home,async(method,params)=>{
+    if(method==='ping')return{};
+    assert.equal(method,'hook');
+    const event=(params as {hook_event_name:string}).hook_event_name;
+    calls.push(event);
+
+    now+=2500;t.mock.timers.tick(2500);
+    return{hookSpecificOutput:{hookEventName:event,additionalContext:'完整正文'}};
+  });
+  t.after(server.close);
+  t.mock.method(performance,'now',()=>now);
+  t.mock.timers.enable({apis:['setTimeout']});
+  const invoke=(event:string,left:number)=>hook('codex',{hook_event_name:event,session_id:'slow'},()=>{},{
+    home,configHome:home,runtime,deadline:performance.now()+left,
+    call:(method,params,options)=>brokerCall(method,params,{...options,home}),
+  });
+  for(const event of ['SessionStart','UserPromptSubmit'])
+    assert.deepEqual(await invoke(event,6000),{hookSpecificOutput:{hookEventName:event,additionalContext:'完整正文'}});
+  await assert.rejects(invoke('Stop',1500),{code:'timeout',uncertain:true});
+  assert.deepEqual(calls,['SessionStart','UserPromptSubmit','Stop']);
 });
 
 test('异步作用域外停止协调器仍由服务统一关闭身份助手',async t=>{

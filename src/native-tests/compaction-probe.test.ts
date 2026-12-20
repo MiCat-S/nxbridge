@@ -18,7 +18,8 @@ test('安装版 Codex TUI：压缩事件与下轮上下文注入能力',{skip:pr
     try{
       const raw=await readModelBody(req);
       if(!req.url?.includes('/responses')){res.writeHead(200,{'content-type':'application/json'});res.end('{"data":[]}');return;}
-      const body=JSON.parse(raw.toString());requests.push({url:req.url,body});const id='probe-'+requests.length,item={type:'message',id:'msg-'+id,role:'assistant',status:'completed',content:[{type:'output_text',text:'NATIVE_PROBE_DONE'}]};
+      const body=JSON.parse(raw.toString());requests.push({url:req.url,body,version:req.headers['user-agent']?.match(/^codex-tui\/(\S+)/)?.[1]});
+      const id='probe-'+requests.length,item={type:'message',id:'msg-'+id,role:'assistant',status:'completed',content:[{type:'output_text',text:'NATIVE_PROBE_DONE'}]};
       res.writeHead(200,{'content-type':'text/event-stream'});
       for(const event of [{type:'response.created',response:{id,status:'in_progress',output:[]}},{type:'response.output_item.added',output_index:0,item},{type:'response.output_item.done',output_index:0,item},{type:'response.completed',response:{id,status:'completed',output:[item],usage:{input_tokens:20,output_tokens:5,total_tokens:25}}}])res.write('data: '+JSON.stringify(event)+'\n\n');res.end();
     }catch(e){res.writeHead(500);res.end(String(e));}
@@ -52,5 +53,5 @@ test('安装版 Codex TUI：压缩事件与下轮上下文注入能力',{skip:pr
   await terminal.prompt('after second grounding compaction');await terminal.wait(()=>readEvents().filter(e=>e.hook_event_name==='Stop').length>=4,'第二次恢复轮未结束');
   await terminal.prompt('/new');await delay(1000);const newEndBeforePrompt=readEvents().filter(e=>e.hook_event_name==='SessionEnd').length;
   await terminal.prompt('new context hook event probe');await terminal.wait(()=>readEvents().filter(e=>e.hook_event_name==='Stop').length>=5,'新对话轮未结束');
-  t.diagnostic(JSON.stringify({installed:'0.164.0',pid:terminal.identity.pid,compactBeforeNextPrompt,newEndBeforePrompt,compactSessionStart:readEvents().filter(e=>e.hook_event_name==='SessionStart'&&e.source==='compact').length,representation:representation(),events:readEvents().map(e=>({event:e.hook_event_name,source:e.source,trigger:e.trigger,session:e.session_id})),requests:requests.map(r=>({url:r.url,grounded:JSON.stringify(r.body).includes('NX_COMPACT_GROUNDING_PROBE')}))}));
+  t.diagnostic(JSON.stringify({installed:requests[0]?.version??null,pid:terminal.identity.pid,compactBeforeNextPrompt,newEndBeforePrompt,compactSessionStart:readEvents().filter(e=>e.hook_event_name==='SessionStart'&&e.source==='compact').length,representation:representation(),events:readEvents().map(e=>({event:e.hook_event_name,source:e.source,trigger:e.trigger,session:e.session_id})),requests:requests.map(r=>({url:r.url,grounded:JSON.stringify(r.body).includes('NX_COMPACT_GROUNDING_PROBE')}))}));
 });

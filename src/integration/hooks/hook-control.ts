@@ -156,8 +156,9 @@ export async function hook(host:Host,input:any,provided:(ack:()=>Promise<void>)=
   }
   if(execution.elapsedMs!==null)input.nxbridge_timing={identityMs,registrationMs:performance.now()-registrationStartedAt,elapsedBeforeBrokerMs:execution.elapsedMs===undefined?performance.now():execution.elapsedMs+identityMs+performance.now()-began};
   let result:any,submitted=false;
+
   try{result=await brokerCall('hook',{...input,nxbridge_rule_output_started_at:startedAt,nxbridge_monotonic_start_ms:commandStart},
-    {timeout:2000,start,writeAhead:()=>{submitted=true;},mutation:true});}
+    {start,writeAhead:()=>{submitted=true;},mutation:true});}
   catch(error){
     if(hookRecoveryHeld(error))return unverified();
     const {uncertain,phase}=error as {uncertain?:boolean;phase?:string};
