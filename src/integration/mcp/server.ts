@@ -107,7 +107,7 @@ const agyFormation={...formationChooseProperties,profiles:{...formationProfiles,
 const agyForegroundTools=[...agyTools.map(tool=>tool.name==='ask'?askTool:tool.name==='send_message'?{...tool,
   inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,to:{anyOf:[{type:'string'},roomToArray],description:ROOM_FIELD_DESCRIPTIONS.to}}}}:tool),
   NATIVE_REQUEST_TOOL,agyConfig,...MESSAGE_TOOLS.filter(tool=>tool.name==='choose_partner').map(tool=>({...tool,
-    description:AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerCodex,inputSchema:{...tool.inputSchema,properties:agyFormation}}))];
+    description:AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerRoom,inputSchema:{...tool.inputSchema,properties:agyFormation}}))];
 
 export function codexIdentity(meta:Record<string,unknown>,cwd=process.cwd(),runtime:{pid:number;procStart:string;appServer?:boolean;managedDaemon?:boolean}={pid:process.ppid,procStart:''}):{actor:Actor;registration:RegisterInput}{
   if(typeof meta.threadId!=='string'||!meta.threadId)throw new BridgeError('unverified_identity','宿主未提供有效的 Codex threadId。');
@@ -229,9 +229,10 @@ export async function serveMcp(host:Host,options:{connection?:BrokerSession;tran
 
     if(agyLaunch?.reportDiscovery)void requestBroker('agy.mcp.listed',{token:agyLaunch.token},{timeout:1500}).catch(()=>{});
     if(host==='claude'&&!locallyDisabled&&(await optionalCapabilities()).claude_mcp_formation===1)
-      return{tools:tools.map(tool=>tool.name==='choose_partner'?{...tool,inputSchema:{...tool.inputSchema,properties:formationChooseProperties}}:tool)};
+      return{tools:tools.map(tool=>tool.name==='choose_partner'?{...tool,description:AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerRoom,
+        inputSchema:{...tool.inputSchema,properties:formationChooseProperties}}:tool)};
     return{tools:host==='codex'?
-    tools.map(tool=>tool.name==='choose_partner'?{...tool,description:AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerCodex,
+    tools.map(tool=>tool.name==='choose_partner'?{...tool,description:AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerRoom,
       inputSchema:{...tool.inputSchema,properties:formationChooseProperties}}:tool.name==='select_partner'?{...tool,
       description:AI_GUIDANCE_TEXT_TABLE.mcpSelectPartnerCodex}:tool):tools};
   });

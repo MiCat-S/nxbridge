@@ -46,7 +46,7 @@ export const AI_GUIDANCE_TEXT_TABLE={
 
   mcpSelectPartnerFallback:"legacy 2-member pair picker only (never use for rooms or adding room members): commit user's explicit partner choice only; never choose yourself. pass selection_id + key (choose), or action: create/adopt/wait/unpair/cancel. create may include model + effort for new owned partner",
 
-  mcpChoosePartnerCodex:"open the native room form on user request: per enabled member host, an existing/restorable session (user picks) or a new background member; in a room already: adds missing enabled hosts (to remove a member on user request, run `nxbridge room leave --room <id> --member <id>` — ids in status); you never pick. profiles: only from user's words, per host, for a new background member",
+  mcpChoosePartnerRoom:"open the native room form on user request: per enabled member host, an existing/restorable session (user picks) or a new background member; in a room already: adds missing enabled hosts (to remove a member on user request, run `nxbridge room leave --room <id> --member <id>` — ids in status); you never pick. profiles: only from user's words, per host, for a new background member",
 
   mcpSelectPartnerCodex:"legacy 2-member pair picker only (never use for rooms or adding room members; room plans reopen via choose_partner and only the user confirms them there): commit user's explicit partner choice only; never choose yourself. pass selection_id + key (choose), or action: create/adopt/wait/unpair/cancel. create may include model + effort for new owned partner",
 

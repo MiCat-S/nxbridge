@@ -14,6 +14,7 @@ import {ensureHome} from '../ipc/home.js';
 import {BrokerSession,listenBroker,type brokerCall} from '../ipc/ipc.js';
 import {RpcClient} from '../ipc/rpc.js';
 import {BridgeError} from '../shared/errors.js';
+import {AI_GUIDANCE_TEXT_TABLE} from '../integration/ai-guidance-text.js';
 import {CLI_PATH} from '../shared/package-location.js';
 import type {RoomFormationPlan,RoomFormationReceipt} from '../shared/room-formation.js';
 import {temporary} from './support/temporary.js';
@@ -141,6 +142,7 @@ test('Claude MCP 只有经原生主会话授权的发信和选择可打开组队
     brokerFixture({claude:true,deferred:true}));
   const choose=(await f.client.listTools()).tools.find(tool=>tool.name==='choose_partner')!;
   assert.deepEqual(Object.keys(choose.inputSchema.properties??{}),['mode','plan_id','profiles']);
+  assert.equal(choose.description,AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerRoom);
   for(const [tool,args] of [['send_message',{message:'来自子代理'}],['choose_partner',{mode:'form'}]] as const){
     const denied=await f.invoke(tool,args,true);
     assert.equal(denied.isError,true);assert.equal(denied.value.code,'root_tool_unverified');
@@ -252,7 +254,8 @@ for(const options of [{pingError:true},{unsupported:true},{unbound:true}])test('
 
 test('旧协调器没有声明 Claude MCP 组队时仍只调用原有配对入口',async t=>{
   const f=await mcpFixture(t,undefined,brokerFixture({claude:true,legacy:true}));
-  assert.deepEqual((await f.client.listTools()).tools.find(tool=>tool.name==='choose_partner')!.inputSchema.properties,{});
+  const legacyChoose=(await f.client.listTools()).tools.find(tool=>tool.name==='choose_partner')!;
+  assert.deepEqual(legacyChoose.inputSchema.properties,{});assert.equal(legacyChoose.description,AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerFallback);
   assert.equal((await f.invoke('choose_partner',{})).value.status,'legacy');
   assert.equal(f.calls.some(call=>call.method==='claude.mcp.consume'||call.params.endpoint?.roomCapability),false);
   assert.deepEqual(f.methods(),[]);
