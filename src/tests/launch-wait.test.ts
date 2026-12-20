@@ -14,6 +14,19 @@ const now=1_800_000_000_000,old=now-3*86_400_000;
 const room={id:'room',kind:'room',paused:false} as const;
 const member={member_id:'c',name:'Claude',address:'c',host:'claude',owner:'nxbridge',state:'offline',enabled:true} as const;
 
+test('原登录变化时说明保留工作和恢复方法，只在组队已安排复查时提示自动重试',()=>{
+  for(const next_at of [undefined,Number.MAX_SAFE_INTEGER,now+30000]){
+    const {problems}=projectStatus({room,members:[{...member,launch_failure:{code:'original_home_changed',at:now,next_at}}]},now);
+    const row=problems.find(problem=>problem.code==='launch_failure');
+    assert.ok(row);
+    assert.match(row.zh,/配置目录.*保留.*恢复.*Claude 或 Codex.*打开/);
+    assert.match(row.en,/saved.*Restore.*reopen/);
+    const retry=next_at===now+30000;
+    assert.equal(row.zh.includes('自动重试'),retry);
+    assert.equal(row.en.includes('retries automatically'),retry);
+  }
+});
+
 test('已到诊断时刻的创建回执无需二次静默，状态只计算可证实的等待时间',()=>{
   for(const code of ['claude_creation_no_receipt','claude_creation_unverified']){
     const project=(at?:number)=>projectStatus({room,members:[{...member,launch_work:true,launch_failure:{code,at}}]},now);

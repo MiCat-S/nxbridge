@@ -1,0 +1,965 @@
+{
+  "specHash": "08a009179a3fb7a0d4401617a2a34725cf6fa93f557f22054656892f46890dd8",
+  "runs": {
+    "cancelled": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "accepted",
+          "phase": "confirmed",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "mail": "accepted",
+          "phase": "cancelled",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "mail": "accepted",
+          "phase": "cancelled",
+          "ticket": "failed"
+        }
+      }
+    ],
+    "crash": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "crashed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "crashed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "crashed"
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "mail": "accepted",
+          "phase": "waiting",
+          "ticket": "crashed"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "crashed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "crashed"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "accepted",
+          "phase": "confirmed",
+          "ticket": "crashed"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "mail": "accepted",
+          "phase": "launched",
+          "ticket": "crashed"
+        }
+      }
+    ],
+    "delay": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "mail": "accepted",
+          "phase": "waiting",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "waiting",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "accepted",
+          "phase": "confirmed",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "mail": "accepted",
+          "phase": "launched",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "launched",
+          "ticket": "failed"
+        }
+      }
+    ],
+    "delivery": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "unknownDelivery",
+        "state": {
+          "mail": "unknown",
+          "phase": "ready",
+          "ticket": "unknownDelivery"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "unknown",
+          "phase": "checking",
+          "ticket": "unknownDelivery"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "unknown",
+          "phase": "cleared",
+          "ticket": "unknownDelivery"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "unknown",
+          "phase": "cleared",
+          "ticket": "unknownDelivery"
+        }
+      }
+    ],
+    "disabled": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "unproved",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "unproved"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "waiting",
+          "ticket": "unproved"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "waiting",
+          "ticket": "unproved"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "unproved"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "waiting",
+          "ticket": "unproved"
+        }
+      }
+    ],
+    "id": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "registeredId",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "registeredId"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "registeredId"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "accepted",
+          "phase": "confirmed",
+          "ticket": "registeredId"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "mail": "accepted",
+          "phase": "launched",
+          "ticket": "registeredId"
+        }
+      }
+    ],
+    "missing": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "missing"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "missing"
+        }
+      }
+    ],
+    "pause": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      }
+    ],
+    "paused": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      }
+    ],
+    "permission": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "accepted",
+          "phase": "confirmed",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "tighten",
+        "state": {
+          "mail": "accepted",
+          "phase": "cancelled",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "mail": "accepted",
+          "phase": "cancelled",
+          "ticket": "failed"
+        }
+      }
+    ],
+    "receipt": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "bound",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "bound"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "bound"
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "mail": "accepted",
+          "phase": "waiting",
+          "ticket": "bound"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "waiting",
+          "ticket": "bound"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "bound"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "bound"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "accepted",
+          "phase": "confirmed",
+          "ticket": "bound"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "mail": "accepted",
+          "phase": "launched",
+          "ticket": "bound"
+        }
+      }
+    ],
+    "replacement": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "replace",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      }
+    ],
+    "route": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      }
+    ],
+    "staleHold": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      }
+    ],
+    "unpair": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "unpair",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      }
+    ],
+    "unsubmitted": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "unsubmitted",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "unsubmitted"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "unsubmitted"
+        }
+      }
+    ],
+    "waiting": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "mail": "accepted",
+          "phase": "waiting",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "revoked",
+          "ticket": "failed"
+        }
+      }
+    ],
+    "withdrawal": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "mail": "accepted",
+          "phase": "waiting",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "mail": "unknown",
+          "phase": "waiting",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "mail": "unknown",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "unknown",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "unknown",
+          "phase": "cleared",
+          "ticket": "failed"
+        }
+      }
+    ],
+    "withdrawn": [
+      {
+        "event": "init",
+        "state": {
+          "mail": "none",
+          "phase": "idle",
+          "ticket": "none"
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "mail": "accepted",
+          "phase": "ready",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "mail": "accepted",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "mail": "unknown",
+          "phase": "checking",
+          "ticket": "failed"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "mail": "unknown",
+          "phase": "cleared",
+          "ticket": "failed"
+        }
+      }
+    ]
+  }
+}

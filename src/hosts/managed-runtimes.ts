@@ -39,6 +39,17 @@ export interface ManagedRuntime extends LaunchProfileAffinity {
   threadUnloadDelaySecs?:number;bootId?:string;
 }
 export interface RuntimeRecord {file:string;value:ManagedRuntime}
+
+
+export function sameCreationRuntime(saved:ManagedRuntime,current?:ManagedRuntime):boolean{
+  return !!current&&current.id===saved.id&&current.kind===saved.kind&&current.peerId===saved.peerId&&
+    current.endpoint===saved.endpoint&&current.dedicated===saved.dedicated&&current.bootId===saved.bootId&&
+    current.pid===saved.pid&&current.procStart===saved.procStart&&current.generationFormat===saved.generationFormat&&
+    current.wrapperPid===saved.wrapperPid&&current.wrapperProcStart===saved.wrapperProcStart&&current.wrapperGenerationFormat===saved.wrapperGenerationFormat&&
+    current.posixLaunchOwner?.pid===saved.posixLaunchOwner?.pid&&current.posixLaunchOwner?.startedAt===saved.posixLaunchOwner?.startedAt&&
+    current.posixLaunchOwner?.generationFormat===saved.posixLaunchOwner?.generationFormat&&current.sessionId===saved.sessionId&&
+    current.unregisteredCreation?.attempt===saved.unregisteredCreation?.attempt&&current.unregisteredCreation?.cwd===saved.unregisteredCreation?.cwd;
+}
 type RuntimeSelector={peerId?:string;endpoint?:string;id?:string};
 
 

@@ -72,9 +72,7 @@ export async function verifiedLaunchStatus(home:string,config:BridgeConfig,cwd=p
   return status;
 }
 
-export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:HostLaunchOptions={},dependencies:{version?:(launch:HostLaunch)=>Promise<string>;writer?:string;reserved?:HostLaunch}={}):Promise<HostLaunch>{
-  if(host==='agy')throw new BridgeError('room_host_required','AGY 使用房间 ACP 连接，不采用双人配对的恢复入口。');
-  if(!options.sessionId)return dependencies.reserved??selectNewSessionLaunch(host,config,options,dependencies.version??versionOf);
+function sessionLaunchCandidates(host:'codex'|'claude',config:BridgeConfig,options:HostLaunchOptions,reserved?:HostLaunch){
   const home=options.home??bridgeHome(),state=profileState(home);
   const restored=restoreLogin(state,host,options),{source}=restored;
   const records=[...latestLaunchObservations(state),...state.profiles].filter(restored.matches);
@@ -88,7 +86,7 @@ export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:
   const preferred=source&&matches(source)?{record:source,executable:options.executable,source:'原启动证明'}:undefined;
   const boundEntry=bound&&matches(bound)&&all.includes(bound)?bound:undefined;
 
-  const candidates:{record?:LaunchProfile;executable?:string;source:string}[]=dependencies.reserved?[{source:'已预约的启动入口'}]:pinned?[{source:'显式配置'}]:[
+  const candidates:{record?:LaunchProfile;executable?:string;source:string}[]=reserved?[{source:'已预约的启动入口'}]:pinned?[{source:'显式配置'}]:[
     ...(preferred?[preferred]:[]),
     ...(options.executable?[{record:boundEntry??exact.find(matches),executable:options.executable,source:'原启动证明'}]:[]),
     ...exact.filter(matches).sort((a,b)=>b.capturedAt-a.capturedAt).map(record=>({record,source:record.kind==='daemon'?'本会话 daemon':record.kind==='managed'?'本会话托管后台':'本会话窗口'})),
@@ -97,16 +95,57 @@ export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:
 
   if(!candidates.length&&!originalHome)candidates.push({source:'默认启动入口'});
   if(!candidates.length&&config[homeKey])checkConfiguredHome(host,home,config,config[homeKey]);
-  const checked:LaunchCandidate[]=[],seen=new Set<string>();
+  const seen=new Set<string>();
+  type Candidate=typeof candidates[number];
+  function resolve({record,executable}:Candidate){
+    const launch=reserved??selectHostLaunch(host,config,{...options,configHome:originalHome,configHomeExplicit:configHomeExplicit??(record&&profileHomeExplicit(record)),
+      record,profileId:record?.id??options.profileId,unobserved:!record,executable:executable??record?.exe},state);
+    const key=JSON.stringify([launch.executable,source?launchEnvironmentProfile(launch)?.id:record?.id]);
+    if(seen.has(key))return;
+    seen.add(key);
+    return launch;
+  }
+  function failure(error:unknown,candidate:Candidate,launch?:HostLaunch){
+    const code=(error as {code?:string})?.code;
+    if(code==='original_home_changed'||code==='launch_provenance_missing'||code&&/^(?:session_|rollout_|resume_)/.test(code))throw error;
+    if(error instanceof LaunchEntryError)throw error;
+
+    const stop=source&&(candidate===preferred||launch&&launchEnvironmentProfile(launch)===source)&&!deterministicEntryFailure(code);
+    return{code,stop};
+  }
+  return{candidates,resolve,failure,state,source,originalHome,pinned};
+}
+
+
+export function sessionLaunchEntry(host:'codex'|'claude',config:BridgeConfig,options:HostLaunchOptions & {sessionId:string},check:(launch:HostLaunch)=>void):HostLaunch|undefined{
+  if(!options.sessionId)return;
+  const {candidates,resolve,failure}=sessionLaunchCandidates(host,config,options);
+  for(const candidate of candidates){
+    let launch:HostLaunch|undefined;
+    try{
+      launch=resolve(candidate);
+      if(!launch)continue;
+      check(launch);
+      return launch;
+    }catch(error){
+      if(failure(error,candidate,launch).stop)break;
+    }
+  }
+}
+
+export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:HostLaunchOptions={},dependencies:{version?:(launch:HostLaunch)=>Promise<string>;writer?:string;reserved?:HostLaunch}={}):Promise<HostLaunch>{
+  if(host==='agy')throw new BridgeError('room_host_required','AGY 使用房间 ACP 连接，不采用双人配对的恢复入口。');
+  if(!options.sessionId)return dependencies.reserved??selectNewSessionLaunch(host,config,options,dependencies.version??versionOf);
+  const {candidates,resolve,failure,state,source,originalHome,pinned}=sessionLaunchCandidates(host,config,options,dependencies.reserved);
+  const {binaryKey,commandKey,homeKey}=HOST_METADATA[host];
+  const checked:LaunchCandidate[]=[];
   let writer=dependencies.writer;
   for(const candidate of candidates){
     let launch:HostLaunch|undefined;
     try{
-      const record=candidate.record;
-      launch=dependencies.reserved??selectHostLaunch(host,config,{...options,configHome:originalHome,configHomeExplicit:configHomeExplicit??(record&&profileHomeExplicit(record)),
-        record,profileId:record?.id??options.profileId,unobserved:!record,executable:candidate.executable??record?.exe},state);
+      launch=resolve(candidate);
+      if(!launch)continue;
       const environmentProfile=launchEnvironmentProfile(launch);
-      const key=JSON.stringify([launch.executable,source?environmentProfile?.id:candidate.record?.id]);if(seen.has(key))continue;seen.add(key);
       writer??=await timeCodexRestart('launch_writer_version',()=>sessionWriterVersion(host,originalHome??config[homeKey]??launch!.configHome,options.sessionId!));
       const version=await timeCodexRestart('launch_binary_version',()=>(dependencies.version??versionOf)(launch!));
       if(source&&launch.method!=='pin'&&launch.method!=='command'&&!profileVersionSupported(version,version))
@@ -131,12 +170,9 @@ export async function selectSessionLaunch(host:Host,config:BridgeConfig,options:
       if(candidate.source==='同配置目录的兼容记录')launch.notes.push('原会话没有独立启动记录，使用同配置目录中已核验兼容的 '+entry.executable+'（'+displayVersion+'）。');
       return launch;
     }catch(error){
-      const code=(error as {code?:string}).code;
-      if(code==='original_home_changed'||code==='launch_provenance_missing'||code&&/^(?:session_|rollout_|resume_)/.test(code))throw error;
-      if(error instanceof LaunchEntryError)throw error;
+      const {code,stop}=failure(error,candidate,launch);
       checked.push({executable:launch?.executable.command??candidate.executable??candidate.record?.exe??'显式配置',source:candidate.source,reason:code&&failureText[code]||'版本或入口无法核验',...(code?{code}:{})});
-
-      if(source&&(candidate===preferred||launch&&launchEnvironmentProfile(launch)===source)&&!deterministicEntryFailure(code))break;
+      if(stop)break;
     }
   }
 

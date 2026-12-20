@@ -186,6 +186,16 @@ export async function recoveredTranscript(store:Store,peer:Peer,endpoint:Endpoin
   };
 }
 
+
+export async function archivedTranscript(store:Store,peer:Peer,configHome:string,configHomeKey:string){
+  const {sessionId}=peer;
+  if(!sessionId||!/^[a-zA-Z0-9_-]+$/.test(sessionId)||!absolute(configHome))return;
+  const known=store.setting<HistoryProof>(sessionHistoryKey(peer.id));
+  const proof=known?.host===peer.host&&known.sessionId===sessionId?known:undefined;
+  return observeTranscript(store,peer,sessionId,{homes:[configHome],paths:[],proof},configHomeKey,
+    (file,stat)=>matchesDiscoveredHistory(peer,file,stat,{}));
+}
+
 async function observeTranscript(store:Store,peer:Peer,sessionId:string,source:NonNullable<ReturnType<typeof origins>>,expectedHome?:string,probe?:Probe){
   try{
     const {homes,proof}=source,paths:string[]=[],absent:string[]=[];

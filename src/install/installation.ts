@@ -81,6 +81,7 @@ export function planShim(home:string,options:{directories?:string[];pathValue?:s
   const entry=options.entry??CLI_PATH,bin=path.join(home,'bin'),launcherPath=path.join(bin,'nxbridge.cjs');
   const launcher=[
     {file:path.join(bin,'node-discovery.ps1'),content:`# ${managedMarker(home)}\n${windowsNodeDiscovery()}\n`},
+
     {file:launcherPath,content:                                 embeddedSource("javascript", `// ${managedMarker(home)}
 const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process'),{pathToFileURL}=require('node:url');
 if(process.argv[2]==='hook'&&!process.env.NXBRIDGE_HOOK_STARTED_AT)process.env.NXBRIDGE_HOOK_STARTED_AT=String(performance.timeOrigin);
@@ -90,6 +91,7 @@ const native=file=>{const value=fs.realpathSync.native(file);return process.plat
 const sameNode=native(node)===native(process.execPath);
 if(sameNode&&Number(process.versions.node.split('.')[0])<24)throw new Error('nxbridge 需要 Node.js 24 或更高版本；请安装兼容版本后运行 bin/nxbridge.cjs update。');
 const args=process.argv.slice(2),dedicated=path.join(path.dirname(runtime.entry),args[0]+'-entry.mjs'),entry=['mcp','mod','hook'].includes(args[0])&&fs.existsSync(dedicated)?dedicated:runtime.entry;
+if(process.platform==='win32'&&process.env.NXBRIDGE_AGY_GLOBAL_PLUGIN==='1'&&process.env.NXBRIDGE_AGY_ACP_INLINE==='1'&&args.length===3&&args[0]==='mcp'&&args[1]==='--host'&&args[2]==='agy')process.chdir(runtime.home);
 const compileCache=['mcp','mod'].includes(args[0])?path.join(process.env.NXBRIDGE_HOME||runtime.home,'run','compile-cache'):undefined;
 if(sameNode){process.env.NXBRIDGE_HOME=process.env.NXBRIDGE_HOME||runtime.home;if(compileCache)require('node:module').enableCompileCache(compileCache);import(pathToFileURL(entry).href).catch(error=>{process.stderr.write('nxbridge：'+error.message+'\\n');process.exitCode=1;});}
 else{const child=spawn(node,[entry,...args],{stdio:'inherit',windowsHide:true,shell:false,env:{...process.env,NXBRIDGE_HOME:process.env.NXBRIDGE_HOME||runtime.home,...(compileCache&&!process.env.NODE_COMPILE_CACHE?{NODE_COMPILE_CACHE:compileCache}:{})}});

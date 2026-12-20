@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, mkdirSync, writeFileSync, readFileSync, cpSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync, readFileSync, cpSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { installShim, planShim, recoverManagedFiles, removeManagedFiles, preferredBinDirectories, toolSpecificBin, installedCacheStatus } from '../install/installation.js';
@@ -115,6 +115,41 @@ test('相同 Node 的安装入口及两端插件不创建额外父进程，新�
     writeFileSync(path.join(directory,command+'-entry.mjs'),stub(command),'utf8');assert.equal((await launch(launcher,command)).revision,command);
     for(const host of ['codex','claude'])for(const installed of [false,true])assert.equal((await launch(path.join(directory,host+installed,'bridge.cjs'),command)).revision,command);
   }
+});
+
+test('仅 Windows 内联 ACP 附带的全局 Gemini MCP 让出插件工作目录，切换 Node 时父子进程均让出',async t=>{
+  const directory=temporary(t),home=path.join(directory,'私有 目录'),plugin=path.join(directory,'plugin'),entry=path.join(directory,'entry.mjs');
+  const launcher=path.join(home,'bin','nxbridge.cjs'),mcp=['mcp','--host','agy'],inline={NXBRIDGE_AGY_ACP_INLINE:'1'};
+  mkdirSync(plugin);
+  cpSync(path.join(PACKAGE_ROOT,'plugins','agy','bridge.cjs'),path.join(plugin,'bridge.cjs'));
+  writeFileSync(path.join(plugin,'runtime.json'),JSON.stringify({home}),'utf8');
+
+  writeFileSync(entry,`
+    import {renameSync} from 'node:fs';
+    const plugin=${JSON.stringify(plugin)};
+    if(process.env.TEST_RENAME==='1'){renameSync(plugin,plugin+'.old');renameSync(plugin+'.old',plugin);}
+    console.log(JSON.stringify({cwd:process.cwd(),pid:process.pid}));
+  `,'utf8');
+  const run=async(args:string[],extra:NodeJS.ProcessEnv={},script='./bridge.cjs')=>{
+    const env={HOME:directory,USERPROFILE:directory,NXBRIDGE_HOME:home,...extra};
+    const running=promisify(execFile)(process.execPath,[script,...args],{cwd:plugin,env,windowsHide:true});
+    const {cwd,pid}=JSON.parse((await running).stdout);
+    return{cwd:realpathSync.native(cwd),forwarded:pid!==running.child.pid};
+  };
+  installShim(planShim(home,{entry,pathValue:''}));
+  const original=realpathSync.native(plugin);
+  assert.equal((await run(mcp)).cwd,original);
+  assert.equal((await run(mcp,inline,launcher)).cwd,original);
+  assert.equal((await run(['agy-hook'],inline)).cwd,original);
+  assert.equal((await run(['mcp','--host','codex'],inline)).cwd,original);
+  assert.equal((await run([...mcp,'extra'],inline)).cwd,original);
+  if(process.platform!=='win32'){assert.equal((await run(mcp,inline)).cwd,original);return;}
+  const release={...inline,TEST_RENAME:'1'},cwd=realpathSync.native(home);
+  assert.deepEqual(await run(mcp,release),{cwd,forwarded:false});
+  const node=path.join(directory,'alternate-node.exe');
+  readOnlyNodeFixture(node);
+  installShim(planShim(home,{entry,node,pathValue:''}));
+  assert.deepEqual(await run(mcp,release),{cwd,forwarded:true});
 });
 
 test('插件经安装入口切换 Node 时仍继承首个进程的 hook 预算起点',async t=>{

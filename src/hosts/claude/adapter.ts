@@ -13,7 +13,7 @@ import {runCli} from '../../process/host-command.js';
 import { launchDiagnostics, prepareOwnedLaunch, recordHostLaunch, selectHostLaunch } from '../host-launch.js';
 import {isClaudeNpmEntry} from '../host-image.js';
 import {claudeBinaryImage,claudeNpmEntry,claudeProcessEntry} from '../../process/claude-entry.js';
-import {claudeLaunchAffinity,claudeLaunchExecutable,claudeRestoreAffinity,type ClaudeLaunchAffinity} from './launch-affinity.js';
+import {claudeLaunchAffinity,claudeLaunchExecutable,claudeRestoreAffinity,requireClaudeLogin,type ClaudeLaunchAffinity} from './launch-affinity.js';
 import {sameLiteralPath} from '../launch-profiles.js';
 import {isLoaderEnvironment} from '../../config/launch-options.js';
 import { selectSessionLaunch } from '../session-launch.js';
@@ -146,7 +146,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
   }
 
   private async submitLaunch(peer:Peer,intent:NativeOwnership,launch:HostLaunch,args:string[],beforeLaunch?:(begin:()=>void)=>void|Promise<void>,
-    {beforeCreate,resumeBackground,autonomous,authority}:{beforeCreate?:BeforeCreation;resumeBackground?:boolean;autonomous?:boolean;authority?:Pick<CreationAuthority,'guard'>}={}):Promise<NativeOwnership>{
+    {beforeCreate,resumeBackground,autonomous,authority,login}:{beforeCreate?:BeforeCreation;resumeBackground?:boolean;autonomous?:boolean;authority?:Pick<CreationAuthority,'guard'>;login?:ClaudeLaunchAffinity}={}):Promise<NativeOwnership>{
     const begin=this.launchControl(peer.id);
     let marked=false,submitted=false;
     let receipt:NativeOwnership;
@@ -169,6 +169,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
         },
         commitBackground:exe=>{
           guard();
+          if(login)requireClaudeLogin(login,launch);
           this.requireNativeMode(peer);
           if(inboxArgs[1])requireUnusedInbox(this.home,inboxArgs[1]);
           done??=begin();this.preparing.delete(prepared);
@@ -499,6 +500,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
     }
     const reuse=restart&&original.configHome&&sameLiteralPath(restart.launch.configHome,original.configHome)&&restart.launch.configHomeExplicit===original.configHomeExplicit;
     const launch=reuse?restart.launch:await prepareOwnedLaunch(await selectSessionLaunch('claude',this.config,{home:this.home,cwd:peer.cwd,sessionId:peer.sessionId??undefined,...original}));
+    requireClaudeLogin(original,launch);
     assertClaudeResumeOptions(launch,previous?.nativeImage??saved?.nativeImage);
     const history=await restoreState(peer,launch.configHome);
     if(history==='gone')throw new BridgeError('session_not_found','原配置目录中没有该 Claude 会话，请先在原生窗口恢复原会话。');
@@ -519,7 +521,7 @@ export class ClaudeAdapter extends EventEmitter implements CommonHostOps {
       decision?decision.bash==='allow'&&decision.rule===undefined:affinity?.ownedAutonomous);
     try{
       intent=await this.submitLaunch(peer,intent,launch,['--resume',peer.sessionId!,'--bg'],begin=>beforeLaunch?.(undefined,undefined,begin),{resumeBackground,autonomous,
-        authority:affinity?.resumeGuard?{guard:affinity.resumeGuard}:undefined});
+        login:original,authority:affinity?.resumeGuard?{guard:affinity.resumeGuard}:undefined});
     }finally{
 
       if(source){

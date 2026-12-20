@@ -18,7 +18,7 @@ import { configHomeFor, neutralEnvironment } from '../../process/environment.js'
 import {launchDiagnostics,prepareOwnedLaunch,recordHostLaunch,selectHostLaunch,spawnSelectedHost,type HostLaunch} from '../host-launch.js';
 import {launchOptionsKey} from '../launch-env.js';
 import {sameLaunchProfileSource,sameLiteralPath} from '../launch-profiles.js';
-import {claudeLaunchAffinity,claudeRestoreAffinity,type ClaudeLaunchAffinity,type ClaudeWorkerSelection} from './launch-affinity.js';
+import {claudeLaunchAffinity,claudeRestoreAffinity,requireClaudeLogin,type ClaudeLaunchAffinity,type ClaudeWorkerSelection} from './launch-affinity.js';
 import {claudeConfigDiagnostics} from './claude-capability.js';
 import { selectSessionLaunch } from '../session-launch.js';
 import { generationFormat, matchesProcess, nativeDescendant, processIdentity, type ProcessIdentity } from '../../process/process.js';
@@ -463,6 +463,7 @@ export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Pee
   let spawned:ReturnType<typeof spawn>|undefined;
   if(!previous||!workerAlive){
     const launch=await prepareOwnedLaunch(await selectSessionLaunch('claude',config,{home,cwd:peer.cwd,sessionId:peer.sessionId??undefined,...original}));
+    requireClaudeLogin(original,launch);
     if(peer.sessionId&&await restoreState(peer,launch.configHome)==='gone')throw new BridgeError('session_not_found','原配置目录中没有该 Claude 会话，请先恢复原会话文件。');
     affinity?.guard?.();
     const launchId=randomUUID(),controlName=workerSocketName(peer.id,launchId),directory=persistentSocketDirectory(home,controlName);
@@ -470,6 +471,7 @@ export async function ensureClaudeChild(home:string,config:BridgeConfig,peer:Pee
     const launchStartedAt=Date.now(),selected=claudeLaunchAffinity(launch);
     const record:ClaudeChildRecord={version:1,bootId:currentLinuxBootId(),launchId,peerId:peer.id,sessionId:peer.sessionId??previous?.sessionId??randomUUID(),
       cwd:peer.cwd,address:path.join(directory,controlName),phase:'starting',workerStart:{stage:'reserved'},hasSession,...selected,launchStartedAt,updatedAt:launchStartedAt};
+    if(original.configHomeKey)record.configHomeKey=original.configHomeKey;
 
     if(!hasSession)record.creatingSession=true;
     record.launchSourcePermission=previous?.launchSourcePermission??(!hasSession?sourcePermission:undefined);
@@ -759,6 +761,7 @@ export async function runClaudeWorker(target:string):Promise<void>{
     const args=claudeLaunchArgs(launch.sessionArgs??[],['-p',resuming?'--resume':'--session-id',state.sessionId,
       '--input-format','stream-json','--output-format','stream-json','--verbose','--include-partial-messages',
       '--permission-prompt-tool','stdio',...permissionArgs,...claudeProfileArgs(profile),...inboxArgs],launch.cwd);
+    requireClaudeLogin(state,launch);
     armHost();
     try{child=spawnSelectedHost(launch,args,{stdio:['pipe','pipe','pipe']});}
     catch(error){delete state.workerStart;throw error;}

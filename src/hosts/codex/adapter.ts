@@ -20,7 +20,7 @@ import { spawnPosixSupervisor, posixSupervisorExit, startPosixNative } from '../
 import { RpcClient, clearRpcFaults, type RpcMessage } from '../../ipc/rpc.js';
 import {BridgeError,DeliveryError,RuntimeRecoveryHold,describeError} from '../../shared/errors.js';
 import {HEALTH_WAKE_NOTICE,wakeNotice,type BridgeConfig,type CodexPermissionEvidence,type Endpoint,type ModelProfile,type Peer,type PeerState,type RegisterInput} from '../../types.js';
-import {directoryKey,sameDirectory} from '../../shared/files.js';
+import {directoryAvailable,directoryKey,sameDirectory} from '../../shared/files.js';
 import {bridgeHome,codexHome} from '../../shared/local-paths.js';
 import { normalizedHome } from '../../integration/hooks/session-bindings.js';
 import {delay} from '../../shared/time.js';
@@ -39,7 +39,7 @@ import {declareOwnedNative,retireDeadOwnedProcess,ownedProcesses,ownedRecordStat
 import {ownedProcessState,type OwnedIdentity} from '../../process/process-stop.js';
 import {currentCreationBoot,type CreationBoot} from '../../process/creation-boot.js';
 import { managedMarker } from '../../install/installation.js';
-import { managedRuntimes, runtimeFor, endpointRuntime, saveManagedRuntime, writeExistingRuntime, removeManagedRuntime, managedRuntimeState, managedRuntimeNativeState, managedRuntimeToken,createRuntimeToken,localCodexEndpoint,assertManagedRuntimeEndpoint,preparedLaunchEnvironment,managedSessionLaunchAffinity,provedManagedSessionLaunch,reconcileManagedRuntimeConflicts,pendingManagedRuntimeEvidence,type ManagedRuntime, type RuntimeRecord } from '../managed-runtimes.js';
+import { managedRuntimes, runtimeFor, endpointRuntime, saveManagedRuntime, writeExistingRuntime, removeManagedRuntime, managedRuntimeState, managedRuntimeNativeState, managedRuntimeToken,createRuntimeToken,localCodexEndpoint,assertManagedRuntimeEndpoint,preparedLaunchEnvironment,managedSessionLaunchAffinity,provedManagedSessionLaunch,reconcileManagedRuntimeConflicts,pendingManagedRuntimeEvidence,sameCreationRuntime,type ManagedRuntime, type RuntimeRecord } from '../managed-runtimes.js';
 import { launchIndependentWindows } from '../../process/windows/windows-background.js';
 import { requireDedicatedCodex, verifyCodexNativeGeneration, verifyDedicatedCodex, verifyDedicatedCodexArguments, requireRestoreBootstrap, restoreBootstrapKey, codexRuntimeArguments } from './codex-isolation.js';
 import {projectHookTrust} from './codex-hook-trust.js';
@@ -2495,6 +2495,9 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
       const checked=new Map(reconciled.records.map(({value})=>[value.id,JSON.stringify(value)]));
       if(managedRuntimes(this.home).some(({value})=>inScope(value)&&(!value.nativeExited&&(peerId||value.threadUnloadDelaySecs===0)||checked.get(value.id)!==JSON.stringify(value))))
         throw new BridgeError('runtime_changed','启动预检期间出现新的或有变化的运行时，未重复启动。');
+
+      if(peerId&&sessionId&&proof.configHomeKey&&!directoryAvailable(launch.configHome))
+        throw new BridgeError('original_home_changed','原 Codex 配置目录已不可用，请恢复原目录后重试。');
       requireCodexHome(launch.configHome,proof.configHomeKey);
       const environmentProfile=launchEnvironmentProfile(launch);
 
@@ -3197,9 +3200,7 @@ export class CodexAdapter extends EventEmitter implements CommonHostOps {
     const guard=unregistered?()=>{
       options.guard?.();
       const current=runtimeFor(this.home,{id:saved.id})?.value;
-      if(!current||conflictingRuntime()||current.peerId!==saved.peerId||current.endpoint!==saved.endpoint||current.pid!==saved.pid||current.procStart!==saved.procStart||
-        current.sessionId!==saved.sessionId||current.unregisteredCreation?.attempt!==saved.unregisteredCreation?.attempt||
-        current.unregisteredCreation?.cwd!==saved.unregisteredCreation?.cwd)
+      if(!sameCreationRuntime(saved,current)||conflictingRuntime())
         throw new BridgeError('runtime_changed','原启动预约的运行时代次已经改变。');
       unregistered.guard(observedThread??saved.sessionId);
     }:options.guard;

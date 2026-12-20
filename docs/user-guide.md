@@ -633,7 +633,7 @@ nxbridge unpair --session <会话 ID>    # 不再需要原搭档时，清除这�
 组房间或加成员时新建、接回的后台成员没能启动，`nxbridge status`、Claude 的 `ListAgents`、Codex 的 `nxbridge.status` 和 Gemini 的 `status` 里的成员行会写明这个成员没启动的原因，或者它在等什么。
 
 - 多数情况 nxbridge 会自己继续：权限设置变严时，按更严的设置自动重试；组房间的那个窗口关了 nxbridge，或者这个成员、这个房间暂停了，重新打开或恢复后继续启动。
-- Codex 不接受 nxbridge 的后台运行设置时：先检查或升级 Codex（`nxbridge doctor` 会给出详情），再运行 `nxbridge room resume --room <房间 ID>`（房间 ID 见 `nxbridge status`）。nxbridge 会用同一个待启动的成员和原来那条消息重试，不会另建一个。
+- Codex 不接受 nxbridge 的后台运行设置时：检查或升级 Codex（`nxbridge doctor` 会给出详情）。房间启用期间 nxbridge 会自动重试，用的是同一个待启动的成员和原来那条消息，不会另建一个；修好后想马上重试，可以运行 `nxbridge room resume --room <房间 ID>`（房间 ID 见 `nxbridge status`）。
 - 启动结果不明时（还没核验到它的会话）：nxbridge 不会再建第二个，它原来的工作保留着，等核验完成。
 - 组房间的那个窗口已离开房间或换了归属时：这个成员不会启动。查看房间成员，需要的话重新加成员（那会是新的成员）。
 

@@ -1,15 +1,16 @@
 import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {ClaudeAdapter} from '../hosts/claude/adapter.js';
 import {assertWorkerMode,canResumeNatively,claudeModePending,nativeHandback} from '../hosts/claude/claude-mode.js';
 import {claudeChild,claudeChildFile,type ClaudeChildRecord} from '../hosts/claude/claude-child.js';
-import {claudeBackground,probeClaudeBackground,saveClaudeBackground} from '../hosts/claude/claude-capability.js';
+import {claudeBackground,claudeLaunchKey,probeClaudeBackground,saveClaudeBackground} from '../hosts/claude/claude-capability.js';
+import {selectHostLaunch} from '../hosts/host-launch.js';
 import {NATIVE_RESUME_HANDBACK,nativeOwnership,nativeResumeUnsubmitted,saveNativeOwnership,type NativeOwnership} from '../process/owned-native.js';
 import {projectStatus} from '../broker/health/status-projection.js';
-import {atomicJson} from '../shared/files.js';
+import {atomicJson,directoryKey} from '../shared/files.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {Store} from '../storage/store.js';
 import {temporary} from './support/temporary.js';
@@ -43,6 +44,20 @@ function setup(t:TestContext){
   t.after(()=>{adapter.close();store.close();assert.equal(existsSync(submitted),false);});
   return{home,config,peer,adapter,mode,proof,worker,publish};
 }
+
+test('Claude 查询清单时配置目录被替换，复用重启入口时在核对历史和写入启动意图前拒绝恢复',async t=>{
+  const {home,config,peer,adapter}=setup(t),configHome=path.join(temporary(t),'alias');
+  symlinkSync(home,configHome,process.platform==='win32'?'junction':'dir');
+  config.claudeHome=configHome;
+  const launch=selectHostLaunch('claude',config,{home,cwd:home,current:{},baseline:{}});
+  adapter['restartLaunches'].set(peer.id,{sessionId:peer.sessionId,key:claudeLaunchKey(config),launch});
+  const affinity={configHome,configHomeKey:directoryKey(configHome),configHomeExplicit:true};
+
+  adapter.list=async()=>{unlinkSync(configHome);mkdirSync(configHome);return [];};
+  await assert.rejects(adapter.wake(peer,undefined,undefined,undefined,affinity),{code:'original_home_changed'});
+  assert.notEqual(directoryKey(configHome),affinity.configHomeKey);
+  assert.equal(nativeOwnership(home,peer.id),undefined);
+});
 
 for(const name of ['capability','competing'])test('Quint 回放，提交准备后模式或 worker 换代 '+name,async t=>{
   const {home,peer,adapter,mode,worker,publish,proof}=setup(t);

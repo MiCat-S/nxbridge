@@ -109,8 +109,15 @@ export class DeletedSessions {
     });
   }
   pendingCreation(targetId:string):boolean{
-    if(this.store.getPeer(targetId)?.sessionId)return false;
-    return this.replacementSources().some(peer=>{const claim=this.store.setting<Replacement>(replacementKey(peer.id));return claim?.memberId===targetId&&claim.creationPending===true;});
+    return this.pendingCreations(targetId).length>0;
+  }
+  pendingCreations(targetId:string){
+    if(this.store.getPeer(targetId)?.sessionId)return [];
+    return this.replacementSources().flatMap(({id:sourceId})=>{
+      const claim=this.store.setting<Replacement>(replacementKey(sourceId));
+      return claim?.memberId===targetId&&claim.creationPending===true?
+        [{sourceId,sessionId:claim.sessionId,lossId:claim.lossId,attempts:claim.attempts}]:[];
+    });
   }
   reconcileCreation(sourceId:string,targetId:string,sessionId:string|null):void{
     const key=replacementKey(sourceId),claim=this.store.setting<Replacement>(key);

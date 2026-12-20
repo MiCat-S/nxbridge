@@ -26,10 +26,10 @@ export function agySyncProblem(sync:AgySyncStatus|undefined,now=Date.now()){
     zh:`Gemini 的 nxbridge 插件还没装完整，正在自动补装（已等 ${age.zh}），不用你操作。`,
     en:`The Gemini plugin is incomplete. Repair is automatic (waiting ${age.en}). No action needed.`}
   :now-since<QUIET_MS?{
-    zh:'Gemini 的 nxbridge 插件新版已准备好，正被打开着的 Antigravity CLI 窗口占用，这些窗口都关掉后会自动装上；消息照常送达，不用操作。',
-    en:'New Gemini plugin ready; installs automatically once open Antigravity CLI windows close; delivery continues.'}
-  :{zh:`Gemini 的 nxbridge 插件要等打开着的 Antigravity CLI 窗口都关掉后才能更新（已等 ${age.zh}）。方便时关掉这些窗口，下次打开就是新版，消息不受影响。`,
-    en:`The Gemini plugin has waited ${age.en} for open Antigravity CLI windows to close. Close them when convenient. Message delivery continues.`};
+    zh:'Gemini 的 nxbridge 插件新版已准备好，插件文件夹暂时被占用，释放后会自动装上。消息照常送达，不用操作。',
+    en:'The new Gemini plugin will install automatically once its folder is free. Message delivery continues.'}
+  :{zh:`Gemini 插件文件夹仍被占用，更新已等 ${age.zh}。nxbridge 会自动重试，消息照常送达。如果你开着 Antigravity CLI 窗口，方便时关闭可能有帮助。`,
+    en:`The Gemini plugin folder is still in use. The update has waited ${age.en} and will retry automatically. Message delivery continues. If you have Antigravity CLI windows open, closing them when convenient may help.`};
   return applyStatusVisibility({owner:'auto' as const,code:'agy_plugin_sync_pending',...copy,since},{since,hasTimeText:true},now);
 }
 

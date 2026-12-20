@@ -920,6 +920,15 @@ export function pairLaunchFailureText(code:string,command:string,detail?:string,
 export function launchFailureText(code:string|undefined,roomId?:string,member?:Pick<MemberView,'member_id'|'host'|'name'|'launch_failure'>&{exit?:RecoveryExit}):{en:string;zh:string}|undefined{
   if(!code)return undefined;
   if(member?.launch_failure?.entry)return launchEntryText(member.launch_failure.entry,roomId?'room':undefined);
+  if(code==='original_home_changed'){
+    const retry=roomId&&member?.launch_failure?.next_at&&member.launch_failure.next_at<Number.MAX_SAFE_INTEGER;
+    return{zh:'这个会话的配置目录或登录方式和当初记下的不一致了（可能已指向另一个登录）。为免用错账号，nxbridge 没有启动它，消息和工作都已保留。'+
+      (retry?'恢复原来的配置目录和登录方式后，房间启用期间 nxbridge 会自动重试。如果是有意更换的，请在 Claude 或 Codex 自己的窗口里打开那个会话。':
+        '如果是误改，请先恢复原来的配置目录和登录方式。请在 Claude 或 Codex 自己的窗口里重新打开那个会话。'),
+      en:'The session’s config directory or login method no longer matches the original. Launch stopped to avoid using the wrong account. Messages and work are saved. '+
+        (retry?'Restore the original directory and login method. nxbridge retries automatically while the room is enabled. For an intentional move, reopen the session in Claude or Codex.':
+          'Restore the original directory and login method unless the change was intentional. Then reopen the session in Claude or Codex.')};
+  }
   const guidance=claudeLaunchGuidance(code,member?.launch_failure?.claude,undefined,member?.name);
   if(guidance&&code!=='claude_creation_exhausted'){
     if(code!=='claude_bypass_consent_required')return guidance;

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type {Executable} from '../../process/host-command.js';
 import {BridgeError} from '../../shared/errors.js';
-import {sameDirectory} from '../../shared/files.js';
+import {directoryAvailable,directoryKey,sameDirectory} from '../../shared/files.js';
 import {launchEnvironmentProfile,sameHostImage,type HostLaunch} from '../host-launch.js';
 import {launchProfileSource,sameLaunchProfileSource,sameLiteralPath,type LaunchProfileAffinity,type LaunchProfileSource} from '../launch-profiles.js';
 
@@ -40,6 +40,14 @@ export function matchesClaudeLaunchAffinity(original:ClaudeLaunchAffinity|undefi
 }
 
 
+export function requireClaudeLogin(saved:ClaudeLaunchAffinity,actual:Pick<ClaudeLaunchAffinity,'configHome'|'configHomeExplicit'>):void{
+  if(saved.configHomeKey&&(!actual.configHome||actual.configHome!==saved.configHome||
+    saved.configHomeExplicit!==undefined&&actual.configHomeExplicit!==saved.configHomeExplicit||
+    !directoryAvailable(actual.configHome)||directoryKey(actual.configHome)!==saved.configHomeKey))
+    throw new BridgeError('original_home_changed','Claude 的配置目录或登录方式已改变。原任务已保留，请恢复原会话的登录设置。');
+}
+
+
 export function claudeRestoreAffinity(...sources:(ClaudeLaunchAffinity|undefined)[]):ClaudeLaunchAffinity{
   const original:ClaudeLaunchAffinity={};
   for(const source of sources){
@@ -54,6 +62,10 @@ export function claudeRestoreAffinity(...sources:(ClaudeLaunchAffinity|undefined
     if(original.executable||original.profileId||original.profileSource)continue;
     const {executable,profileId,profileSource}=source;
     Object.assign(original,{executable,profileId,profileSource});
+  }
+  for(const source of sources)if(source?.configHomeKey){
+    requireClaudeLogin(source,original);
+    original.configHomeKey=source.configHomeKey;
   }
   return original;
 }

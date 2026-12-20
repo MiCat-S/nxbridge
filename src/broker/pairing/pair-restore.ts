@@ -34,6 +34,15 @@ export function restorableOwnedPartner(store:Store,peer:Peer,home=partnerConfigH
 }
 
 export function ownedPartnerRestoreState(store:Store,peer:Peer,home=partnerConfigHome(store,peer),fresh=false,waiting?:Set<Promise<void>>,replacement?:CooperationMembership,purpose?:'pair'):OwnedRestoreState{
+  const hold=ownedPartnerRestoreHold(store,peer,home,replacement,purpose);
+  if(hold)return hold;
+  const endpoint=store.endpoints(peer.id).filter(value=>value.configHome&&home&&sameDirectory(value.configHome,home)).sort((a,b)=>b.seenAt-a.seenAt)[0];
+  if(endpoint&&sessionHistoryCandidate(store,peer,endpoint))return'resumable';
+  return observeRestore(store,peer,home,fresh,waiting);
+}
+
+
+export function ownedPartnerRestoreHold(store:Store,peer:Peer,home:string|undefined,replacement?:CooperationMembership,purpose?:'pair'){
   const current=store.cooperationFor(peer.id);
   if(peer.owner!=='nxbridge'||peer.enabled===false||!['root','fork'].includes(peer.kind)||
     current&&!(replacement?.kind==='pair'&&store.membershipMatches(peer.id,replacement)))return'ineligible';
@@ -60,9 +69,6 @@ export function ownedPartnerRestoreState(store:Store,peer:Peer,home=partnerConfi
     else if(sameDirectory(home,holderHome))return'ineligible';
   }
   if(uncertain)return'unverified';
-  const endpoint=store.endpoints(peer.id).filter(value=>value.configHome&&home&&sameDirectory(value.configHome,home)).sort((a,b)=>b.seenAt-a.seenAt)[0];
-  if(endpoint&&sessionHistoryCandidate(store,peer,endpoint))return'resumable';
-  return observeRestore(store,peer,home,fresh,waiting);
 }
 
 export async function verifyOwnedPartnerHistories(store:Store,peers:Peer[],homes?:ReadonlyMap<string,string>,replacing?:ReadonlyMap<string,CooperationMembership>):Promise<void>{

@@ -34,6 +34,7 @@ export interface RoomFormationHostPolicy {
   enabled:boolean;
   canAttach:boolean;
   canCreate:boolean;
+  restoreOriginalLogin?:boolean;
   canAutoCreate?:boolean;
   creationReasonCode?:string;
   creationIssue?:RoomFormationPlan['status_text'];
@@ -50,9 +51,10 @@ export interface RoomFormationResumeOwnership {
   generation:string;
   sourceState:'closed'|'dead';
 }
+export interface RoomFormationLogin {configHome:string;configHomeKey:string;configHomeExplicit:boolean}
 export type RoomFormationObservedCandidate=
   | {kind:'attach';peerId:string}
-  | {kind:'restore';peerId:string;membershipId:string;ownership?:RoomFormationResumeOwnership};
+  | {kind:'restore';peerId:string;membershipId:string;ownership?:RoomFormationResumeOwnership;login?:RoomFormationLogin};
 export interface RoomFormationInventoryRequest {
   peer:Peer;
   policy:RoomFormationHostPolicy;
@@ -65,6 +67,7 @@ export interface RoomFormationInventory {
   complete:boolean;
   candidates:readonly RoomFormationObservedCandidate[];
   reasonCode?:string;
+  current?():boolean;
 }
 export interface RoomFormationActivationRecord {
   planId:string;
@@ -75,6 +78,7 @@ export interface RoomFormationActivationRecord {
   kind:'attach'|'restore'|'new';
   requestedProfile?:ModelProfile;
   ownership?:RoomFormationResumeOwnership;
+  login?:RoomFormationLogin;
   sourcePermission?:PermissionClass;
 }
 
@@ -112,6 +116,7 @@ export interface RoomFormationRequest {
 
 interface Origin {peer:Peer;scope:string}
 interface Candidate {view:RoomFormationCandidate;observed?:RoomFormationObservedCandidate;stamp?:string}
+interface SelectionCheck {emptyScope?:string;current?:()=>boolean}
 interface Slot {view:Omit<RoomFormationSlot,'candidates'>;candidates:Candidate[]}
 interface Plan extends RoomFormationRow {
   version:number;
@@ -172,6 +177,7 @@ const planCallKey=(origin:Origin,actor:Actor)=>JSON.stringify([origin.scope,acto
 const observedKey=(value:RoomFormationObservedCandidate)=>{
   const ownership=value.kind==='restore'?value.ownership:undefined;
   return JSON.stringify([value.kind,value.peerId,value.kind==='restore'?value.membershipId:null,
+    value.kind==='restore'?value.login:null,
     ownership?[ownership.roomId,ownership.membershipId,ownership.memberId,ownership.sessionId,ownership.generation,ownership.sourceState]:null]);
 };
 const commitKey=(choice:RoomFormationChoice|RoomFormationPlanRef)=>JSON.stringify('selections' in choice?
@@ -248,7 +254,7 @@ export class RoomFormation {
     const seen=new Set<string>();
     const historical=this.store.previousRoomMembers(peer.id);
     if(policy.host==='agy'&&room)for(const member of this.store.rooms.members(room.id,true))if(member.leftAt!==null)historical.push(member);
-    const previous=this.ports.blocksAutomaticRelationship?.(peer)||!policy.canCreate||selected?.kind==='attach'?[]:historical.flatMap(membership=>{
+    const previous=this.ports.blocksAutomaticRelationship?.(peer)||!policy.canCreate&&!policy.restoreOriginalLogin||selected?.kind==='attach'?[]:historical.flatMap(membership=>{
       if(selected&&membership.peerId!==selected.peerId)return[];
       const target=this.store.getPeer(membership.peerId);
       const sessionlessAgy=target?.host==='agy'&&!target.sessionId;
@@ -842,7 +848,9 @@ export class RoomFormation {
     const held=this.ports.inventoryHold?.(peer,slot.view.host,room);
     if(held)throw held==='formation_launch_pending'?pendingLaunch(room):new BridgeError(held,'这个宿主仍在等待原生登记或确认回收，未重复启动。');
     const observed=candidate.observed;
-    if((observed?.kind==='attach'?!policy.canAttach:!canCreate(policy,recoveryChoice))||
+
+    const original=observed?.kind==='restore'&&observed.login&&policy.restoreOriginalLogin;
+    if((observed?.kind==='attach'?!policy.canAttach:!original&&!canCreate(policy,recoveryChoice))||
       slot.view.mode==='auto_create'&&(policy.canAutoCreate===false||this.hostLeft(room,policy.host)))throw changed();
     try{
       const source=this.projectCandidates(peer,policy,room,observed);
@@ -864,7 +872,7 @@ export class RoomFormation {
     ]);
   }
 
-  private async checkSelection(peer:Peer,room:Room|undefined,slot:Slot,candidate:Candidate,recoveryChoice?:string):Promise<string|undefined>{
+  private async checkSelection(peer:Peer,room:Room|undefined,slot:Slot,candidate:Candidate,recoveryChoice?:string):Promise<SelectionCheck>{
     const source=this.guardCandidate(peer,room,slot,candidate,recoveryChoice);
     const emptyScope=slot.view.mode==='auto_create'?this.inventoryStamp(source):undefined;
     if(candidate.observed||slot.view.mode==='auto_create'||source.previous.some(value=>!value.peer.sessionId)){
@@ -875,9 +883,10 @@ export class RoomFormation {
 
         const key=observedKey(candidate.observed);
         if(!inventory.candidates.length||inventory.candidates.some(value=>observedKey(value)!==key))throw changed();
+        return{current:inventory.current};
       }else if(slot.view.mode==='auto_create'&&inventory.candidates.length)throw changed();
     }
-    return emptyScope;
+    return{emptyScope};
   }
 
   async commit(actor:Actor,choice:RoomFormationChoice,proof:unknown):Promise<RoomFormationReceipt>{
@@ -913,7 +922,7 @@ export class RoomFormation {
     const operation=await this.relationship(this.origin(actor).peer,plan,selected,!!choice);
     this.ports.assertRelationship?.(this.origin(actor).peer,operation);
     const affected=this.affected(origin.peer,room,selected);
-    const emptyScopes=await Promise.all(selected.map(({slot,candidate})=>this.checkSelection(origin.peer,room,slot,candidate,plan.recoveryChoice)));
+    const checks=await Promise.all(selected.map(({slot,candidate})=>this.checkSelection(origin.peer,room,slot,candidate,plan.recoveryChoice)));
     const result=await this.ports.withRosterChange(affected,()=>this.store.transaction(()=>{
       if(resumeAutomatic&&!resumeAutomatic())throw new BridgeError('handoff_retry','协调器正在交接，等待继续组队。');
       const current=this.origin(actor),repeated=replay(current);if(repeated)return repeated;
@@ -923,7 +932,7 @@ export class RoomFormation {
         requireLeaseEpoch(fresh,verify?.());
       }
       const target=this.target(current.peer,fresh.mode);
-      let blocked=this.commitHold(current.peer,target,fresh,selected,emptyScopes,defer,operation);
+      let blocked=this.commitHold(current.peer,target,fresh,selected,checks,defer,operation);
       if(blocked&&!blocked.automatic)throw this.holdError(blocked,target);
       const promotionWait=!!choice&&(held?.code.startsWith('room_promotion_')||blocked?.code.startsWith('room_promotion_'));
       if((resumeAutomatic||promotionWait)&&fresh.expiresAt<=Date.now())throw expired();
@@ -994,7 +1003,7 @@ export class RoomFormation {
     return{kind:selected.some(({candidate})=>candidate.observed?.kind==='restore')?'restore':'establish'};
   }
 
-  private commitHold(peer:Peer,room:Room|undefined,plan:Plan,selected:ReturnType<RoomFormation['selection']>,emptyScopes:(string|undefined)[],defer:boolean,operation:RelationshipOperation):FormationHold|undefined{
+  private commitHold(peer:Peer,room:Room|undefined,plan:Plan,selected:ReturnType<RoomFormation['selection']>,checks:SelectionCheck[],defer:boolean,operation:RelationshipOperation):FormationHold|undefined{
     if(operation.kind==='attach'&&plan.draft)throw changed();
     this.ports.assertRelationship?.(peer,operation);
     for(const {candidate} of selected)if(candidate.observed)this.ports.assertRelationship?.(this.store.peer(candidate.observed.peerId),operation);
@@ -1016,7 +1025,8 @@ export class RoomFormation {
       if(!policy||plan.intent&&candidate.view.kind==='new'&&JSON.stringify(profileKey({...policy.defaultProfile,...plan.profiles[policy.host]}))!==
         JSON.stringify(profileKey(slot.view.requested_profile)))throw changed();
       const source=this.guardCandidate(peer,room,slot,candidate,plan.recoveryChoice,policy);
-      if(emptyScopes[index]!==undefined&&this.inventoryStamp(source)!==emptyScopes[index])throw changed();
+      const check=checks[index];
+      if(check?.emptyScope!==undefined&&this.inventoryStamp(source)!==check.emptyScope||check?.current?.()===false)throw changed();
     });
     return held;
   }
@@ -1103,7 +1113,7 @@ export class RoomFormation {
     const hold=this.commitHold(peer,room,plan,selected,[],true,operation);
     if(hold){this.recordHold(plan,hold);return;}
     const affected=this.affected(peer,room,selected);
-    const emptyScopes=await Promise.all(selected.map(({slot,candidate})=>this.checkSelection(peer,room,slot,candidate,plan.recoveryChoice)));
+    const checks=await Promise.all(selected.map(({slot,candidate})=>this.checkSelection(peer,room,slot,candidate,plan.recoveryChoice)));
     if(!canAdvance())return;
     await this.ports.withRosterChange(affected,()=>this.store.transaction(()=>{
       if(!canAdvance())return;
@@ -1111,7 +1121,7 @@ export class RoomFormation {
       if(fresh?.status!==plan.status||fresh.version!==plan.version)return;
       if(this.promotionExpired(fresh)){this.expireDraft(fresh,'formation_expired');return;}
       const current=source();if(!current)return;
-      const {actor,peer}=current,room=this.queuedRoom(fresh,peer),held=this.commitHold(peer,room,fresh,selected,emptyScopes,true,operation);
+      const {actor,peer}=current,room=this.queuedRoom(fresh,peer),held=this.commitHold(peer,room,fresh,selected,checks,true,operation);
       if(held){this.recordHold(fresh,held);return;}
       this.commitRoster(peer,room,fresh,selected,affected,actor,fresh.commitKey!);
     }));
@@ -1131,7 +1141,8 @@ export class RoomFormation {
           kind:candidate.view.kind,requestedProfile:candidate.view.kind==='new'?fresh.profiles[slot.view.host]:undefined,
 
           sourcePermission:restoredPermission??(fresh.intent&&origin.host==='claude'&&fresh.intent.sourceSession!==origin.sessionId?'unknown':fresh.intent?.sourcePermission),
-          ownership:candidate.observed?.kind==='restore'?candidate.observed.ownership:undefined};
+          ownership:candidate.observed?.kind==='restore'?candidate.observed.ownership:undefined,
+          login:candidate.observed?.kind==='restore'?candidate.observed.login:undefined};
         this.ports.reserve(activation);return activation;
       });
       const joined=new Set([origin.id,...elected.map(item=>item.peer.id)]);

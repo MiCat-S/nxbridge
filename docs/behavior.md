@@ -216,7 +216,7 @@ nxbridge doctor
 - **已打开但暂时不能选的窗口：** 同目录里已打开但尚未确认支持房间的 Claude 或 Codex 窗口不作为可选项列出，槽位题目下方会附带说明：使用 App Server 或共用后台服务的 Codex 窗口尚未确认在用新版插件时，提示在那个会话里让 Codex 调用一次 nxbridge 的 `status` 再打开选择框；其他尚未就绪的 Claude 或 Codex 窗口，提示插件可能还在加载、稍后重新打开选择框，一直看不到则关闭重开（Codex 会直接给出 `codex resume <会话 ID>` 命令）。
 - 任一槽位既没有候选也不能新建时，计划带原因代码挂起：不提交、不发草稿，也不悄悄略过该宿主。某个宿主的在线会话清单核验不完整时，这个槽位不自动新建，进表单只列已核验的会话，另给明确的“新建后台 <宿主>”一项（`reason_code: inventory_unverified`）；核验不了能否恢复的已归档后台会话直接跳过，不挡组房间。旧版工具（例如 Codex 插件的 `send_message`）、`select_partner`、配对码、终端 `nxbridge pair`、接回（`--restore`、`adopt`）和 `room create|join` 走同一套准入检查（挂起的组房间计划、启动或退役中、续开核验），明确指定成员 ID 也不例外；已有的配对照常收发。旧入口遇到候选核验不完整时同样不自动新建，而是打开选择框，只列已核验的窗口和确认可恢复的之前的后台搭档；新建前最后一次核对时候选又变得不完整，才按 `inventory_unverified` 不发草稿，AI 稍后重试同一调用，不要求用户重发；已排队的组房间计划保留原草稿。
 - 提交前重新核对所选候选和自动新建槽位的范围，有变化就不提交（`formation_changed`），重发会重新生成计划。成员资格、启动预留和原草稿在同一事务里写入；新建和接回的成员随后由各自的生命周期启动，回执标注“启动中”。被选中的用户 Codex 窗口同时记为可主动叫醒（见“Codex 共用后台服务（daemon）”）。
-- 新建或接回的成员没能启动时，原因写进成员行（`nxbridge status`、Claude `ListAgents`、Codex `nxbridge.status` 和 Gemini `status`；正在自动重试的按“给人看的状态”暂缓显示）。权限变严按更严的设置自动重试；发起窗口关闭了 nxbridge、成员或房间暂停时保留启动预约，恢复后继续；Codex 不接受后台运行设置时保留预约，用户修好后运行 `nxbridge room resume --room <房间 ID>`，用同一个待启动成员和原任务重试，不另建；还没核验到会话时结果按不明处理，不建第二个，原任务保留；发起窗口已离房或失去用户窗口归属时不再启动，需要的话由用户重新加成员（新成员）。
+- 新建或接回的成员没能启动时，原因写进成员行（`nxbridge status`、Claude `ListAgents`、Codex `nxbridge.status` 和 Gemini `status`；正在自动重试的按“给人看的状态”暂缓显示）。权限变严按更严的设置自动重试；发起窗口关闭了 nxbridge、成员或房间暂停时保留启动预约，恢复后继续；Codex 不接受后台运行设置时保留预约，房间启用期间按退避自动重试，用的是同一个待启动成员和原任务，不另建；修好后想马上重试，可以运行 `nxbridge room resume --room <房间 ID>`；还没核验到会话时结果按不明处理，不建第二个，原任务保留；发起窗口已离房或失去用户窗口归属时不再启动，需要的话由用户重新加成员（新成员）。
 - 计划 10 分钟有效。只有用户主窗口能发起（后台成员、无界面 `agy -p` 和子代理不能）。选择可以通过这些方式提交：Claude Mod 表单、Codex 的 MCP elicitation、交互式 `agy` 同一窗口和会话内的用户输入，或命令 `nxbridge room form|grow --member <成员 ID> [--plan <计划 ID>]`（任何终端都能运行，AI 也可以按用户的选择在自己的 shell 里运行）；模型工具 `choose_partner` 只能打开表单，不能提交选择。
 - 取消与未回答：每个槽位（Claude 选择框和 Codex 表单的每一题）最后一项都是“这次先不组房间”，任一槽位选它即取消整个计划，不发草稿，下次发信再问，从不去掉一个宿主照样组成；终端输入 `q` 同样是取消。Claude 选择框被关掉、超时或打不开，Codex 表单被拒绝或关掉（包括宿主自行关闭），以及回答为空或无法解析，都算未回答，不当成取消：计划和草稿保留（10 分钟有效），释放这次领取；第一次未回答，AI 在对话里问用户一次是否重新打开同一计划；第二次未回答（重启后也计入），直接给出终端命令 `nxbridge room form --member <成员 ID> --plan <计划 ID>`。终端按 Ctrl+C 为放回计划。模型不能根据对话文字替用户提交选择。
 - 计划挂起期间再发信：新消息既不发出也不排队，结果写明之前的草稿（如有）在选好后发出。
@@ -968,7 +968,7 @@ MCP、hook、专用 App Server、共享 daemon 共用一个 Codex 分类器，�
 
 ### nxbridge 自有后台 Codex 的启动权限
 
-nxbridge 新启动的后台 Codex 不需要人批准，同时权限类别跟发起这次组房间或加成员的窗口一致（两方配对时即 Claude）：发起窗口为 bypass 类时用 danger-full-access + never；发起窗口为 prompting 类时用 on-request + `approvalsReviewer: auto_review`（由 Codex 的审查模型代替人批准提权，类别仍是 prompting）。只用启动参数，不写 `~/.codex/config.toml`；第一轮之前核对原生实际生效的策略并持久化，之后恢复、重启沿用这份记录；审查方式被拒或被忽略时，只在开始任何工作之前改用 full access。用户窗口、接手或交还过的会话、已在运行的会话不受影响。
+nxbridge 新启动的后台 Codex 不需要人批准，同时权限类别跟发起这次组房间或加成员的窗口一致（两方配对时即 Claude）：发起窗口为 bypass 类时用 danger-full-access + never；发起窗口为 prompting 类时用 on-request + `approvalsReviewer: auto_review`（由 Codex 的审查模型代替人批准提权，类别仍是 prompting）。只用启动参数，不写 `~/.codex/config.toml`；第一轮之前核对原生实际生效的策略并持久化，之后恢复、重启沿用这份记录；审查方式被拒或被忽略时：两方配对只在开始任何工作之前改用 full access；组房间和加成员不会改用 full access，而是保留启动预约，按上文成员没能启动时“Codex 不接受后台运行设置”的情况处理。用户窗口、接手或交还过的会话、已在运行的会话不受影响。
 
 ### nxbridge 自有后台 Codex 的连接
 

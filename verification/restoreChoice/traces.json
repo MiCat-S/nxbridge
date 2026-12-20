@@ -1,0 +1,433 @@
+{
+  "specHash": "b08cccac375e62fbbe2d5f03e4186b1d07760fd240c218e9efc074f430af6eae",
+  "runs": {
+    "conflict": [
+      {
+        "event": "init",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "",
+          "restore": false,
+          "result": ""
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "repairDefault",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "pinOther",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": "formation_changed"
+        }
+      }
+    ],
+    "explicit": [
+      {
+        "event": "init",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "",
+          "restore": false,
+          "result": ""
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "auto",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": "formation_choice_required"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "create": false,
+          "joined": true,
+          "mode": "choose",
+          "restore": true,
+          "result": "restore"
+        }
+      }
+    ],
+    "locked": [
+      {
+        "event": "init",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "",
+          "restore": false,
+          "result": ""
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "moveAtLock",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": "formation_changed"
+        }
+      }
+    ],
+    "login": [
+      {
+        "event": "init",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "",
+          "restore": false,
+          "result": ""
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "moveHome",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": "formation_changed"
+        }
+      }
+    ],
+    "lost": [
+      {
+        "event": "init",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "",
+          "restore": false,
+          "result": ""
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "historyGone",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": "formation_changed"
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "unavailable",
+          "restore": false,
+          "result": ""
+        }
+      }
+    ],
+    "pinned": [
+      {
+        "event": "init",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "",
+          "restore": false,
+          "result": ""
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "pinHome",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": "formation_changed"
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "unavailable",
+          "restore": false,
+          "result": ""
+        }
+      }
+    ],
+    "program": [
+      {
+        "event": "init",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "",
+          "restore": false,
+          "result": ""
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "badProgram",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": "formation_changed"
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "unavailable",
+          "restore": false,
+          "result": ""
+        }
+      }
+    ],
+    "refreshChoice": [
+      {
+        "event": "init",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "",
+          "restore": false,
+          "result": ""
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "historyGone",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "unavailable",
+          "restore": false,
+          "result": ""
+        }
+      },
+      {
+        "event": "repairDefault",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "unavailable",
+          "restore": false,
+          "result": ""
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "create": true,
+          "joined": false,
+          "mode": "choose",
+          "restore": false,
+          "result": ""
+        }
+      }
+    ],
+    "repaired": [
+      {
+        "event": "init",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "",
+          "restore": false,
+          "result": ""
+        }
+      },
+      {
+        "event": "choose",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "repairDefault",
+        "state": {
+          "create": false,
+          "joined": false,
+          "mode": "choose",
+          "restore": true,
+          "result": ""
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "create": false,
+          "joined": true,
+          "mode": "choose",
+          "restore": true,
+          "result": "restore"
+        }
+      }
+    ]
+  }
+}
