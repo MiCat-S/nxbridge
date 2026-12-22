@@ -6,7 +6,7 @@ import {BridgeError} from '../shared/errors.js';
 import {configurationText} from './config-text.js';
 import {assertModelLaunchEnvironment} from './launch-options.js';
 import {backupWarning} from './config-recovery.js';
-import {type Host} from '../types.js';
+import {hostLabel,type Host} from '../types.js';
 
 const key=z.string().min(1),edit=z.object({key,value:z.unknown().optional()});
 export const modelConfigurationSchema=z.discriminatedUnion('action',[
@@ -90,7 +90,9 @@ export class InHostConfiguration {
   private pendingRequest(session:ConfigurationSession):unknown{
     this.sweep();const proposal=[...this.proposals.values()].find(proposal=>sameSession(proposal.session,session));
     if(!proposal){
-      const others=[...this.proposals.values()].map(value=>'窗口「'+(value.session.name??value.session.sessionId)+'」（'+value.session.host+'，会话 '+value.session.sessionId+(value.session.cwd?'，目录 '+value.session.cwd:'')+'），剩余 '+Math.max(0,Math.floor((value.expiresAt-this.now())/1000))+' 秒，在该窗口输入 '+(value.session.host==='claude'?'/':'')+'nxbridge config pending');
+      const others=[...this.proposals.values()].map(({session,expiresAt})=>hostLabel(session.host)+' 窗口'+(session.name?'「'+session.name+'」':'')+
+        (session.cwd?'（目录 '+session.cwd+'）':'')+'，剩余 '+Math.max(0,Math.floor((expiresAt-this.now())/1000))+
+        ' 秒，在该窗口输入 '+(session.host==='claude'?'/':'')+'nxbridge config pending');
       throw new BridgeError('config_proposal_missing','当前窗口没有待确认的配置提案。'+(others.length?'现有提案在：'+others.join('；')+'。':'提案可能已过期或协调器已重启，请让模型重新提出变更。'));
     }
     const diff=proposalDiff(proposal.prepared,'pending');

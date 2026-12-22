@@ -1,0 +1,2101 @@
+{
+  "specHash": "ac9b9279e2257ee5d99856fe76c27e621cdcc1b5f7c9ba91232a01b0373b0e2f",
+  "runs": {
+    "boundary": [
+      {
+        "event": "holder",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "historicalLoad",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "historicalResume",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "running",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "toolB",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "cancelB",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      }
+    ],
+    "budget": [
+      {
+        "event": "direct",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "noStop",
+        "state": {
+          "budget": 0,
+          "code": "agy_stop_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_resetting",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closing",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "closeOk",
+        "state": {
+          "budget": 1,
+          "code": "agy_previous_unresolved",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "verifying",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "budget": 1,
+          "code": "",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closed",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "budget": 1,
+          "code": "",
+          "commands": 1,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 1,
+          "code": "",
+          "commands": 1,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "noStop",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_already_used",
+          "commands": 1,
+          "incident": true,
+          "opens": 1,
+          "rearm": false,
+          "stage": "live",
+          "step": "retry",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "waiting",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_already_used",
+          "commands": 1,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "expired",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_already_used",
+          "commands": 1,
+          "incident": true,
+          "opens": 1,
+          "rearm": false,
+          "stage": "live",
+          "step": "retry",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "budget": 2,
+          "code": "agy_recovery_resetting",
+          "commands": 2,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "closing",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "closeOk",
+        "state": {
+          "budget": 2,
+          "code": "agy_previous_unresolved",
+          "commands": 2,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "verifying",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "budget": 2,
+          "code": "",
+          "commands": 2,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "closed",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "budget": 2,
+          "code": "",
+          "commands": 2,
+          "incident": false,
+          "opens": 2,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 2,
+          "code": "",
+          "commands": 2,
+          "incident": false,
+          "opens": 2,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "noStop",
+        "state": {
+          "budget": 2,
+          "code": "agy_recovery_already_used",
+          "commands": 2,
+          "incident": false,
+          "opens": 2,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "budget": 2,
+          "code": "agy_recovery_already_used",
+          "commands": 2,
+          "incident": false,
+          "opens": 2,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      }
+    ],
+    "changed": [
+      {
+        "event": "holder",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "noStop",
+        "state": {
+          "budget": 0,
+          "code": "agy_stop_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "on",
+        "state": {
+          "budget": 0,
+          "code": "agy_stop_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "takeover",
+        "state": {
+          "budget": 0,
+          "code": "agy_stop_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 0,
+          "code": "agy_stop_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "budget": 0,
+          "code": "agy_stop_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "budget": 0,
+          "code": "agy_stop_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      }
+    ],
+    "closeCut": [
+      {
+        "event": "holder",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "noStop",
+        "state": {
+          "budget": 0,
+          "code": "agy_stop_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_resetting",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closing",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "upgrade",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "detached",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "oldClose",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      }
+    ],
+    "closeLost": [
+      {
+        "event": "holder",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "noStop",
+        "state": {
+          "budget": 0,
+          "code": "agy_stop_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_resetting",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closing",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "closeLost",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "detached",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "on",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "verifying",
+          "step": "",
+          "stops": 1,
+          "tools": 0
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closed",
+          "step": "",
+          "stops": 1,
+          "tools": 0
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 1,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 1,
+          "tools": 0
+        }
+      }
+    ],
+    "closed": [
+      {
+        "event": "holder",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "noStop",
+        "state": {
+          "budget": 0,
+          "code": "agy_stop_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_resetting",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closing",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "closeOk",
+        "state": {
+          "budget": 1,
+          "code": "agy_previous_unresolved",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "verifying",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "budget": 1,
+          "code": "",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closed",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "off",
+        "state": {
+          "budget": 1,
+          "code": "member_disabled",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closed",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "on",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closed",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 1,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      }
+    ],
+    "compact": [
+      {
+        "event": "holder",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "compact",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "running",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "noStop",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "budget": 0,
+          "code": "agy_stop_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_resetting",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closing",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "closeOk",
+        "state": {
+          "budget": 1,
+          "code": "agy_previous_unresolved",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "verifying",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "budget": 1,
+          "code": "",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closed",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "budget": 1,
+          "code": "",
+          "commands": 1,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "compact",
+        "state": {
+          "budget": 1,
+          "code": "",
+          "commands": 1,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "noStop",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_already_used",
+          "commands": 1,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      }
+    ],
+    "drained": [
+      {
+        "event": "holder",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "newTool",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "cancelled",
+        "state": {
+          "budget": 0,
+          "code": "agy_idle_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "ttl",
+        "state": {
+          "budget": 0,
+          "code": "agy_idle_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 0,
+          "code": "agy_idle_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "nativeIdle",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      }
+    ],
+    "escape": [
+      {
+        "event": "holder",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "newTool",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "off",
+        "state": {
+          "budget": 0,
+          "code": "member_disabled",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "detached",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "on",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "detached",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "ttl",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 0,
+          "code": "agy_previous_unresolved",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "verifying",
+          "step": "",
+          "stops": 1,
+          "tools": 1
+        }
+      },
+      {
+        "event": "alive",
+        "state": {
+          "budget": 0,
+          "code": "agy_previous_unresolved",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "verifying",
+          "step": "",
+          "stops": 1,
+          "tools": 1
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "budget": 0,
+          "code": "agy_previous_unresolved",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "verifying",
+          "step": "",
+          "stops": 1,
+          "tools": 1
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closed",
+          "step": "",
+          "stops": 1,
+          "tools": 0
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 1,
+          "tools": 0
+        }
+      }
+    ],
+    "guarded": [
+      {
+        "event": "holder",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "running",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "native",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "on",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "ttl",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "clear",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 0,
+          "code": "agy_previous_unresolved",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": true,
+          "stage": "verifying",
+          "step": "",
+          "stops": 1,
+          "tools": 0
+        }
+      },
+      {
+        "event": "dead",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closed",
+          "step": "",
+          "stops": 1,
+          "tools": 0
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 1,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 1,
+          "tools": 0
+        }
+      }
+    ],
+    "staleTools": [
+      {
+        "event": "direct",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "newTool",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "ttl",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "toolB",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 2
+        }
+      },
+      {
+        "event": "nativeIdle",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 2
+        }
+      },
+      {
+        "event": "cancelled",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "newTool",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "cancelB",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      }
+    ],
+    "tools": [
+      {
+        "event": "holder",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "newTool",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "running",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "toolB",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 2
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 2
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 2
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "detached",
+          "step": "",
+          "stops": 0,
+          "tools": 2
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 2
+        }
+      },
+      {
+        "event": "cancelB",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 0,
+          "code": "agy_recovery_active_tools",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 1
+        }
+      },
+      {
+        "event": "nativeIdle",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      }
+    ],
+    "weakFault": [
+      {
+        "event": "holder",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "budget": 0,
+          "code": "",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "noStop",
+        "state": {
+          "budget": 0,
+          "code": "agy_stop_unverified",
+          "commands": 0,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_resetting",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "closing",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "closeLost",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "configuring",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "",
+          "stops": 0,
+          "tools": 0
+        }
+      },
+      {
+        "event": "configLost",
+        "state": {
+          "budget": 1,
+          "code": "agy_recovery_close_unverified",
+          "commands": 1,
+          "incident": false,
+          "opens": 0,
+          "rearm": false,
+          "stage": "live",
+          "step": "on",
+          "stops": 0,
+          "tools": 0
+        }
+      }
+    ]
+  }
+}

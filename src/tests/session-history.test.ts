@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Store } from '../storage/store.js';
 import {ROLLOUT_HEADER_BYTES} from '../hosts/codex/codex-rollout.js';
-import { recordSessionHistory, sessionHistoryKey, sessionHistoryPath, sessionHistoryState, sessionHistoryNeedsVerification, sessionHistoryStillMissing, verifySessionHistory } from '../broker/recovery/session-history.js';
+import { recordSessionHistory, sessionHistoryKey, sessionHistoryPath, sessionHistoryState, sessionHistoryNeedsVerification, sessionHistoryStillMissing, unrecordedHistoryMissing, verifySessionHistory } from '../broker/recovery/session-history.js';
 import type { Endpoint, Host } from '../types.js';
 import { registration } from './support/registration.js';
 import { temporary } from './support/temporary.js';
@@ -35,6 +35,18 @@ for(const host of ['codex','claude'] as const)test(host+' 历史库链接到其�
   const original=target+'-original';fs.renameSync(target,original);assert.equal(await f.state(),'unknown');
   fs.mkdirSync(target);assert.equal(await f.state(),'unknown');
   fs.rmdirSync(target);fs.renameSync(original,target);assert.equal(await f.state(),'missing');
+});
+
+test('没有登记凭据时，错误会话或越界的旧路径不能作为缺失依据',async t=>{
+  const {store,peer,home,endpoint,file}=fixture(t);
+  fs.unlinkSync(file);
+  const archive=path.join(home,'archived_sessions'),physical=fs.realpathSync.native(home);
+  fs.mkdirSync(archive);
+  const missing=(p:string)=>unrecordedHistoryMissing(store,peer,endpoint,[p],physical);
+  for(const p of [file+'.zst',path.join(physical,'sessions','history.jsonl')])assert.ok((await missing(p))?.());
+  for(const p of [path.join(archive,'history.jsonl'),path.join(archive,'rollout-2026-other.jsonl'),
+    path.join(home,'sessions','unsafe')+path.sep+'..'+path.sep+'history.jsonl'])
+    assert.equal(await missing(p),undefined);
 });
 
 test('链接的归档库可保存物理原生路径，换链不能证明旧会话删除',async t=>{

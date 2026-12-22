@@ -1,0 +1,3071 @@
+{
+  "specHash": "6006e4386ab6f9a97556716246d154c9399ce280133b6d856fd99c418edc6aeb",
+  "runs": {
+    "cancelBeforeSend": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": false,
+          "hint": "",
+          "id": 0,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": false,
+          "hint": "",
+          "id": 0,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "clocks": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "beforeFive",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "millisecond",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420300000
+        }
+      },
+      {
+        "event": "tenSeconds",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420300000
+        }
+      },
+      {
+        "event": "exhausted",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420300000
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420300000
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "order",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420300000
+        }
+      },
+      {
+        "event": "keep",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "order",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420300000
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restored",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "",
+          "id": 1,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "detached": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": true,
+          "hint": "restoring",
+          "id": 0,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "unreachable",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": true,
+          "hint": "restoring",
+          "id": 0,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "beforeFive",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": true,
+          "hint": "restoring",
+          "id": 0,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": true,
+          "hint": "restoring",
+          "id": 0,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "millisecond",
+        "state": {
+          "available": false,
+          "bar": "user",
+          "choice": "",
+          "doctorError": true,
+          "firstSeenAt": 0,
+          "held": true,
+          "hint": "order",
+          "id": 0,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "available": false,
+          "bar": "user",
+          "choice": "",
+          "doctorError": true,
+          "firstSeenAt": 0,
+          "held": true,
+          "hint": "order",
+          "id": 0,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": false,
+          "hint": "",
+          "id": 0,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "earlierDeath": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "currentOrder",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "windowChanged",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "info",
+          "id": 2,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "writerExited",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "info",
+          "id": 2,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "oldWriterExited",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 2,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      }
+    ],
+    "earlyReport": [
+      {
+        "event": "earlyReport",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 419990000
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 419990000
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "order",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 419990000
+        }
+      }
+    ],
+    "expiry": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "beforeHour",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "sameDifference",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "millisecond",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "sameDifference",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 423600000
+        }
+      },
+      {
+        "event": "beforeFive",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 423600000
+        }
+      },
+      {
+        "event": "millisecond",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": false,
+          "rows": 1,
+          "since": 423600000
+        }
+      },
+      {
+        "event": "revoke",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "failed": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "failure",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "keep",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "kept",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "",
+          "id": 1,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "lateEffect": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "queuedAck",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "windowChanged",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "currentOrder",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "available": false,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "overlap",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "currentOrder",
+        "state": {
+          "available": false,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "overlap",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "available": false,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": false,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "keep",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "kept",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "",
+          "id": 1,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "manual": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "unavailable",
+        "state": {
+          "available": false,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 423600000,
+          "held": false,
+          "hint": "manual",
+          "id": 2,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": false,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 423600000,
+          "held": false,
+          "hint": "manual",
+          "id": 2,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "beforeHour",
+        "state": {
+          "available": false,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 423600000,
+          "held": false,
+          "hint": "manual",
+          "id": 2,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "millisecond",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 423600000,
+          "held": false,
+          "hint": "manual",
+          "id": 2,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "keep",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "kept",
+          "doctorError": false,
+          "firstSeenAt": 423600000,
+          "held": false,
+          "hint": "",
+          "id": 2,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "oldChecking": [
+      {
+        "event": "oldChecking",
+        "state": {
+          "available": false,
+          "bar": "user",
+          "choice": "",
+          "doctorError": true,
+          "firstSeenAt": 0,
+          "held": true,
+          "hint": "order",
+          "id": 0,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 419700000
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "available": false,
+          "bar": "user",
+          "choice": "",
+          "doctorError": true,
+          "firstSeenAt": 0,
+          "held": true,
+          "hint": "order",
+          "id": 0,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 419700000
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "available": false,
+          "bar": "user",
+          "choice": "",
+          "doctorError": true,
+          "firstSeenAt": 0,
+          "held": true,
+          "hint": "order",
+          "id": 0,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 419700000
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": false,
+          "hint": "",
+          "id": 0,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "oldFailure": [
+      {
+        "event": "oldFailure",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 416400000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 416400000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "keep",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "kept",
+          "doctorError": false,
+          "firstSeenAt": 416400000,
+          "held": false,
+          "hint": "",
+          "id": 1,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "oldPending": [
+      {
+        "event": "oldPending",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 416400000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 416400000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 416400000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "sameDifference",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 416400000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 416400000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "oldQueue": [
+      {
+        "event": "oldQueue",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 419700000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": false,
+          "rows": 1,
+          "since": 419700000
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 419700000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": false,
+          "rows": 1,
+          "since": 419700000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 419700000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "beforeFive",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 419700000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "millisecond",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 419700000,
+          "held": true,
+          "hint": "order",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      }
+    ],
+    "oldSubmit": [
+      {
+        "event": "oldSubmit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 419990000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 419990000
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 419990000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 419990000
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 419990000,
+          "held": true,
+          "hint": "order",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 419990000
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restored",
+          "doctorError": false,
+          "firstSeenAt": 419990000,
+          "held": false,
+          "hint": "",
+          "id": 1,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "overlap": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": true,
+          "hint": "restoring",
+          "id": 0,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "beforeFive",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": true,
+          "hint": "restoring",
+          "id": 0,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "currentOrder",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": true,
+          "hint": "restoring",
+          "id": 0,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "windowChanged",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420299999,
+          "held": true,
+          "hint": "info",
+          "id": 2,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "millisecond",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "pending",
+          "doctorError": true,
+          "firstSeenAt": 420299999,
+          "held": true,
+          "hint": "order",
+          "id": 2,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "pending",
+          "doctorError": true,
+          "firstSeenAt": 420299999,
+          "held": true,
+          "hint": "order",
+          "id": 2,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "pending",
+          "doctorError": true,
+          "firstSeenAt": 420299999,
+          "held": true,
+          "hint": "order",
+          "id": 2,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "oldKeep",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "pending",
+          "doctorError": true,
+          "firstSeenAt": 420299999,
+          "held": true,
+          "hint": "order",
+          "id": 2,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "oldQueuedAck",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "pending",
+          "doctorError": true,
+          "firstSeenAt": 420299999,
+          "held": true,
+          "hint": "order",
+          "id": 2,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "oldVerified",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "pending",
+          "doctorError": true,
+          "firstSeenAt": 420299999,
+          "held": true,
+          "hint": "order",
+          "id": 2,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "oldFreshRead",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420299999,
+          "held": false,
+          "hint": "info",
+          "id": 2,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "preflight": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "alreadyOriginal",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restored",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "",
+          "id": 1,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restored",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "",
+          "id": 1,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "replacement": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 423600000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 423600000
+        }
+      },
+      {
+        "event": "replacementNotApplied",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": true,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "retry": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "policy_unverified",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restore_pending",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "retrying",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 423600000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "retrying",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 423600000
+        }
+      },
+      {
+        "event": "restore_not_applied",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restore_pending",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "retrying",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 423600000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "retrying",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 423600000
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "order",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 423600000
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restored",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "",
+          "id": 1,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "retryWindow": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "policy_unverified",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restore_pending",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "retrying",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 423600000
+        }
+      },
+      {
+        "event": "sameDifference",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "failed",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "failed",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restore_pending",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "retrying",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 423600000
+        }
+      },
+      {
+        "event": "alreadyOriginal",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restored",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "",
+          "id": 1,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ],
+    "twoRequests": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "currentOrder",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "windowChanged",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "info",
+          "id": 2,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restore_pending",
+          "id": 2,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restore_pending",
+          "id": 2,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restore_pending",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "order",
+          "id": 2,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "oldFailed",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restore_pending",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "order",
+          "id": 2,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restore_pending",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "order",
+          "id": 2,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restore_pending",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "order",
+          "id": 2,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "oldFreshRead",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 2,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 2,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420300000
+        }
+      },
+      {
+        "event": "oldVerified",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 2,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420300000
+        }
+      },
+      {
+        "event": "windowChanged",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 2,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420300000
+        }
+      },
+      {
+        "event": "oldFreshRead",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 2,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420300000
+        }
+      }
+    ],
+    "writerDeath": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "bar": "info",
+          "choice": "pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "info",
+          "id": 1,
+          "owner": "auto",
+          "priority": 175,
+          "quiet": false,
+          "rows": 1,
+          "since": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restore_pending",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": false,
+          "hint": "restore_pending",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "available": true,
+          "bar": "",
+          "choice": "restoring",
+          "doctorError": false,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "restoring",
+          "id": 1,
+          "owner": "auto",
+          "priority": 165,
+          "quiet": true,
+          "rows": 0,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "fiveMinutes",
+        "state": {
+          "available": true,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "order",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "windowChanged",
+        "state": {
+          "available": false,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "overlap",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "confirmClosed",
+        "state": {
+          "available": false,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "overlap",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "wrongWriter",
+        "state": {
+          "available": false,
+          "bar": "user",
+          "choice": "restoring",
+          "doctorError": true,
+          "firstSeenAt": 420000000,
+          "held": true,
+          "hint": "overlap",
+          "id": 1,
+          "owner": "user",
+          "priority": 50,
+          "quiet": false,
+          "rows": 1,
+          "since": 420000000
+        }
+      },
+      {
+        "event": "writerExited",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": false,
+          "hint": "",
+          "id": 0,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "available": false,
+          "bar": "",
+          "choice": "",
+          "doctorError": false,
+          "firstSeenAt": 0,
+          "held": false,
+          "hint": "",
+          "id": 0,
+          "owner": "",
+          "priority": 0,
+          "quiet": false,
+          "rows": 0,
+          "since": 0
+        }
+      }
+    ]
+  }
+}

@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {mkdirSync,statSync} from 'node:fs';
 import path from 'node:path';
 import {atomicJson, readJson, sameDirectory} from '../../shared/files.js';
@@ -6,6 +7,7 @@ import type {Endpoint,Peer} from '../../types.js';
 import {pinAgyTranscriptRoot} from './hook-bundle.js';
 import {BridgeError} from '../../shared/errors.js';
 import type {OwnedIdentity} from '../../process/process-stop.js';
+import type {WindowScope} from '../../process/window-scope.js';
 import type {AgyClosedRoute,AgyMemberScope,AgyOpenInput,AgyTranscriptRoot} from './contracts.js';
 
 
@@ -54,6 +56,11 @@ export interface AgyRuntimeRecord {
 
   launchKey?:string;
   phase: RuntimePhase;
+
+  startFence?:{generation:string;boot?:WindowScope;process?:OwnedIdentity;holder?:true};
+  retryDue?:true;
+
+  closeUnverified?:true;
   sessionId?: string;
   process?: OwnedIdentity;
 
@@ -80,7 +87,7 @@ export function agyCommandKey(input:Pick<AgyOpenInput,'executable'|'prefix'|'arg
 
 export function closedAgyRoute(record:AgyRuntimeRecord):AgyClosedRoute|undefined{
   const {scope,phase,sessionId,generation,ownerMode,process,bindingEpoch}=record;
-  if(phase==='closed'&&sessionId)return{...scope,sessionId,generation,ownerMode,process,bindingEpoch};
+  if(phase==='closed'&&!record.startFence&&sessionId)return{...scope,sessionId,generation,ownerMode,process,bindingEpoch};
 }
 
 export function sameAgyHolder(record:AgyRuntimeRecord,current:AgyRuntimeRecord|undefined):current is AgyRuntimeRecord{
@@ -121,6 +128,8 @@ export class AgyRuntimeRecords {
       record.bindingEpoch!==undefined&&(record.ownerMode!=='foreground'||typeof record.bindingEpoch!=='string'||!record.bindingEpoch)||
       record.emptyRetryUsed!==undefined&&record.emptyRetryUsed!==true||
       record.recreated!==undefined&&record.recreated!==true||
+      record.startFence!==undefined&&(!record.startFence?.generation||typeof record.startFence.generation!=='string')||
+      record.retryDue!==undefined&&record.retryDue!==true||record.closeUnverified!==undefined&&record.closeUnverified!==true||
       record.ownerMode!==undefined&&record.ownerMode!=='acp'&&record.ownerMode!=='foreground'||
       record.ownerMode==='foreground'&&(!record.sessionId||!record.process?.pid||!record.process.startedAt||!decodeTranscriptRoot(record.transcriptRoot))) {
       throw new BridgeError('agy_record_unverified', 'AGY 托管会话的持久归属无法核验。');
@@ -128,14 +137,30 @@ export class AgyRuntimeRecords {
 
     const {command,...current}=record as AgyRuntimeRecord&{command?:string[]};
     if(!current.launchKey&&Array.isArray(command))current.launchKey=agyCommandKey({executable:record.executable,prefix:command.slice(1)});
+
+    if(current.ownerMode!=='foreground'&&!current.process?.startedAt&&
+      (current.phase==='starting'||current.phase==='retrying')){
+      if(current.phase==='retrying')current.retryDue=true;
+      current.startFence??={generation:current.generation};
+      current.phase='closed';
+    }
     return current;
   }
 
 
   current(record:AgyRuntimeRecord):boolean{
     const latest=this.get(record.scope);
-    return sameAgyHolder(record,latest)&&latest.phase===record.phase&&latest.emptyRetryUsed===record.emptyRetryUsed&&
-      latest.recreated===record.recreated;
+    return sameAgyHolder(record,latest)&&latest.launchKey===record.launchKey&&latest.executable===record.executable&&
+      latest.transcriptRoot?.dev===record.transcriptRoot?.dev&&latest.transcriptRoot?.ino===record.transcriptRoot?.ino&&
+      latest.phase===record.phase&&latest.emptyRetryUsed===record.emptyRetryUsed&&
+      latest.recreated===record.recreated&&latest.startFence?.generation===record.startFence?.generation&&
+      latest.startFence?.holder===record.startFence?.holder&&
+      isDeepStrictEqual(latest.startFence?.boot,record.startFence?.boot)&&
+      latest.startFence?.process?.pid===record.startFence?.process?.pid&&
+      latest.startFence?.process?.startedAt===record.startFence?.process?.startedAt&&
+      latest.startFence?.process?.generationFormat===record.startFence?.process?.generationFormat&&
+      latest.recoveryUsed===record.recoveryUsed&&latest.extraRecoveryUsed===record.extraRecoveryUsed&&
+      latest.closeUnverified===record.closeUnverified&&latest.retryDue===record.retryDue;
   }
 
 
@@ -145,7 +170,7 @@ export class AgyRuntimeRecords {
       endpoint.mode!=='agy-foreground'||!endpoint.pid||!endpoint.procStart||!endpoint.epoch||!endpoint.configHome)
       throw new BridgeError('agy_record_unverified','无法核验 Gemini 前台窗口与房间成员的归属。');
     const previous=this.get(scope);
-    if(previous&&previous.ownerMode!=='foreground'&&previous.phase!=='closed')
+    if(previous?.startFence||previous&&previous.ownerMode!=='foreground'&&previous.phase!=='closed')
       throw new BridgeError('agy_previous_unresolved','原 Gemini 后台尚未核验退出，未登记另一窗口。');
     const root=transcriptRoot??pinAgyTranscriptRoot(endpoint.configHome);
     const priorRoot=decodeTranscriptRoot(previous?.transcriptRoot);

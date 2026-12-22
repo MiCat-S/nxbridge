@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { temporaryDirectory } from '../tests/support/temporary.js';
 import { releaseNativeTestLaunches, startNativeTestHost } from '../tests/support/native-launch.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import { FakeAdapter } from '../tests/support/fake-adapter.js';
 import { registration } from '../tests/support/registration.js';
 import { preparePlugins } from '../install/setup.js';
@@ -99,7 +100,7 @@ process.stdin.resume();
   if(process.platform==='win32')launch.env.PATH=[path.dirname(process.execPath),environmentPath(launch.env)].filter(Boolean).join(path.delimiter);
   ({child}=await startNativeTestHost(launch,['--no-daemon','--dangerously-bypass-hook-trust','app-server','--listen',address,...option('features.hooks',true),...option('features.apps',false),...option('model_provider','hook_probe'),...option('model_providers.hook_probe.name','本地 hook 验收'),...option('model_providers.hook_probe.base_url',`http://127.0.0.1:${(model.address() as AddressInfo).port}/v1`),...option('model_providers.hook_probe.wire_api','responses'),...option('model_providers.hook_probe.requires_openai_auth',false)],{home,stdio:['ignore','ignore','pipe']}));
   let stderr='';child.stderr!.on('data',value=>stderr+=value.toString());
-  for(let index=0;index<80;index++){try{rpc=await connectAppServer(address,config);break;}catch{await delay(100);}}assert.ok(rpc,stderr);
+  rpc=await waitForAppServer(child,signal=>connectAppServer(address,config,undefined,home,{signal}),()=>stderr);
   const listed=await rpc.request('hooks/list',{cwds:[root]});t.diagnostic(JSON.stringify({hooks:listed}));
   const hookEvents:{receivedAt:number;event:unknown}[]=[];
   rpc.on('notification',event=>{

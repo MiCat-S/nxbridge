@@ -4,10 +4,12 @@ import type {Endpoint,Peer} from '../../types.js';
 import type {CodexDeliveryHold} from './codex-delivery-gate.js';
 import type {DeliveryWait} from './delivery-guidance.js';
 import {roomNoticeScope} from '../health/contracts.js';
+import {conditionSince,nextCondition,type ClockSample,type ConditionClock,type ConditionFact,type ConditionMark} from '../health/condition-clock.js';
+import {memberConditionScope} from '../health/member-conditions.js';
 
-interface Mark {scope:string;cause:string;since:number;turn?:string}
+interface Mark extends ConditionMark {scope:string;generation?:string}
 interface Saved {wait?:Mark;hold?:Mark}
-interface Facts {scope:string;wait?:DeliveryWait;hold?:CodexDeliveryHold}
+interface Scope {scope:string;generation:string}
 const family='deliveryOnset';
 const key=(id:string)=>family+':'+id;
 
@@ -18,41 +20,45 @@ export function automaticWait(wait:DeliveryWait):boolean{
 function waitCause(wait?:DeliveryWait):string|undefined{
   if(wait&&automaticWait(wait))return JSON.stringify([wait.state,wait.reason,wait.native_status,wait.active_flags?.toSorted()]);
 }
-const holdCause=(hold?:CodexDeliveryHold)=>hold&&JSON.stringify([hold.code,hold.reason]);
-function matches(mark:Mark|undefined,scope:string,cause:string,turn?:string):mark is Mark{
-  return !!mark&&mark.scope===scope&&mark.cause===cause&&(!mark.turn||!turn||mark.turn===turn)&&
-    Number.isSafeInteger(mark.since)&&mark.since>=0&&mark.since<Number.MAX_SAFE_INTEGER;
+function holdFact(hold?:CodexDeliveryHold):ConditionFact|undefined{
+  if(hold)return{cause:JSON.stringify([hold.code,hold.reason])};
 }
+function waitFact(wait?:DeliveryWait,prior?:Mark,progress?:number):ConditionFact|undefined{
+  const cause=waitCause(wait);
+  if(!wait||!cause)return;
 
-
-function nextDeliveryOnset(previous:Saved|undefined,facts:Facts,now:number):Saved|undefined{
-  const {scope}=facts;
-  const observe=(prior:Mark|undefined,cause?:string,turn?:string):Mark|undefined=>{
-    if(!cause)return;
-    if(!matches(prior,scope,cause,turn))return{scope,cause,since:now,...(turn?{turn}:{})};
-
-    return turn&&!prior.turn?{...prior,turn}:prior;
-  };
-  const wait=observe(previous?.wait,waitCause(facts.wait),facts.wait?.turn_id);
-  const hold=observe(previous?.hold,holdCause(facts.hold));
-  if(!wait&&!hold)return;
-  return wait===previous?.wait&&hold===previous?.hold?previous:{wait,hold};
+  const active=wait.reason==='native_thread_state'&&wait.native_status==='active'&&prior?.cause===cause;
+  if(active&&!wait.turn_id&&prior.turn)return{cause,turn:prior.turn,uncertain:true};
+  return{cause,turn:wait.turn_id,linkedTurn:active,progress};
 }
-function scopeOf(store:Store,peer:Peer,member:CooperationMembership,endpoint?:Endpoint):string{
-  return roomNoticeScope(member.id,member.membershipId,peer,endpoint?.epoch,store.bindings.current(peer.id)?.epoch??endpoint?.bindingEpoch);
+function scopeOf(store:Store,peer:Peer,member:CooperationMembership,endpoint?:Endpoint):Scope{
+  return{scope:roomNoticeScope(member.id,member.membershipId,peer,endpoint?.epoch,store.bindings.current(peer.id)?.epoch??endpoint?.bindingEpoch),
+    generation:memberConditionScope(store,peer,member,endpoint)};
+}
+function scoped(mark:Mark|undefined,scope:Scope){
+  if(mark?.scope===scope.scope&&(!mark.generation||mark.generation===scope.generation))return mark;
+}
+function observe(prior:Mark|undefined,scope:Scope,fact:ConditionFact|undefined,time:ClockSample):Mark|undefined{
+  const next=nextCondition(prior,fact,time);
+  if(!next||!('since'in next))return;
+
+  return next===prior&&prior.generation?prior:{...next,...scope};
 }
 
 
 export function deliverySince(store:Store,peer:Peer,member:CooperationMembership,endpoint:Endpoint|undefined,
-  condition:{wait:DeliveryWait}|{hold:CodexDeliveryHold}):number|undefined{
-  const cause='wait' in condition?waitCause(condition.wait):holdCause(condition.hold);
-  if(!cause)return;
+  condition:{wait:DeliveryWait;progress?:number}|{hold:CodexDeliveryHold}):number|undefined{
   const saved=store.setting<Saved>(key(peer.id)),scope=scopeOf(store,peer,member,endpoint);
-  const mark='wait' in condition?saved?.wait:saved?.hold;
-  if(matches(mark,scope,cause,'wait' in condition?condition.wait.turn_id:undefined))return mark.since;
+  const mark=scoped('wait'in condition?saved?.wait:saved?.hold,scope);
+  if(!mark)return;
+  const fact='wait'in condition?waitFact(condition.wait,mark,condition.progress):holdFact(condition.hold);
+  const wall=Date.now(),now=mark.since>wall?Math.max(wall,store.setting<number>('conditionTime')??0):wall;
+  return conditionSince(mark,fact,{wall,now});
 }
 
 interface Hooks {
+  clock?:ConditionClock;
+  progress?(peer:Peer,endpoint:Endpoint|undefined,turn:string):number|undefined;
   enabled(id:string):boolean;
   provisional(id:string):boolean;
   wait(peer:Peer,member:CooperationMembership,endpoint?:Endpoint):DeliveryWait|undefined;
@@ -76,10 +82,17 @@ export class DeliveryOnsets {
 
       if(this.hooks.provisional(id))return;
       const endpoint=this.store.endpoint(id);
-      const next=nextDeliveryOnset(previous,{scope:scopeOf(this.store,peer,member,endpoint),
-        wait:this.hooks.wait(peer,member,endpoint),hold:this.hooks.hold(peer)},Date.now());
-      if(next===previous)return;
-      if(next)this.store.setSetting(key(id),next);
+      const scope=scopeOf(this.store,peer,member,endpoint),current=this.hooks.wait(peer,member,endpoint);
+      const wall=Date.now(),time=this.hooks.clock?.read()??{wall,now:wall};
+      const prior=scoped(previous?.wait,scope);
+      const progress=current?.turn_id?this.hooks.progress?.(peer,endpoint,current.turn_id):undefined;
+      const wait=observe(prior,scope,waitFact(current,prior,progress),time);
+      const hold=observe(scoped(previous?.hold,scope),scope,holdFact(this.hooks.hold(peer)),time);
+      if(wait===previous?.wait&&hold===previous?.hold)return;
+      if(wait||hold){
+        this.store.setSetting(key(id),{wait,hold});
+        this.hooks.clock?.save(time.now);
+      }
       else this.store.deleteSetting(key(id));
     }));
   }

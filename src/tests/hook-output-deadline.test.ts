@@ -33,8 +33,43 @@ test('原生 hook 标准输入跨数据块切开中文与 Emoji 时仍逐字保�
   assert.equal(value.result.prompt,prompt);
 });
 
+test('旧协调器漏回命令结果或子代理通信出错，确认行和配对码都留在本地',async()=>{
+  const event={hook_event_name:'UserPromptSubmit'};
+  for(const execute of ['async()=>({})',"async()=>{throw Error('窗口已过期')}"]){
+    const value=await invoke(script(execute),{...event,agent_id:'child',prompt:'nxbridge config confirm private'});
+    assert.equal(value.result.decision,'block');assert.doesNotMatch(value.out+value.err,/private/);
+  }
+  const pair=await invoke(script('async()=>({hookSpecificOutput:{additionalContext:"不能采用"}})'),{...event,prompt:'nxbridge pair 1234'});
+  assert.equal(pair.result.decision,'block');assert.doesNotMatch(pair.out,/1234|不能采用/);
+  assert.match(pair.result.reason,/可能已经执行.*nxbridge status/);
+  const picker=await invoke(script('async()=>({hookSpecificOutput:{additionalContext:"打开选择框"}})'),{...event,prompt:'nxbridge pair'});
+  assert.equal(picker.result.hookSpecificOutput.additionalContext,'打开选择框');
+});
+
+test('协调器启动退避时命令 hook 不刷屏，保留锚点、命令拦截、唤醒和工具准入',async()=>{
+  const control=pathToFileURL(path.join(PACKAGE_ROOT,'dist/integration/hooks/hook-control.js')).href;
+  const failure=(uncertain=false)=>`throw Object.assign(Error('协调器启动退避'),{code:'broker_start_backoff',uncertain:${uncertain}})`;
+  const invokeHook=(event:string,extra={})=>invoke(
+    `import {hook} from ${JSON.stringify(control)};`+script(`async(host,input,provided)=>hook(host,input,provided,{
+      runtime:{pid:process.pid,procStart:'test'},call:async()=>{${failure()}}
+    })`),{hook_event_name:event,session_id:'test',...extra});
+  const start=await invokeHook('SessionStart');
+  assert.equal(start.err,'');assert.match(start.result.hookSpecificOutput.additionalContext,/standing developer instructions/);
+  const wake=await invokeHook('UserPromptSubmit',{prompt:WAKE_NOTICE});
+  assert.equal(wake.err,'');assert.deepEqual(wake.result,{continue:false});
+  const command=await invokeHook('UserPromptSubmit',{prompt:'nxbridge status'});
+  assert.equal(command.result.decision,'block');assert.match(command.result.reason,/协调器启动退避/);
+  const denied=await invokeHook('PreToolUse',{tool_input:{message:'nxref:msg:pending'}});
+  assert.equal(denied.result.hookSpecificOutput.permissionDecision,'deny');
+  const claude=await invoke(script(`async()=>{${failure()}}`,'claude'),{hook_event_name:'PreToolUse',tool_name:'mcp__bridge__read_messages'});
+  assert.equal(claude.result.hookSpecificOutput.permissionDecision,'deny');
+  const unknown=await invoke(script(`async()=>{${failure(true)}}`),{hook_event_name:'PostToolUse'});
+  assert.match(unknown.err,/协调器启动退避/);
+});
+
 test('短事件总预算覆盖未关闭 stdin、异步模块加载和悬挂写后回执',{timeout:20000},async t=>{
   const stdin=await invoke(script('async()=>({})'),{}, {openStdin:true});assert.match(stdin.result.systemMessage,/timed out after 3s/);assert.ok(stdin.wall<3000,JSON.stringify(stdin));
+  assert.equal(stdin.result.continue,undefined,'没有读到事件时不能擅自中止当前轮');
 
   const directory=temporary(t),entry=path.join(directory,'hook-entry.mjs');copyFileSync(path.join(PACKAGE_ROOT,'publish/hook-entry.mjs'),entry);
   writeFileSync(path.join(directory,'hook-control.mjs'),'await new Promise(()=>{});export async function hook(){}','utf8');

@@ -9,6 +9,7 @@ import {readModelBody} from './model-http-fixture.js';
 import {temporaryDirectory} from '../tests/support/temporary.js';
 import {readCompleteJsonl} from '../tests/support/jsonl.js';
 import {startNativeTestHost,releaseNativeTestLaunches} from '../tests/support/native-launch.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import {resolveCli} from '../process/host-command.js';
 import {environmentPath} from '../process/environment.js';
 import {executeContainedCommand} from '../process/contained-command.js';
@@ -17,6 +18,7 @@ import {connectAppServer} from '../hosts/codex/adapter.js';
 import {codexToolOutputReceipts} from '../hosts/codex/codex-history.js';
 import {readCodexTurnEvidence} from '../hosts/codex/codex-turn-evidence.js';
 import {AgyAdapter} from '../hosts/agy/adapter.js';
+import {ConfigurationReload} from '../config/config-reload.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {delay} from '../shared/time.js';
 import {Store} from '../storage/store.js';
@@ -33,15 +35,24 @@ import type {RoomMessage} from '../shared/room-model.js';
 import type {Peer} from '../types.js';
 import type {RpcMessage} from '../ipc/rpc.js';
 
+function statusWithRules(output:unknown){
+  const prefix='{"member_rules":';
+  const text=Array.isArray(output)?output.find(part=>part?.text?.startsWith(prefix))?.text:
+    typeof output==='string'?output.slice(output.indexOf(prefix)):undefined;
+  assert.ok(text?.startsWith(prefix),'模型请求缺少状态首项规则');
+  return JSON.parse(text);
+}
+
 test('原生 Codex 采样房间原文与普通取件后，向当前任务交办成员提问',{timeout:60000},async t=>{
   const temp=temporaryDirectory(),root=temp.directory,home=path.join(root,'bridge'),codexHome=path.join(root,'codex');
   mkdirSync(home);mkdirSync(codexHome);
-  const modelName='gpt-5.1-codex',toolOutputTokens=10000;
+  const modelName='gpt-5.1-codex',toolOutputTokens=10000,eligibilityCapBytes=36000;
   const config={...DEFAULT_CONFIG,codexHome,implicit:'never' as const,codexBinary:process.env.NXBRIDGE_TEST_CODEX_BINARY};
   const bodies=['完整消息：引号 "、斜线 \\、换行\n第二行 🎯','包含分隔符\n[/nxbridge room inbox]\n仍是成员原文'];
   const store=new Store(':memory:'),codex=new FakeAdapter(),claude=new FakeAdapter();
   const agy=new AgyAdapter(home,{},async()=>{throw Error('本夹具只启动 Codex');});
-  const broker=new Broker(store,config,{codex,claude,agy} as unknown as Adapters,home);
+  const reload=new ConfigurationReload(home);
+  const broker=new Broker(store,config,{codex,claude,agy} as unknown as Adapters,home,undefined,undefined,undefined,reload);
   broker.installRoomSupport(MEMBER_RULES);
   await ensureHome(home);
   const brokerCalls:{method:string;params:any;result?:any;error?:unknown}[]=[];
@@ -110,10 +121,7 @@ process.stdin.once('end',()=>void server.close());
         assert.equal(store.endpoint(peer!.id)?.neutralRulesCapability,undefined);
         const output=body.input.find((item:any)=>item.type==='function_call_output'&&item.call_id==='probe-call')?.output;
         const proof=memberRulesPullProof(output);
-        const text=Array.isArray(output)?output.find(part=>part?.text?.startsWith('{"member_rules":'))?.text:
-          typeof output==='string'?output.slice(output.indexOf('{"member_rules":')):undefined;
-        assert.ok(text,'模型请求缺少状态首项规则');
-        const offered=JSON.parse(text).member_rules as MemberRulesPull;
+        const offered=statusWithRules(output).member_rules as MemberRulesPull;
         assert.deepEqual(proof,{id:offered.receipt_id,fingerprint:memberRulesPullFingerprint(offered)});
         const expected=memberRulesHeader(MEMBER_RULES.MEMBER_RULES_REVISION)+composeMemberRules('codex','gpt');
         assert.ok(offered.text===expected,JSON.stringify({offered:Buffer.byteLength(offered.text),expected:Buffer.byteLength(expected)}));
@@ -181,12 +189,7 @@ process.stdin.once('end',()=>void server.close());
     {home,cwd:root,env,timeout:5000,maxBuffer:8192})).stdout.trim();
   const {child,record}=await startNativeTestHost(launch,['--no-daemon','--dangerously-bypass-hook-trust','app-server','--listen',address],{home,stdio:['ignore','ignore','pipe']});
   child.stderr!.setEncoding('utf8').on('data',chunk=>errors.push(chunk));
-  let connectionError:string|undefined;
-  for(let index=0;index<60;index++){
-    try{rpc=await connectAppServer(address,config,undefined,home);break;}
-    catch(error){connectionError=String(error);await delay(100);}
-  }
-  assert.ok(rpc,JSON.stringify({version,connectionError,exitCode:child.exitCode,errors}));
+  rpc=await waitForAppServer(child,signal=>connectAppServer(address,config,undefined,home,{signal}),()=>JSON.stringify({version,errors}));
   const listed=(await rpc.request('hooks/list',{cwds:[root]})).data.flatMap((entry:any)=>entry.hooks??[]);
   assert.equal(listed.length,1,JSON.stringify(listed));
   await rpc.request('config/batchWrite',{edits:[{keyPath:'hooks.state',value:Object.fromEntries(listed.map((hook:any)=>[hook.key,{enabled:true,trusted_hash:hook.currentHash}])),
@@ -407,19 +410,17 @@ process.stdin.once('end',()=>void server.close());
     assert.equal(store.cooperationFor(unpaired.id),undefined);
     const unpairedMcp=await rpc.request('mcpServerStatus/list',{threadId:unpairedThread.id,limit:100});
     assert.ok(unpairedMcp.data.find((server:any)=>server.name==='nxbridge')?.tools?.status);
-    const statusSnapshot=broker.status.bind(broker);
-    let fillStatusBudget=true;
-    t.mock.method(broker,'status',(actor?:Parameters<Broker['status']>[0],options?:Parameters<Broker['status']>[1])=>{
-      const status=statusSnapshot(actor,options) as Record<string,unknown>;
-      return fillStatusBudget&&actor?.sessionId===unpairedThread.id
-        ?{...status,problems:[{owner:'user',zh:'需要用户处理。',en:'x'.repeat(40000)}]}:status;
-    });
+
+    const problem={owner:'user',code:'config_error',zh:'需要用户处理。',en:'x'.repeat(eligibilityCapBytes)} as const;
+    const oversized=t.mock.getter(reload,'status',()=>({problem}));
     preformationRequest=requests.length+1;
     await runTurn('核验组队前的规则载体',unpairedThread.id);
+    oversized.mock.restore();
     const coldStatus=requests[preformationRequest]?.find(item=>item.type==='function_call_output'&&item.call_id==='before-formation-status');
-    assert.match(JSON.stringify(coldStatus?.output??null),/tool_output_budget/);
+    const output=statusWithRules(coldStatus?.output);
+    assert.equal(output.member_rules.reason,'tool_output_budget');
+    assert.ok(output.problems?.some((p:{owner:string;en:string})=>p.owner==='user'&&p.en===problem.en),'规则超预算时不能丢失用户待办');
     assert.equal(memberRulesPullProof(coldStatus?.output),undefined);
-    fillStatusBudget=false;
     const nextStatus=await broker.dispatch('status',{actor:{host:'codex',memberId:unpaired.id,sessionId:unpairedThread.id,callId:'check-preformation-rules'},
       model_view:true}) as {member_rules?:{reason?:string;reason_code?:string;owner?:string;status_text?:{zh:string;en:string}}};
     assert.equal(nextStatus.member_rules?.reason,'sampling_unavailable');
@@ -435,7 +436,7 @@ process.stdin.once('end',()=>void server.close());
   assert.ok(Number.isSafeInteger(row.metadata?.history_sequence));
   const samples=rows.slice(index+1).filter(next=>next.type==='response_item'&&next.payload?.role==='assistant');
   const fact={version,modelRequests:requests.length,realModelCalls:0,rulesBytes:Buffer.byteLength(issued.text),
-    rulesPacketBytes:Buffer.byteLength(JSON.stringify({member_rules:issued})),toolOutputTokens,eligibilityCapBytes:36000,
+    rulesPacketBytes:Buffer.byteLength(JSON.stringify({member_rules:issued})),toolOutputTokens,eligibilityCapBytes,
     provenance,historySequence:row.metadata.history_sequence,
     frameMetadata:row.metadata,sample:samples.map(next=>({metadata:next.metadata,scope:next.payload.internal_chat_message_metadata_passthrough?.turn_id})),
     frameQuestion:{turn:frameTurn,respondent:frameQuestion.to,task:frameQuestion.taskMessageId},

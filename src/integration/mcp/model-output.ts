@@ -2,10 +2,11 @@ import type { Peer } from '../../types.js';
 import { codexView, claudeView } from './questions.js';
 import {errors} from './model-error.js';
 import {formationStateText,formationStatusProblem} from '../room-formation-view.js';
-import type {StatusProblem} from '../room-copy.js';
-import {statusProblemModelText} from '../../shared/status-visibility.js';
-import {missingClaudeInboxModelText,missingCodexSocketModelText} from '../../broker/health/runtime-incidents.js';
+import {claudeRecoveryPending,recycleWaitStatus,type StatusProblem} from '../room-copy.js';
+import {launchUnconfirmed,statusProblemModelText,visibleStatusProblems} from '../../shared/status-visibility.js';
+import {missingClaudeInboxModelText,missingCodexSocketModelText,missingPath} from '../../broker/health/runtime-incidents.js';
 import {UNREAD_TIP_LINE_PREFIX} from '../../broker/rooms/pending-projection.js';
+import {modelRoomHistory} from '../../broker/rooms/presentation.js';
 import { displayTimestamp } from '../../shared/time.js';
 import type { RuntimeAvailability } from '../../broker/health/contracts.js';
 import type { IncidentStatus } from '../../broker/health/runtime-incidents.js';
@@ -14,7 +15,8 @@ import type { PairLoss } from '../../broker/pairing/pair-loss.js';
 import type { PairCandidate } from '../../broker/pairing/pair-selection.js';
 import type { ManagedIncident } from '../../broker/recovery/managed-recovery.js';
 import type { CodexRecycleWork } from '../../broker/recovery/codex-recycle.js';
-import type { ClaudeAutoFallback } from '../../hosts/claude/claude-auto-mode.js';
+import {claudeAutoProjection,type ClaudeAutoView} from '../../hosts/claude/claude-auto-mode.js';
+import type { TakeoverPermissionView } from '../../hosts/takeover-permission.js';
 export { modelError, MODEL_ERROR_FALLBACK, referenceDeny } from './model-error.js';
 
 export function modelPeerName(peer:Peer):string{
@@ -25,8 +27,16 @@ export function modelPeerName(peer:Peer):string{
 export const retryClock=(at:number|undefined)=>at===0?at:displayTimestamp(at);
 const atClockView=<T extends {at?:number|string}>(value:T)=>value.at===undefined?value:{...value,at:displayTimestamp(value.at)};
 
-export const profileClockView=<T extends {at?:number|string;failed_at?:number|string}>(value:T)=>
-  value.failed_at===undefined?atClockView(value):{...atClockView(value),failed_at:displayTimestamp(value.failed_at)};
+type PermissionChange=TakeoverPermissionView&{status_text?:string};
+function permissionClockView({status_text:_status,...change}:PermissionChange){
+  return change.first_seen_at===undefined?atClockView(change):{...atClockView(change),first_seen_at:displayTimestamp(change.first_seen_at)};
+}
+export function profileClockView<T extends {at?:number|string;failed_at?:number|string;unknown_at?:number|string;permission_change?:PermissionChange}>(value:T){
+  const profile={...atClockView(value),
+    ...(value.failed_at!==undefined?{failed_at:displayTimestamp(value.failed_at)}:{}),
+    ...(value.unknown_at!==undefined?{unknown_at:displayTimestamp(value.unknown_at)}:{})};
+  return value.permission_change?{...profile,permission_change:permissionClockView(value.permission_change)}:profile;
+}
 export const nativeIssueClockView=atClockView;
 
 export function healthClockView(health:TurnHealth){
@@ -42,7 +52,7 @@ export function healthClockView(health:TurnHealth){
 
 export function incidentClockView(incident:IncidentStatus){
   const {userText:_userText,action,...facts}=incident;
-  const guided=action?.owner==='user'&&['human','auth','configuration'].includes(incident.causeClass);
+  const guided=action?.owner==='user'&&incident.message!==undefined&&['human','auth','configuration'].includes(incident.causeClass);
   return {...(guided?{...facts,action:{owner:action.owner,text:incident.message}}:incident),since:displayTimestamp(incident.since),lastFailureAt:displayTimestamp(incident.lastFailureAt),
     ...(incident.retryAt!==undefined?{retryAt:displayTimestamp(incident.retryAt)}:{})};
 }
@@ -54,21 +64,29 @@ export function pairLossClockView(loss:PairLoss){
 
 interface RecoverySummary {
   next_at?:number;
-  recycle?:{since?:number;work?:CodexRecycleWork};
+  state?:string;precondition?:string;status_text?:{zh:string;en:string};user_step?:string;
+  recycle?:{since?:number;work?:CodexRecycleWork;action?:string;status_text?:string;reason?:string};
 }
 export function recoveryClockView<T extends RecoverySummary>(summary:T){
   const {recycle}=summary;
+  const waiting=recycleWaitStatus(summary);
   return {...summary,...(summary.next_at!==undefined?{next_at:retryClock(summary.next_at)}:{}),
     ...(recycle?{recycle:{...recycle,since:displayTimestamp(recycle.since),
+      ...(waiting?{status_text:summary.status_text?.en,reason:undefined}:{}),
       ...(recycle.work?{work:{...recycle.work,lastProgressAt:displayTimestamp(recycle.work.lastProgressAt)}}:{})}}:{})};
 }
 
 export function modelRecoveryResult<T extends {incident?:ManagedIncident|null;recovery?:RecoverySummary}>(value:T){
   const {incident,recovery}=value;
+  const view=recovery&&recoveryClockView(recovery);
+  if(view&&(claudeRecoveryPending(recovery)||recycleWaitStatus(recovery))&&view.status_text){
+    view.user_step=view.status_text.en;
+    delete view.status_text;
+  }
 
   return {...value,...(incident?.attempts?{incident:{...incident,openedAt:displayTimestamp(incident.openedAt),
     updatedAt:displayTimestamp(incident.updatedAt),nextAt:retryClock(incident.nextAt),attempts:incident.attempts.map(atClockView)}}:{}),
-    ...(recovery?{recovery:recoveryClockView(recovery)}:{})};
+    ...(view?{recovery:view}:{})};
 }
 
 export function integrationIssueClockView<T extends {code?:string;work_blocker?:{first_observed_at?:number}}>(issue:T){
@@ -96,7 +114,7 @@ interface DeliveryClockFields {
   delivery_wait?:{since?:number};
   launchFailure?:{at?:number};
   launch_precondition?:{at?:number};
-  claude_auto_mode?:Omit<ClaudeAutoFallback,'source'>;
+  claude_auto_mode?:ClaudeAutoView;
 }
 
 
@@ -107,7 +125,7 @@ export function deliveryClockView<T extends DeliveryClockFields>(value:T){
     ...(delivery_wait?{delivery_wait:deliveryWaitClockView(delivery_wait)}:{}),
     ...(launchFailure?{launchFailure:atClockView(launchFailure)}:{}),
     ...(launch_precondition?{launch_precondition:atClockView(launch_precondition)}:{}),
-    ...(claude_auto_mode?{claude_auto_mode:{...claude_auto_mode,at:displayTimestamp(claude_auto_mode.at),
+    ...(claude_auto_mode?{claude_auto_mode:{...claudeAutoProjection(claude_auto_mode),at:displayTimestamp(claude_auto_mode.at),
       denied_at:displayTimestamp(claude_auto_mode.denied_at),
       ...(claude_auto_mode.phase_at!==undefined?{phase_at:displayTimestamp(claude_auto_mode.phase_at)}:{}),
       ...(claude_auto_mode.idle_at!==undefined?{idle_at:displayTimestamp(claude_auto_mode.idle_at)}:{})}}:{})};
@@ -149,6 +167,12 @@ export function modelToolResult(name:string,value:unknown):unknown{
       return modelSelectionResult(result);
     }
     case 'choose_partner':case 'select_partner':return modelSelectionResult(result);
+    case 'read_messages':
+
+      if(typeof result.room_id==='string'&&Array.isArray(result.messages)&&result.messages.length&&
+        result.messages.every(row=>row?.roomId===result.room_id&&Array.isArray(row.attachments)&&Array.isArray(row.deliveries)))
+        return modelRoomHistory(value as Parameters<typeof modelRoomHistory>[0]);
+      return value;
     case 'receive_messages':return result.partner_profile?{...result,partner_profile:profileClockView(result.partner_profile)}:value;
     case 'partner_profile':return profileClockView(result);
     case 'recover_partner':return modelRecoveryResult(result);
@@ -173,36 +197,96 @@ function modelQuestions(questions:any[],selfId:string,host:string){
   });
 }
 
+function modelHosting<T extends {delivery_hold?:{code?:string;status?:string}}>(hosting:T,waiting:boolean){
+  if(!hosting.delivery_hold||!waiting&&hosting.delivery_hold.code!=='permission_restore_unverified')return hosting;
+  const {status:_status,...delivery_hold}=hosting.delivery_hold;
+  return{...hosting,delivery_hold};
+}
+
+
+
+function statusFacts(status:any){
+  const facts=(value:any)=>{
+    if(!value)return value;
+    const {message:_message,human_message:_human,model_message:_model,status_text:_status,user_text:_user,
+      userText:_incident,user_step:_step,...rest}=value;
+    return rest;
+  };
+  const member=(raw:any)=>{
+    if(!raw)return raw;
+    const {claude_context_hold:_context,...value}=raw;
+    if(value.partner_profile){
+      const {tier_notice:_tier,tier_diagnostic:_diagnostic,warnings:_warnings,failure_text:_failure,...profile}=value.partner_profile;
+      value.partner_profile=profile;
+    }
+    for(const key of ['mod_reload_restart','claude_auto_mode','completion_guard','delivery_wait','recovery','formation_plan','agy_enrollment'])
+      if(value[key])value[key]=facts(value[key]);
+
+    const code=value.launch_failure?.code??value.launchFailure?.code;
+    if(launchUnconfirmed(code)){
+      for(const key of ['launchFailure','launch_precondition'])if(value[key])value[key]=facts(value[key]);
+      if(value.health_issues)value.health_issues=value.health_issues.map((issue:any)=>
+        issue.kind==='launch_failed'||issue.kind==='launch_pending'?facts(issue):issue);
+    }
+    if(value.hosting?.delivery_hold)value.hosting=modelHosting(value.hosting,true);
+    if(value.health?.retry)value.health={...value.health,retry:facts(value.health.retry)};
+    return value;
+  };
+  const result={...status};
+  for(const key of ['formation_plan','agy','agy_enrollment','permission_guidance'])if(status[key])result[key]=facts(status[key]);
+  for(const key of ['integrationIssues','permission_edges'])if(status[key])result[key]=status[key].map(facts);
+  if(status.incidents)result.incidents=status.incidents.map((row:any)=>({...facts(row),...(row.action?{action:{owner:row.action.owner}}:{})}));
+
+  if(status.problems&&status.notes?.length&&status.incidents?.length)
+    result.notes=status.notes.filter((note:any)=>!note.incidentId||!status.incidents.some((row:any)=>row.id===note.incidentId&&missingPath(row.code)));
+  if(status.members)result.members=status.members.map(member);
+  if(status.self)result.self=member(status.self);
+  if(status.partner)result.partner=member(status.partner);
+  return result;
+}
+
 export function modelStatus(status:any):Record<string,unknown>{
+  const projected=Array.isArray(status.problems)||!!status.status_bar;
+  if(projected)status=statusFacts(status);
+  const recoveryStatus=(recovery:any)=>{
+    if(!claudeRecoveryPending(recovery)&&!recycleWaitStatus(recovery))return recoveryClockView(recovery);
+
+    const {status_text:_copy,user_step:_step,...facts}=recovery;
+    return recoveryClockView(facts);
+  };
   const plan=status.formation_plan??status.self?.formation_plan;
   const enrollment=status.agy_enrollment??status.self?.agy_enrollment;
-  const fallback=status.room?.kind==='room'&&Array.isArray(status.problems)?undefined:formationStatusProblem(plan,enrollment);
-  const fallbackText=fallback&&statusProblemModelText(fallback);
-  const formation=plan?{formation_plan:{...plan,...(enrollment?{}:{message:fallbackText??formationStateText(plan,'en')})}}:{};
+  const fallback=projected?undefined:formationStatusProblem(plan,enrollment);
+  const fallbackText=fallback&&!fallback.quiet?statusProblemModelText(fallback):undefined;
+  const formation=plan?{formation_plan:{...plan,...(projected||enrollment?{}:{message:fallbackText??formationStateText(plan,'en')})}}:{};
   const rawRetirements:any[]=Array.isArray(status.retirements)?status.retirements:Array.isArray(status.capabilities?.retirements)?status.capabilities.retirements:[];
-  const retirements=rawRetirements.filter((r:any)=>r&&typeof r.peerId==='string').map((r:any)=>({member_id:r.peerId,exhausted:Boolean(r.exhausted),...(typeof r.action==='string'?{retire_command:r.action}:{})}));
+  const retirements=rawRetirements.filter((r:any)=>r&&!r.replacement&&typeof r.peerId==='string').map((r:any)=>({member_id:r.peerId,exhausted:Boolean(r.exhausted),...(r.exhausted&&typeof r.action==='string'?{retire_command:r.action}:{})}));
   const agy=status.agy?{...status.agy,...(status.agy.status_text?{status_text:{en:status.agy.status_text.en}}:{})}:undefined;
   const agyEnrollment=enrollment?{...enrollment,
     ...(enrollment.status_text?{status_text:{en:fallbackText??enrollment.status_text.en}}:{})}:undefined;
   const diagnostics={
-    ...(status.problems?{problems:status.problems.map(({zh:_zh,...problem}:StatusProblem)=>({...problem,en:statusProblemModelText(problem)}))}:{}),
+    ...(status.problems?{problems:visibleStatusProblems<StatusProblem>(status.problems).map(({zh:_zh,...problem}:StatusProblem)=>({...problem,en:statusProblemModelText(problem)}))}:{}),
     ...(status.incidents?.length?{incidents:status.incidents.map(incidentClockView)}:{}),
     ...(status.degraded?.length?{degraded:status.degraded.map((failure:{retryAt?:number})=>({...failure,retryAt:retryClock(failure.retryAt)}))}:{}),
     ...(status.outageLedger?{outageLedger:status.outageLedger}:{}),
     ...(status.integrationIssues?.length?{integrationIssues:status.integrationIssues.map(integrationIssueClockView)}:{}),
   };
   if(status.room?.kind==='room')return{room:status.room,room_id:status.room_id,roster_revision:status.roster_revision,
-    members:status.members?.map(({claude_context_hold,mod_reload_restart,health,recovery,delivery_wait,partner_profile,native_issue,takeoverCommand,...member}:any)=>({
+    members:status.members?.map(({claude_context_hold,claude_auto_mode,mod_reload_restart,health,recovery,delivery_wait,partner_profile,native_issue,takeoverCommand,
+      permission_change,permission_hold:_hold,takeover_wait,hosting,...member}:any)=>({
       ...member,
+      ...(permission_change?{permission_change:permissionClockView(permission_change)}:{}),
+      ...(hosting?{hosting:modelHosting(hosting,!!takeover_wait)}:{}),
       ...(member.launch_failure?.next_at!==undefined?{launch_failure:{...member.launch_failure,next_at:retryClock(member.launch_failure.next_at)}}:{}),
       ...(claude_context_hold?{claude_context_hold:{en:claude_context_hold.en}}:{}),
-      ...(mod_reload_restart?{mod_reload_restart:{...mod_reload_restart,status_text:mod_reload_restart.status_text?{en:mod_reload_restart.status_text.en}:undefined}}:{}),
+      ...(claude_auto_mode?deliveryClockView({claude_auto_mode}):{}),
+      ...(mod_reload_restart&&(projected||!mod_reload_restart.quiet)?{mod_reload_restart:{...mod_reload_restart,status_text:mod_reload_restart.status_text?{en:statusProblemModelText({...mod_reload_restart.status_text,quiet:mod_reload_restart.quiet})}:undefined}}:{}),
       ...(health?{health:health.turnId?healthClockView(health.nativeIssue?.kind==='tool_failed'?{...health,nativeIssue:undefined}:health):health}:{}),
       ...(native_issue&&native_issue.kind!=='tool_failed'?{native_issue:nativeIssueClockView(native_issue)}:{}),
-      ...(recovery?{recovery:recoveryClockView(recovery)}:{}),
+      ...(recovery?{recovery:recoveryStatus(recovery)}:{}),
       ...(delivery_wait?{delivery_wait:deliveryWaitClockView(delivery_wait)}:{}),
       ...(partner_profile?{partner_profile:profileClockView(partner_profile)}:{}),
-      ...(takeoverCommand?{takeover:takeoverCommand,takeoverCommand}:{}),
+      ...(takeoverCommand&&!takeover_wait&&!claudeRecoveryPending(recovery)&&!recycleWaitStatus(recovery)?{takeover:takeoverCommand,takeoverCommand}:{}),
     })),self_member_id:status.self_member_id,capabilities:status.capabilities,...diagnostics,
     ...(status.permission_edges?.length?{permission_edges:status.permission_edges}:{}),
     ...(status.room_notice_pending?{room_notice_pending:'Room notices are waiting for pickup via receive_messages.'}:{}),
@@ -215,12 +299,12 @@ export function modelStatus(status:any):Record<string,unknown>{
     ...(status.images?{images:status.images}:{}),...(status.questions?.length?{questions:modelQuestions(status.questions,status.self_member_id,
       status.members?.find((member:any)=>member.member_id===status.self_member_id)?.host)}:{}),
     ...(status.notes?.length?{notes:status.notes}:{})};
-  if(status.identityIssues?.length)status={...status,integrationIssues:[...(status.integrationIssues??[]),
+  if(!projected&&status.identityIssues?.length)status={...status,integrationIssues:[...(status.integrationIssues??[]),
     ...status.identityIssues.filter((entry:{peerId:string;code:string})=>!status.integrationIssues?.some((issue:{peerId?:string;code:string})=>issue.peerId===entry.peerId&&issue.code===entry.code))]};
   const visible=(p:any)=>p?{...p,...(p.native_issue?.kind==='tool_failed'?{native_issue:undefined}:{}),...(p.health?.nativeIssue?.kind==='tool_failed'?{health:{...p.health,nativeIssue:undefined}}:{})}:p;
   status={...status,self:visible(status.self),partner:visible(status.partner)};
 
-  status={...status,incidents:status.incidents?.map((incident:any)=>{
+  if(!projected)status={...status,incidents:status.incidents?.map((incident:any)=>{
     if(!['claude_inbox_missing','codex_socket_target_missing','reply_socket_conflict'].includes(incident.code))return incident;
     const {userText:_userText,action,...facts}=incident,self=incident.peerId===status.self?.id;
     const host=incident.code==='codex_socket_target_missing'?'Codex':'Claude';
@@ -228,11 +312,13 @@ export function modelStatus(status:any):Record<string,unknown>{
     return{...facts,message,...(action?{action:{owner:action.owner,text:message}}:{})};
   })};
   const peer=(p:any,self=false)=>({member_id:p.id,session_id:p.sessionId,enabled:p.enabled!==false,
+    ...(p.history_unavailable?{history_unavailable:true}:{}),
     ...(p.claude_context_hold?{claude_context_hold:{en:p.claude_context_hold.en}}:{}),
     ...(p.rules_gap?{rules_gap:p.rules_gap}:{}),
     ...(p.rules_ready===false?{rules_ready:false}:{}),
     ...(p.partner_profile?{partner_profile:profileClockView(p.partner_profile)}:{}),
-    ...(p.recovery?{recovery:recoveryClockView(p.recovery)}:{}),
+    ...(p.permission_change?{permission_change:permissionClockView(p.permission_change)}:{}),
+    ...(p.recovery?{recovery:recoveryStatus(p.recovery)}:{}),
     ...(p.context?{context_state:p.context.transitioning?'transitioning; msgs held until next verified context':'current',lineage_count:p.context.lineage.length}:{}),
     ...(!self||!['ready','busy'].includes(p.state)?{state:p.state}:{}),permission:p.permission,
     ...(p.permission_facts?{permission_facts:{...p.permission_facts,observed_at:displayTimestamp(p.permission_facts.observed_at)}}:{}),
@@ -240,7 +326,7 @@ export function modelStatus(status:any):Record<string,unknown>{
     ...(p.health?{health:healthClockView(p.health)}:{}),
     ...(p.native_issue?{native_issue:nativeIssueClockView(p.native_issue)}:{}),
     ...(p.delivery_mode?{delivery_mode:p.delivery_mode}:{}),...(p.delivery_wait?{delivery_wait:deliveryWaitClockView(p.delivery_wait)}:{}),
-    ...(p.backgroundMode?{background_mode:p.backgroundMode,takeover:p.takeoverCommand}:{}),
+    ...(p.backgroundMode?{background_mode:p.backgroundMode,...(!p.takeover_wait&&!claudeRecoveryPending(p.recovery)&&!recycleWaitStatus(p.recovery)?{takeover:p.takeoverCommand}:{})}:{}),
     ...(p.retryBudget?.warning?{retryBudget:{requestMaxRetries:p.retryBudget.requestMaxRetries,streamMaxRetries:p.retryBudget.streamMaxRetries}}:{})});
   const questions=modelQuestions(status.questions??[],status.self.id,status.self.host);
   const outbound=status.delivery_admission?.outbound;
@@ -265,7 +351,7 @@ export function modelStatus(status:any):Record<string,unknown>{
     ...(status.pair_id?{pair_id:status.pair_id}:{}),...(status.claudeBackground?.available===false?{claude_background:{mode:status.claudeBackground.mode,notice:status.claudeBackground.mode==='child'?'Linux owned child; approvals/questions -> human: nxbridge open claude; busy -> nxbridge open claude --interrupt; handoff rejects pending native approval, no replay':errors.claude_background_unavailable}}:{}),...(status.self?{self:peer(status.self,true)}:{}),...(status.paired?{
     partner:peer(status.partner),...(status.permission_guidance?{permission_guidance:status.permission_guidance}:{}),...(status.paused?{paused:true}:{}),...(['embedded','app-server'].includes(status.receive_mode)&&status.self?.host==='codex'?{pickup:true}:{}),...(status.pending?{pending:status.pending}:{}),...(questions.length?{questions}:{}),
     ...(outbound?.unknown||outbound?.held?{outbound_delivery:{unknown:outbound.unknown,held:outbound.held}}:{}),
-  }:{...(windowRecovery?{window_recovery:{...windowRecovery,proofDeadline:displayTimestamp(windowRecovery.proofDeadline)}}:{}),notice:continuationNotice??(status.pair_lost?(status.pair_lost.reason==='session_deleted'?(status.pair_lost.restore_state==='resumable'?'former pair ended: partner session history reappeared; user may restore via '+status.pair_lost.restore_command+' or choose a new partner':'former pair ended: partner session history missing, unavailable while missing; tell user + offer partner picker (create/select replacement or stay unpaired)')+(replacement?.state==='uncertain'?'; auto replacement result uncertain ('+replacement.error+'); waiting for native launch verification, no 2nd auto create':replacement?.state==='failed'&&replacement.terminal?'; auto replacement stopped after repeated failures ('+replacement.error+'), no further auto create':replacement?.state==='failed'?'; auto replacement failed ('+replacement.error+'), retry at '+replacement.next_at:status.pair_lost.replacement_suppressed?'; user declined auto replacement':'')+(status.pair_lost.held_message_ids?.length?'; '+status.pair_lost.held_message_ids.length+' unread msgs from former partner held: '+status.pair_lost.held_message_ids.join(', ')+' (read_messages)':''):'former pair ended; no new partner started; user may restore via '+status.pair_lost.restore_command+' or explicitly choose a new partner'):windowRecovery?errors[windowRecovery.state==='verifying'?'lineage_unverified':'lineage_choice']:status.capabilities?.formation===1?
+  }:{...(windowRecovery?{window_recovery:{...windowRecovery,proofDeadline:displayTimestamp(windowRecovery.proofDeadline)}}:{}),notice:projected&&(status.pair_lost||windowRecovery?.state==='needs_choice')?undefined:continuationNotice??(status.pair_lost?(status.pair_lost.reason==='session_deleted'?(status.pair_lost.restore_state==='resumable'?'former pair ended: partner session history reappeared; user may restore via '+status.pair_lost.restore_command+' or choose a new partner':'former pair ended: partner session history missing, unavailable while missing; tell user + offer partner picker (create/select replacement or stay unpaired)')+(replacement?.state==='uncertain'?'; auto replacement result uncertain ('+replacement.error+'); waiting for native launch verification, no 2nd auto create':replacement?.state==='failed'&&replacement.terminal?'; auto replacement stopped after repeated failures ('+replacement.error+'), no further auto create':replacement?.state==='failed'?'; auto replacement failed ('+replacement.error+'), retry at '+replacement.next_at:status.pair_lost.replacement_suppressed?'; user declined auto replacement':'')+(status.pair_lost.held_message_ids?.length?'; '+status.pair_lost.held_message_ids.length+' unread msgs from former partner held: '+status.pair_lost.held_message_ids.join(', ')+' (read_messages)':''):'former pair ended; no new partner started; user may restore via '+status.pair_lost.restore_command+' or explicitly choose a new partner'):windowRecovery?errors[windowRecovery.state==='verifying'?'lineage_unverified':'lineage_choice']:status.capabilities?.formation===1?
       'No room for this window. First send automatically forms a room with new background members unless automatic creation is disabled. Existing sessions require explicit user selection before sending.':
       'this window unpaired (pairs of other windows not shown); first send asks user before pairing any existing window (single included); zero candidates may create background per config')}),...(status.communicationTips?{communicationTips:{total:status.communicationTips.total,firings:status.communicationTips.firings,following:status.communicationTips.following,window:status.communicationTips.window}}:{})};
 }

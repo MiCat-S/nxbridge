@@ -7,6 +7,7 @@ import {roomAlias} from './presentation.js';
 import {currentMemberEndpoint,observedMemberFacts} from './member-facts.js';
 import {roomNoticeScope,type RuntimeNotice} from '../health/contracts.js';
 import {memberEnabled} from '../member-control.js';
+import {activeFollowups,followupCandidate,followupId,followupNotice,type Followup,type RoomWorkEvidence} from './followup.js';
 
 export const replyNoticeId=(duty:RoomReplyDuty)=>'reply-owed:'+duty.owingMembershipId+':'+duty.messageId+(duty.closure?':'+duty.closure:'');
 const turnKey=(membershipId:string,turnId:string)=>'roomReplyTurn:'+membershipId+':'+turnId;
@@ -17,6 +18,7 @@ export interface CompletedTurn {
   pending:ReturnType<Store['rooms']['pendingReplyAttempts']>;
   at:number;
   waiters:RoomCompletionWaiter[];
+  followup?:Followup;
 }
 export const isRoomReplyOwed=(notice:RuntimeNotice)=>notice.kind==='room:reply_owed';
 
@@ -43,12 +45,24 @@ function dutyText(store:Store,duty:RoomReplyDuty,waiting:Peer):string{
 
 export function currentRoomReplyNotices(store:Store,waiting:Peer,roomId:string,membershipId:string):Map<string,string>{
   const duties=store.rooms.replyDuties({waitingMemberId:waiting.id});
-  return new Map(duties.filter(duty=>duty.roomId===roomId&&duty.waitingMembershipId===membershipId)
+  const messages=new Map(duties.filter(duty=>duty.roomId===roomId&&duty.waitingMembershipId===membershipId)
     .map(duty=>[replyNoticeId(duty),dutyText(store,duty,waiting)]));
+  for(const f of activeFollowups(store,waiting,roomId)){
+    const notice=followupNotice(store,f);
+    messages.set(notice.id,notice.message);
+  }
+  return messages;
+}
+
+export function activeReplyNoticeIds(store:Store,waiting:Peer,roomId:string,notices?:readonly RuntimeNotice[]){
+  const active=new Set(store.rooms.replyDuties({waitingMemberId:waiting.id}).map(replyNoticeId));
+  for(const f of activeFollowups(store,waiting,roomId,notices))active.add(followupId(f));
+  return active;
 }
 
 
 export class RoomReplyDuties {
+  private readonly generation=randomUUID();
   constructor(private store:Store,private enqueue:(waitingMemberId:string,id:string,message:string,completionTurn?:string,subjectId?:string)=>void){}
 
   ready(peer:Peer):void{
@@ -56,23 +70,40 @@ export class RoomReplyDuties {
     if(this.store.setting(key))this.store.setSetting(key,null);
   }
 
-  ended(peer:Peer,turnId?:string):void{
+  ended(peer:Peer,turnId?:string,evidence?:RoomWorkEvidence,stop=false):void{
     const current=this.store.getPeer(peer.id),membership=this.store.cooperationFor(peer.id);
     if(!current||current.sessionId!==peer.sessionId||membership?.kind!=='room'||!membership.membershipId)return;
     const membershipId=membership.membershipId,key=turnKey(membershipId,turnId??randomUUID());
     this.store.transaction(()=>{
 
-      if(this.store.setting<CompletedTurn>(key))return;
+      const previous=this.store.setting<CompletedTurn>(key);
+      if(previous){
+
+        const saved=previous.followup;
+        if(stop||saved?.stopped!==this.generation)return;
+        const confirmed=followupCandidate(this.store,current,membership.id,membershipId,evidence);
+        if(confirmed&&confirmed.request===saved.request&&confirmed.report===saved.report&&
+          confirmed.workerScope===saved.workerScope&&confirmed.authorScope===saved.authorScope)previous.followup=confirmed;
+        else delete previous.followup;
+        this.store.setSetting(key,previous);
+        if(previous.followup)this.remindFollowup(previous.followup,key);
+        return;
+      }
       const watched=observedMemberFacts(this.store,current).user_window==='here';
       const duties=watched?[]:this.store.rooms.replyDuties({owingMemberId:peer.id});
       const pending=watched?[]:this.store.rooms.pendingReplyAttempts(membershipId);
+      const followup=!watched&&turnId?followupCandidate(this.store,current,membership.id,membershipId,evidence):undefined;
       const waiters:RoomCompletionWaiter[]=[];
-      for(const id of new Set([...duties,...pending].map(duty=>duty.waitingMemberId))){
+      const authors=new Set([...duties,...pending].map(duty=>duty.waitingMemberId));
+      if(followup)authors.add(followup.authorId);
+      for(const id of authors){
         const candidate=completionWaiter(this.store,this.store.peer(id),true);
         if(candidate)waiters.push(candidate);
       }
-      this.store.setSetting(key,{sessionId:peer.sessionId,at:Date.now(),pending,waiters} satisfies CompletedTurn);
+      if(stop&&followup)followup.stopped=this.generation;
+      this.store.setSetting(key,{sessionId:peer.sessionId,at:Date.now(),pending,waiters,followup} satisfies CompletedTurn);
       for(const duty of duties)this.remind(duty,key,waiters);
+      if(followup&&!stop)this.remindFollowup(followup,key);
     });
   }
 
@@ -89,6 +120,10 @@ export class RoomReplyDuties {
       return;
     }
     if(completed.sessionId!==peer.sessionId)return;
+    if(completed.followup&&ids.some(id=>id!==completed.followup!.request&&this.store.rooms.delivery({messageId:id,membershipId}))){
+      delete completed.followup;
+      this.store.setSetting(key,completed);
+    }
     const matching=completed.pending.filter(attempt=>{
       if(!ids.includes(attempt.id))return false;
       const copy=this.store.rooms.delivery({membershipId,messageId:attempt.id});
@@ -106,7 +141,13 @@ export class RoomReplyDuties {
       waiters.some(candidate=>candidate.peerId===waiting.id)?key:undefined,duty.owingMemberId);
   }
 
+  private remindFollowup(f:Followup,key:string):void{
+    const {id,message}=followupNotice(this.store,f);
+    this.enqueue(f.authorId,id,message,key,f.workerId);
+  }
+
   currentNoticeIds(waitingMemberId:string):Set<string>{
-    return new Set(this.store.rooms.replyDuties({waitingMemberId}).map(replyNoticeId));
+    const room=this.store.cooperationFor(waitingMemberId);
+    return room?.kind==='room'?activeReplyNoticeIds(this.store,this.store.peer(waitingMemberId),room.id):new Set();
   }
 }

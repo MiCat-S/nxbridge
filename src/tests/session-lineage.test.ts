@@ -13,6 +13,8 @@ import { claudeRegistration } from '../hosts/claude/identity.js';
 import { atomicJson } from '../shared/files.js';
 import { PACKAGE_ROOT } from '../shared/package-location.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
+import {MOD_REVISION} from '../mod-revision.js';
+import {VERSION} from '../version.js';
 import {type Actor,type Host,type RegisterInput} from '../types.js';
 import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
@@ -414,6 +416,51 @@ test('托管启动接续临时成员时保留原生租约、沿袭、子代理�
   assert.equal(store.find('claude',input.sessionId)?.id,owned.id);assert.equal(store.pairFor(owned.id)?.id,pair.id);
   assert.equal(store.bindings.lineage(owned.id).length,1);assert.equal(store.endpoint(owned.id)?.questionSupport,true);
   assert.equal(store.peer(child.id).rootPeerId,owned.id);assert.equal(store.resolve({host:'claude',sessionId:child.sessionId!,callId:'after-adoption',via:'child',binding:lease.binding})?.id,child.id);
+});
+
+test('同一租约归并保留最后一次真实的 Mod 核验，托管权限和在线连续性从接续时重新核实',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1_000_000});
+  const {store,broker,c}=fixture(t),owned=store.placeholder('claude',c.cwd),input=window('claude','mod-adoption',520);
+  const mod={modVersion:VERSION,modRevision:MOD_REVISION};
+  const provisional=store.register({...input,endpoint:{...input.endpoint,...mod,questionSupport:true,roomCapability:1,
+    neutralRulesCapability:1,neutralRulesRevision:'rules',
+    nativePermission:{mode:'bypassPermissions',permission:'bypass',observedAt:Date.now()}}});
+  const monitor=broker.pairAnomalies;
+  monitor.integration(provisional,{pickup:{attempts:2,exhausted:true}});
+  t.mock.timers.tick(15_000);
+  monitor.integration(provisional,{mod:true,...mod});
+  const heartbeat=Date.now();
+  t.mock.timers.tick(15_000);
+  store.setSetting('ownedClaudePolicy:'+owned.id,{sessionId:input.sessionId});
+  const merge=()=>store.adopt(owned.id,input);
+  assert.throws(()=>store.transaction(()=>{merge();throw Error('回滚接续');}),/回滚接续/);
+  assert.equal(monitor.evidence(provisional,false).currentModAt,heartbeat);
+  const merged=merge(),endpoint=store.endpoint(merged.id)!,evidence=monitor.evidence(merged,false);
+  assert.equal(endpoint.modRevision,MOD_REVISION);assert.equal(endpoint.roomCapability,1);
+  assert.equal(endpoint.neutralRulesRevision,'rules');
+  assert.equal(endpoint.nativePermission,undefined);assert.equal(evidence.pickup,undefined);
+  assert.equal(evidence.modContinuousSince,Date.now());assert.equal(evidence.modSeenAt,heartbeat);
+  assert.equal(evidence.currentModAt,heartbeat);
+
+  const old={...input,endpoint:{...input.endpoint,questionSupport:true,modRevision:'a'.repeat(16)}};
+  t.mock.timers.tick(heartbeat+120_000-Date.now());
+  store.register(old);assert.equal(store.endpoint(merged.id)?.modRevision,MOD_REVISION);
+  t.mock.timers.tick(1);
+  store.register(old);assert.equal(store.endpoint(merged.id)?.modRevision,old.endpoint.modRevision);
+  assert.ok(monitor.requiresComposer(merged));
+});
+
+test('临时窗口接续时换会话或换端点都不能继承原 Mod 能力和心跳',t=>{
+  const store=new Store(':memory:');t.after(()=>store.close());
+  for(const [index,change] of ['会话','端点'].entries()){
+    const input=window('claude','prior-'+index,521+index),owned=store.placeholder('claude',input.cwd);
+    store.register({...input,endpoint:{...input.endpoint,questionSupport:true,modRevision:MOD_REVISION}});
+    store.adopt(owned.id,change==='会话'?{...input,sessionId:'other',contextStart:true}:
+      {...input,endpoint:{...input.endpoint,epoch:'other'}});
+    const endpoint=store.endpoint(owned.id)!;
+    assert.equal(endpoint.questionSupport,undefined);assert.equal(endpoint.modRevision,undefined);
+    assert.equal(store.setting('integration:'+owned.id),undefined);
+  }
 });
 
 test('App Server 首次原生调用补齐唯一旧路由，歧义或代次冲突不能另建配对',async t=>{

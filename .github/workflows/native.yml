@@ -1,0 +1,86 @@
+name: Native targeted
+
+on:
+  push:
+    branches: ['ci/native-**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+# 每次定向运行只改这里：原生测试文件、是否另跑一遍只允许本地 git 协议、默认网络下总共跑几遍、单元测试文件、只检查的模型（空为全部）。
+env:
+  DISABLE_AUTOUPDATER: '1'
+  NATIVE_FILES: ''
+  NATIVE_ISOLATED: ''
+  NATIVE_REPEAT: ''
+  UNIT_FILES: ''
+  QUINT_MODELS: ''
+
+jobs:
+  quint:
+    name: Quint models and traces
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: npm install --prefix "$RUNNER_TEMP/quint" --no-audit --no-fund --ignore-scripts @informalsystems/quint@0.35.0
+      - run: QUINT_CLI="$RUNNER_TEMP/quint/node_modules/@informalsystems/quint/dist/src/cli.js" node tools/check-models.mjs $QUINT_MODELS
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build
+  linux:
+    name: native targeted (Linux)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-fund --no-audit
+      - uses: ./.github/actions/official-clis
+        with:
+          codex: ''
+          claude: ''
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: build
+      - name: Unit targets
+        if: ${{ env.UNIT_FILES != '' }}
+        run: node tools/run-tests.mjs --test --test-concurrency=1 --test-timeout=120000 $UNIT_FILES
+      - name: Native targets (default network)
+        if: ${{ !cancelled() && env.NATIVE_FILES != '' }}
+        run: node tools/run-tests.mjs --test --test-concurrency=1 --test-timeout=180000 $NATIVE_FILES
+      - name: Native targets repeated (default network)
+        if: ${{ !cancelled() && env.NATIVE_FILES != '' && env.NATIVE_REPEAT != '' }}
+        run: |
+          failed=0
+          for round in $(seq 2 "$NATIVE_REPEAT"); do
+            echo "::group::round $round"
+            node tools/run-tests.mjs --test --test-concurrency=1 --test-timeout=180000 $NATIVE_FILES || { failed=1; echo "round $round failed"; }
+            echo "::endgroup::"
+          done
+          exit $failed
+      - name: Native targets (git limited to local file protocol)
+        if: ${{ !cancelled() && env.NATIVE_FILES != '' && env.NATIVE_ISOLATED != '' }}
+        env:
+          GIT_ALLOW_PROTOCOL: file
+        run: node tools/run-tests.mjs --test --test-concurrency=1 --test-timeout=180000 $NATIVE_FILES

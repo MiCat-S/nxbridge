@@ -62,7 +62,7 @@ test('原生消费交接保留短暂预约，队列协议未知最多十分钟�
 
 test('忙碌和暂停窗口不提交唤醒，转为空闲后只走共享入口',async t=>{
   const f=fixture(t),endpoint={mode:'embedded' as const,address:'',epoch:'embed',pid:process.pid,procStart:'test',configHome:temporary(t)},x=f.store.register(registration('codex','embedded',{endpoint})),pair=f.store.pair(f.c.id,x.id);let count=0;
-  (f.broker as any).wakeSignals={signal:async()=>{count++;return null;}};
+  t.mock.method(f.broker['wakeSignals'],'signal',async()=>{count++;return null;});
   const signal=()=> (f.broker as any).signalEmbeddedWake(f.store.peer(x.id),f.store.endpoint(x.id));
   f.store.updatePeer(x.id,{state:'busy'});await signal();assert.equal(count,0);
   f.store.updatePeer(x.id,{state:'ready'});f.store.setPaused(true,pair.id);await signal();assert.equal(count,0);

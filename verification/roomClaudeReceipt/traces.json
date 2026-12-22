@@ -1,0 +1,457 @@
+{
+  "specHash": "1a64b1dd671033bae9c7dd9ee3d9219eb3195f6dd95694d44a5921708e0baae5",
+  "runs": {
+    "author": [
+      {
+        "event": "init",
+        "state": {
+          "a": "sending",
+          "b": "sending",
+          "notice": "open",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "written",
+        "state": {
+          "a": "unknown",
+          "b": "unknown",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "a": "unknown",
+          "b": "unknown",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "refused",
+        "state": {
+          "a": "refused",
+          "b": "refused",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      }
+    ],
+    "early": [
+      {
+        "event": "init",
+        "state": {
+          "a": "sending",
+          "b": "sending",
+          "notice": "open",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "a": "held",
+          "b": "held",
+          "notice": "open",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "delivered",
+        "state": {
+          "a": "runtimeQueued",
+          "b": "runtimeQueued",
+          "notice": "open",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "a": "runtimeQueued",
+          "b": "runtimeQueued",
+          "notice": "open",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "a": "runtimeQueued",
+          "b": "runtimeQueued",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "refused",
+        "state": {
+          "a": "refused",
+          "b": "refused",
+          "notice": "unknown",
+          "notifyA": true,
+          "notifyB": true
+        }
+      },
+      {
+        "event": "expired",
+        "state": {
+          "a": "refused",
+          "b": "refused",
+          "notice": "unknown",
+          "notifyA": true,
+          "notifyB": true
+        }
+      },
+      {
+        "event": "delivered",
+        "state": {
+          "a": "refused",
+          "b": "refused",
+          "notice": "unknown",
+          "notifyA": true,
+          "notifyB": true
+        }
+      },
+      {
+        "event": "append",
+        "state": {
+          "a": "contextObserved",
+          "b": "contextObserved",
+          "notice": "submitted",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "refused",
+        "state": {
+          "a": "contextObserved",
+          "b": "contextObserved",
+          "notice": "submitted",
+          "notifyA": false,
+          "notifyB": false
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "a": "sending",
+          "b": "sending",
+          "notice": "open",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "written",
+        "state": {
+          "a": "unknown",
+          "b": "unknown",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "short",
+        "state": {
+          "a": "unknown",
+          "b": "unknown",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "otherFrom",
+        "state": {
+          "a": "unknown",
+          "b": "unknown",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "otherToken",
+        "state": {
+          "a": "unknown",
+          "b": "unknown",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "invalid",
+        "state": {
+          "a": "unknown",
+          "b": "unknown",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "a": "held",
+          "b": "held",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "readA",
+        "state": {
+          "a": "contextObserved",
+          "b": "held",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "expired",
+        "state": {
+          "a": "contextObserved",
+          "b": "refused",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": true
+        }
+      },
+      {
+        "event": "expired",
+        "state": {
+          "a": "contextObserved",
+          "b": "refused",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": true
+        }
+      },
+      {
+        "event": "refused",
+        "state": {
+          "a": "contextObserved",
+          "b": "refused",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": true
+        }
+      },
+      {
+        "event": "append",
+        "state": {
+          "a": "contextObserved",
+          "b": "contextObserved",
+          "notice": "submitted",
+          "notifyA": false,
+          "notifyB": false
+        }
+      }
+    ],
+    "observed": [
+      {
+        "event": "init",
+        "state": {
+          "a": "sending",
+          "b": "sending",
+          "notice": "open",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "expired",
+        "state": {
+          "a": "refused",
+          "b": "refused",
+          "notice": "open",
+          "notifyA": true,
+          "notifyB": true
+        }
+      },
+      {
+        "event": "readA",
+        "state": {
+          "a": "contextObserved",
+          "b": "refused",
+          "notice": "open",
+          "notifyA": false,
+          "notifyB": true
+        }
+      },
+      {
+        "event": "append",
+        "state": {
+          "a": "contextObserved",
+          "b": "contextObserved",
+          "notice": "submitted",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "a": "contextObserved",
+          "b": "contextObserved",
+          "notice": "submitted",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "a": "contextObserved",
+          "b": "contextObserved",
+          "notice": "submitted",
+          "notifyA": false,
+          "notifyB": false
+        }
+      }
+    ],
+    "read": [
+      {
+        "event": "init",
+        "state": {
+          "a": "sending",
+          "b": "sending",
+          "notice": "open",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "readA",
+        "state": {
+          "a": "contextObserved",
+          "b": "sending",
+          "notice": "open",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "readB",
+        "state": {
+          "a": "contextObserved",
+          "b": "contextObserved",
+          "notice": "open",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "a": "contextObserved",
+          "b": "contextObserved",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "refused",
+        "state": {
+          "a": "contextObserved",
+          "b": "contextObserved",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "append",
+        "state": {
+          "a": "contextObserved",
+          "b": "contextObserved",
+          "notice": "submitted",
+          "notifyA": false,
+          "notifyB": false
+        }
+      }
+    ],
+    "stale": [
+      {
+        "event": "init",
+        "state": {
+          "a": "sending",
+          "b": "sending",
+          "notice": "open",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "written",
+        "state": {
+          "a": "unknown",
+          "b": "unknown",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "reroute",
+        "state": {
+          "a": "unknown",
+          "b": "unknown",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "held",
+        "state": {
+          "a": "unknown",
+          "b": "unknown",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "expired",
+        "state": {
+          "a": "unknown",
+          "b": "unknown",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      },
+      {
+        "event": "delivered",
+        "state": {
+          "a": "unknown",
+          "b": "unknown",
+          "notice": "unknown",
+          "notifyA": false,
+          "notifyB": false
+        }
+      }
+    ]
+  }
+}

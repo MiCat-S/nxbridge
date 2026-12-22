@@ -1,0 +1,279 @@
+{
+  "specHash": "bc86659682f927a879fb52ba6ddf54086d41f623ba7c66626ee6067a3964164e",
+  "runs": {
+    "direction": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "fromClaude",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "toOther",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "topicHeld",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "all",
+        "state": {
+          "a": true,
+          "b": false,
+          "lines": 1
+        }
+      },
+      {
+        "event": "implicitBroadcast",
+        "state": {
+          "a": true,
+          "b": false,
+          "lines": 1
+        }
+      },
+      {
+        "event": "passiveClose",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "operator",
+        "state": {
+          "a": true,
+          "b": false,
+          "lines": 1
+        }
+      }
+    ],
+    "gate": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "disabled",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "offline",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "transition",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "history",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "restored",
+        "state": {
+          "a": true,
+          "b": false,
+          "lines": 1
+        }
+      }
+    ],
+    "multiple": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "both",
+        "state": {
+          "a": true,
+          "b": true,
+          "lines": 1
+        }
+      },
+      {
+        "event": "readA",
+        "state": {
+          "a": false,
+          "b": true,
+          "lines": 1
+        }
+      },
+      {
+        "event": "readBoth",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      }
+    ],
+    "policy": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "named",
+        "state": {
+          "a": true,
+          "b": false,
+          "lines": 1
+        }
+      },
+      {
+        "event": "accept",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "hold",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "refuse",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "unknownPolicy",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "same",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "unknownSender",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "unknownReceiver",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "reverseClasses",
+        "state": {
+          "a": true,
+          "b": false,
+          "lines": 1
+        }
+      }
+    ],
+    "receipt": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "named",
+        "state": {
+          "a": true,
+          "b": false,
+          "lines": 1
+        }
+      },
+      {
+        "event": "sending",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "a": false,
+          "b": false,
+          "lines": 0
+        }
+      }
+    ]
+  }
+}

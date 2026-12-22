@@ -1,0 +1,1155 @@
+{
+  "specHash": "1e24a8ed17eb956a60022ad8f4917c097a72b48cd780ba17ff5f94aab31eb095",
+  "runs": {
+    "deadline": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": true,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": true,
+          "current": true
+        }
+      },
+      {
+        "event": "boundary",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": true
+        }
+      },
+      {
+        "event": "expiry",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeB",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeB",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": true,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": true,
+          "current": true
+        }
+      },
+      {
+        "event": "ok1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "oldB",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "lateReturn",
+        "state": {
+          "a": true,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeA",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": true,
+          "current": false
+        }
+      },
+      {
+        "event": "takeB",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": true,
+          "current": false
+        }
+      }
+    ],
+    "overlap": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": true,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeA",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": true,
+          "current": false
+        }
+      },
+      {
+        "event": "fail2",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail2",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail2",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "ok1",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "ok2",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeB",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeA",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeB",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": true,
+          "current": false
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": true,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeA",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": true,
+          "current": false
+        }
+      }
+    ],
+    "partial": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": true,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": true,
+          "current": true
+        }
+      },
+      {
+        "event": "fail2",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": true
+        }
+      },
+      {
+        "event": "fail2",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": true
+        }
+      },
+      {
+        "event": "fail2",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": true
+        }
+      },
+      {
+        "event": "keep2",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": true
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": true
+        }
+      },
+      {
+        "event": "ok2",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeB",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "oldB",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeB",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": true,
+          "current": false
+        }
+      }
+    ],
+    "pause": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": true,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeA",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "a": true,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeA",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": true,
+          "current": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "ok1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeB",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      }
+    ],
+    "reoffer": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "a": true,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": true,
+          "current": true
+        }
+      },
+      {
+        "event": "return",
+        "state": {
+          "a": true,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": true,
+          "current": true
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeA",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      }
+    ],
+    "restart": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": true,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": true,
+          "current": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeB",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      }
+    ],
+    "threshold": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "fail1",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": true,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "peek",
+        "state": {
+          "a": true,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeA",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": true,
+          "current": false
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "minute",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": true,
+          "claimed": false,
+          "current": false
+        }
+      },
+      {
+        "event": "takeB",
+        "state": {
+          "a": false,
+          "b": false,
+          "claimed": true,
+          "current": false
+        }
+      }
+    ]
+  }
+}

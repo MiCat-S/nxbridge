@@ -1,5 +1,5 @@
 {
-  "specHash": "d9ae6de6bcad26f70fb7796d817f6e99b5c7056178b68e9e6f2456f5ad77b170",
+  "specHash": "847da9fb22e67620aeacb96e21fa482ff489dbebd60cea9dcb1c880a8113ff46",
   "runs": {
     "delayedAllocation": [
       {
@@ -1197,6 +1197,99 @@
         }
       }
     ],
+    "switchPaused": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": true,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": true,
+          "peer": "paused",
+          "pending": false,
+          "proof": "interrupted",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "oldSession",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      }
+    ],
     "switch": [
       {
         "event": "init",
@@ -1243,7 +1336,7 @@
           "blocked": false,
           "closed": false,
           "known": false,
-          "peer": "busy",
+          "peer": "ready",
           "pending": false,
           "proof": "",
           "seen": false,
@@ -1256,7 +1349,7 @@
           "blocked": false,
           "closed": false,
           "known": false,
-          "peer": "busy",
+          "peer": "ready",
           "pending": false,
           "proof": "",
           "seen": false,
@@ -1300,6 +1393,86 @@
           "proof": "",
           "seen": true,
           "seq": 1
+        }
+      }
+    ],
+    "switchWait": [
+      {
+        "event": "init",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "busy",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "legacyWait",
+        "state": {
+          "blocked": true,
+          "closed": false,
+          "known": false,
+          "peer": "needsHuman",
+          "pending": false,
+          "proof": "",
+          "seen": true,
+          "seq": 1
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "oldEpoch",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "blocked": false,
+          "closed": false,
+          "known": false,
+          "peer": "ready",
+          "pending": false,
+          "proof": "",
+          "seen": false,
+          "seq": 0
         }
       }
     ],

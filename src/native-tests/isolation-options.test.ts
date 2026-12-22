@@ -6,7 +6,7 @@ import {mkdirSync,writeFileSync,lstatSync} from 'node:fs';
 import {randomUUID,randomBytes} from 'node:crypto';
 import { temporaryDirectory } from '../tests/support/temporary.js';
 import {ensureHome,socketDirectory,removeOwnedSocket} from '../ipc/home.js';
-import {delay} from '../shared/time.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {selectHostLaunch} from '../hosts/host-launch.js';
 import {releaseRecordedProcesses,rememberOwnedDescendants,ownedProcesses} from '../process/owned-processes.js';
@@ -31,8 +31,7 @@ test('原生隔离选项探针：仅进程参数，不改用户配置，不运�
     const at=Date.now(),{child,record}=await startNativeTestHost(launch,args,{home,launchId});
     let client:Awaited<ReturnType<typeof connectAppServer>>|undefined;
     try{
-      const end=Date.now()+12000;
-      while(!client){try{client=await connectAppServer(address,config,undefined,home,{readOnly:true});}catch(error){if(child.exitCode!==null||Date.now()>end)throw error;await delay(50);}}
+      client=await waitForAppServer(child,signal=>connectAppServer(address,config,undefined,home,{readOnly:true,signal}));
       const native=await nativeDescendant(child.pid!,'codex',at,undefined,record),alias=!port&&process.platform!=='win32'&&lstatSync(address.slice(7)).isSymbolicLink();let dedicated=false,reason;
       await verifyDedicatedCodex(address,native);dedicated=true;
       assert.deepEqual((await client.request('thread/loaded/list',{})).data,[]);
@@ -60,8 +59,7 @@ test('认证本地 WebSocket 与同 home 共享后台的线程和停止生命周
   for(const [address,id]of [[sharedAddress,randomUUID()],[privateAddress,privateId]]){
     const {child}=await startNativeTestHost(launch,['--no-daemon','app-server','--listen',address!,...(id===privateId?['--ws-auth','capability-token','--ws-token-file',tokenFile]:[])],{home,launchId:id});
     if(child.exitCode===null&&child.signalCode===null)ended.push(new Promise(resolve=>child.once('close',()=>resolve())));
-    const end=Date.now()+12000;let client;
-    while(!client){try{client=await connectAppServer(address!,config,id===privateId?token:undefined,home,{readOnly:true});}catch(error){if(child.exitCode!==null||Date.now()>end)throw error;await delay(50);}}
+    const client=await waitForAppServer(child,signal=>connectAppServer(address!,config,id===privateId?token:undefined,home,{readOnly:true,signal}));
     clients.push(client);
     await rememberOwnedDescendants(home,await processIdentity(child.pid!),id!);
   }

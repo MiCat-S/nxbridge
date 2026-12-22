@@ -1,4 +1,6 @@
 import {isUtf8} from 'node:buffer';
+import {readBytesByFamily,type ReadFamily} from '../../shared/workload.js';
+import {win32} from 'node:path';
 import {createHash} from 'node:crypto';
 import fs,{closeSync,fstatSync,openSync,read as readAt,statSync,type BigIntStats} from 'node:fs';
 import {open,type FileHandle} from 'node:fs/promises';
@@ -6,10 +8,12 @@ import {setImmediate as yieldToIo} from 'node:timers/promises';
 import {BridgeError} from '../../shared/errors.js';
 import {settleFileRead} from '../../shared/file-observation.js';
 import {RolloutProjectionReader,type RolloutProjection} from './codex-rollout-projection.js';
-import {decodeZstdRollout} from './codex-rollout-zstd.js';
+import {decodeZstdRollout,PatrolZstdRollout} from './codex-rollout-zstd.js';
 import {codexRolloutPath,zstdRolloutPath} from '../history-layout.js';
 
 const CHUNK=64*1024,SEAM_BYTES=128;
+
+export const rolloutPathKey=(file:string)=>process.platform==='win32'?win32.toNamespacedPath(file).toLowerCase():file;
 export const ROLLOUT_HEADER_BYTES=2*1024*1024,ROLLOUT_LINE_BYTES=4*1024*1024;
 export const sameRollout=(a:BigIntStats,b:BigIntStats)=>a.dev===b.dev&&a.ino===b.ino&&a.birthtimeNs===b.birthtimeNs;
 export const sameRolloutVersion=(a:BigIntStats,b:BigIntStats)=>sameRollout(a,b)&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
@@ -33,21 +37,26 @@ export function currentZstdRollout(file:string,snapshot:BigIntStats):void{
 }
 
 export type RolloutRead=(start:number,length:number,scratch?:Buffer)=>Promise<Buffer>;
-export function rolloutReads(fd:number|FileHandle):RolloutRead{
+export function rolloutReads(fd:number|FileHandle,family:ReadFamily='codexHeader'):RolloutRead{
   return async(start,length,bytes=Buffer.allocUnsafe(length))=>{
     let offset=0;
     while(offset<length){
       const count=typeof fd==='number'?await new Promise<number>((resolve,reject)=>readAt(fd,bytes,offset,length-offset,start+offset,(error,count)=>error?reject(error):resolve(count)))
         :(await fd.read(bytes,offset,length-offset,start+offset)).bytesRead;
-      if(!count)break;offset+=count;
+      if(!count)break;
+      readBytesByFamily[family]+=count;offset+=count;
     }
     return bytes.subarray(0,offset);
   };
 }
 
-export function readRolloutBytesSync(fd:number,start:number,length:number):Buffer{
+export function readRolloutBytesSync(fd:number,start:number,length:number,family:ReadFamily='codexHeader'):Buffer{
   const bytes=Buffer.allocUnsafe(length);let offset=0;
-  while(offset<length){const count=fs.readSync(fd,bytes,offset,length-offset,start+offset);if(!count)break;offset+=count;}
+  while(offset<length){
+    const count=fs.readSync(fd,bytes,offset,length-offset,start+offset);
+    if(!count)break;
+    readBytesByFamily[family]+=count;offset+=count;
+  }
   return bytes.subarray(0,offset);
 }
 
@@ -137,14 +146,18 @@ interface ProjectionReader<T> {
 }
 
 
-export async function scanZstdRollout<T>(file:string,stat:BigIntStats,read:RolloutRead,frames:RolloutFrames<T>,accept:AcceptFrame<T>,check?:()=>void):Promise<void>{
-  currentZstdRollout(file,stat);
+function compressedRecords<T>(frames:RolloutFrames<T>,accept:AcceptFrame<T>){
   let stopped=false;
-  await decodeZstdRollout(read,Number(stat.size),bytes=>{
+  return (bytes:Buffer)=>{
     if(!stopped)frames.push(bytes,frame=>{
       if(accept(frame)===false){stopped=true;return false;}
     });
-  },check);
+  };
+}
+
+export async function scanZstdRollout<T>(file:string,stat:BigIntStats,read:RolloutRead,frames:RolloutFrames<T>,accept:AcceptFrame<T>,check?:()=>void):Promise<void>{
+  currentZstdRollout(file,stat);
+  await decodeZstdRollout(read,Number(stat.size),compressedRecords(frames,accept),check);
   currentZstdRollout(file,stat);
 }
 
@@ -245,8 +258,10 @@ export class ReverseRolloutFrames {
   get retainedBytes():number{return (this.block?.bytes.length??0)+(this.row?.frames.retainedBytes??0);}
 
   async scan(read:RolloutRead,budget:{bytes:number;deadline:number},accept:AcceptFrame):Promise<void>{
-    while(!this.done&&budget.bytes>0&&performance.now()<budget.deadline){
+
+    while(!this.done&&performance.now()<budget.deadline){
       if(this.row){
+        if(budget.bytes<=0)return;
         const {frames,end}=this.row;
         let stopped=false;
         budget.bytes-=await scanRollout(read,frames,Math.min(end,frames.offset+budget.bytes),frame=>{
@@ -256,22 +271,20 @@ export class ReverseRolloutFrames {
         if(stopped||this.row)return;
         continue;
       }
-      if(this.search===this.floor){
-        if(!this.discardPartial)this.row={frames:new RolloutFrames(this.floor,undefined,false,true),end:this.rowEnd};
-        this.rowEnd=this.floor;
-        continue;
-      }
       const {search}=this;
       if(!this.block||search<=this.block.start||search>this.block.start+this.block.bytes.length){
+        if(budget.bytes<=0)return;
         const length=Math.min(CHUNK,budget.bytes,search-this.floor),start=search-length,bytes=await read(start,length);
         if(bytes.length!==length)throw rolloutChanged();
         this.block={start,bytes};
         budget.bytes-=length;
+        if(performance.now()>=budget.deadline)return;
       }
       const {start,bytes}=this.block;
       const newline=search===this.rowEnd&&!this.discardPartial?search-2:search-1;
       const prior=newline>=start?bytes.lastIndexOf(10,newline-start):-1;
-      if(prior<0){this.search=start;continue;}
+
+      if(prior<0&&start!==this.floor){this.search=start;continue;}
       const rowStart=start+prior+1,end=this.rowEnd;
       this.search=this.rowEnd=rowStart;
       if(this.discardPartial){this.discardPartial=false;continue;}
@@ -370,6 +383,33 @@ function headerAcceptor(sessionId:string|undefined,accept:(header:RolloutHeader)
     return false;
   };
 }
+function compressedHeader(sessionId:string|undefined,accept:(header:RolloutHeader)=>void):AcceptFrame{
+  const read=headerAcceptor(sessionId,accept);
+  return frame=>frame.end>ROLLOUT_HEADER_BYTES+1?false:read(frame);
+}
+
+
+export class PatrolZstdHeader {
+  private matched=false;
+  private scan:PatrolZstdRollout;
+  constructor(private file:string,private snapshot:BigIntStats,sessionId:string){
+    const accept=compressedHeader(sessionId,()=>{this.matched=true;});
+    this.scan=new PatrolZstdRollout(Number(snapshot.size),compressedRecords(new RolloutFrames(0,ROLLOUT_HEADER_BYTES),accept));
+  }
+  get closed(){return this.scan.closed;}
+  close(){this.scan.close();}
+
+  async step(claim:(bytes:number)=>boolean):Promise<boolean|undefined>{
+    const fd=await open(this.file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+    try{
+      if(!sameRolloutVersion(this.snapshot,await fd.stat({bigint:true})))throw rolloutChanged();
+      const done=await this.scan.step(rolloutReads(fd,'sessionHistory'),claim);
+      currentZstdRollout(this.file,this.snapshot);
+      if(done)return this.matched;
+    }finally{await fd.close();}
+  }
+}
+
 export async function rolloutHeader(read:RolloutRead,size:number,sessionId?:string,deadline=Infinity):Promise<RolloutHeader|undefined>{
   return(await observeRolloutHeader(read,size,sessionId,deadline)).header;
 }
@@ -381,9 +421,10 @@ export async function observeRolloutHeader(read:RolloutRead,size:number,sessionI
 }
 
 
-export function observeRolloutHeaderSync(read:(start:number,length:number)=>Buffer,size:number,sessionId?:string):{header?:RolloutHeader;pending:boolean}{
+export function observeRolloutHeaderSync(read:(start:number,length:number)=>Buffer,size:number,sessionId?:string,
+  frames=new RolloutFrames(0,ROLLOUT_HEADER_BYTES)):{header?:RolloutHeader;pending:boolean}{
   let header:RolloutHeader|undefined;
-  const frames=new RolloutFrames(0,ROLLOUT_HEADER_BYTES),accept=headerAcceptor(sessionId,value=>{header=value;});
+  const accept=headerAcceptor(sessionId,value=>{header=value;});
   const end=Math.min(size,ROLLOUT_HEADER_BYTES+1);
   let stopped=false;
   while(!stopped&&frames.offset<end){
@@ -432,8 +473,8 @@ async function readRolloutHeader(file:string,sessionId:string|undefined,deadline
     const read=rolloutReads(fd);
     if(zstdRolloutPath(file)){
       let header:RolloutHeader|undefined;
-      const accept=headerAcceptor(sessionId,value=>{header=value;});
-      await scanZstdRollout(file,snapshot,read,new RolloutFrames(0,ROLLOUT_HEADER_BYTES),frame=>frame.end>ROLLOUT_HEADER_BYTES+1?false:accept(frame),()=>{
+      const accept=compressedHeader(sessionId,value=>{header=value;});
+      await scanZstdRollout(file,snapshot,read,new RolloutFrames(0,ROLLOUT_HEADER_BYTES),accept,()=>{
         if(performance.now()>=deadline)throw new BridgeError('timeout','读取原生历史首条身份超时。');
       });
       return{header,pending:false};

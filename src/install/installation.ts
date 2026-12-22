@@ -1,9 +1,11 @@
 import {embeddedSource} from "../shared/embedded-source.js";
+import {fileWork} from '../shared/workload.js';
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {CLI_PATH} from '../shared/package-location.js';
+import {windowsPowerShell} from '../shared/windows-tools.js';
 import {BridgeError} from '../shared/errors.js';
 import { persistentEnvironment, temporaryPath } from '../process/environment.js';
 import { windowsNodeDiscovery } from './node-runtime.js';
@@ -79,6 +81,7 @@ export function planShim(home:string,options:{directories?:string[];pathValue?:s
   const entry=options.entry??CLI_PATH,bin=path.join(home,'bin'),launcherPath=path.join(bin,'nxbridge.cjs');
   const launcher=[
     {file:path.join(bin,'node-discovery.ps1'),content:`# ${managedMarker(home)}\n${windowsNodeDiscovery()}\n`},
+
     {file:launcherPath,content:                                 embeddedSource("javascript", `// ${managedMarker(home)}
 const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process'),{pathToFileURL}=require('node:url');
 if(process.argv[2]==='hook'&&!process.env.NXBRIDGE_HOOK_STARTED_AT)process.env.NXBRIDGE_HOOK_STARTED_AT=String(performance.timeOrigin);
@@ -88,6 +91,7 @@ const native=file=>{const value=fs.realpathSync.native(file);return process.plat
 const sameNode=native(node)===native(process.execPath);
 if(sameNode&&Number(process.versions.node.split('.')[0])<24)throw new Error('nxbridge 需要 Node.js 24 或更高版本；请安装兼容版本后运行 bin/nxbridge.cjs update。');
 const args=process.argv.slice(2),dedicated=path.join(path.dirname(runtime.entry),args[0]+'-entry.mjs'),entry=['mcp','mod','hook'].includes(args[0])&&fs.existsSync(dedicated)?dedicated:runtime.entry;
+if(process.platform==='win32'&&process.env.NXBRIDGE_AGY_GLOBAL_PLUGIN==='1'&&args.length===3&&args[0]==='mcp'&&args[1]==='--host'&&args[2]==='agy'){try{process.chdir(runtime.home);}catch{}}
 const compileCache=['mcp','mod'].includes(args[0])?path.join(process.env.NXBRIDGE_HOME||runtime.home,'run','compile-cache'):undefined;
 if(sameNode){process.env.NXBRIDGE_HOME=process.env.NXBRIDGE_HOME||runtime.home;if(compileCache)require('node:module').enableCompileCache(compileCache);import(pathToFileURL(entry).href).catch(error=>{process.stderr.write('nxbridge：'+error.message+'\\n');process.exitCode=1;});}
 else{const child=spawn(node,[entry,...args],{stdio:'inherit',windowsHide:true,shell:false,env:{...process.env,NXBRIDGE_HOME:process.env.NXBRIDGE_HOME||runtime.home,...(compileCache&&!process.env.NODE_COMPILE_CACHE?{NODE_COMPILE_CACHE:compileCache}:{})}});
@@ -103,7 +107,6 @@ child.on('exit',(code,signal)=>{process.exitCode=code??(signal?1:0);});}
     if(writableParent(candidate.directory)){directory=path.resolve(candidate.directory);reason=candidate.reason;break;}
   }
   const quotePs=(value:string)=>"'"+value.replaceAll("'","''")+"'";
-  const discover=Buffer.from(`& ([scriptblock]::Create([IO.File]::ReadAllText(${quotePs(path.join(bin,'node-discovery.ps1'))})))`,'utf16le').toString('base64');
   const command=platform==='win32'?`& ${quotePs(node)} ${quotePs(launcherPath)}`:`${quoteSh(node)} ${quoteSh(launcherPath)}`;
   if(!directory)return{directory,files:[],launcher,command,reason,notice:'没有找到既在 PATH 中又可写的通用用户目录，未安装 nxbridge 命令，也没有修改 PATH。请用下面的完整命令运行，或用 --bin-dir 指定一个已在 PATH 中的目录。'};
   for(const name of names){
@@ -112,7 +115,14 @@ child.on('exit',(code,signal)=>{process.exitCode=code??(signal?1:0);});}
   }
   const shadow=directories.slice(0,directories.findIndex(value=>key(value)===key(directory))).flatMap(value=>names.map(name=>path.join(value,name))).find(filename=>existsSync(filename)&&!ownsFile(filename,home));
   const notice=shadow?`PATH 中较早的 ${shadow} 会遮住本次安装的命令。请调整 PATH 顺序，或用完整命令 ${command} 运行。`:undefined;
-  const content=platform==='win32'?                          embeddedSource("cmd", `@echo off\r
+  const files:ManagedFile[]=[];
+
+  const shellPath=(value:string)=>quoteSh(platform==='win32'?value.replaceAll('\\','/'):value);
+  let fallback='node=node';
+  if(platform==='win32'){
+    const discovery=`& ([scriptblock]::Create([IO.File]::ReadAllText(${quotePs(path.join(bin,'node-discovery.ps1'))})))`;
+    const discover=Buffer.from(discovery,'utf16le').toString('base64');
+    files.push({file:path.join(directory,'nxbridge.cmd'),content:                          embeddedSource("cmd", `@echo off\r
 :: ${managedMarker(home)}\r
 setlocal\r
 set "NXBRIDGE_NODE=${node}"\r
@@ -123,16 +133,24 @@ if not defined NXBRIDGE_NODE exit /b 1\r
 :launch\r
 "%NXBRIDGE_NODE%" "%~dp0nxbridge.cjs" %*\r
 exit /b %errorlevel%\r
-`)
-    :                         embeddedSource("sh", `#!/bin/sh
-# ${managedMarker(home)}
-node=${quoteSh(node)}
-[ -x "$node" ] || node=node
-exec "$node" ${quoteSh(launcherPath)} "$@"
-`);
-  return{directory,files:[{file:path.join(directory,platform==='win32'?'nxbridge.cmd':'nxbridge'),content},...(platform==='win32'&&!sameDirectory(path.join(directory,'nxbridge.cjs'),launcherPath)?[{file:path.join(directory,'nxbridge.cjs'),content:                                 embeddedSource("javascript", `// ${managedMarker(home)}
+`)});
+    const wrapper=path.join(directory,'nxbridge.cjs');
+    if(!sameDirectory(wrapper,launcherPath))files.push({file:wrapper,content:                                 embeddedSource("javascript", `// ${managedMarker(home)}
 require(${JSON.stringify(launcherPath)});
-`)}]:[])],launcher,command:'nxbridge',reason,...(notice?{notice}:{})};
+`)});
+
+    const discoverSh=Buffer.from(`[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);[Console]::Out.NewLine='';${discovery} -ShellPath`,'utf16le').toString('base64');
+    fallback=                         embeddedSource("sh", `{
+  node=$(${shellPath(windowsPowerShell())} -NoLogo -NoProfile -NonInteractive -EncodedCommand ${discoverSh}) || exit 1
+}`);
+  }
+  files.push({file:path.join(directory,'nxbridge'),content:                         embeddedSource("sh", `#!/bin/sh
+# ${managedMarker(home)}
+node=${shellPath(node)}
+[ -x "$node" ] || ${fallback}
+exec "$node" ${shellPath(launcherPath)} "$@"
+`)});
+  return{directory,files,launcher,command:'nxbridge',reason,...(notice?{notice}:{})};
 }
 
 export function installShim(plan:ShimPlan):ManagedFile[]{
@@ -166,18 +184,31 @@ export function ownsMarketplace(root:string,home:string):boolean{
   try{return inside(home,root)&&matchesManagedMarker(readJson<{owner:string}>(path.join(root,'.nxbridge-owned.json')).owner,home);}catch{return false;}
 }
 
-function cacheDirectory(realRoot:string,directory:string,host:'claude'|'codex'):boolean{
-  return inside(realRoot,realpathSync.native(directory))&&readJson<{name:string}>(path.join(directory,host==='claude'?'.claude-plugin':'.codex-plugin','plugin.json')).name==='nxbridge';
+function cachePlugin(realRoot:string,directory:string,host:'claude'|'codex'){
+  if(!inside(realRoot,realpathSync.native(directory)))return;
+  const plugin=readJson<{name:string;version?:string}>(path.join(directory,host==='claude'?'.claude-plugin':'.codex-plugin','plugin.json'));
+  if(plugin.name==='nxbridge')return plugin;
+}
+
+function installedCachePlugins(hostHome:string,host:'claude'|'codex'){
+  const plugins=new Map<string,NonNullable<ReturnType<typeof cachePlugin>>>();
+  const root=path.join(hostHome,'plugins','cache','nxbridge-local','nxbridge');
+  if(!existsSync(root))return plugins;
+  const realRoot=realpathSync.native(root);
+  if(!inside(realpathSync.native(hostHome),realRoot))return plugins;
+  for(const entry of readdirSync(root,{withFileTypes:true})){
+    if(!entry.isDirectory())continue;
+    const directory=path.join(root,entry.name);
+    try{
+      const plugin=cachePlugin(realRoot,directory,host);
+      if(plugin)plugins.set(directory,plugin);
+    }catch{                     }
+  }
+  return plugins;
 }
 
 export function installedCacheDirectories(hostHome:string,host:'claude'|'codex'):string[]{
-  const root=path.join(hostHome,'plugins','cache','nxbridge-local','nxbridge');
-  if(!existsSync(root))return[];
-  const realRoot=realpathSync.native(root);
-  if(!inside(realpathSync.native(hostHome),realRoot))return[];
-  return readdirSync(root,{withFileTypes:true}).filter(entry=>entry.isDirectory()).map(entry=>path.join(root,entry.name)).filter(directory=>{
-    try{return cacheDirectory(realRoot,directory,host);}catch{return false;}
-  });
+  return [...installedCachePlugins(hostHome,host).keys()];
 }
 
 export function cacheBelongsTo(directory:string,host:'claude'|'codex',home:string):boolean{
@@ -185,7 +216,7 @@ export function cacheBelongsTo(directory:string,host:'claude'|'codex',home:strin
   try{
     if(!sameDirectory(root,path.join(hostHome,'plugins','cache','nxbridge-local','nxbridge')))return false;
     const realRoot=realpathSync.native(root);
-    return inside(realpathSync.native(hostHome),realRoot)&&cacheDirectory(realRoot,directory,host)&&sameDirectory(readJson<{home:string}>(path.join(directory,'runtime.json')).home,home);
+    return inside(realpathSync.native(hostHome),realRoot)&&!!cachePlugin(realRoot,directory,host)&&sameDirectory(readJson<{home:string}>(path.join(directory,'runtime.json')).home,home);
   }catch{return false;}
 }
 
@@ -207,24 +238,26 @@ export function inspectInstallation(home:string):Record<string,unknown>{
   if(!existsSync(filename))return{recorded:false};
   try{
     const state=readJson<{disabled?:boolean;managedFiles?:ManagedFile[]}>(filename);
-    return{recorded:true,disabled:state.disabled??false,managedFiles:(state.managedFiles??[]).map(file=>({file:file.file,state:!existsSync(file.file)?'missing':readFileSync(file.file,'utf8')===file.content?'current':'modified'})),runtime:'独立发布运行时位于 nxbridge 私有目录，由稳定入口读取当前版本指针',liveLoading:'文件已同步不等于已打开的窗口已加载：Claude 执行 /reload-plugins，MCP 备用入口到 /mcp 重连，Codex 空闲后执行 restart codex 或原生冷恢复。'};
+    return{recorded:true,disabled:state.disabled??false,managedFiles:(state.managedFiles??[]).map(file=>({file:file.file,state:!existsSync(file.file)?'missing':readFileSync(file.file,'utf8')===file.content?'current':'modified'})),runtime:'独立发布运行时位于 nxbridge 私有目录，由稳定入口读取当前版本指针',liveLoading:'文件已同步不等于已打开的窗口已加载：若 Claude 窗口支持 /reload-plugins，可在空闲时执行，以实际加载的版本为准。MCP 备用入口到 /mcp 重连，Codex 空闲后执行 restart codex 或原生冷恢复。'};
   }catch(error){return{recorded:true,error:String(error)};}
 }
 
 
 export function installedCacheStatus(home:string):{host:'claude'|'codex';directory:string;cacheVersion:string|null;nativeVersionAtUpdate:string|null;inventoryObservedAt:string|null;nativeInventoryLag:boolean;notice?:string}[]{
+  fileWork.pluginCacheChecks++;
   try{
     const state=readJson<{cacheDirectories?:{host:'claude'|'codex';directory:string}[];cacheInventory?:{directory:string;nativeVersion:string|null;observedAt:string}[]}>(path.join(home,'setup-state.json'));
 
-    const inventories=new Map<string,string[]>();
-    return(state.cacheDirectories??[]).filter(value=>{
+    const inventories=new Map<string,ReturnType<typeof installedCachePlugins>>();
+    return(state.cacheDirectories??[]).flatMap(value=>{
       try{
         const hostHome=path.resolve(value.directory,'../../../../..'),key=value.host+':'+hostHome;
-        let directories=inventories.get(key);if(!directories){directories=installedCacheDirectories(hostHome,value.host);inventories.set(key,directories);}
-        return directories.some(directory=>sameDirectory(directory,value.directory))&&sameDirectory(readJson<{home:string}>(path.join(value.directory,'runtime.json')).home,home);
-      }catch{return false;}
-    }).map(value=>{
-      const version=readJson<{version:string}>(path.join(value.directory,value.host==='codex'?'.codex-plugin':'.claude-plugin','plugin.json')).version;
+        let plugins=inventories.get(key);if(!plugins){plugins=installedCachePlugins(hostHome,value.host);inventories.set(key,plugins);}
+        const plugin=plugins.get(value.directory)??[...plugins].find(([directory])=>sameDirectory(directory,value.directory))?.[1];
+        if(!plugin||!sameDirectory(readJson<{home:string}>(path.join(value.directory,'runtime.json')).home,home))return[];
+        return[{value,version:plugin.version}];
+      }catch{return[];}
+    }).map(({value,version})=>{
       const inventory=state.cacheInventory?.find(record=>sameDirectory(record.directory,value.directory)),native=inventory?.nativeVersion??null,lag=native!==null&&native!==version;
       const condition=value.host==='codex'?'（需插件已启用，且本次安装已登记的 Codex 进程均已退出）':'';
       return{...value,cacheVersion:version??null,nativeVersionAtUpdate:native,inventoryObservedAt:inventory?.observedAt??null,nativeInventoryLag:lag,...(lag?{notice:`上次更新时原生插件清单显示 nxbridge ${native}，插件文件实际是 ${version}（只同步了文件）；不影响使用，想对齐时再执行一次 nxbridge update${condition}。`}:{})};

@@ -7,7 +7,7 @@ import {childCall,claudeChildFile,type ClaudeChildRecord} from '../hosts/claude/
 import {ClaudeAdapter} from '../hosts/claude/adapter.js';
 import {Store} from '../storage/store.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {BridgeError} from '../shared/errors.js';
+import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {atomicJson} from '../shared/files.js';
 import {listenBroker} from '../ipc/ipc.js';
 import {ipcAddress} from '../shared/local-paths.js';
@@ -53,6 +53,34 @@ test('Claude 设置只在实际提交后占用交接，换代和封存均阻止�
     assert.deepEqual(requests,[{method:'profile',params:{model:'selected'}},{method:'profile',params:{model:'lost'}}]);
     assert.equal(adapter.handoffPending,false);
   }finally{release();await server.close();adapter.close();store.close();}
+});
+
+test('同一会话和控制地址更换 Claude worker 后，旧写入的成功、拒绝和只读结果都失效',async t=>{
+  const home=temporary(t);await ensureHome(home);
+  const store=new Store(':memory:'),adapter=new ClaudeAdapter(DEFAULT_CONFIG,home);
+  const peer=store.updatePeer(store.register(registration('claude',randomUUID())).id,{owner:'nxbridge'});
+  const filename=claudeChildFile(home,peer.id),address=ipcAddress(home),launchId=randomUUID();
+  let generation=0;
+  const replace=()=>atomicJson(filename,{
+    version:1,peerId:peer.id,sessionId:peer.sessionId!,cwd:home,address,phase:'active',hasSession:true,launchId,
+    worker:{pid:process.pid,parentPid:process.ppid,startedAt:String(++generation),name:'worker'},updatedAt:Date.now(),
+  } satisfies ClaudeChildRecord);
+  replace();
+  const server=await listenBroker(home,async(method,params)=>{
+    replace();
+    if(method==='profile'&&(params as {model:string}).model==='busy')
+      throw Object.assign(new DeliveryError('session_busy','还没有写入原生设置'),{phase:'prepare'});
+    if(method==='profile'&&(params as {model:string}).model==='reject')throw new BridgeError('claude_control_rejected','旧进程拒绝设置');
+    return {model:'old'};
+  });
+  t.after(async()=>{await server.close();adapter.close();store.close();});
+  for(const model of ['accept','reject'])
+    await assert.rejects(adapter.setProfile(peer,store.endpoint(peer.id)!,{model},()=>{}),
+      {code:'session_changed',uncertain:true,phase:'enqueue'});
+  await assert.rejects(adapter.setProfile(peer,store.endpoint(peer.id)!,{model:'busy'},()=>{}),
+    {code:'session_busy',uncertain:false,phase:'prepare'});
+  await assert.rejects(adapter.readProfile(peer),{code:'session_changed'});
+  assert.equal(generation,5);
 });
 
 for(const code of ['profile_verification_failed','claude_control_rejected'] as const)test('兼容旧 worker 的配置比较错误，原生明确拒绝仍沿用：'+code,{skip:process.platform!=='linux'},async t=>{

@@ -216,7 +216,7 @@ async function readArchive(file:string,sessionId:string,key:string,fd:number,sta
   const cache:Cache={stat,frames,invalid:false,turnId:'persisted-history',calls:new Map(),outputs:new Map(),ordinary:new Map(),turns};
   let verified=false,result:ObservedHistory;
   try{
-    await scanZstdRollout(file,stat,rolloutReads(fd),frames,frame=>{
+    await scanZstdRollout(file,stat,rolloutReads(fd,'codexHistory'),frames,frame=>{
       if(!verified){
         if(frame.kind!=='line'||frame.end>ROLLOUT_HEADER_BYTES+1)return false;
         const row=parseCodexRolloutRecord(frame.bytes);if(row===undefined)return;
@@ -293,7 +293,7 @@ export async function catchUpCodexHistory(filename:unknown,sessionId:string,sinc
 
 async function read(filename:string,sessionId:string,key:string,options:ReadOptions,fd:number,stat:BigIntStats):Promise<ObservedHistory>{
   try{
-    const size=Number(stat.size),read=rolloutReads(fd);let cache=caches.get(key);
+    const size=Number(stat.size),read=rolloutReads(fd,'codexHistory');let cache=caches.get(key);
     if(!stat.isFile()||!Number.isSafeInteger(size))return{evidence:staleCursor()};
     if(zstdRolloutPath(filename))return await readArchive(filename,sessionId,key,fd,stat);
     const cursor=options.cursor??options.resume?.cursor;

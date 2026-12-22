@@ -9,7 +9,8 @@
 和官方版本的主要不同：
 
 - **第一次发信自动组房间：** 不弹选择框，直接新建后台成员；官方在有现成窗口时会让你选。
-- **适配 T3 Code 等第三方界面：** 打开 `hosts.claude.sdk_user_prompt` 后，Claude 的提问直接显示在这些界面里；中断后继续，之前子任务的结果仍能引用。
+- **旧会话日志很大时，新会话也能马上协作：** 官方要等旧日志分批读完，这期间会让 AI 先别找搭档。
+- **适配 T3 Code 等第三方界面：** 打开 `hosts.claude.sdk_user_prompt` 后，Claude 的提问直接显示在这些界面里。
 - **T3 Code 对话收起或归档后可自动解除配对、归档房间：** 默认关闭，用 `collaboration.t3_auto_unpair` 打开。
 - **后台 Codex 默认用 `gpt-6.3-astra`（`xhigh`）：** 可以用 `nxbridge partner-profile codex` 改。
 
@@ -45,9 +46,11 @@
 | 需要 | 说明 |
 |---|---|
 | Node.js 24 或更新的版本 | 需要内置的 `node:sqlite`，运行 `node -v` 确认 |
-| Claude Code | 已登录（安装预检必需） |
-| Codex CLI | 已登录，至少 0.164.0（安装预检必需） |
-| Antigravity CLI（`agy`） | 可选；本机装好 `agy` 且配置未关闭时，`setup` 会校验并安装 `agy` 插件，组房间自动包含 Gemini 成员；运行一次 `agy acp --login` 登录（或按 agy 说明配好 API key、Google Cloud 凭据），未登录时后台停在需要登录的状态，登录后自动继续 |
+| Claude Code | 已登录（安装时预检） |
+| Codex CLI | 已登录，至少 0.164.0（安装时预检） |
+| Antigravity CLI（`agy`） | 本机装好 `agy` 且配置未关闭时，`setup` 会校验并安装 `agy` 插件，组房间自动包含 Gemini 成员；运行一次 `agy acp --login` 登录（或按 agy 说明配好 API key、Google Cloud 凭据），未登录时后台停在需要登录的状态，登录后自动继续 |
+
+这三种 CLI 装任意两种就行，三种都装也可以。只装了 Claude Code 和 Codex 其中一个时，`agy` 要能用、配置里没关、也没在 `agy` 里停用 nxbridge 插件，才算第二种；卸载了插件也算，后台 Gemini 照常运行。凑不够两种时，`setup` 在写入任何东西之前停下，写明找到了哪些、还缺什么。
 
 Claude Code 2.1.332 或更新的版本可核验协作规则已送到；版本更早或读不出版本号时，组房间、加成员和收发消息都照常进行，安装、更新、`nxbridge doctor` 和 `nxbridge status --json` 会标明规则尚未确认送到。
 
@@ -88,7 +91,7 @@ Claude Code 2.1.332 或更新的版本可核验协作规则已送到；版本更
 | `nxbridge adopt` / `release codex\|agy` | 在用户窗口与后台托管之间长期移交 Codex 或 Gemini 会话 |
 | `nxbridge partner-profile <codex\|claude\|agy>` | 查看或修改后台成员的模型、推理强度（Codex 另有服务档位） |
 | `nxbridge on` / `off <claude\|codex\|agy>` | 暂时关闭或重新打开某个成员的 nxbridge |
-| `nxbridge room form` / `grow --member <成员 ID>` | 在独立终端里组房间或加成员 |
+| `nxbridge room form` / `grow --member <成员 ID>` | 在终端里组房间或加成员 |
 | `nxbridge room leave --room <房间 ID> --member <成员 ID>` | 让一个成员离开房间（还有 `create`、`join`、`pause`、`resume`、`archive`） |
 | `nxbridge update --from <新版本文件夹>` | 更新到新版本（推荐在新版本文件夹里运行 `node nxbridge.mjs update --from .`，见使用说明） |
 | `nxbridge uninstall` | 卸载（加 `--dry-run` 先看会做什么） |

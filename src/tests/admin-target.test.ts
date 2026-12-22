@@ -3,10 +3,15 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
+import { returnUnstarted,windowRequest } from './support/takeover-controller.js';
 import { formatGlobalStatus, formatStatus } from '../integration/mcp/presentation.js';
 import { HELP_TEXT } from '../app/help.js';
 import { selectOpenCandidate } from '../app/commands/open-command.js';
 import { processIdentity } from '../process/process.js';
+import {outdatedWindowLauncher} from '../broker/recovery/window-launcher.js';
+import {retryWindowCommand} from '../hosts/window-command.js';
+import {CLI_PATH} from '../shared/package-location.js';
+import {modelError} from '../integration/mcp/model-error.js';
 
 test('全局状态的各配对待处理数不受最近一百条消息限制',t=>{
   const {store,broker,c,x}=fixture(t),quiet=store.pair(c.id,x.id);
@@ -25,7 +30,7 @@ test('多组管理拒绝默认及未知目标，原生窗口和显式选择只�
   store.updatePeer(x.id,{owner:'nxbridge'});store.updatePeer(x2.id,{owner:'nxbridge'});
   const b=store.bindings.activate({host:'claude',configHome:path.resolve('/isolated'),pid:101,procStart:'g'},c2.id,'other-c','verified');
   for(const method of ['pause','resume','unpair'])await assert.rejects(broker.dispatch(method,{}),{code:'pair_selector_required'});
-  for(const method of ['open','codex.restart.target'])await assert.rejects(broker.dispatch(method,method==='open'?{host:'codex'}:{}),{code:'target_required'});
+  for(const method of ['open','codex.restart.target'])await assert.rejects(broker.dispatch(method,method==='open'?{host:'codex',...await windowRequest()}:{}),{code:'target_required'});
   await assert.rejects(broker.dispatch('pause',{pair_id:'missing'}),{code:'unpaired'});
   await assert.rejects(broker.dispatch('pause',{session_id:'missing'}),{code:'ambiguous_context'});
   await assert.rejects(broker.dispatch('pause',{native:{host:'claude',pid:101,procStart:'reused'}}),{code:'ambiguous_context'});
@@ -36,7 +41,10 @@ test('多组管理拒绝默认及未知目标，原生窗口和显式选择只�
   await broker.dispatch('unpair',{session_id:'other-x'});assert.equal(store.pairFor(c2.id),undefined);assert.equal(store.pairFor(c.id)?.id,p1.id);
   assert.ok(formatGlobalStatus(broker.status()).includes('配对 1'));assert.equal(store.pairById(p2.id)?.archived,true);
   const status:any=broker.status();
+
   status.capabilities.startupRoutes=[{memberId:x.id,reason:'核对会话记录超时，仍在后台继续。'}];
+  assert.doesNotMatch(formatGlobalStatus(status),/核对会话记录超时/);
+  delete status.problems;
   assert.match(formatGlobalStatus(status),new RegExp(`会话核对：「${x.name}（[^）]*${x.id.slice(0,8)}）」核对会话记录超时，仍在后台继续。`));
   status.capabilities.startupRoutes=[{memberId:x.id,reason:'旧原因',quiet:true,status_text:{zh:'恢复中'}}];
   assert.doesNotMatch(formatGlobalStatus(status),/会话核对：/);
@@ -55,8 +63,85 @@ test('帮助说明写明 open 为后台转前台、仅一个后台成员时可�
   assert.doesNotMatch(HELP_TEXT,/<成员ID>|<配对ID>|<会话ID>|<请求ID>/);
 });
 
+test('旧终端打开受管成员时保留原目标和重试命令，不创建接管租约',async t=>{
+  const {store,broker,c,x}=fixture(t),own=await processIdentity(process.pid);
+  const pair=store.pair(c.id,x.id);
+  for(const peer of [x,c]){
+    store.updatePeer(peer.id,{owner:'nxbridge'});
+    const interrupt=peer.host==='claude',controller={pid:own.pid,procStart:own.startedAt};
+    await assert.rejects(broker.dispatch('open',{host:peer.host,peer_id:peer.id,interrupt,controller}),error=>{
+      assert.equal((error as {code?:string}).code,'window_gate_unavailable');
+      const message=(error as Error).message;
+      assert.match(message,/旧版.*后台照常工作.*消息不受影响.*新开一个终端/);
+      assert.ok(message.includes('nxbridge open '+peer.host+' --member '+peer.id+(interrupt?' --interrupt':'')));
+      return true;
+    });
+    assert.equal(store.setting('takeover:'+peer.id),undefined);
+  }
+  await assert.rejects(broker.dispatch('open',{host:'claude',pair_id:pair.id,interrupt:true}),error=>{
+    assert.ok((error as Error).message.includes('nxbridge open claude --pair '+pair.id+' --interrupt'));
+    return true;
+  });
+  await assert.rejects(broker.dispatch('open',{host:'codex',session_id:x.sessionId}),error=>{
+    assert.ok((error as Error).message.includes('nxbridge open codex --session '+x.sessionId));
+    return true;
+  });
+});
+
+test('旧终端的中英文提示只报告同代、受管的入口，重试保留实际别名与参数顺序',async t=>{
+  const {store,broker}=fixture(t),own=await processIdentity(process.pid);
+  const peer=store.register(registration('agy','s')),controller={pid:own.pid,procStart:own.startedAt};
+  const request={controller,terminal_origin:{...controller,tty:true},peer_id:peer.id,interrupt:true};
+  const args=['open','gemini','--interrupt','--member',peer.id];
+  const show=(entry:string)=>outdatedWindowLauncher(broker.home,'open',peer,request,async()=>[process.execPath,entry,...args]);
+  const known=await show(CLI_PATH);
+  assert.ok(known.message.includes(CLI_PATH));
+  assert.ok(known.message.includes('nxbridge '+args.join(' ')));
+  assert.ok(modelError(known).message.includes('launcher at '+CLI_PATH));
+  assert.equal(modelError(known).user_text,undefined);
+  const unknown=await show(path.join(broker.home,'private','nxbridge.cjs'));
+  assert.doesNotMatch(unknown.message,/private/);
+  assert.doesNotMatch(modelError(unknown).message,/private|launcher at/);
+  const read=t.mock.fn(async()=>[process.execPath,CLI_PATH,...args]);
+  const mismatch=await outdatedWindowLauncher(broker.home,'open',peer,{...request,controller:{...controller,procStart:'新进程'}},read);
+  assert.equal(read.mock.callCount(),0);
+  assert.ok(!mismatch.message.includes(CLI_PATH));
+  assert.ok(!modelError(mismatch).message.includes(CLI_PATH));
+});
+
+test('旧终端没能转交 Gemini 时说明会话仍由后台托管，保留 release 命令和已核实的入口',async t=>{
+  const {store,broker}=fixture(t),own=await processIdentity(process.pid);
+  const peer=store.updatePeer(store.register(registration('agy','s',{name:'小青'})).id,{owner:'nxbridge'});
+  const request={terminal_origin:{pid:own.pid,procStart:own.startedAt,tty:true},peer_id:peer.id};
+  const args=['release','gemini','--member',peer.id];
+  const error=await outdatedWindowLauncher(broker.home,'release',peer,request,async()=>[process.execPath,CLI_PATH,...args]);
+  assert.equal(error.code,'window_gate_unavailable');
+  assert.match(error.message,/小青（Gemini）的会话交给你自己的窗口.*仍由 nxbridge 托管.*消息不受影响/);
+  assert.doesNotMatch(error.message,/接管窗口|没有打开/);
+  const model=modelError(error).message;
+  assert.match(model,/Release refused.*小青.*Gemini.*still managed by nxbridge/);
+  assert.doesNotMatch(model,/Takeover/);
+  for(const message of [error.message,model]){
+    assert.ok(message.includes(CLI_PATH));
+    assert.ok(message.includes('nxbridge '+args.join(' ')));
+  }
+});
+
+test('重试提示保留 release，排除目录、凭据、提示词和未选中的成员',()=>{
+  const peer={id:'m',host:'agy' as const,sessionId:'s'},target={peer_id:'m',session_id:'s'};
+  const args=['release','gemini','--session','s','--member','m'];
+  assert.equal(retryWindowCommand('release',peer,target,args),'nxbridge '+args.join(' '));
+  assert.equal(retryWindowCommand('release',peer,target,[...args,'--cwd','/private/test']),'nxbridge release gemini --member m --session s');
+  assert.equal(retryWindowCommand('open',peer,{peer_id:'m'},['open','agy','--member','other']),'nxbridge open agy --member m');
+  assert.equal(retryWindowCommand('open',peer,{},['open','agy']),'nxbridge open agy');
+  const codex={...peer,host:'codex' as const};
+  assert.equal(retryWindowCommand('open',codex,target,['codex','resume','s']),'nxbridge codex resume s');
+  for(const input of [['codex','resume','s','private'],['codex','resume','s','--remote-auth-token-env','secret'],['shell-codex','encoded']])
+    assert.equal(retryWindowCommand('open',codex,target,input),'nxbridge open codex --member m');
+});
+
 test('两个房间各有空闲后台 Codex 且存在用户前台 Codex 窗口时，open 只列可切到前台的后台成员，仅剩一个时自动选中',async t=>{
-  const {store,broker,c,x}=fixture(t),native=await processIdentity(process.pid);
+  const {store,broker,c,x}=fixture(t),request=await windowRequest();
   const g1=store.register(registration('agy','agy-1',{cwd:c.cwd,name:'Gemini-1'}));
   store.rooms.create([c.id,x.id,g1.id]);
   store.updatePeer(x.id,{owner:'nxbridge',state:'ready'});
@@ -74,7 +159,7 @@ test('两个房间各有空闲后台 Codex 且存在用户前台 Codex 窗口时
   const xFg=store.register(registration('codex','fg-x',{cwd:dir3,name:'用户前台 Codex'}));
   store.pair(cFg.id,xFg.id);
 
-  await assert.rejects(broker.dispatch('open',{host:'codex'}),err=>{
+  await assert.rejects(broker.dispatch('open',{host:'codex',...request}),err=>{
     const message=(err as {code?:string;message?:string}).message??'';
     assert.equal((err as {code?:string}).code,'target_required');
     assert.ok(message.startsWith('有多个可切到前台的后台成员，请运行下面其中一条命令：\n'));
@@ -87,10 +172,10 @@ test('两个房间各有空闲后台 Codex 且存在用户前台 Codex 窗口时
 
 
   store.updatePeer(x2.id,{enabled:false});
-  const opened=await broker.dispatch('open',{host:'codex'}) as {peer:{id:string};leaseId?:string};
+  const opened=await broker.dispatch('open',{host:'codex',...request}) as {peer:{id:string};leaseId?:string};
   assert.equal(opened.peer.id,x.id);
   assert.ok(opened.leaseId);
-  await broker.dispatch('open.return',{peer_id:x.id,session_id:x.sessionId!,lease_id:opened.leaseId!,foreground_outcome:'not_started'});
+  await returnUnstarted(broker,x,opened.leaseId);
 
 
   store.updatePeer(x2.id,{enabled:true});
@@ -109,14 +194,14 @@ test('两个房间各有空闲后台 Codex 且存在用户前台 Codex 窗口时
 
   store.updatePeer(c2.id,{enabled:true});
   store.updatePeer(x.id,{state:'needsHuman'});store.updatePeer(x2.id,{state:'needsHuman'});
-  store.saveEndpoint({...store.endpoint(x.id)!,pid:native.pid,procStart:native.startedAt});
-  store.saveEndpoint({...store.endpoint(x2.id)!,pid:native.pid,procStart:native.startedAt});
+  store.saveEndpoint({...store.endpoint(x.id)!,...request.controller});
+  store.saveEndpoint({...store.endpoint(x2.id)!,...request.controller});
   const nh=await broker.dispatch('open.candidates',{cwd:c.cwd}) as {candidates:{member_id:string;partner_name:string}[]};
   assert.deepEqual(nh.candidates.map(row=>row.member_id).sort(),[x.id,x2.id].sort());
 });
 
 test('open claude 过滤用户前台 Claude：1 个后台 + 1 个前台直接选中，2 个后台列出候选并支持 open.candidates',async t=>{
-  const {store,broker,c,x,claude}=fixture(t);
+  const {store,broker,c,x,claude}=fixture(t),request=await windowRequest();
   (claude as any).handle=async(id:string)=>id;
 
   store.pair(c.id,x.id);
@@ -128,9 +213,10 @@ test('open claude 过滤用户前台 Claude：1 个后台 + 1 个前台直接选
   store.pair(cBg1.id,xBg1.id);
 
 
-  const one=await broker.dispatch('open',{host:'claude'}) as {peer:{id:string};leaseId?:string};
+  const one=await broker.dispatch('open',{host:'claude',...request}) as {peer:{id:string};leaseId?:string};
   assert.equal(one.peer.id,cBg1.id);
-  await broker.dispatch('open.return',{peer_id:cBg1.id,session_id:cBg1.sessionId!,lease_id:one.leaseId!,foreground_outcome:'not_started'});
+  assert.ok(one.leaseId);
+  await returnUnstarted(broker,cBg1,one.leaseId);
 
 
   const claudeCand=await broker.dispatch('open.candidates',{cwd:dir2,host:'claude',include_all:true}) as {candidates:{member_id:string;partner_name:string}[]};
@@ -144,7 +230,7 @@ test('open claude 过滤用户前台 Claude：1 个后台 + 1 个前台直接选
   store.updatePeer(cBg2.id,{owner:'nxbridge'});
   store.pair(cBg2.id,xBg2.id);
 
-  await assert.rejects(broker.dispatch('open',{host:'claude',interrupt:true}),err=>{
+  await assert.rejects(broker.dispatch('open',{host:'claude',interrupt:true,...request}),err=>{
     const message=(err as {code?:string;message?:string}).message??'';
     assert.equal((err as {code?:string}).code,'target_required');
     assert.ok(message.startsWith('有多个可切到前台的后台成员，请运行下面其中一条命令：\n'));
@@ -248,15 +334,15 @@ test('nxbridge status 显示成员 ID 和统一的转前台命令，且不泄漏
     rooms:[
       {id:'room-1',kind:'room',paused:false,members:[
         {member_id:'c1',name:'Claude',host:'claude',state:'ready',enabled:true,user_window:'here'},
-        {member_id:'x1',name:'Codex',host:'codex',state:'busy',enabled:true,user_window:'background'},
-        {member_id:'c2',name:'bg-claude',host:'claude',state:'busy',enabled:true,user_window:'background'},
-        {member_id:'x2',name:'taken-codex',host:'codex',state:'ready',enabled:true,user_window:'here'},
-        {member_id:'x3',name:'off-codex',host:'codex',state:'ready',enabled:false},
-        {member_id:'x4',name:'failed-codex',host:'codex',state:'offline',enabled:true,launch_failure:{code:'session_unverified'}},
-        {member_id:'g1',name:'Gemini',host:'agy',state:'ready',enabled:true},
+        {member_id:'x1',name:'Codex',host:'codex',state:'busy',enabled:true,user_window:'background',takeover_ready:true},
+        {member_id:'c2',name:'bg-claude',host:'claude',state:'busy',enabled:true,user_window:'background',takeover_ready:true},
+        {member_id:'x2',name:'taken-codex',host:'codex',state:'ready',enabled:true,user_window:'here',takeover_ready:true},
+        {member_id:'x3',name:'off-codex',host:'codex',state:'ready',enabled:false,takeover_ready:true},
+        {member_id:'x4',name:'failed-codex',host:'codex',state:'offline',enabled:true,takeover_ready:true,launch_failure:{code:'session_unverified'}},
+        {member_id:'g1',name:'Gemini',host:'agy',state:'ready',enabled:true,takeover_ready:true},
       ]},
       {id:'room-paused',kind:'room',paused:true,members:[
-        {member_id:'xp2',name:'Codex',host:'codex',state:'ready',enabled:true},
+        {member_id:'xp2',name:'Codex',host:'codex',state:'ready',enabled:true,takeover_ready:true},
       ]},
     ],
     peers:[
@@ -313,10 +399,10 @@ test('nxbridge status 显示成员 ID 和统一的转前台命令，且不泄漏
 });
 
 test('无可用后台成员时，open 对关闭、前台、混合与零后台情形都给出准确原因和可执行下一步',async t=>{
-  const {store,broker,c,x}=fixture(t);
+  const {store,broker,c,x}=fixture(t),request=await windowRequest();
   store.pair(c.id,x.id);
 
-  await assert.rejects(broker.dispatch('open',{host:'codex'}),err=>{
+  await assert.rejects(broker.dispatch('open',{host:'codex',...request}),err=>{
     assert.equal((err as {code?:string}).code,'unpaired');
     assert.match((err as {message?:string}).message??'',/nxbridge status/);
     return true;
@@ -329,7 +415,7 @@ test('无可用后台成员时，open 对关闭、前台、混合与零后台情
   store.pair(c2.id,x2.id);
   store.updatePeer(x.id,{owner:'nxbridge',enabled:false});
   store.updatePeer(x2.id,{owner:'nxbridge',enabled:false});
-  await assert.rejects(broker.dispatch('open',{host:'codex'}),err=>{
+  await assert.rejects(broker.dispatch('open',{host:'codex',...request}),err=>{
     const message=(err as {code?:string;message?:string}).message??'';
     assert.equal((err as {code?:string}).code,'member_disabled');
     assert.ok(message.includes(`nxbridge on codex --member ${x.id}`));
@@ -343,7 +429,7 @@ test('无可用后台成员时，open 对关闭、前台、混合与零后台情
   const b1=store.bindings.activate({host:'codex',configHome:path.resolve('/fg-cfg-1'),pid:process.pid,procStart:'fg-1'},x.id,x.sessionId!,'verified');
   store.saveEndpoint({...ep1,bindingEpoch:b1.epoch,pid:b1.pid,procStart:b1.procStart,processKind:'foreground'});
   store.updatePeer(x.id,{enabled:true});
-  await assert.rejects(broker.dispatch('open',{host:'codex'}),err=>{
+  await assert.rejects(broker.dispatch('open',{host:'codex',...request}),err=>{
     const message=(err as {code?:string;message?:string}).message??'';
     assert.equal((err as {code?:string}).code,'foreground_active');
     assert.ok(message.includes(`ID ${x.id}`));
@@ -357,7 +443,7 @@ test('无可用后台成员时，open 对关闭、前台、混合与零后台情
   const b2=store.bindings.activate({host:'codex',configHome:path.resolve('/fg-cfg-2'),pid:process.pid,procStart:'fg-2'},x2.id,x2.sessionId!,'verified');
   store.saveEndpoint({...ep2,bindingEpoch:b2.epoch,pid:b2.pid,procStart:b2.procStart,processKind:'foreground'});
   store.updatePeer(x2.id,{enabled:true});
-  await assert.rejects(broker.dispatch('open',{host:'codex'}),err=>{
+  await assert.rejects(broker.dispatch('open',{host:'codex',...request}),err=>{
     const message=(err as {code?:string;message?:string}).message??'';
     assert.equal((err as {code?:string}).code,'foreground_active');
     assert.ok(message.includes('所有后台 Codex 都已切到前台窗口'));
@@ -368,7 +454,7 @@ test('无可用后台成员时，open 对关闭、前台、混合与零后台情
 
 
   store.unpair(store.pairFor(c2.id)!.id);
-  await assert.rejects(broker.dispatch('open',{host:'codex'}),err=>{
+  await assert.rejects(broker.dispatch('open',{host:'codex',...request}),err=>{
     const message=(err as {code?:string;message?:string}).message??'';
     assert.equal((err as {code?:string}).code,'foreground_active');
     assert.ok(message.includes(`ID ${x.id}`));
@@ -416,6 +502,7 @@ test('Phase 1: CLI-5 全局状态不用本窗口/搭档标签，CLI-17 同名成
   store.updatePeer(gRoom.id,{owner:'nxbridge',state:'ready'});
 
   store.saveEndpoint({...store.endpoint(xRoom.id)!,managedSessionId:xRoom.sessionId!});
+  store.saveEndpoint({...store.endpoint(gRoom.id)!,mode:'agy-acp',managedSessionId:gRoom.sessionId!});
   const room=store.rooms.create([cRoom.id,xRoom.id,gRoom.id]);
   broker.enableRooms();
   const liveRoomStatus=formatStatus(broker.status({host:'claude',sessionId:'cr',callId:'s-room'}));
@@ -428,7 +515,7 @@ test('Phase 1: CLI-5 全局状态不用本窗口/搭档标签，CLI-17 同名成
     assert.equal(err?.code,'room_member_not_pair');
     assert.ok(err.message.includes(`nxbridge room resume --room ${room.id}`));
     assert.ok(err.message.includes(`nxbridge room leave --room ${room.id} --member ${cRoom.id}`));
-    assert.match(err.message,/独立终端/);
+    assert.doesNotMatch(err.message,/独立终端/);
     assert.ok(err.model_message.includes(room.id));assert.ok(err.model_message.includes(cRoom.id));
     return true;
   });

@@ -3,9 +3,11 @@ import {hostLabel,type Endpoint,type Host,type Peer} from '../../types.js';
 import {claudeLaunchFacts} from '../../hosts/launch-failure.js';
 import {LaunchEntryError,launchEntryText} from '../../shared/launch-entry.js';
 import {claudeLaunchGuidance} from '../../shared/claude-launch-text.js';
-import {describeError} from '../../shared/errors.js';
-import {memberStamp} from '../../storage/effect-scope.js';
-import type {HealthStorage} from './contracts.js';
+import {trustStepEn,trustStepZh} from '../../hosts/codex/codex-hook-text.js';
+import {BridgeError,describeError} from '../../shared/errors.js';
+import {memberStamp,runtimeStable,runtimeStamp,runtimeTarget,type DeliveryScope} from '../../storage/effect-scope.js';
+import type {Store} from '../../storage/store.js';
+import {unsettledCount} from './contracts.js';
 
 export type IncidentLayer='native'|'transport'|'protocol'|'delivery'|'receipt'|'task'|'integration';
 export type CauseClass='transient'|'payload'|'protocol'|'auth'|'configuration'|'human'|'exhausted'|'unknown';
@@ -17,20 +19,46 @@ export interface IncidentStatus {
 }
 interface Incident extends IncidentStatus {scope:string;successAt?:number;closed?:boolean}
 
+type SocketTarget=Pick<Peer,'owner'>&{sessionId?:Peer['sessionId'];recoveryHeld?:boolean;roomName?:string};
+type MissingPath='claude_inbox_missing'|'codex_socket_target_missing';
+export const missingPath=(code:string):code is MissingPath=>code==='claude_inbox_missing'||code==='codex_socket_target_missing';
 
-export function missingClaudeInboxModelText(peer:Peer,self=false):string{
-  const subject=self?"Your Claude inbox socket path is missing; you cannot receive partner messages.":'Claude partner inbox socket path missing (possibly OS temporary cleanup); its process is alive.';
-  const action=peer.owner==='nxbridge'?'nxbridge attempts a bounded same-session restart at safe idle.':`Tell the user: at idle exit ${self?'this Claude window':'that Claude window'}, then use its original launch in its cwd with --resume ${peer.sessionId}.`;
+export function missingSocketUserStep(code:MissingPath,sessionId?:Peer['sessionId']){
+  const claude=code==='claude_inbox_missing',host=claude?'Claude':'Codex';
+  const command=!sessionId?'用原来的方式启动，选回原会话':claude?
+    `用原来的命令加 --resume ${sessionId} 重新打开原会话`:`用原来的启动环境运行 codex --no-daemon resume ${sessionId}`;
+  return{userText:`这个 ${host} 窗口接收消息的连接文件不见了（可能被系统清理删掉），消息发不进去，会话本身正常`,
+    action:{owner:'user' as const,text:`空闲时退出这个 ${host} 窗口，在原目录${command}，积压的消息会自动补发`}};
+}
+
+function roomResumeStep(name:string){
+  return `Tell the user to exit ${name} when it is idle, then resume its original session from its original directory. The exact command is in the status of ${name}'s own window.`;
+}
+
+
+export function missingClaudeInboxModelText(peer:SocketTarget,self=false):string{
+  const subject=self?"Your Claude inbox socket path is missing; you cannot receive partner messages.":
+    (peer.roomName?peer.roomName+' (Claude)':'Claude partner')+' inbox socket path missing (possibly OS temporary cleanup); its process is alive.';
+  const action=peer.owner==='nxbridge'?(peer.recoveryHeld?'Check recovery for the original Claude session.':'nxbridge attempts a bounded same-session restart at safe idle.'):
+    peer.roomName?roomResumeStep(peer.roomName):
+    `Tell the user to exit ${self?'this':'that'} Claude window at idle, then use its original launch in its cwd ${peer.sessionId?'with --resume '+peer.sessionId:'to resume the original session'}.`;
   return`${subject} ${action} Safely unsent messages flush after re-registration; messages kept, do not resend. Uncertain sends are never replayed.`;
 }
-export function missingCodexSocketModelText(peer:Peer,self=false):string{
-  const subject=self?'Your Codex protected socket pathname is missing; new native connections cannot reach this process.':'Codex partner protected socket pathname is missing (possibly OS temporary cleanup); its process is alive.';
-  const action=peer.owner==='nxbridge'?'nxbridge attempts a bounded same-session restart only with verified idle work and its original attested live connection; inspect recovery if held.':`Tell user: at idle exit that Codex window, then in its original cwd and launch environment run codex --no-daemon resume ${peer.sessionId}.`;
+export function missingCodexSocketModelText(peer:SocketTarget,self=false):string{
+  const subject=self?'Your Codex protected socket pathname is missing; new native connections cannot reach this process.':
+    (peer.roomName?peer.roomName+' (Codex)':'Codex partner')+' protected socket pathname is missing (possibly OS temporary cleanup); its process is alive.';
+  const action=peer.owner==='nxbridge'?(peer.recoveryHeld?'Check recovery for the original Codex session.':'nxbridge attempts a bounded same-session restart only with verified idle work and its original attested live connection; inspect recovery if held.'):
+    peer.roomName?roomResumeStep(peer.roomName):
+    `Tell the user to exit ${self?'this':'that'} Codex window at idle, then in its original cwd and launch environment ${peer.sessionId?'run codex --no-daemon resume '+peer.sessionId:'resume the original session'}.`;
   return`${subject} ${action} Messages are kept; do not resend. Uncertain sends are never replayed.`;
 }
 const delays=[1000,2000,4000,8000,15000,30000,60000];
 const key=(id:string)=>'runtimeIncident:'+id;
-const stable=(value:Incident,now:number)=>value.successAt!==undefined&&value.successAt>=value.lastFailureAt&&now-value.successAt>=30000;
+const transient=(value:IncidentStatus)=>value.layer==='transport'&&value.causeClass==='transient';
+interface Probe {scope:string;row?:string}
+type Target=NonNullable<ReturnType<typeof runtimeTarget>>;
+const scopeAt=(target:Target,peer:Peer,endpoint:Endpoint)=>
+  runtimeStamp(memberStamp(peer,target.member,target.binding,endpoint),endpoint.deliveryRevision);
 
 type Cause=Pick<IncidentStatus,'code'|'layer'|'causeClass'|'userText'>&{message?:string;action:IncidentAction};
 export function faultCause(error:unknown,host?:Host,endpoint?:Endpoint):Cause{
@@ -59,7 +87,7 @@ export function faultCause(error:unknown,host?:Host,endpoint?:Endpoint):Cause{
     return blocked('auth',(label??'原生宿主')+' 连接认证失败',command?'如使用账号登录，请在原配置环境运行 '+command+'。使用自定义服务时请核对服务凭据和权限。':'请在原配置环境重新登录并核对服务权限。',
       (label??'Native host')+' authentication failed. '+(command?'For account login the user runs '+command+'. ':'')+'For a custom service the user checks credentials and access.');
   }
-  if(code==='trust_required')return blocked('human','Codex 插件尚未获得信任','在使用原配置的 Codex 窗口里打开 /hooks，核对并信任 nxbridge。','The user reviews nxbridge in /hooks in the original Codex configuration.');
+  if(code==='trust_required')return blocked('human','Codex 插件尚未获得信任',trustStepZh('原配置')+'。','The '+trustStepEn('the original configuration')+'.');
   if(code==='workspace_untrusted')return blocked('human','原项目还没获得信任','用原来的配置在项目目录打开 '+(label??'宿主')+'，核对原生信任提示。','The user reviews workspace trust in the original '+(label??'native')+' window.');
   if(['permission_denied','consent_required'].includes(code))return blocked('human','原生宿主需要用户确认权限','在原生窗口核对权限提示。','The user reviews the permission prompt in the native window.');
   if(code==='invalid_endpoint')return blocked('configuration','Codex 服务地址无效','请把 hosts.codex.endpoint 改为 unix://、ws:// 或 wss:// 地址。','The user fixes hosts.codex.endpoint (unix://, ws:// or wss://).');
@@ -68,7 +96,7 @@ export function faultCause(error:unknown,host?:Host,endpoint?:Endpoint):Cause{
   if(host&&['launch_command_missing','launch_command_invalid','command_missing'].includes(code))return blocked('configuration',label+' 启动命令不可用',
     `请将 hosts.${host}.command 的第一项改为程序完整路径。这项设置优先于 hosts.${host}.binary。`,`The user sets the executable path in hosts.${host}.command, which overrides hosts.${host}.binary.`);
   if(host&&code.endsWith('profile_missing'))return blocked('configuration',label+' 原启动环境不可用',
-    `请恢复原配置和工程目录。若程序已移走，可在独立终端运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`,
+    `请恢复原配置和工程目录。若程序已移走，可运行 nxbridge config set hosts.${host}.binary <程序完整路径>。`,
     `The user restores the original configuration and working directories or fixes hosts.${host}.binary if the executable moved.`);
   if(/config|bootstrap|profile_missing|command_missing/.test(code)){
 
@@ -83,13 +111,17 @@ export function faultCause(error:unknown,host?:Host,endpoint?:Endpoint):Cause{
 
 
 export class RuntimeIncidents {
-  constructor(private storage:HealthStorage,private now=Date.now){}
+  private readonly probes=new Map<string,Probe>();
+  constructor(private storage:Store,private now=Date.now){}
   scope(peer:Peer,endpoint?:Endpoint):string{
-    return memberStamp(peer,this.storage.cooperationFor?.(peer.id),this.storage.bindings?.current(peer.id),endpoint);
+    return runtimeStamp(memberStamp(peer,this.storage.cooperationFor(peer.id),this.storage.bindings.current(peer.id),endpoint),endpoint?.deliveryRevision);
   }
   current(peer:Peer,endpoint?:Endpoint):IncidentStatus|undefined{
-    const value=this.storage.setting<Incident>(key(peer.id));if(!value||value.closed||value.scope!==this.scope(peer,endpoint))return;
-    if(stable(value,this.now())){value.closed=true;this.storage.setSetting(key(peer.id),value);return;}
+    if(!endpoint?.active)return;
+    const value=this.storage.setting<Incident>(key(peer.id));
+    if(!value||value.closed||runtimeStable(value,this.now()))return;
+    const target=runtimeTarget(this.storage,peer.id);
+    if(!target||value.scope!==target.scope||value.scope!==scopeAt(target,peer,endpoint))return;
     const {scope:_scope,successAt,closed:_closed,...status}=value;
 
     if(successAt!==undefined)status.since=successAt;
@@ -98,37 +130,109 @@ export class RuntimeIncidents {
   canAttempt(peer:Peer,endpoint?:Endpoint,recheck?:(at:number)=>void):boolean{
     const value=this.current(peer,endpoint);if(!value)return true;
 
-    if(['claude_inbox_missing','codex_socket_target_missing'].includes(value.code))return true;
+    if(missingPath(value.code))return true;
 
     if(peer.host==='claude'&&peer.owner==='nxbridge'&&
       ['claude_bypass_disabled','claude_inbound_restricted','claude_policy_unverified'].includes(value.code))return true;
-    if(value.state==='recovering'||(value.retryAt??Infinity)<=this.now())return true;
+    const now=this.now();
+    if(value.state==='recovering'||now<value.lastFailureAt||(value.retryAt??Infinity)<=now)return true;
     if(value.retryAt!==undefined)recheck?.(value.retryAt);
     return false;
   }
-  failed(peer:Peer,endpoint:Endpoint|undefined,error:unknown,messageIds:string[]=[]):IncidentStatus{
-    const before=this.storage.setting<Incident>(key(peer.id)),identity=this.scope(peer,endpoint),now=this.now(),cause=faultCause(error,peer.host,endpoint),same=before&&!before.closed&&before.scope===identity&&!stable(before,now);
-    if(cause.code==='claude_inbox_missing'){
-      Object.assign(cause,{layer:'transport',causeClass:'configuration',userText:peer.owner==='nxbridge'?'后台 Claude 接收消息的连接文件不见了（可能被系统清理删掉），正在空闲时自动重启恢复':'本窗口接收消息的连接文件不见了（可能被系统清理删掉），收不到 Codex 的消息，会话本身正常',action:peer.owner==='nxbridge'?{owner:'runtime',text:'在安全空闲点自动恢复同一会话；待发消息保留，结果不明的发送不重放。'}:{owner:'user',text:`空闲时退出本窗口，在原目录加 --resume ${peer.sessionId} 重新打开，积压的消息会自动补发`}});
-      if(same&&before.code===cause.code&&before.successAt===undefined)return this.current(peer,endpoint)!;
+  canProbe(peer:Peer,endpoint:Endpoint):boolean{
+    return this.probeable(this.current(peer,endpoint));
+  }
+  private probeable(i:IncidentStatus|undefined):boolean{
+    return !!i&&i.state!=='recovering'&&(missingPath(i.code)||transient(i)&&!unsettledCount(this.storage.incomingDeliveryCounts(i.peerId)));
+  }
+  beginProbe(peer:Peer,endpoint:Endpoint|undefined,scope:string):Probe|undefined{
+    if(!endpoint?.active)return;
+    const target=runtimeTarget(this.storage,peer.id);
+    if(!target||target.changing||target.scope!==scope||target.peer.owner!==peer.owner)return;
+    const probe={scope,row:this.storage.rawSetting(key(peer.id))};
+    this.probes.set(peer.id,probe);return probe;
+  }
+  private probeTarget(peer:Peer,probe:Probe){
+    const target=runtimeTarget(this.storage,peer.id);
+
+    if(target&&!target.changing&&target.peer.owner===peer.owner&&target.scope===probe.scope&&
+      this.storage.rawSetting(key(peer.id))===probe.row)return target;
+  }
+
+  canInspect(peer:Peer,probe:Probe):boolean{
+    if(this.probes.get(peer.id)!==probe)return false;
+    const target=this.probeTarget(peer,probe);
+    if(!target||target.member.paused)return false;
+    const value=this.storage.setting<Incident>(key(peer.id));
+    return !!value&&!value.closed&&value.scope===target.scope&&this.probeable(value);
+  }
+  finishProbe(peer:Peer,probe:Probe|undefined,issue?:string,verified=false):void{
+    if(!probe||this.probes.get(peer.id)!==probe)return;
+    this.probes.delete(peer.id);
+    if(!issue&&!verified)return;
+    this.storage.transaction(()=>{
+      const target=this.probeTarget(peer,probe);if(!target)return;
+      if(issue)this.failed(target.peer,target.endpoint,new BridgeError(issue,issue==='claude_inbox_missing'?
+        'Claude inbox socket pathname missing':'Codex protected socket target pathname missing'),[],'probe');
+      else{
+        const value=this.storage.setting<Incident>(key(peer.id));
+        if(value&&!value.closed&&value.scope===target.scope&&this.probeable(value))this.recover(target,value);
+      }
+    });
+  }
+  private invalidateProbe(id:string):void{
+    const probe=this.probes.get(id);
+    if(probe)this.storage.afterCommit('runtime_probe_superseded',()=>{if(this.probes.get(id)===probe)this.probes.delete(id);});
+  }
+  failed(peer:Peer,endpoint:Endpoint|undefined,error:unknown,messageIds:string[]=[],source:'delivery'|'probe'='delivery'):IncidentStatus{
+    const target=runtimeTarget(this.storage,peer.id);
+    const identity=target&&endpoint?scopeAt(target,peer,endpoint):this.scope(peer,endpoint);
+    const before=this.storage.setting<Incident>(key(peer.id)),now=this.now(),cause=faultCause(error,peer.host,endpoint);
+    const same=before&&!before.closed&&before.scope===identity&&!runtimeStable(before,now);
+    const valid=endpoint?.active&&target?.scope===identity&&!target.changing;
+    if(valid)this.invalidateProbe(peer.id);
+
+    if(same&&before.state==='blocked'&&missingPath(cause.code)&&
+      (before.code===cause.code||!missingPath(before.code))){
+      const {scope:_scope,...status}=before;
+      return status;
     }
-    if(cause.code==='codex_socket_target_missing'){
-      Object.assign(cause,{layer:'transport',causeClass:'configuration',userText:peer.owner==='nxbridge'?'后台 Codex 接收消息的连接文件不见了（可能被系统清理删掉），正在空闲时自动重启恢复':'这个 Codex 窗口接收消息的连接文件不见了（可能被系统清理删掉），消息发不进去，会话本身正常',action:peer.owner==='nxbridge'?{owner:'runtime',text:'只在核验原连接和全部工作空闲后恢复同一会话；待发消息保留，结果不明的发送不重放。'}:{owner:'user',text:`空闲时退出这个 Codex 窗口，在原目录用原来的方式重新打开原会话（codex --no-daemon resume ${peer.sessionId}），积压的消息会自动补发`}});
-      if(same&&before.code===cause.code&&before.successAt===undefined)return this.current(peer,endpoint)!;
+    if(missingPath(cause.code)){
+      const claude=cause.code==='claude_inbox_missing';
+      Object.assign(cause,{layer:'transport',causeClass:'configuration'},peer.owner==='user'?missingSocketUserStep(cause.code,peer.sessionId):{
+        userText:`后台 ${claude?'Claude':'Codex'} 接收消息的连接文件不见了（可能被系统清理删掉），正在空闲时自动重启恢复`,
+        action:{owner:'runtime',text:claude?'在安全空闲点自动恢复同一会话；待发消息保留，结果不明的发送不重放。':'只在核验原连接和全部工作空闲后恢复同一会话；待发消息保留，结果不明的发送不重放。'}});
     }
-    const attempts=(same?before.attempts:0)+1,since=same?before.since:now;
+    const attempts=(same?before.attempts:0)+1,since=same&&before.code===cause.code?before.since:now;
     const value:Incident={id:same?before.id:randomUUID(),peerId:peer.id,scope:identity,...cause,state:['transient','unknown'].includes(cause.causeClass)?'observing':'blocked',since,lastFailureAt:now,attempts,
-      message:cause.message??(cause.code==='reply_socket_conflict'?describeError(error):'Partner operation has not succeeded ('+cause.code+').'),affectedMessageIds:messageIds.slice(0,3)};
-    value.retryAt=now+(value.state==='observing'?delays[Math.min(attempts-1,delays.length-1)]!:900000);
+      message:cause.message??(cause.code==='reply_socket_conflict'?describeError(error):'Partner operation has not succeeded ('+cause.code+').'),
+      affectedMessageIds:cause.code==='reply_socket_conflict'?messageIds:messageIds.slice(0,3)};
+    value.retryAt=now+(source==='delivery'&&target?.member.kind==='room'?10000:
+      value.state==='observing'?delays[Math.min(attempts-1,delays.length-1)]!:900000);
+    if(!valid)return value;
     this.storage.setSetting(key(peer.id),value);this.storage.event('runtime.incident.failed',{peerId:peer.id,incidentId:value.id,layer:value.layer,causeClass:value.causeClass,code:value.code,attempts,retryAt:value.retryAt});return value;
   }
   succeeded(peer:Peer,endpoint?:Endpoint):void{
-    const value=this.storage.setting<Incident>(key(peer.id));if(!value||value.closed||value.scope!==this.scope(peer,endpoint))return;
+    if(!endpoint?.active)return;
+    const target=runtimeTarget(this.storage,peer.id);
+    if(target&&!target.changing&&target.scope===scopeAt(target,peer,endpoint))this.recover(target);
+  }
+  confirmReceipt(group:string,recipient:string,proof:DeliveryScope):boolean{
+    const target=runtimeTarget(this.storage,recipient);
+    if(!target||target.member.id!==group||target.changing||
+      target.scope!==runtimeStamp(proof.recipient,proof.recipientRevision))return false;
+    this.recover(target);
+    return true;
+  }
+  private recover({peer,scope}:Target,value=this.storage.setting<Incident>(key(peer.id))):void{
+    this.invalidateProbe(peer.id);
+    if(!value||value.closed||value.scope!==scope)return;
     const now=this.now();
-    if(stable(value,now)){value.closed=true;this.storage.setSetting(key(peer.id),value);return;}
-    if(value.successAt!==undefined||now<value.lastFailureAt)return;
-    value.successAt=now;value.state='recovering';value.userText='搭档投递已恢复，正在观察稳定性。';
-    value.message='Delivery recovered. Observing stability.';delete value.action;delete value.retryAt;this.storage.setSetting(key(peer.id),value);
+    if(runtimeStable(value,now)){this.storage.deleteSetting(key(peer.id));return;}
+    if(value.successAt!==undefined&&value.successAt<=now)return;
+    const {action:_action,retryAt:_retry,...rest}=value;
+    this.storage.setSetting(key(peer.id),{...rest,successAt:now,state:'recovering',
+      userText:'搭档投递通道已恢复，正在观察稳定性。',message:'Delivery transport recovered. Observing stability.'});
   }
   list(peers:{peer:Peer;endpoint?:Endpoint}[]):IncidentStatus[]{return peers.flatMap(({peer,endpoint})=>{const value=this.current(peer,endpoint);return value?[value]:[];});}
 }

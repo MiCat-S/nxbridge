@@ -4,6 +4,8 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {pinAgyTranscriptRoot,readExplicitAgyInput} from '../hosts/agy/hook-bundle.js';
 import {runAgyHook} from '../integration/hooks/agy-hook.js';
+import {agyHookDeadlines} from '../broker/rooms/agy-midturn.js';
+import {hookBudget,hookClockMs} from '../shared/time-budget.js';
 import {temporary} from './support/temporary.js';
 
 function fixture(t:TestContext){
@@ -47,6 +49,29 @@ test('Gemini 仅回传连续步骤内的原生提示全文，不能跨用户输�
   }
   write(prompt(0),'坏行',first,input(3));
   assert.deepEqual(read(3)?.markers,[first.content]);
+});
+
+test('Gemini 前台和子会话校时后沿用同一单调预算，保留事件时刻且不能刷新旧进程的认领期限',async t=>{
+  const startedAt=performance.timeOrigin,request=hookBudget('agy').request;
+  let wall=startedAt+60000;
+  t.mock.method(Date,'now',()=>wall);
+  t.mock.method(performance,'now',()=>250);
+  t.mock.method(process.hrtime,'bigint',()=>60000000000n);
+  for(const token of [undefined,'child']){
+    const raw=JSON.stringify({hookEventName:'PreInvocation',conversationId:'root',invocationNum:1,monotonic_start_ms:0});
+    const call=t.mock.fn(async(_method:string,_params:unknown,_options:{deadline:number})=>({}));
+    await runAgyHook(raw,{env:{NXBRIDGE_AGY_GLOBAL_PLUGIN:'1'},home:process.cwd(),startedAt,token,call});
+    const [method,params,{deadline}]=call.mock.calls[0]!.arguments;
+    const input=params as {event:string;started_at:number;monotonic_start_ms:number};
+    assert.equal(method,token?'agy.hook.event':'agy.foreground.hook');
+    assert.equal(input.started_at,startedAt);
+    assert.equal(input.monotonic_start_ms,hookClockMs()-250);
+    assert.equal(deadline-performance.now(),request-250);
+    const times=agyHookDeadlines(input);
+    assert.equal(times.request,deadline);
+    assert.ok(times.verifiedClaim(Math.min(startedAt,wall)-request)<performance.now());
+    wall=startedAt-60000;
+  }
 });
 
 test('Gemini 只在前台 PreInvocation 独立显示题面，保留普通注入，按需终止',async()=>{

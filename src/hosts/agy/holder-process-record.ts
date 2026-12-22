@@ -69,6 +69,18 @@ export function requireHolderRecord(home:string,recordId:string,generation:strin
 
 
 const referenceFile=(home:string,generation:string)=>path.join(home,'run','runtime-agy-'+generation+'.json');
+
+
+export async function agyHolderExited(home:string,generation:string):Promise<boolean>{
+  if(!z.uuid().safeParse(generation).success)return false;
+  if(lstatSync(referenceFile(home,generation),{throwIfNoEntry:false}))return false;
+  const registry=ownedProcesses(home);
+  if(registry.notes.length)return false;
+  for(const record of registry.records)if(record.proof?.launchId===launchId(generation)&&
+    (!record.identity?.startedAt||await ownedProcessState(record.identity)!=='dead'))return false;
+  return true;
+}
+
 export function publishHolder(d:AgyHolderDescriptor,recordId:string):()=>void{
   const {home,generation,holder}=d,reference=referenceFile(home,generation);
   atomicJson(agyHolderCapabilityFile(home,recordId),d,{exclusive:true});

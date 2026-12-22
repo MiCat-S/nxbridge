@@ -1,0 +1,132 @@
+{
+  "specHash": "475714ff893e93134e100d8d810bfa746f23619f61aec838dfa4567d78c46c13",
+  "runs": {
+    "after": [
+      {
+        "event": "init",
+        "state": {
+          "pending": false,
+          "stops": 0
+        }
+      },
+      {
+        "event": "wedge",
+        "state": {
+          "pending": true,
+          "stops": 0
+        }
+      },
+      {
+        "event": "afterSignal",
+        "state": {
+          "pending": false,
+          "stops": 1
+        }
+      }
+    ],
+    "before": [
+      {
+        "event": "init",
+        "state": {
+          "pending": false,
+          "stops": 0
+        }
+      },
+      {
+        "event": "wedge",
+        "state": {
+          "pending": true,
+          "stops": 0
+        }
+      },
+      {
+        "event": "beforeSignal",
+        "state": {
+          "pending": false,
+          "stops": 0
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "pending": false,
+          "stops": 0
+        }
+      }
+    ],
+    "mixed": [
+      {
+        "event": "init",
+        "state": {
+          "pending": false,
+          "stops": 0
+        }
+      },
+      {
+        "event": "mixed",
+        "state": {
+          "pending": true,
+          "stops": 0
+        }
+      },
+      {
+        "event": "active",
+        "state": {
+          "pending": true,
+          "stops": 0
+        }
+      },
+      {
+        "event": "lateRead",
+        "state": {
+          "pending": true,
+          "stops": 0
+        }
+      },
+      {
+        "event": "lateWrite",
+        "state": {
+          "pending": false,
+          "stops": 0
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "pending": false,
+          "stops": 0
+        }
+      }
+    ],
+    "observe": [
+      {
+        "event": "init",
+        "state": {
+          "pending": false,
+          "stops": 0
+        }
+      },
+      {
+        "event": "wedge",
+        "state": {
+          "pending": true,
+          "stops": 0
+        }
+      },
+      {
+        "event": "observeReply",
+        "state": {
+          "pending": false,
+          "stops": 0
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "pending": false,
+          "stops": 0
+        }
+      }
+    ]
+  }
+}

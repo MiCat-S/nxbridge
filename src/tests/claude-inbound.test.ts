@@ -41,6 +41,10 @@ test('接收钩子的审核等待可持久恢复；重复回执不延长截止�
   const receipt={actor:{host:'claude' as const,sessionId:'c',callId:'receive'},message_id:message.id,state:'observed',admission:'approval_required'};
   await broker.dispatch('observe',receipt);const approval=store.inboundApprovals()[0]!.approval;
   assert.equal(store.message(message.id).state,'held');assert.equal(approval.expiresAt,approval.receivedAt+2000);
+  const pending=(value:unknown)=>(value as {problems:{code:string;zh:string;owner:string}[]}).problems.filter(row=>row.code==='inbound_held');
+  for(const value of [broker.status(receipt.actor),broker.status()]){
+    const rows=pending(value);assert.equal(rows.length,1);assert.equal(rows[0]!.owner,'user');assert.match(rows[0]!.zh,/1 条来信等你审核/);
+  }
   await broker.dispatch('observe',receipt);assert.equal(store.inboundApprovals()[0]!.approval.expiresAt,approval.expiresAt);
   const recovered=new ClaudeInbound(store,broker.deliveryHealth);recovered.sweep(approval.expiresAt!-1);
   assert.equal(store.inboundApprovals()[0]!.approval.expiredUnconfirmed,undefined);
@@ -49,6 +53,7 @@ test('接收钩子的审核等待可持久恢复；重复回执不延长截止�
   assert.equal(store.events(0,1000).filter(e=>e.type==='message.inbound.expiry_unconfirmed').length,1);
   assert.ok(broker.deliveryHealth.peek(pair.id,x.id).some(n=>n.message.includes('approval_expiry_unconfirmed')&&n.message.includes('busy queue')));
   await broker.dispatch('observe',{...receipt,state:'contextObserved',admission:undefined});
+  assert.deepEqual(pending(broker.status(receipt.actor)),[]);
   assert.equal(store.message(message.id).state,'contextObserved');assert.equal(store.inboundApprovals().length,0);
   assert.ok(!broker.deliveryHealth.peek(pair.id,x.id).some(n=>n.kind?.startsWith('inbound_')));
   await broker.dispatch('observe',receipt);assert.equal(store.message(message.id).state,'contextObserved');assert.equal(store.inboundApprovals().length,0);

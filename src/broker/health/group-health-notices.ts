@@ -1,28 +1,32 @@
 import {randomUUID} from 'node:crypto';
 import {currentMemberStamp,effectEndpoint,effectReader,functionalDeliveryAt} from '../../storage/effect-scope.js';
 import {memberEnabled} from '../member-control.js';
-import {modStaleNotice} from '../../integration/mod/mod-reload.js';
-import {MOD_REVISION} from '../../mod-revision.js';
+import {skipClaudeHoldNotice} from '../rooms/claude-approval.js';
 import type {MessageFacts,Store} from '../../storage/store.js';
 import type {Peer} from '../../types.js';
 import {redactDiagnosticText} from '../../shared/diagnostic-redaction.js';
 import {DELIVERY_GRACE_MS,FLAP_MS,deliveryOverdue,dependencyTimed,issueTier,type PairIssue} from '../pairing/pair-anomalies.js';
 import {providerPauseFact,type ProviderPause} from './provider-pause.js';
 import {pauseText,roomHealthText} from './group-health-text.js';
+import type {CooperationTips} from '../delivery/cooperation-tips.js';
+import {projectBusyReplies} from './room-busy.js';
 import type {DeliveryHealth} from './delivery.js';
 import {refreshHealth,type ApplyChange} from './refresh.js';
-import {terminalIssue,terminalWake} from './notice-policy.js';
+import {noticeTier,terminalIssue,terminalWake} from './notice-policy.js';
 import {deliveryHealthKey,roomNoticeScope,type RuntimeNotice} from './contracts.js';
 import type {TurnHealth} from './turn-health.js';
 import {displayTimestamp} from '../../shared/time.js';
-import type {ManagedIncident} from '../recovery/managed-recovery.js';
-import type {IncidentStatus} from './runtime-incidents.js';
+import {codexImageNotice} from '../../hosts/codex/codex-model-request.js';
+import {currentRecoveryScope,type ManagedIncident} from '../recovery/managed-recovery.js';
+import {missingClaudeInboxModelText,missingCodexSocketModelText,missingPath,type IncidentStatus} from './runtime-incidents.js';
 
 interface Destination {peer:Peer;scope:string}
-interface NoticeRef {id:string;kind:string;target:string;scope:string;fact:string;held?:true}
+export interface NoticeRef {id:string;kind:string;target:string;scope:string;fact:string;held?:true}
 interface GroupFacts {groupId?:string;scope:string;issues:PairIssue[];notices:NoticeRef[];gone?:(PairIssue&{goneAt:number})[]}
 interface GroupObservation {
-  id:string;kind:'pair'|'room';subject:Peer;membershipId?:string|null;peers:()=>Destination[];issues:PairIssue[];
+  id:string;kind:'pair'|'room';subject:Peer;membershipId?:string|null;peers:(include?:(id:string)=>boolean)=>Destination[];issues:PairIssue[];
+  invalidatePeers?:()=>void;
+  cooperation?:CooperationTips;
   health?:TurnHealth;pause?:ProviderPause;messages?:MessageFacts[];
   recovery?:ManagedIncident;incident?:Pick<IncidentStatus,'code'|'message'|'retryAt'|'affectedMessageIds'|'state'>;
 }
@@ -52,6 +56,11 @@ export function currentTerminalNotices(store:Store,peer:Peer,roomId:string,membe
     if(current?.groupId!==roomId||current.scope!==notice.effect.subject||
       !current.notices.some(row=>row.id===notice.id&&row.target===peer.id&&row.scope===scope&&row.fact===notice.factKey))continue;
     const failed=notice.kind!.endsWith(':turn_failed');
+    const image=failed&&subject.host==='codex'&&current.issues.find(issue=>issue.kind==='turn_failed'&&issue.factKey===notice.factKey)?.codexImage;
+    if(image){
+      result.set(notice.id,{subject,failed,body:'nxbridge: member '+subject.id+' stopped. '+codexImageNotice(image==='paused')});
+      continue;
+    }
     const reason=failed?'its turn failed':notice.kind!.endsWith(':pickup_exhausted')?'automatic wake attempts ran out':'automatic continuation failed';
     result.set(notice.id,{subject,failed,body:'nxbridge: member '+subject.id+' stopped because '+reason+'. Check nxbridge status for details. Decide whether to take over or message it. Do not resend earlier messages.'});
   }
@@ -63,9 +72,11 @@ export class GroupHealthNotices {
 
   issues(peer:Peer):PairIssue[]{
     const saved=this.store.setting<GroupFacts>(keyFor(peer));
-    if(!saved)return[];
-    const scope=currentMemberStamp(this.store,peer,this.store.cooperationFor(peer.id),this.store.bindings.current(peer.id));
-    return scope!==null&&saved.scope===scope?saved.issues.filter(issue=>issue.kind!=='hooks_idle_hint'):[];
+    if(!saved||saved.issues?.length===0)return[];
+    const member=this.store.cooperationFor(peer.id);
+    const scope=currentMemberStamp(this.store,peer,member,this.store.bindings.current(peer.id));
+    return scope!==null&&saved.scope===scope?saved.issues.filter(issue=>issue.kind!=='hooks_idle_hint'&&
+      !(member?.kind==='room'&&issue.kind==='contract_inactive')):[];
   }
 
   clear(groupId:string,subject:Peer):void{
@@ -89,6 +100,8 @@ export class GroupHealthNotices {
       row.dependencySince=Math.min(row.dependencySince??since,since);
     };
     for(const message of input.messages??this.store.deliveryIssueFacts(id,subject.id)){
+
+      if(message.claudeRefusal)continue;
       entry(message.from).messages.push(message);
       if(message.state!=='refused'&&message.state!=='expired')waiting(message.from,message.createdAt);
     }
@@ -115,7 +128,7 @@ export class GroupHealthNotices {
     return work;
   }
 
-  private notice(input:GroupObservation,issue:PairIssue,work:Work|undefined,now:number){
+  private notice(input:GroupObservation,issue:PairIssue,work:Work|undefined,now:number,acceptedCovered:boolean){
     const {subject,health,pause}=input;
     const waiting=work?.dependencySince!==undefined;
     let rows:MessageFacts[]=[];
@@ -134,17 +147,19 @@ export class GroupHealthNotices {
     if(isDelivery(issue)){
 
       rows=work?.messages.filter(m=>deliveryOverdue(m,now)&&
+        !(m.state==='accepted'&&acceptedCovered)&&
+        !(issue.kind==='delivery_held'&&m.state==='held'&&subject.host==='claude'&&input.kind==='room'&&input.membershipId&&
+          skipClaudeHoldNotice(this.store,m.id,input.membershipId))&&
         (issue.kind==='context_stuck'?!(pause&&m.state==='accepted'):issue.kind==='delivery_'+m.state))??[];
       if(!rows.length)return;
       const since=rows.reduce((min,m)=>Math.min(min,m.updatedAt+DELIVERY_GRACE_MS),now);
       issue={...issue,firstSeenAt:Math.max(issue.firstSeenAt??now,since)};
     }else if(!isOwn(issue)&&!waiting&&!work?.owed)return;
     const tier=issue.kind==='provider_pause'?(waiting?4:3):
-      issue.kind==='mod_stale'?modStaleNotice(this.store,subject,issue.firstSeenAt!,MOD_REVISION,now)?.tier:
       issueTier(issue,subject,now,health,{...work,daemon:issue.kind==='contract_inactive'&&!!this.store.endpoint(subject.id)?.daemon});
     if(tier!==3&&tier!==4)return;
     const ids=rows.map(m=>m.id);
-    const body=issue.kind==='provider_pause'&&pause?pauseText(subject,pause,waiting):roomHealthText(subject,issue,health,ids,tier);
+    const body=issue.kind==='provider_pause'&&pause?pauseText(subject,pause,waiting):roomHealthText(subject,issue,health,ids);
     if(!body)return;
     const fact=ids.length?JSON.stringify(ids):issue.factKey??JSON.stringify([issue.kind,issue.firstSeenAt]);
     const message='nxbridge runtime monitor (system notice). '+redactDiagnosticText(body).slice(0,1400);
@@ -152,7 +167,13 @@ export class GroupHealthNotices {
   }
 
   refresh(input:GroupObservation,now=Date.now()):void{
-    refreshHealth(this.store,apply=>this.project(input,now,apply));
+
+    let changed=false;
+    refreshHealth(this.store,apply=>this.project(input,now,write=>{
+      if(!changed){changed=true;input.invalidatePeers?.();}
+      apply(write);
+    }));
+    if(changed)input.invalidatePeers?.();
   }
   private project(input:GroupObservation,now:number,apply:ApplyChange):void{
     const {id,kind,subject,health,pause}=input;
@@ -177,14 +198,14 @@ export class GroupHealthNotices {
     const save=()=>{if(JSON.stringify(value)!==JSON.stringify(previous))apply(()=>this.store.setSetting(key,value));};
     const candidates=issues.filter(issue=>!(pause&&issue.kind==='turn_failed')&&
       (dependencyTimed(issue)||issueTier(issue,subject,now,health,{})>=3));
-    const {incident,recovery}=input;
+    const {incident}=input;
+    const recovery=input.recovery&&input.recovery.sessionId===subject.sessionId&&currentRecoveryScope(input.recovery,member)?input.recovery:undefined;
 
     if(incident?.code==='reply_socket_conflict'&&incident.state!=='recovering'){
       const path=incident.message.match(/占用：([^\r\n]+)$/)?.[1];
       candidates.push({kind:incident.code,message:'Claude reply socket occupied'+(path?' at '+path.slice(0,500):'')+'. Blocked before submission. Leave the file in place.'});
     }
-    if(recovery?.state==='blocked'&&recovery.sessionId===subject.sessionId&&recovery.pairId===id&&
-      (recovery.membershipId===undefined||recovery.membershipId===input.membershipId)){
+    if(recovery?.state==='blocked'){
       const code=recovery.preconditionCode;
       if(code==='delivery_unsettled'||code==='claude_inbox_delivery_unsettled')
         candidates.push({kind:'delivery_unsettled',message:'Restart deferred until the host confirms delivery.'});
@@ -194,14 +215,27 @@ export class GroupHealthNotices {
           (recovery.changedFields?.length?' Changed fields: '+recovery.changedFields.join(', ')+'.':'')+
           ' No substitute profile was applied. Check the original launch settings'+(recovery.configHome?' in '+recovery.configHome.slice(0,400):'')+'.'});
     }
+    const missing=kind==='room'&&incident?.state==='blocked'&&missingPath(incident.code)?incident.code:undefined;
+    const managed=missing&&subject.owner==='nxbridge'&&recovery?.state!=='closed'?recovery:undefined;
+    const pathIssue=missing&&!pause&&managed?.state!=='pending'&&managed?.state!=='recovering'&&
+      !candidates.some(issue=>issue.kind==='settings_unverified')?{kind:'delivery_'+missing,message:''}:undefined;
+    if(pathIssue)candidates.push(pathIssue);
+    if(kind==='room'&&input.cooperation)notices.push(...projectBusyReplies(this.store,this.delivery,input.cooperation,
+      id,subject,input.peers,previous?.groupId===id?previous.notices:[],now,apply));
     if(!candidates.length&&!previous?.notices?.length){save();return;}
-    const targets=input.peers(),prefix=(kind==='room'?'room:health:':'provider_health:')+subject.id+':';
+    const prefix=(kind==='room'?'room:health:':'provider_health:')+subject.id+':';
     const subjectSession=subject.sessionId?{id:subject.id,sessionId:subject.sessionId}:undefined;
-    const work=this.work(input,targets,candidates);
+
+    const pair=kind==='pair'?input.peers():undefined;
+    const own=candidates.some(isOwn);
+    const work=candidates.some(issue=>!isOwn(issue))||!pause&&prior?.notices?.some(n=>n.held)?
+      this.work(input,pair??[],candidates):new Map<string,Work>();
+    const targets=pair??(own||work.size?input.peers(member=>member===subject.id?own:work.has(member)):[]);
     for(const issue of candidates)for(const target of targets){
       const member=target.peer.id;
       if((member===subject.id)!==isOwn(issue))continue;
-      const next=this.notice(input,issue,work.get(member),now);
+      const next=issue===pathIssue?this.pathNotice(id,subject,target,work.get(member),managed):
+        this.notice(input,issue,work.get(member),now,!!missing);
       if(!next)continue;
       const {tier,wake,message,fact,held}=next;
 
@@ -216,10 +250,10 @@ export class GroupHealthNotices {
         continue;
       }
       apply(()=>{
-        this.delivery.enqueue(id,member,{id:noticeId,source:'pair_anomaly',state:'pending',scope:target.scope,
+        const queued=this.delivery.enqueue(id,member,{id:noticeId,source:'pair_anomaly',state:'pending',scope:target.scope,
           kind:prefix+issue.kind,issueKey:subject.id+':'+issue.kind,factKey:fact,message,tier,wake,subjectId:subject.id,subjectSession,...terminal,
           ...(issue.kind==='provider_pause'?{retainUntilReconciled:true}:{})});
-        this.store.event('health.group.alert',{groupId:id,memberId:subject.id,recipient:member,kind:issue.kind,fact},[subject.id,member]);
+        if(queued)this.store.event('health.group.alert',{groupId:id,memberId:subject.id,recipient:member,kind:issue.kind,fact},[subject.id,member]);
       });
     }
     for(const before of previous?.notices??[]){
@@ -240,5 +274,20 @@ export class GroupHealthNotices {
       }
     }
     save();
+  }
+
+  private pathNotice(id:string,subject:Peer,target:Destination,work:Work|undefined,recovery?:ManagedIncident){
+    const ids=work?.messages.filter(row=>row.state==='accepted').map(row=>row.id);
+    if(!ids?.length)return;
+
+    if(recovery&&this.delivery.recordedForSource(id,target.peer.id,'managed_recovery').some(n=>
+      n.kind==='room:managed_recovery:'+subject.id&&n.scope===target.scope&&n.incidentId===recovery.id&&
+      n.state!=='denied'&&!n.conditionResolved&&noticeTier(n)>=3))return;
+    const busy=subject.host==='codex'&&['session_busy','runtime_workload_active'].includes(recovery?.preconditionCode??'');
+    const recoveryHeld=!busy&&!!recovery&&['blocked','exhausted','unknown'].includes(recovery.state);
+    const describe=subject.host==='claude'?missingClaudeInboxModelText:missingCodexSocketModelText;
+    const body=describe({roomName:subject.name,owner:subject.owner,recoveryHeld});
+    const message=redactDiagnosticText(`nxbridge runtime monitor. ${body} Your pending messages: ${ids.slice(-5).join(', ')}.`).slice(0,1400);
+    return {tier:3,wake:false,message,fact:JSON.stringify(ids),held:false} as const;
   }
 }

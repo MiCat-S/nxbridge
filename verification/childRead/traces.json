@@ -1,0 +1,765 @@
+{
+  "specHash": "f444fe1028111625d577369506e2e28d14d72b183cf29b4d594b9a35e4143dea",
+  "runs": {
+    "compactDuplicate": [
+      {
+        "event": "init",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "completed",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "linked",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "final",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "continued": true,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "compact",
+        "state": {
+          "continued": true,
+          "open": true,
+          "phase": "compacted",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "duplicate",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      }
+    ],
+    "compact": [
+      {
+        "event": "init",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "completed",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "linked",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "final",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "continued": false,
+          "open": false,
+          "phase": "pending",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "compact",
+        "state": {
+          "continued": false,
+          "open": false,
+          "phase": "compacted",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "compacted",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "sample",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "compacted",
+          "sameTurn": false
+        }
+      }
+    ],
+    "conflict": [
+      {
+        "event": "init",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "append",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "conflict",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "final",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "sample",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      }
+    ],
+    "damaged": [
+      {
+        "event": "init",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "append",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "completed",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "linked",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "final",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "gap",
+        "state": {
+          "continued": false,
+          "open": false,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "sample",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      }
+    ],
+    "delayed": [
+      {
+        "event": "init",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "append",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "completed",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "linked",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "append",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "linked",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "final",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "continued": true,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "older",
+        "state": {
+          "continued": true,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "sample",
+        "state": {
+          "continued": true,
+          "open": true,
+          "phase": "read",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "compact",
+        "state": {
+          "continued": true,
+          "open": true,
+          "phase": "read",
+          "sameTurn": false
+        }
+      }
+    ],
+    "duplicate": [
+      {
+        "event": "init",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "completed",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "linked",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "final",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "continued": false,
+          "open": false,
+          "phase": "pending",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "sample",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "read",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "duplicate",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "sample",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      }
+    ],
+    "foreign": [
+      {
+        "event": "init",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "completed",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "linked",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "foreignFinal",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "continued": false,
+          "open": false,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "sample",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      }
+    ],
+    "repeated": [
+      {
+        "event": "init",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "completed",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "linked",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "final",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "sample",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "read",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "completed",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "final",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "sample",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      }
+    ],
+    "retry": [
+      {
+        "event": "init",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "completed",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "linked",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "continued": false,
+          "open": false,
+          "phase": "linked",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "linked",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "final",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "offered",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "continued": false,
+          "open": false,
+          "phase": "pending",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "lateSample",
+        "state": {
+          "continued": false,
+          "open": false,
+          "phase": "pending",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "abort",
+        "state": {
+          "continued": false,
+          "open": false,
+          "phase": "pending",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "older",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "sample",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "read",
+          "sameTurn": false
+        }
+      }
+    ],
+    "rollback": [
+      {
+        "event": "init",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "completed",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "linked",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "final",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "pending",
+          "sameTurn": true
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "continued": false,
+          "open": false,
+          "phase": "pending",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "continued": false,
+          "open": false,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "sample",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      }
+    ],
+    "staleFloor": [
+      {
+        "event": "init",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "waiting",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "continued": false,
+          "open": false,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "completed",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "final",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      },
+      {
+        "event": "sample",
+        "state": {
+          "continued": false,
+          "open": true,
+          "phase": "invalid",
+          "sameTurn": false
+        }
+      }
+    ]
+  }
+}

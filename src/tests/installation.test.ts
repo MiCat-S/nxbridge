@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, mkdirSync, writeFileSync, readFileSync, cpSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync, readFileSync, cpSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { installShim, planShim, preferredBinDirectories, toolSpecificBin, installedCacheStatus } from '../install/installation.js';
+import { installShim, planShim, recoverManagedFiles, removeManagedFiles, preferredBinDirectories, toolSpecificBin, installedCacheStatus } from '../install/installation.js';
 import {windowsPowerShell} from '../shared/windows-tools.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import { readOnlyNodeFixture, temporary, temporaryDirectory } from './support/temporary.js';
@@ -51,6 +51,33 @@ test('只保护选中目录的命令，其他 PATH 目录的同名命令仅在�
   assert.throws(()=>planShim(home,{directories:[foreign],pathValue:options.pathValue}),{code:'shim_conflict'});
 });
 
+test('Windows 保留 cmd 主入口并给 Git Bash 安装可回收的无扩展名命令',async t=>{
+  const root=temporary(t),home=path.join(root,"私有 O'Neil"),bin=path.join(root,'命令 目录'),entry=path.join(root,'入口.mjs'),shim=path.join(bin,'nxbridge');
+  const options={platform:'win32' as const,directories:[bin],pathValue:bin,entry};
+  const plan=planShim(home,{...options,node:"C:\\Program Files\\O'Neil\\node.exe"});
+  assert.deepEqual(plan.files.map(item=>path.basename(item.file)),['nxbridge.cmd','nxbridge.cjs','nxbridge']);
+  installShim(plan);
+  const script=readFileSync(shim,'utf8');
+  assert.ok(script.startsWith('#!/bin/sh\n'));assert.ok(!script.includes('\r'));
+  assert.ok(script.includes("node='C:/Program Files/O'\\''Neil/node.exe'\n"));
+  assert.match(script,/\/powershell\.exe' .* -EncodedCommand /i);
+  assert.doesNotMatch(script,/\$\{node\/\//);
+  assert.match(Buffer.from(script.match(/-EncodedCommand ([\w+/=]+)/)![1]!,'base64').toString('utf16le'),/ -ShellPath$/);
+  assert.ok(script.endsWith("私有 O'\\''Neil/bin/nxbridge.cjs' \"$@\"\n"));
+  if(process.platform!=='win32'){
+    writeFileSync(entry,'console.log(JSON.stringify(process.argv.slice(2)));process.exitCode=7;','utf8');
+    installShim(planShim(home,options));
+    const args=['中文 参数','',"a'b",'x"$&*'];
+    await assert.rejects(promisify(execFile)(shim,args,{timeout:10000}),error=>{
+      const result=error as Error&{code:number;stdout:string};
+      assert.equal(result.code,7);assert.deepEqual(JSON.parse(result.stdout),args);return true;
+    });
+  }
+  assert.ok(removeManagedFiles(recoverManagedFiles(home,bin),home).removed.includes(shim));
+  writeFileSync(shim,'用户自己的命令','utf8');
+  assert.throws(()=>planShim(home,options),{code:'shim_conflict'});
+});
+
 test('生成的命令入口支持中文路径并转发参数、标准输入和退出码',async t=>{
   const directory=temporary(t),home=path.join(directory,'中文 私有目录'),bin=path.join(directory,'中文 命令目录'),entry=path.join(directory,'隔离 入口.mjs');mkdirSync(bin);
   writeFileSync(entry,"import {readFileSync} from 'node:fs';console.log(JSON.stringify({args:process.argv.slice(2),input:process.argv.includes('--no-stdin')?'':readFileSync(0,'utf8')}));process.exitCode=7;",'utf8');
@@ -88,6 +115,52 @@ test('相同 Node 的安装入口及两端插件不创建额外父进程，新�
     writeFileSync(path.join(directory,command+'-entry.mjs'),stub(command),'utf8');assert.equal((await launch(launcher,command)).revision,command);
     for(const host of ['codex','claude'])for(const installed of [false,true])assert.equal((await launch(path.join(directory,host+installed,'bridge.cjs'),command)).revision,command);
   }
+});
+
+test('仅 Windows 全局 Gemini MCP 让出插件工作目录，切换 Node 时父子进程均让出',async t=>{
+  const directory=temporary(t),home=path.join(directory,'私有 目录'),plugin=path.join(directory,'plugin'),entry=path.join(directory,'entry.mjs');
+  const launcher=path.join(home,'bin','nxbridge.cjs'),mcp=['mcp','--host','agy'],inline={NXBRIDGE_AGY_ACP_INLINE:'1'};
+  mkdirSync(plugin);
+  cpSync(path.join(PACKAGE_ROOT,'plugins','agy','bridge.cjs'),path.join(plugin,'bridge.cjs'));
+  writeFileSync(path.join(plugin,'runtime.json'),JSON.stringify({home}),'utf8');
+
+  writeFileSync(entry,`
+    import {renameSync} from 'node:fs';
+    const plugin=${JSON.stringify(plugin)};
+    if(process.env.TEST_RENAME==='1'){renameSync(plugin,plugin+'.old');renameSync(plugin+'.old',plugin);}
+    console.log(JSON.stringify({cwd:process.cwd(),pid:process.pid}));
+  `,'utf8');
+  const run=async(args:string[],extra:NodeJS.ProcessEnv={},script='./bridge.cjs')=>{
+    const env={HOME:directory,USERPROFILE:directory,NXBRIDGE_HOME:home,...extra};
+    const running=promisify(execFile)(process.execPath,[script,...args],{cwd:plugin,env,windowsHide:true});
+    const {stdout,stderr}=await running;
+    assert.equal(stderr,'');
+    const {cwd,pid}=JSON.parse(stdout);
+    return{cwd:realpathSync.native(cwd),forwarded:pid!==running.child.pid};
+  };
+  installShim(planShim(home,{entry,pathValue:''}));
+  const original=realpathSync.native(plugin);
+  assert.equal((await run(mcp,inline,launcher)).cwd,original);
+  assert.equal((await run(['agy-hook'],inline)).cwd,original);
+  assert.equal((await run(['mcp','--host','codex'],inline)).cwd,original);
+  assert.equal((await run([...mcp,'extra'],inline)).cwd,original);
+  if(process.platform!=='win32'){
+    for(const env of [{},inline])assert.equal((await run(mcp,env)).cwd,original);
+    return;
+  }
+  const cwd=realpathSync.native(home);
+  const checkRelease=async(forwarded:boolean)=>{
+    for(const env of [{},inline])assert.deepEqual(await run(mcp,{...env,TEST_RENAME:'1'}),{cwd,forwarded});
+  };
+  await checkRelease(false);
+  const node=path.join(directory,'alternate-node.exe');
+  readOnlyNodeFixture(node);
+  installShim(planShim(home,{entry,node,pathValue:''}));
+  await checkRelease(true);
+
+  const pointer=path.join(home,'bin','runtime.json'),runtime=JSON.parse(readFileSync(pointer,'utf8'));
+  writeFileSync(pointer,JSON.stringify({...runtime,home:path.join(directory,'不存在')}),'utf8');
+  assert.deepEqual(await run(mcp),{cwd:original,forwarded:true});
 });
 
 test('插件经安装入口切换 Node 时仍继承首个进程的 hook 预算起点',async t=>{

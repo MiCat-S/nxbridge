@@ -45,7 +45,7 @@ export function offersCompact(update:AgyObject):boolean{
 export function toolActivity(update:AgyObject|undefined):{id:string;state:'pending'|'in_progress'|'terminal'}|undefined{
   const kind=update?.sessionUpdate,id=update?.toolCallId,status=update?.status;
   if((kind!=='tool_call'&&kind!=='tool_call_update')||typeof id!=='string'||!id)return;
-  if(status==='completed'||status==='failed')return{id,state:'terminal'};
+  if(status==='completed'||status==='failed'||status==='cancelled')return{id,state:'terminal'};
   if(status==='pending'||status==='in_progress')return{id,state:status};
   if(kind==='tool_call'&&status==null)return{id,state:'pending'};
 }
@@ -63,6 +63,13 @@ export function modelProgress(update:AgyObject|undefined):'thinking'|'response'|
     const resource=rpcObject(content.resource);
     if(resource&&[resource.text,resource.blob].some(value=>typeof value==='string'&&value.length>0))return'response';
   }
+}
+
+
+export function hasModelResponse(update:AgyObject|undefined):boolean{
+  if(update?.sessionUpdate!=='agent_message_chunk')return false;
+  const content=rpcObject(update.content);
+  return content?.type==='text'&&typeof content.text==='string'&&content.text.trim().length>0;
 }
 
 export interface AgyOption {
@@ -95,12 +102,16 @@ export function activeModelInput(options: readonly AgyOption[]): readonly string
 export function profileOptions(value: unknown): AgyOption[] | undefined {
   if (!Array.isArray(value)) return;
   const result: AgyOption[] = [];
+  const categories:string[]=[],ids:string[]=[];
   for (const raw of value) {
     const option = rpcObject(raw);
-    const current=option?.currentValue??option?.current_value;
-    if (option?.type !== 'select' || typeof option.id !== 'string' || typeof current !== 'string') continue;
+    if (!option) continue;
     const category = option.category ?? option.id;
     if (category !== 'model' && category !== 'thought_level') continue;
+    categories.push(category);
+    if(typeof option.id==='string')ids.push(option.id);
+    const current=option?.currentValue??option?.current_value;
+    if (option?.type !== 'select' || typeof option.id !== 'string' || typeof current !== 'string') continue;
     const values: AgyOption['values'][number][] = [];
     let valuesKnown=Array.isArray(option.options)&&option.options.length>0;
     for (const entry of Array.isArray(option.options)?option.options:[]) {
@@ -115,7 +126,10 @@ export function profileOptions(value: unknown): AgyOption[] | undefined {
     }
     result.push({id: option.id, category, current, values,...(valuesKnown?{}:{valuesKnown:false as const})});
   }
-  return result.length||!value.length?result:undefined;
+
+  const unique=result.filter(option=>categories.indexOf(option.category)===categories.lastIndexOf(option.category)&&
+    ids.indexOf(option.id)===ids.lastIndexOf(option.id));
+  return unique.length||!value.length?unique:undefined;
 }
 
 

@@ -64,6 +64,36 @@ function setup(t:TestContext){
   return {...base,peer,native,record,ep,copy,policy,incident,hooks,life,preview,retry,age,patch,history,empty,snapshot};
 }
 
+test('房间中误判的后台定期复查，等待期间出现原生审批或接管时不解除',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=setup(t),id=f.peer.id;
+  f.store.setSetting(formationActivationKey(id),null);
+  f.store.setSetting('ownedClaudePolicy:'+id,{...f.policy(),verified:true,failure:undefined});
+  f.patch({managedSessionId:f.peer.sessionId!});
+  f.store.updatePeer(id,{state:'needsHuman'});
+  let probes=0;
+  Object.assign(f.claude,{nativeInboxIdle:async()=>{
+    probes++;
+    if(probes===1)f.patch({nativeHealth:{turnId:'审批',state:'needsHuman',tools:[],lastEventAt:1,lastProgressAt:1}});
+    if(probes===2)atomicJson(f.record,{...f.native,unwatched:false});
+    return true;
+  }});
+  const patrol=async()=>{
+    assert.ok(await f.life.schedulePairedRecovery(id,false));
+    return f.store.peer(id).state;
+  };
+  assert.equal(await patrol(),'needsHuman');
+  t.mock.timers.tick(30000);
+  assert.equal(await patrol(),'needsHuman');assert.equal(probes,1);
+  f.snapshot();
+  assert.equal(await patrol(),'needsHuman');assert.equal(probes,2);
+  atomicJson(f.record,f.native);
+  assert.equal(await patrol(),'needsHuman');assert.equal(probes,2);
+  t.mock.timers.tick(30000);
+  assert.equal(await patrol(),'ready');assert.equal(probes,3);
+  assert.equal(f.claude.released.length,0);
+});
+
 type Frame={phase:string;ticket:string;submitted:boolean;proof:string;policy:string;overdue:boolean};
 for(const [name,frames] of modelTraces<Frame>('claudeIdleRestart'))test('启动待核实，空闲重启轨迹 '+name,async t=>{
   const f=setup(t),{store,peer,claude,ep}=f;

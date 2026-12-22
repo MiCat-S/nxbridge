@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Endpoint, Peer, RetentionConfig } from '../types.js';
 import { liveProcess } from '../process/process.js';
 import { statement } from './sql-statements.js';
-import {openRoomReply} from './room-reply-facts.js';
+import {linkedPickupReply,openRoomReply} from './room-reply-facts.js';
 import {visibleDelivery} from './room-past-delivery.js';
 import { forgetPeerRecovery } from '../broker/recovery/peer-recovery-state.js';
 import { familyRange, implicitPartnerMayHaveStarted, implicitPartnerReferences, pruneSettings, replacementMayHaveStarted, replacementReferences } from './settings.js';
@@ -89,9 +89,33 @@ function retainRoomBatches(db:DatabaseSync,cutoff:number):void{
       WHERE c.type='object' AND json_type(c.value,'$.id')='text'`)).run(...familyRange('roomBatch'),cutoff);
 }
 
-export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,peers:Peer[],endpoints:Endpoint[],retiringPeers:string[]|undefined,rooms=false):void{
-  const cutoff=now-policy.historyMaxAgeMs;
+
+function retainRoomLinks(db:DatabaseSync,now:number):void{
+  statement(db,`INSERT INTO settings(key,value,updated_at)
+    SELECT DISTINCT 'roomRetry:'||m.id,json_object(d.membership_id,'answered'),?
+    FROM room_messages reply JOIN room_messages m ON m.id=reply.in_reply_to
+      JOIN message_recipients d ON d.message_id=m.id AND d.membership_id=reply.sender_membership_id
+    WHERE reply.id NOT IN (SELECT id FROM retained_messages) AND m.id IN (SELECT id FROM retained_messages)
+      AND d.addressed=1 AND d.eligibility='ready' AND d.state NOT IN ('responded','contextObserved','expired')
+      AND ${linkedPickupReply}
+    ON CONFLICT(key) DO UPDATE SET value=json_patch(settings.value,excluded.value),updated_at=excluded.updated_at`).run(now);
+  statement(db,`INSERT INTO settings(key,value,updated_at)
+    SELECT 'roomDirectClosure:'||m.id,json_quote(c.topic_id),?
+    FROM room_messages c JOIN room_messages m ON m.id=c.in_reply_to
+    WHERE c.intent='close' AND c.topic_id IS NOT NULL AND m.topic_id IS NULL AND c.sender_membership_id=m.sender_membership_id
+      AND c.id NOT IN (SELECT id FROM retained_messages) AND m.id IN (SELECT id FROM retained_messages)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`).run(now);
+}
+
+
+const expiredQuestion=`NOT ${waitingQuestionSql} AND
+  (expires_at<? OR id NOT IN (SELECT id FROM questions q WHERE NOT ${waitingQuestionSql}
+    ORDER BY expires_at DESC,rowid DESC LIMIT ?))`;
+
+
+export function prepareRetainedMessages(db:DatabaseSync,rooms:boolean,cutoff:number,policy:RetentionConfig,beforeQuestionPruning=false){
   const messageTable=rooms?'room_messages':'messages';
+  const questionFilter=beforeQuestionPruning?` WHERE NOT (${expiredQuestion})`:'';
   const disabled="SELECT id FROM peers WHERE CASE WHEN json_valid(data) THEN json_extract(data,'$.enabled')=0 END";
   const protectedDeliveries=rooms?`SELECT message_id FROM pending_copies WHERE state<>'runtimeQueued'
     UNION SELECT m.id FROM room_messages m JOIN rooms r ON r.id=m.room_id AND r.archived=0
@@ -111,26 +135,18 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
     GROUP BY m.accepted_order
     ORDER BY updated_at DESC,m.accepted_order DESC LIMIT ?`
     :`SELECT id,updated_at FROM messages WHERE state IN ${terminal} ORDER BY updated_at DESC,rowid DESC LIMIT ?`;
-  const referencedPeers=rooms?`SELECT peer_id AS id FROM room_members UNION SELECT origin_peer_id FROM image_assets`
-    :'SELECT claude AS id FROM pairs UNION SELECT codex FROM pairs UNION SELECT sender FROM messages UNION SELECT recipient FROM messages';
-  const activePeers=rooms?`SELECT m.peer_id FROM room_members m JOIN rooms r ON r.id=m.room_id WHERE m.left_at IS NULL AND r.archived=0`
-    :'SELECT claude FROM pairs WHERE archived=0 UNION SELECT codex FROM pairs WHERE archived=0';
-
-  statement(db,`DELETE FROM questions AS q WHERE NOT ${waitingQuestionSql} AND
-    (expires_at<? OR id NOT IN (SELECT id FROM questions q WHERE NOT ${waitingQuestionSql}
-      ORDER BY expires_at DESC,rowid DESC LIMIT ?))`).run(cutoff,policy.maxQuestions);
 
 
   db.exec(                          embeddedSource("sql", `CREATE TEMP TABLE IF NOT EXISTS protected_messages(id TEXT PRIMARY KEY); DELETE FROM protected_messages;
     CREATE TEMP TABLE IF NOT EXISTS retained_messages(id TEXT PRIMARY KEY); DELETE FROM retained_messages`));
   if(rooms)retainPendingCopies(db,cutoff);
-  expireUnknownNotices(db,cutoff);
   const nativePeers=rooms?retainNativeMemberships(db,cutoff):[];
   statement(db,                          embeddedSource("sql", `WITH RECURSIVE protected(id) AS (
     ${protectedDeliveries}
-    UNION SELECT CASE WHEN json_valid(data) THEN json_extract(data,'$.messageId') END FROM questions
+    UNION SELECT CASE WHEN json_valid(data) THEN json_extract(data,'$.messageId') END FROM questions q${questionFilter}
     UNION SELECT m.in_reply_to FROM ${messageTable} m JOIN protected p ON m.id=p.id WHERE m.in_reply_to IS NOT NULL
-  ) INSERT INTO protected_messages SELECT id FROM protected WHERE id IS NOT NULL`)).run(...(rooms?[cutoff]:[]));
+  ) INSERT INTO protected_messages SELECT id FROM protected WHERE id IS NOT NULL`))
+    .run(...(rooms?[cutoff]:[]),...(beforeQuestionPruning?[cutoff,policy.maxQuestions]:[]));
 
   statement(db,                          embeddedSource("sql", `WITH RECURSIVE queued(id) AS (
     ${queued}
@@ -139,6 +155,20 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
     UNION SELECT id FROM queued
     UNION SELECT id FROM (${terminalMessages}) WHERE updated_at>=?`)).run(policy.maxMessages,cutoff);
   if(rooms)retainRoomBatches(db,cutoff);
+  return nativePeers;
+}
+
+export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,peers:Peer[],endpoints:Endpoint[],retiringPeers:string[]|undefined,rooms=false):void{
+  const cutoff=now-policy.historyMaxAgeMs;
+  const messageTable=rooms?'room_messages':'messages';
+  const referencedPeers=rooms?`SELECT peer_id AS id FROM room_members UNION SELECT origin_peer_id FROM image_assets`
+    :'SELECT claude AS id FROM pairs UNION SELECT codex FROM pairs UNION SELECT sender FROM messages UNION SELECT recipient FROM messages';
+  const activePeers=rooms?`SELECT m.peer_id FROM room_members m JOIN rooms r ON r.id=m.room_id WHERE m.left_at IS NULL AND r.archived=0`
+    :'SELECT claude FROM pairs WHERE archived=0 UNION SELECT codex FROM pairs WHERE archived=0';
+  statement(db,`DELETE FROM questions AS q WHERE ${expiredQuestion}`).run(cutoff,policy.maxQuestions);
+  expireUnknownNotices(db,cutoff);
+  const nativePeers=prepareRetainedMessages(db,rooms,cutoff,policy);
+  if(rooms)retainRoomLinks(db,now);
 
   db.exec(                          embeddedSource("sql", `UPDATE ${messageTable} SET original_reply_to=COALESCE(original_reply_to,in_reply_to),in_reply_to=NULL
     WHERE id IN (SELECT id FROM retained_messages) AND in_reply_to IS NOT NULL AND in_reply_to NOT IN (SELECT id FROM retained_messages);
@@ -164,7 +194,9 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
     AND NOT EXISTS (SELECT 1 FROM questions WHERE pair_id=pairs.id)
     AND (COALESCE(archived_at,created_at)<? OR id NOT IN (SELECT id FROM pairs WHERE archived=1 ORDER BY COALESCE(archived_at,created_at) DESC,rowid DESC LIMIT ?))`)).run(cutoff,policy.maxArchivedPairs);
   if(rooms)statement(db,`DELETE FROM work_topics WHERE last_activity_at<? AND
-    NOT EXISTS(SELECT 1 FROM room_messages WHERE topic_id=work_topics.id)`).run(cutoff);
+    NOT EXISTS(SELECT 1 FROM room_messages WHERE topic_id=work_topics.id)
+    AND json_quote(id) NOT IN (SELECT value FROM settings WHERE key>=? AND key<?)`)
+    .run(cutoff,...familyRange('roomDirectClosure'));
 
   const idleCutoff=now-policy.peerMaxIdleMs;
   const referenced=new Set(statement(db,                          embeddedSource("sql", `${referencedPeers}
@@ -182,12 +214,14 @@ export function pruneHistory(db:DatabaseSync,policy:RetentionConfig,now:number,p
   if(retiringPeers){
     for(const id of retiringPeers)referenced.add(id);
     for(const id of nativePeers)referenced.add(id);
-    for(const row of statement(db,"SELECT key FROM settings WHERE key GLOB 'claudeReplacementStage:*' OR key GLOB 'claudeReplacementRetire:*'").all())
+    for(const row of statement(db,"SELECT key FROM settings WHERE key GLOB 'claudeReplacementStage:*' OR key GLOB 'claudeReplacementRetire:*' OR key GLOB 'claudeReplacementCustody:*'").all())
       referenced.add(String(row.key).split(':')[1]!);
     for(const {sourceId,reservation} of implicitPartnerReferences(db))if(implicitPartnerMayHaveStarted(reservation)){
       referenced.add(sourceId);referenced.add(reservation.peerId);
     }
     for(const {claim} of replacementReferences(db))if(replacementMayHaveStarted(claim))referenced.add(claim.memberId);
+    for(const row of statement(db,"SELECT key FROM settings WHERE key GLOB 'roomDeletionStage:*' OR key GLOB 'roomDeletionCustody:*'").all())
+      referenced.add(String(row.key).split(':')[1]!);
     for(const row of statement(db,'SELECT peer_id FROM endpoints WHERE NOT json_valid(data)').all())referenced.add(String(row.peer_id));
     for(const peer of peers)if(peer.enabled!==false&&peer.updatedAt<idleCutoff&&!referenced.has(peer.id)&&
       !active.get(peer.id)?.some(endpoint=>endpoint.pid?live(endpoint.pid):peer.state!=='offline'))dead.add(peer.id);

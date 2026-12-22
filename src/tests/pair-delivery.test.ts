@@ -120,8 +120,14 @@ for(const [name,trace] of modelTraces<State>('pairDelivery'))for(const legacy of
           store.rooms.join(pair.id,joined);break;
         }
         case 'manual':
-          if(state.phase==='accepted')assert.deepEqual(await f.retry(),{queued:true});
-          else await assert.rejects(f.retry(),{code:joined?'message_missing':state.phase==='unknown'?'pair_unavailable':'not_uncertain'});
+          if(joined){
+            const result=await f.retry() as {recipients:{member_id:string;status:string}[]};
+            assert.deepEqual(result.recipients.map(r=>[r.member_id,r.status]),[[x.id,'registered']]);
+            const [notice]=broker.deliveryHealth.peek(pair.id,x.id,false,n=>n.kind==='room:retry_pickup');
+            assert.ok(notice?.message.includes(id)&&!notice.message.includes(message.body));
+            assert.deepEqual(broker.deliveryHealth.peek(pair.id,joined,false,n=>n.kind==='room:retry_pickup'),[]);
+          }else if(state.phase==='accepted')assert.deepEqual(await f.retry(),{queued:true});
+          else await assert.rejects(f.retry(),{code:state.phase==='unknown'?'pair_unavailable':'not_uncertain'});
           break;
         case 'unsent':store.settlePairAttempt(id,last,'accepted');break;
         case 'ambiguous':

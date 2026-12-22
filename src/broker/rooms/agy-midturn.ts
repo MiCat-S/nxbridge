@@ -1,12 +1,23 @@
 import type {Store} from '../../storage/store.js';
 import type {RoomPendingActivity} from '../../storage/rooms.js';
 import type {RoomMessage} from '../../shared/room-model.js';
+import {hookBudget,hookDeadline} from '../../shared/time-budget.js';
+import {AGY_HOOK_CLAIM_RESERVE_MS} from '../../hosts/agy/hook-bundle.js';
 import type {AgyMidturnRender,AgyRoomOriginal} from './agy-runtime.js';
 import {receivedRoomMessage} from './presentation.js';
+import {liveRoomPayload} from './completion-tip.js';
 
 const MAX_BATCH=16;
 
 export const agyPickupNotice=(count:number)=>`nxbridge: ${count} room message(s) waiting. Call receive_messages.`;
+
+
+export function agyHookDeadlines(input:{event:string;started_at:number;monotonic_start_ms?:number}){
+  const start=Math.min(input.started_at,Date.now());
+  const request=hookDeadline(start,hookBudget('agy',input.event).request,input.monotonic_start_ms);
+  const claim=request-AGY_HOOK_CLAIM_RESERVE_MS;
+  return{request,claim,verifiedClaim:(osStartMs:number)=>claim-Math.max(0,start-osStartMs)};
+}
 
 export function selectAgyBatch(store:Store,pending:readonly RoomPendingActivity[]):AgyRoomOriginal[]{
 
@@ -59,5 +70,6 @@ export function renderAgyMidturn(store:Store,body:(message:RoomMessage)=>string,
     if(ops.rows.length)packed=ops;
   }
   if(!packed.rows.length)return;
-  return{text:packet(packed.rows),count:packed.rows.length,selected:packed.selected,shortIds:packed.shortIds};
+  const {payload:text,tipOmission}=liveRoomPayload(store,packed.selected,packed.rows,packet,MIDTURN_LIMIT);
+  return{text,count:packed.rows.length,selected:packed.selected,shortIds:packed.shortIds,tipOmission};
 }

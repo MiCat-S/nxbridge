@@ -39,11 +39,16 @@ export function requireUnusedInbox(home:string,address:string):void{
 }
 
 export interface CreationClaim {sessionId:string;pid:number;startedAt:string;address:string}
-interface Entry {id:string;sessionId:string;pid?:number;kind?:string;status?:string;state?:string}
+interface Entry {id:string;sessionId:string;pid?:number;kind?:string;status?:string;waitingFor?:string;state?:string}
 type Inventory=(deadline:number)=>Promise<{agents:Entry[];supervisor:ProcessIdentity}|undefined>;
-export const inventoryState=(agent:Pick<Entry,'state'|'status'>):RegisterInput['state']=>
-  agent.status==='waiting'||agent.state==='blocked'?'needsHuman':
-    agent.status==='busy'||agent.state==='working'?'busy':agent.status==='idle'?'ready':'unknown';
+
+
+export function inventoryState({status,waitingFor,state}:Pick<Entry,'state'|'status'|'waitingFor'>):RegisterInput['state']{
+  if(waitingFor||status==='waiting')return 'needsHuman';
+  if(status==='busy')return 'busy';
+  if(status==='idle')return 'ready';
+  return state==='blocked'?'needsHuman':state==='working'?'busy':'unknown';
+}
 const localEvidence={
   boot:bootSession,chain:processAncestors,args:processArguments,assertSupervisor:assertNativeSupervisorRegistration,record:recordOwnedProcess,
   socket(home:string,address:string){

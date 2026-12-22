@@ -1,5 +1,6 @@
 import {lstatSync} from 'node:fs';
-import {brokerEndpointIdentity,probeBrokerOwner,sameBrokerEndpoint} from '../../broker/broker-owner.js';
+import {brokerEndpointIdentity,probeBrokerOwner,remountedBrokerEndpoint,sameBrokerEndpoint} from '../../broker/broker-owner.js';
+import {linuxAddressBound} from '../../ipc/unix-socket.js';
 import {ownerFileIdentity,stopBrokerOwner,waitForBrokerExit} from '../../broker/broker-owner-control.js';
 import {inspectLegacyBrokers,legacyBrokerView,verifyBrokerConstruction} from '../../broker/broker-legacy.js';
 import {recoverLegacyBrokers} from '../../broker/broker-legacy-control.js';
@@ -111,8 +112,13 @@ export async function repairCommand(args:string[],home=bridgeHome()):Promise<unk
   const initial=await observe(home);
   if(!apply){
     const ownerRecovery=await previewBrokerOwner(home,initial,performance.now()+5000);
-    const legacy=await inspectLegacyBrokers(home,{exclude:initial.serving,resources:true});
-    return withVerdict({preview:true,broker:initial,ownerRecovery,legacy:{verified:legacy.verified.map(legacyBrokerView),unverified:legacy.unverified}});
+    const address=ipcAddress(home);
+    const candidate=initial.lock.state==='available'&&initial.ipcError==='ECONNREFUSED'&&
+      remountedBrokerEndpoint(initial.lock.owner,brokerEndpointIdentity(address));
+    const legacy=await inspectLegacyBrokers(home,{exclude:initial.serving,resources:true,ledgerMustBeClosed:!!candidate});
+    const remounted=candidate&&!legacy.verified.length&&!legacy.unverified.length&&!linuxAddressBound(address);
+    return withVerdict({preview:true,broker:initial,ownerRecovery,...(remounted?{remounted:true}:{}),
+      legacy:{verified:legacy.verified.map(legacyBrokerView),unverified:legacy.unverified}});
   }
   const active=activeRuntime(home);
   if(!active&&!lstatSync(ipcTokenFile(home),{throwIfNoEntry:false}))
@@ -131,14 +137,18 @@ export async function repairCommand(args:string[],home=bridgeHome()):Promise<unk
       stopped.owner={pid,startedAt};
       current=await observe(home);
     }
-    await recoverLegacyBrokers(home,{startup,updater,serving:current.serving,apply:true,onStopped:value=>legacyStopped.push(legacyBrokerView(value))});
+    let endpointCleaned=false;
+    await recoverLegacyBrokers(home,{startup,updater,serving:current.serving,apply:true,refused:current.ipcError==='ECONNREFUSED',
+      onEndpointCleaned:()=>{endpointCleaned=true;},onStopped:value=>legacyStopped.push(legacyBrokerView(value))});
     if(current.state==='legacy'&&current.serving){
       await gracefulStop(home,current.serving,startup);
       stopped.owner=current.serving;
     }
     if(current.ipcError==='ipc_token_invalid'&&await preflightIpcTokenRepair(home,true))await repairIpcToken(home,startup,true);
     const ready=await observe(home);
-    if(!ready.enabled)return withVerdict({preview:false,repaired:!!stopped.owner||legacyStopped.length>0,broker:ready,stopped,legacyStopped});
+    if(endpointCleaned&&(ready.ipcError!=='ENOENT'||ready.lock.state!=='available'||brokerEndpointIdentity(ipcAddress(home))))
+      throw new BridgeError('broker_changed','清理后出现新的连接文件或写入者，已保留当前入口和待办。');
+    if(!ready.enabled)return withVerdict({preview:false,repaired:endpointCleaned||!!stopped.owner||legacyStopped.length>0,broker:ready,stopped,legacyStopped});
     if(ready.state!=='serving'&&ready.state!=='offline')
       throw new BridgeError('broker_legacy_unverified','仍无法核验原公开入口，修复等待确认。');
     const pending=readBrokerUpgradePending(home);

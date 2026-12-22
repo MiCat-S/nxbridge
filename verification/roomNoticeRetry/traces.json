@@ -1,0 +1,753 @@
+{
+  "specHash": "0cf8f4cf7f134fa244ca64bc7b62d7ce54ee354bd625b87aa3e92f42a5c36012",
+  "runs": {
+    "crash": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "startA",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "endA",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      }
+    ],
+    "duplicate": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "startA",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "endA",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "endA",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "startA",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "endA",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "startB",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "endB",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "startC",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "endC",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      }
+    ],
+    "inFlight": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "startA",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "oldReceipt",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "endA",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "oldReceipt",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "retained",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "startB",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "endB",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      }
+    ],
+    "invalidation": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "startA",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "invalidate",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "endA",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "startB",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "endB",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      }
+    ],
+    "order": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "startA",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "endA",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "startB",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "endB",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "startA",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "endA",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "startC",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "startB",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "endB",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "approval",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "streamError",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "endC",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      }
+    ],
+    "ownership": [
+      {
+        "event": "init",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "timer",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "endA",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "startA",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "startB",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "endA",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": true
+        }
+      },
+      {
+        "event": "endB",
+        "state": {
+          "available": true,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": true,
+          "held": false
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "startC",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "endC",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "available": false,
+          "claimed": false,
+          "held": false
+        }
+      }
+    ]
+  }
+}

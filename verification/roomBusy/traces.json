@@ -1,0 +1,593 @@
+{
+  "specHash": "46c6ed4e0c83da666a433aa56acddc794d3f124185b2256d179cee8c82f26e5d",
+  "runs": {
+    "clock": [
+      {
+        "event": "init",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "longer",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "pause",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "shorter",
+        "state": {
+          "current": false,
+          "pending": true
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      }
+    ],
+    "contact": [
+      {
+        "event": "init",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "toOther",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "compact",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": true
+        }
+      },
+      {
+        "event": "addressed",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      }
+    ],
+    "held": [
+      {
+        "event": "init",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": true
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "current": true,
+          "pending": false
+        }
+      },
+      {
+        "event": "disable",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "current": true,
+          "pending": false
+        }
+      },
+      {
+        "event": "longer",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": true,
+          "pending": false
+        }
+      },
+      {
+        "event": "addressed",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": true
+        }
+      }
+    ],
+    "repeat": [
+      {
+        "event": "init",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": true
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "current": false,
+          "pending": true
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "current": true,
+          "pending": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "current": false,
+          "pending": true
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": true
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "current": true,
+          "pending": false
+        }
+      },
+      {
+        "event": "oldReceipt",
+        "state": {
+          "current": true,
+          "pending": false
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      }
+    ],
+    "revoke": [
+      {
+        "event": "init",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": true
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "current": true,
+          "pending": false
+        }
+      },
+      {
+        "event": "withdraw",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      }
+    ],
+    "stale": [
+      {
+        "event": "init",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": true
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "current": true,
+          "pending": false
+        }
+      },
+      {
+        "event": "closeReopen",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "unsent",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      },
+      {
+        "event": "work15",
+        "state": {
+          "current": false,
+          "pending": false
+        }
+      }
+    ]
+  }
+}

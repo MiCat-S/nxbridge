@@ -59,6 +59,31 @@ test('迟到的旧轮次终态不影响当前工具，冷读与追加结果一�
   }
 });
 
+test('直接核验接着巡检进度读取工具，零额度不发布旧清单，换轮后单独归属',async t=>{
+  const f=fixture(t),requests:number[]=[],claims:string[]=[],chunk=64*1024;
+  t.mock.method(performance,'now',()=>0);
+  const patrol=(limit:number)=>readCodexPendingTools(f.file,session,turn,{claim:(bytes,key)=>{
+    requests.push(bytes);claims.push(key??'');return Math.min(bytes,limit);
+  }});
+  f.append(start(),call('old'),row({type:'reasoning',padding:'x'.repeat(2*chunk)}));
+  const [blocked,initial]=await Promise.all([patrol(0),f.read()]);
+  assert.deepEqual(claims,['header:'+session]);assert.deepEqual(requests,[chunk]);
+  assert.deepEqual(blocked,{complete:false,calls:[]});
+  assert.deepEqual(initial,{complete:true,calls:[{id:'old',at:base}]});
+  f.append(output('old'),row({type:'reasoning',padding:'x'.repeat(3*chunk)}),call('late'));
+  assert.deepEqual(await patrol(chunk),{complete:false,calls:[]});
+  const [denied,first,second]=await Promise.all([patrol(0),f.read(),f.read()]);
+  assert.deepEqual(denied,{complete:false,calls:[]});
+  assert.match(claims[1]!,/^tools:/);assert.equal(claims[1],claims[2]);
+  assert.equal(requests[1]!-requests[2]!,chunk);
+  assert.deepEqual(first,{complete:true,calls:[{id:'late',at:base}],completed:new Set(['old'])});
+  assert.equal(second,first);
+  f.append(start('next'),call('new','function_call','next'));
+  const [old,current]=await Promise.all([f.read(),readCodexPendingTools(f.file,session,'next')]);
+  assert.deepEqual(old,{complete:false,calls:[]});
+  assert.deepEqual(current,{complete:true,calls:[{id:'new',at:base}]});
+});
+
 test('显式同轮调用可恢复正证据，实际轮次起点出现后才有完整清单',async t=>{
   const f=fixture(t);
   f.append(call('scoped'));
@@ -107,7 +132,13 @@ test('会话身份、完整行和轮次来源无法核验时保留未知；轮�
 test('长自定义指令的会话头按块核验，超过 hook 共用的两 MiB 上限才保留未知',async t=>{
   const f=fixture(t);
   writeFileSync(f.file,JSON.stringify({type:'session_meta',payload:{id:session,base_instructions:'x'.repeat(100*1024)}})+'\n','utf8');
-  f.append(start(),call('long-header'));assert.deepEqual((await f.read())?.calls,[{id:'long-header',at:base}]);
+  f.append(start(),call('long-header'));
+  let body=0;
+  const proof=await readCodexPendingTools(f.file,session,turn,{claim:(bytes,key)=>{
+    if(key?.startsWith('tools:'))body+=bytes;return bytes;
+  }});
+  assert.deepEqual(proof?.calls,[{id:'long-header',at:base}]);
+  assert.ok(body>0&&body<64*1024,'正文反查不得再次计入长会话头');
   writeFileSync(f.file,JSON.stringify({type:'session_meta',payload:{id:session,base_instructions:'x'.repeat(2*1024*1024)}})+'\n','utf8');
   f.append(start(),call('over-limit'));assert.equal(await f.read(),undefined);
 });

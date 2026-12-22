@@ -106,7 +106,7 @@ export class ProviderPauses {
   }
 }
 
-export const providerPauseFact=(peer:Peer,pause:ProviderPause):string=>
+export const providerPauseFact=(peer:Peer,pause:Pick<ProviderPause,'kind'|'reset'|'observedAt'>):string=>
   JSON.stringify([peer.id,pause.kind,pause.reset?.resetsAt??pause.observedAt]);
 
 export function providerPauseView(pause:ProviderPause|undefined,heldCount:number){

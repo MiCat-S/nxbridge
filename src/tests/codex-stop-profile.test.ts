@@ -36,13 +36,13 @@ async function stopProfileFixture(t:TestContext){
   writeFileSync(file,row('session_meta',{id})+row('turn_context',settings)+row('event_msg',{type:'task_complete',turn_id:turn.id}),'utf8');
   const createRpc=(onSettingsApplied?:()=>void,children:CodexThread[]=[])=>{
     const calls:string[]=[],thread={id,path:file,status:{type:'idle'},turns:[turn]};
-    const rpc=Object.assign(new EventEmitter(),{closed:false,close:()=>{},request:async(method:string,params?:{threadId?:string},options?:RpcRequestOptions)=>{
+    const rpc=Object.assign(new EventEmitter(),{closed:false,close:()=>{},request:async(method:string,params?:{threadId?:string;limit?:number},options?:RpcRequestOptions)=>{
       calls.push(method);options?.beforeSend?.();
       if(method==='thread/loaded/list')return{data:[id,...children.filter(child=>child.status?.type!=='notLoaded').map(child=>child.id)]};
       if(method==='thread/list')return{data:children};
       const selected=children.find(child=>child.id===params?.threadId)??thread;
       if(method==='thread/read')return{thread:selected};
-      if(method==='thread/turns/list')return{data:[...(selected.turns??[])].reverse()};
+      if(method==='thread/turns/list')return{data:[...(selected.turns??[])].reverse().slice(0,params?.limit)};
       if(method==='thread/queue/list'||method==='thread/backgroundTerminals/list')return{data:[]};
       if(method==='config/read')return{config:{features:{plugins:false}}};
       if(method==='thread/resume')return{thread,model:'fixture',reasoningEffort:null,serviceTier:null,approvalPolicy:'never',approvalsReviewer:'user',cwd:home};
@@ -63,6 +63,23 @@ test('缺少唤醒轮次证明时，在读取配置、提交重启和写入快�
   assert.ok(!calls.some(method=>['config/read','thread/resume','thread/settings/update'].includes(method)));
   await assert.rejects(stopCodexRuntime({peer,endpoint,home,connect:async()=>rpc,borrowLostSocket:async()=>rpc,guard:()=>{},
     wakeTurnId:'missing',refreshHooks:true,onStopSubmitted:()=>assert.fail('不应停止')}),{code:'wake_turn_unverified'});
+});
+
+test('插件刷新最后一次原生查询包含指定的较早轮次，预检仍只看末轮',async t=>{
+  const {home,peer,endpoint,createRpc}=await stopProfileFixture(t),{rpc,thread}=createRpc();
+  thread.turns.unshift({id:'earlier',status:'failed'});
+  const limits:number[]=[];
+  const request=rpc.request.bind(rpc);
+  t.mock.method(rpc,'request',(method:string,params:any,options:RpcRequestOptions)=>{
+    if(method==='thread/turns/list')limits.push(params.limit);
+    return request(method,params,options);
+  });
+  await assert.rejects(stopCodexRuntime({peer,endpoint,home,connect:async()=>rpc,borrowLostSocket:async()=>rpc,guard:()=>{},
+    refreshHooks:true,deliveryTurns:['earlier'],verifyDelivery:async current=>{
+      assert.deepEqual(current.turns,thread.turns);
+      throw new BridgeError('test_stop_boundary','已取到原始唤醒终态');
+    },onStopSubmitted:()=>assert.fail('不应停止')}),{code:'test_stop_boundary'});
+  assert.deepEqual([limits[0],limits.at(-1)],[1,16]);
 });
 
 test('真实停止路径用独立读取围栏核验配置，投递证明之后仍核验完整停止围栏',async t=>{

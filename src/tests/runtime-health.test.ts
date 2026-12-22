@@ -92,9 +92,17 @@ test('专用 App Server 和共享 daemon 的实际地址缺失都明确报告，
     const changed=await probePeerRuntime(peer,{...endpoint,procStart:'different-generation'},undefined,async()=>true);
     assert.equal(changed.deliveryIssue,undefined);
   }
-  const f=fixture(t),incident=f.broker.incidents.failed(f.x,f.store.endpoint(f.x.id),new BridgeError('codex_socket_target_missing','原生入口缺失'));
+  const f=fixture(t);f.store.pair(f.c.id,f.x.id);
+  const incident=f.broker.incidents.failed(f.x,f.store.endpoint(f.x.id),new BridgeError('codex_socket_target_missing','原生入口缺失'));
   assert.match(incident.userText,/这个 Codex 窗口.*消息发不进去.*会话本身正常/);
   assert.match(incident.action!.text,/codex --no-daemon resume x/);assert.equal(incident.action!.owner,'user');
+  for(const peer of [f.x,f.c]){
+    const actor={host:peer.host,sessionId:peer.sessionId,callId:'socket-'+peer.id};
+    const view=await f.broker.dispatch('status',{actor,model_view:true}) as any;
+    const problem=view.problems.find((p:any)=>p.code==='runtime_blocked'&&p.member_id===f.x.id);
+    assert.match(problem.en,peer===f.x?/Your Codex protected socket.*this Codex window/:/Codex partner protected socket.*that Codex window/);
+    assert.match(problem.en,/codex --no-daemon resume x.*do not resend/);
+  }
 });
 
 test('发送结果区分保存、受阻、unknown 和上下文证据；同调用不产生第二条任务',async t=>{

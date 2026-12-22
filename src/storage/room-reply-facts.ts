@@ -14,11 +14,20 @@ export const replyClosure=`coalesce((SELECT CASE WHEN json_valid(f.value) THEN j
   FROM settings f WHERE f.key='roomReply:'||m.id),0)`;
 
 
-const noDirectClosure=`(m.topic_id IS NOT NULL OR NOT EXISTS (
+const noDirectClosure=`(m.topic_id IS NOT NULL OR (NOT EXISTS (
     SELECT 1 FROM room_messages closure JOIN work_topics closed ON closed.id=closure.topic_id
     WHERE closure.room_id=m.room_id AND closure.in_reply_to=m.id AND closure.intent='close'
       AND closure.sender_membership_id=m.sender_membership_id AND closed.closed_at IS NOT NULL
-  ))`;
+  ) AND NOT EXISTS (
+    SELECT 1 FROM settings s JOIN work_topics closed ON closed.id=CASE WHEN json_valid(s.value) THEN json_extract(s.value,'$') END
+      WHERE s.key='roomDirectClosure:'||m.id AND closed.closed_at IS NOT NULL
+  )))`;
+
+export const linkedPickupReply=`reply.room_id=m.room_id AND reply.in_reply_to=m.id
+  AND reply.sender_membership_id=d.membership_id AND reply.via IS NULL AND reply.intent<>'operator' AND reply.reply_source='explicit'
+  AND (d.reply_required=0 OR d.state='refused') AND EXISTS (
+    SELECT 1 FROM message_recipients dest WHERE dest.message_id=reply.id
+      AND dest.membership_id=m.sender_membership_id AND dest.addressed=1 AND dest.eligibility='ready')`;
 
 export const unsettledRoomReply=`d.reply_required=1 AND d.replied_at IS NULL AND d.eligibility='ready'
   AND d.state NOT IN ('responded','refused','expired')
@@ -26,5 +35,6 @@ export const unsettledRoomReply=`d.reply_required=1 AND d.replied_at IS NULL AND
   AND NOT EXISTS (SELECT 1 FROM settings rr WHERE rr.key='roomReply:'||m.id AND CASE WHEN json_valid(rr.value) THEN
     json_extract(rr.value,'$.withdrawn')=1 OR json_extract(rr.value,'$.winner') IS NOT NULL
     OR d.membership_id IN (SELECT value FROM json_each(rr.value,'$.bookkeeping')) END)`;
-export const openRoomReply=`${unsettledRoomReply} AND ${noDirectClosure}
+export const roomTopicOpen=`${noDirectClosure}
   AND NOT EXISTS (SELECT 1 FROM work_topics rt WHERE rt.id=m.topic_id AND rt.closed_at IS NOT NULL)`;
+export const openRoomReply=`${unsettledRoomReply} AND ${roomTopicOpen}`;

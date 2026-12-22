@@ -85,12 +85,13 @@ test('相同记录连续故障进入有上限的退避，其他记录及恢复�
 
 test('原生事件同步异常和异步登记拒绝均不逃出宿主回调，正常投递继续',async t=>{
   const {store,broker,c,x,codex,claude}=fixture(t),pair=store.pair(c.id,x.id),message=store.accept(pair,x,'继续服务','isolated-event');
-  const peer=(broker as any).runtimePeer.bind(broker);(broker as any).runtimePeer=()=>{throw Error('事件记录故障');};
+
+  t.mock.method(store,'peersForSession',()=>{throw Error('事件记录故障');},{times:1});
   assert.doesNotThrow(()=>codex.emit('state','bad','ready'));
-  (broker as any).runtimePeer=peer;(broker as any).windowRecovery.register=async()=>{throw Error('异步登记故障');};
+  (broker as any).windowRecovery.register=async()=>{throw Error('异步登记故障');};
   assert.doesNotThrow(()=>codex.emit('register',registration('codex','new')));
   await broker.pump();assert.equal(store.message(message.id).state,'runtimeQueued');assert.equal(claude.delivered.length,1);
-  assert.ok(store.faults.status().some(row=>row.stage.startsWith('event:state:')));
+  assert.ok(store.faults.status().some(row=>row.stage==='event:state:bad'));
   assert.ok(store.faults.status().some(row=>row.stage.startsWith('event:register:')));
 });
 
@@ -243,11 +244,11 @@ test('被动归属核验有总时限并共享在途请求，超时后允许重�
   assert.equal(await adapter.corroborateRegistration({...input,endpoint:{...input.endpoint,procStart:'new-generation'}},proof),undefined);assert.equal(calls,4);
 });
 
-test('用户正在接管时，原生被动登记不能先采集新后台的停止权限',async t=>{
+for(const adopted of [false,true])test('用户正在接管时，原生被动登记不能先采集新后台的停止权限：临时采用='+adopted,async t=>{
   const {store,c,x}=fixture(t),home=path.resolve('/managed/handoff');store.updatePeer(c.id,{owner:'nxbridge'});store.pair(c.id,x.id);
   const input=registration('claude',c.sessionId!,{endpoint:{mode:'claude-inbox',address:'new',epoch:'new',pid:12345,procStart:'new-generation',configHome:home}});
   const proof:NativeOwnership={version:1,id:'launch',home,peerId:c.id,configHome:home,phase:'bound',sessionId:c.sessionId!,handle:'handle',createdAt:0};
-  const lease={id:'active-takeover'};store.setSetting('takeover:'+c.id,lease);let captures=0;
+  const lease={id:'active-takeover',...(adopted?{adopted:{}}:{})};store.setSetting('takeover:'+c.id,lease);let captures=0;
   assert.equal(await managedRegistration(store,home,input,()=>proof,async()=>{captures++;return{...proof,native:{pid:12345,startedAt:'new-generation'}};}),undefined);
   assert.equal(captures,0);assert.deepEqual(store.setting('takeover:'+c.id),lease);
 });

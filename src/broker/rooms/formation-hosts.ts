@@ -1,18 +1,20 @@
 import {accessSync,constants,statSync} from 'node:fs';
 import type {Store} from '../../storage/store.js';
 import {formationActivationKey} from '../../storage/settings.js';
-import type {BridgeConfig,Host,Peer} from '../../types.js';
+import type {BridgeConfig,Host,LaunchProfileAffinity,Peer} from '../../types.js';
 import type {RoomFormationReceipt} from '../../shared/room-formation.js';
 import type {AgyHostOps,AgyMemberScope} from '../../hosts/agy/contracts.js';
 import {AgyRuntimeRecords,scopeKey,type AgyRuntimeRecord} from '../../hosts/agy/runtime-record.js';
-import {selectHostLaunch,assertLaunchPreconditions} from '../../hosts/host-launch.js';
-import {LaunchEntryError,launchEntryText} from '../../shared/launch-entry.js';
+import {selectHostLaunch,assertLaunchPreconditions,type HostLaunch} from '../../hosts/host-launch.js';
+import {sessionLaunchEntry} from '../../hosts/session-launch.js';
+import {LaunchEntryError,launchEntryText,MissingRecordedHome,recordedHomeText} from '../../shared/launch-entry.js';
 import {authorizeRoomDaemonWake} from '../../hosts/codex/daemon-wake.js';
 import {probeProcesses} from '../../process/process.js';
 import {BridgeError} from '../../shared/errors.js';
-import {sameDirectory} from '../../shared/files.js';
+import {directoryKey,sameDirectory} from '../../shared/files.js';
 import {memberEnabled} from '../member-control.js';
-import {ownedPartnerRestoreState} from '../pairing/pair-restore.js';
+import {ownedPartnerRestoreHold,ownedPartnerRestoreState,partnerConfigHome} from '../pairing/pair-restore.js';
+import {archivedTranscript} from '../recovery/takeover-transcript.js';
 import {hasProfile,type PartnerProfiles} from '../profiles/partner-profile.js';
 import {resolveProfileDefaults} from '../profiles/frozen-profile.js';
 import {agyExecutable} from './agy-runtime.js';
@@ -22,7 +24,7 @@ import {hostEnabled} from '../../config/host-enabled.js';
 import {detachedFormationLaunch,finishDetachedFormationLaunch,formationActivation,nextFormationRetry,recordFormationFailure,reserveFormationActivation,scopedDetachedFormationLaunches,type FormationActivation}
   from './formation-activation.js';
 import type {RoomFormationActivationRecord,RoomFormationHostPolicy,RoomFormationInventory,RoomFormationInventoryRequest,
-  RoomFormationObservedCandidate,RoomFormationPreviousMember,RoomFormationResumeOwnership} from './formation.js';
+  RoomFormationLogin,RoomFormationObservedCandidate,RoomFormationPreviousMember,RoomFormationResumeOwnership} from './formation.js';
 
 interface HostPorts {
   store:Store;
@@ -47,6 +49,12 @@ function checkProgram(filename:string,script=false):void{
   accessSync(filename,script||process.platform==='win32'?constants.R_OK:constants.X_OK);
 }
 
+function checkEntry(launch:HostLaunch):void{
+  checkProgram(launch.executable.command);
+  const script=launch.executable.command===process.execPath&&launch.executable.prefix[0];
+  if(script&&/\.(?:c?js|mjs)$/i.test(script))checkProgram(script,true);
+}
+
 
 export class RoomFormationHosts {
   private readonly records:AgyRuntimeRecords;
@@ -60,15 +68,13 @@ export class RoomFormationHosts {
     return hosts.map(host=>{
       const enabled=this.ports.hostEnabled?.(host)!==false&&hostEnabled(this.ports.config,host);
       let installed=false,canCreate=false,creationReasonCode:string|undefined,defaultProfile:RoomFormationHostPolicy['defaultProfile'];
-      let creationIssue:RoomFormationHostPolicy['creationIssue'];
+      let creationIssue:RoomFormationHostPolicy['creationIssue'],restoreOriginalLogin=false;
       if(enabled)try{
         const {config,home}=this.ports;
         if(host==='agy')checkProgram(agyExecutable(config,home));
         else{
           const launch=selectHostLaunch(host,config,{home,cwd:peer.cwd});
-          checkProgram(launch.executable.command);
-          const script=launch.executable.command===process.execPath&&launch.executable.prefix[0];
-          if(script&&/\.(?:c?js|mjs)$/i.test(script))checkProgram(script,true);
+          checkEntry(launch);
           installed=true;
           assertLaunchPreconditions(launch);
         }
@@ -77,13 +83,40 @@ export class RoomFormationHosts {
         canCreate=true;
       }catch(error){
         if(error instanceof LaunchEntryError)creationIssue=launchEntryText(error.entry,context==='send'?undefined:'selection');
+        if(error instanceof MissingRecordedHome){
+          creationIssue=recordedHomeText(host,error.missingHome);
+          restoreOriginalLogin=true;
+        }
         if(!absent(error))installed=true;
         if(installed||creationIssue)creationReasonCode=errorCode(error);
       }
       return{host,installed,enabled,canAttach:true,canCreate,canAutoCreate:this.ports.config.implicit!=='never',
-        defaultProfile,creationReasonCode,...(creationIssue?{creationIssue}:{}),
+        defaultProfile,creationReasonCode,...(creationIssue?{creationIssue}:{}),...(restoreOriginalLogin?{restoreOriginalLogin}:{}),
         requiresResumeOwnership:host==='agy'};
     });
+  }
+
+  private launchProof(peer:Peer){
+    const saved=this.ports.store.setting<LaunchProfileAffinity&{sessionId:string}>('managedLaunchProof:'+peer.id);
+    return saved?.sessionId===peer.sessionId?saved:undefined;
+  }
+
+
+  private originalLogin(peer:Peer):RoomFormationLogin|undefined{
+    const {store,home,config}=this.ports,{host,sessionId,cwd}=peer;
+    if(host==='agy'||!sessionId)return;
+    const configHome=partnerConfigHome(store,peer);
+    if(!configHome||ownedPartnerRestoreHold(store,peer,configHome))return;
+    const saved=this.launchProof(peer),configHomeKey=directoryKey(configHome);
+    if(saved?.configHomeKey&&saved.configHomeKey!==configHomeKey)return;
+    try{
+      const launch=sessionLaunchEntry(host,config,{...saved,home,cwd,sessionId,configHome},entry=>{
+        checkEntry(entry);assertLaunchPreconditions(entry);
+      });
+      if(!launch||launch.configHome!==configHome||launch.configHomeExplicit===undefined||
+        saved?.configHomeExplicit!==undefined&&saved.configHomeExplicit!==launch.configHomeExplicit)return;
+      return{configHome,configHomeKey,configHomeExplicit:launch.configHomeExplicit};
+    }catch{return;}
   }
 
   private async settledAgyRecord(scope:AgyMemberScope):Promise<AgyRuntimeRecord|'unverified'|undefined>{
@@ -155,8 +188,11 @@ export class RoomFormationHosts {
     if(checks.some(value=>!value.identity))complete=false;
     const identified=checks.flatMap(({peer,identity})=>identity?[{peer,identity}]:[]);
     const waiting=new Set<Promise<void>>();
+
+    const original=policy.restoreOriginalLogin||input.selected?.kind==='restore'&&input.selected.login;
+    let current:RoomFormationInventory['current'];
     const previous=policy.host==='agy'?[]:input.previous.map(({peer,membership})=>({
-      peer,membership,state:ownedPartnerRestoreState(store,peer,undefined,true,waiting)
+      peer,membership,state:original?undefined:ownedPartnerRestoreState(store,peer,undefined,true,waiting)
     }));
     const [states,agy]=await Promise.all([
       probeProcesses(identified.map(value=>value.identity)),
@@ -168,6 +204,18 @@ export class RoomFormationHosts {
       if(states[index]==='unknown')complete=false;
     }
     for(const {peer,membership,state:before} of previous){
+      if(original){
+        const login=this.originalLogin(peer);
+        if(!login)continue;
+        const history=await archivedTranscript(store,peer,login.configHome,login.configHomeKey);
+        if(!history){skippedHistory=true;continue;}
+        candidates.push({kind:'restore',peerId:peer.id,membershipId:membership.id,login});
+        if(input.selected)current=()=>{
+          try{return history.current()&&JSON.stringify(this.originalLogin(store.peer(peer.id)))===JSON.stringify(login);}
+          catch{return false;}
+        };
+        continue;
+      }
       const state=before==='unverified'&&waiting.size?ownedPartnerRestoreState(store,peer):before;
       if(state==='resumable')candidates.push({kind:'restore',peerId:peer.id,membershipId:membership.id});
       if(state==='unverified')skippedHistory=true;
@@ -180,12 +228,14 @@ export class RoomFormationHosts {
       else if(ownership&&ownership!=='formation_launch_pending')candidates.push({kind:'restore',peerId:input.previous[index]!.peer.id,
         membershipId:ownership.membershipId,ownership});
     }
-    return{complete,candidates,...(!complete?{reasonCode:'inventory_unverified'}:skippedHistory?{reasonCode:'history_unverified'}:{})};
+    return{complete,candidates,...(current?{current}:{}),...(!complete?{reasonCode:'inventory_unverified'}:skippedHistory?{reasonCode:'history_unverified'}:{})};
   }
 
   reserve(record:RoomFormationActivationRecord):void{
     const {store,profiles}=this.ports;
     if(record.kind==='attach'){authorizeRoomDaemonWake(store,record.peer);return;}
+    if(record.kind==='restore'&&record.login)
+      store.setSetting('managedLaunchProof:'+record.peer.id,{...this.launchProof(record.peer),sessionId:record.peer.sessionId,...record.login});
     if(record.kind==='restore'&&record.peer.host==='agy'&&record.peer.owner==='user'){
 
       const proof=record.ownership,holder=proof&&this.records.get(proof),binding=store.bindings.current(record.peer.id);

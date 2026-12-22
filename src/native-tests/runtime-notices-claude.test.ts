@@ -68,17 +68,29 @@ function probeNativeNotices(original:string,eventsFile:string):string{
     insert(callback.at,record(api,`event:'clock-tick',clock:${index}`));
   });
 
-  const monitor=one(calls.filter(node=>literal(node.arguments[1],'monitor')&&ts.isAwaitExpression(node.parent)&&ts.isVariableDeclaration(node.parent.parent)),'monitor 读取');
-  const health=parentWhere(monitor,ts.isVariableDeclaration),healthStatement=parentWhere(health,ts.isVariableStatement);
-  const statements=healthStatement.parent;assert.ok(ts.isBlock(statements));
-  const next=statements.statements[statements.statements.indexOf(healthStatement)+1],index=healthStatement.declarationList.declarations.indexOf(health);
-  const sameStatement=healthStatement.declarationList.declarations[index+1];
-  const context=sameStatement??(next&&ts.isVariableStatement(next)?next.declarationList.declarations[0]:undefined),api=name(monitor.arguments[0]);
-  const capture=context?.initializer;
-  assert.ok(context&&capture&&ts.isAwaitExpression(capture)&&ts.isCallExpression(capture.expression)
-    &&capture.expression.arguments.length===1&&name(capture.expression.arguments[0])===api,'monitor 读取后应捕获同一个原生窗口上下文');
-  const contextName=name(context.name),contextStatement=parentWhere(context,ts.isVariableStatement);
-  insert(contextStatement.end,';'+record(api,`event:'monitor',health:${name(health.name)},permission:${contextName}.nativePermission,binding:${contextName}.binding`));
+
+  const monitor=one(calls.filter(node=>literal(node.arguments[1],'monitor')),'monitor 读取'),api=name(monitor.arguments[0]);
+  const resultBinding=parentWhere(monitor,ts.isVariableDeclaration),pending=resultBinding.initializer;
+  assert.ok(pending&&ts.isAwaitExpression(pending),'monitor 应等待读取完成');
+  let health:string;
+  if(pending.expression===monitor)health=name(resultBinding.name);
+  else{
+    const reads=monitor.parent,all=pending.expression;
+    assert.ok(ts.isArrayLiteralExpression(reads)&&ts.isCallExpression(all)&&all.expression.getText(source)==='Promise.all'
+      &&all.arguments[0]===reads&&ts.isArrayBindingPattern(resultBinding.name),'monitor 缺少并行读取结果');
+    const binding=resultBinding.name.elements[reads.elements.indexOf(monitor)];
+    assert.ok(binding&&ts.isBindingElement(binding),'monitor 对应的结果未解构');
+    health=name(binding.name);
+  }
+
+  const statement=parentWhere(resultBinding,ts.isVariableStatement);
+  const block=statement.parent;assert.ok(ts.isBlock(block));
+  const context=one(block.statements.filter(ts.isVariableStatement).flatMap(node=>node.declarationList.declarations).filter(node=>{
+    const init=node.initializer,call=init&&ts.isAwaitExpression(init)&&init.expression;
+    return call&&ts.isCallExpression(call)&&call.arguments.length===1&&call.arguments[0]?.getText(source)===api;
+  }),'同一原生窗口的上下文');
+  const contextName=name(context.name),at=Math.max(statement.end,parentWhere(context,ts.isVariableStatement).end);
+  insert(at,';'+record(api,`event:'monitor',health:${health},permission:${contextName}.nativePermission,binding:${contextName}.binding`));
 
   const control=one(calls.filter(node=>{
     const method=node.expression,argv=node.arguments[1];

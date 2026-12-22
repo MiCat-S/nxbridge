@@ -42,11 +42,16 @@ function fixture() {
     partnerReachable(){return partner;},deliveredTurnCompletedSince(){return progressToken;},
     ledger(){return ledger;},notify(_incident,basis){seen.notices.push(basis.decision.revision);},
     persistProfile(){seen.effects.push('profile');assert.equal(want('preflight').phase,'preflight');},
-    async inspectOld(){return alive?'alive':'dead';},
+    async inspectOld(generation){return (generation.runtimeId===fresh.runtimeId?launchExists:alive)?'alive':'dead';},
     async stop(_old,_deadline,guard,markSignal){guard();markSignal();want('stop_requested');seen.effects.push('stop');alive=false;},
     async retireOld(_old,guard){guard();seen.effects.push('retire');},
     async prepareLaunch(){return {runtimeId:fresh.runtimeId};},
-    async launch(_intent,guard){guard();want('launch_requested');seen.effects.push('launch');launchExists=true;},
+    async launch(_intent,guard){
+
+      const beforeLaunch:(begin:()=>void)=>void=guard;
+      beforeLaunch(()=>assert.fail('回收核验不能代替宿主提交启动'));
+      want('launch_requested');guard();seen.effects.push('launch');launchExists=true;
+    },
     async inspectLaunch(){return launchExists?{kind:'matched',fresh}:{kind:'unstarted'};},
     async verify(_fresh,_original,{markSubmitted,guard,resumeSubmitted}){
       guard();assert.equal(resumeSubmitted,false);markSubmitted();seen.effects.push('resume');
@@ -179,9 +184,9 @@ test('普通重连的停止前预检发现活动轮次消失时撤销批准并�
   const f=fixture();f.work({activeTurnIds:['turn'],progress:'stalled'});
   await f.run('loaded_unleased');const acceptance=accept(f),observe=f.ports.observe;
   let observations=0;
-  f.ports.observe=async trigger=>{
+  f.ports.observe=async(...args)=>{
     if(++observations===2)f.work({activeTurnIds:[],progress:'unknown',unresolved:['native_work_unavailable']});
-    return observe(trigger);
+    return observe(...args);
   };
   assert.equal((await f.run('loaded_unleased',acceptance)).kind,'stale');
   assert.equal(f.current().recycle,undefined);
@@ -195,7 +200,7 @@ for(const phase of ['首次观察','停止前预检'] as const)test(`普通重�
   if(preflight)await f.run('loaded_unleased');
   const blocked={kind:'held',code:'owned_profile_unverified',reason:'原配置证据不足'} as const;
   let observations=0;
-  f.ports.observe=async trigger=>preflight&&++observations===1?observe(trigger):blocked;
+  f.ports.observe=async(...args)=>preflight&&++observations===1?observe(...args):blocked;
   await f.run('loaded_unleased',preflight?accept(f):undefined);
   if(preflight){f.want('observing');assert.equal(codexRecycleFenced(f.current()),false);await f.run('loaded_unleased');}
   const held=f.want('held');
@@ -261,9 +266,9 @@ test('预检持久化失败不消费回收机会，重新观察后才允许停�
 test('预检发现进展变化时产生新确认，未消费停止机会',async()=>{
   const f=fixture(),read=f.ports.observe;
   let reads=0;
-  f.ports.observe=async trigger=>{
+  f.ports.observe=async(...args)=>{
     if(++reads===2)f.work({progress:'progressing',activeTurnIds:['new-turn']});
-    return read(trigger);
+    return read(...args);
   };
   await f.run();f.want('observing');assert.deepEqual(f.seen.effects,[]);
 });
@@ -343,9 +348,9 @@ test(`停止失败后在 ${phase} 重启，取证超限仍只允许按新版本�
   let entered!:()=>void,resume!:()=>void;
   const entering=new Promise<void>(resolve=>{entered=resolve;}),resuming=new Promise<void>(resolve=>{resume=resolve;});
   let reads=0;
-  f.ports.observe=async cause=>{
+  f.ports.observe=async(...args)=>{
     if(++reads===readNumber){entered();await resuming;}
-    return observe(cause);
+    return observe(...args);
   };
   const interrupted=f.sample(trigger,approval);
   try{
@@ -397,14 +402,38 @@ for(const factsChange of [false,true])test('暂存批准只在同一份证据稳
   }
 });
 
+test('进程清单缺失不会重置此前普通取证失败的次数，也不额外消耗次数',async()=>{
+  const trigger='native_thread_wedged';
+  for(const failAgain of [false,true]){
+    const f=fixture(),observe=f.ports.observe;
+    f.work({activeTurnIds:['原轮次'],progress:'stalled'});
+    await f.run();const approval=accept(f);
+    const fault=async()=>{throw new BridgeError('timeout','列举线程超时');};
+    f.ports.observe=fault;
+    for(let i=0;i<5;i++)await f.sample(trigger);
+    f.ports.observe=async()=>{throw new BridgeError('process_census_incomplete','进程清单不完整');};
+    await f.sample(trigger,approval);f.restore();
+    for(let i=0;i<6;i++){f.tick(20000);await f.sample(trigger);}
+    const pending=f.want('awaiting_partner');
+    assert.equal(pending.observationGap?.attempts,5);
+    if(failAgain){
+      f.ports.observe=fault;await f.sample(trigger);
+      assert.equal(f.want('held').observationGap?.lapsedRevision,approval.evidenceRevision);
+    }
+    f.ports.observe=observe;await f.sample(trigger);await f.sample(trigger);
+    assert.equal(f.seen.effects.includes('stop'),!failAgain);
+  }
+});
+
 test('替代进程已确定退出时保留账本交给普通托管启动',async()=>{
-  const f=fixture(),inspect=f.ports.inspectLaunch;let state:'unstarted'|'absent'='unstarted',subscribed=false;
+  const f=fixture(),inspect=f.ports.inspectLaunch;let state:'unstarted'|'absent'='unstarted';
   f.ports.launch=async()=>{state='absent';};
   f.ports.inspectLaunch=async intent=>state==='absent'?{kind:'absent'}:inspect(intent);
-  f.ports.recoveredSubscription=()=>subscribed?f.fresh:undefined;
   await f.run();const stage=f.want('handback');assert.ok(stage.phase==='handback'&&!stage.fresh);
   assert.equal(codexRecycleFenced(f.current()),false);assert.deepEqual(f.seen.published,[]);
-  f.restore();subscribed=true;await f.run();f.want('ready');assert.deepEqual(f.seen.published,[f.ledger]);
+  f.restore();f.ports.recoveredSubscription=()=>f.fresh;await f.run();f.want('handback');
+  f.ports.recoveredSubscription=()=>({...f.fresh,runtimeId:'ordinary',pid:345,procStart:'start345'});
+  await f.run();f.want('ready');assert.deepEqual(f.seen.published,[f.ledger]);
 });
 
 test('信号提交前的临时权限制约不消耗额度，解除后允许本次自动恢复',async()=>{
@@ -422,12 +451,12 @@ test(`最后一次停止前观察发现${change}时返回观察，不消耗额�
   if(approved){f.work({activeTurnIds:['turn'],progress:'stalled'});await f.run(trigger);}
   const acceptance=approved?accept(f):undefined,notices=f.seen.notices.length;
   let reads=0;
-  f.ports.observe=async cause=>{
-    if(++reads!==3)return observe(cause);
+  f.ports.observe=async(...args)=>{
+    if(++reads!==3)return observe(...args);
     if(change==='原生已卸载')return {kind:'natural'};
     if(change==='证据连接失败')return {kind:'held',code:'codex_recycle_evidence_unverified',reason:'连接未完成'};
     f.work(change==='活动轮次已结束'?{activeTurnIds:[],progress:'idle'}:{roles:['git'],progress:'unknown'});
-    return observe(cause);
+    return observe(...args);
   };
   await f.sample(trigger,acceptance);
   f.want('observing');assert.equal(codexRecycleFenced(f.current()),false);
@@ -483,9 +512,9 @@ test('启动前权限暂停且没有启动登记，重启后只提交原启动�
 test('连续两轮证据不一致时既不唤醒搭档也不消耗停止额度',async()=>{
   const f=fixture(),observe=f.ports.observe;
   let reads=0;
-  f.ports.observe=async trigger=>{
+  f.ports.observe=async(...args)=>{
     if(++reads%2)f.work({roles:['git'],progress:'unknown'});else f.work({roles:['other'],progress:'unknown'});
-    return observe(trigger);
+    return observe(...args);
   };
   for(let index=0;index<4;index++){
     await f.sample('native_thread_wedged');f.want('observing');assert.equal(codexRecycleFenced(f.current()),false);
@@ -529,6 +558,27 @@ test('未知启动只核对原预约，不能另启第二个进程',async()=>{
   await f.run();f.want('held');f.restore();await f.run();f.want('held');
   f.launchExists(true);f.ports.inspectLaunch=inspect;await f.run();f.want('ready');
   assert.deepEqual(f.seen.effects,['profile','stop','retire','unknown launch','resume']);
+});
+
+for(const submitted of [false,true])test('重新核验期间只接受原替代代次的退出证明，恢复已提交：'+submitted,async()=>{
+  const f=fixture();
+  f.ports.verify=async(_fresh,_source,options)=>{
+    if(submitted){options.markSubmitted();f.seen.effects.push('resume');}
+    throw new BridgeError('codex_recycle_verify_unknown','核验中断');
+  };
+  await f.run();f.want('held');
+  f.restore();
+  let dead=false;
+  f.ports.inspectLaunch=async(intent,expected)=>{
+    assert.equal(intent.runtimeId,f.fresh.runtimeId);assert.deepEqual(expected,f.fresh);
+    return dead?{kind:'absent'}:{kind:'matched',fresh:{...f.fresh,procStart:'other'}};
+  };
+  f.ports.verify=async()=>assert.fail('不应恢复未经核验的代次');
+  await f.run();f.want('held');assert.ok(codexRecycleFenced(f.current()));
+  dead=true;await f.run();
+  const stage=f.want('handback');
+  assert.ok(stage.phase==='handback'&&stage.retiredRuntimeId===f.fresh.runtimeId);
+  assert.deepEqual(f.seen.effects,['profile','stop','retire','launch',...submitted?['resume']:[]]);
 });
 
 test('未知恢复不重放并保留健康替代后台，原回执可继续核验一次',async()=>{

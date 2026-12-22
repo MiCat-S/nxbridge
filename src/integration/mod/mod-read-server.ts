@@ -11,7 +11,7 @@ import { modelError } from '../mcp/model-error.js';
 export type ModReadOperation='status'|'monitor';
 export interface ModReadTransport {url:string;id:string;secret:string;bindingEpoch:string;write?:ModReadTransport}
 interface Capability {transport:ModReadTransport;receipt:ModReadReceipt;actor:Actor;endpointEpoch:string;inflight:Set<ModReadOperation>;prepared:Map<string,{until:number;nonce:string;operation:string}>}
-const requestSchema=z.object({operation:z.enum(['status','monitor']),nativeHealth:modReceiverSchema.shape.nativeHealth});
+const requestSchema=z.object({operation:z.enum(['status','monitor']),nativeHealth:modReceiverSchema.shape.nativeHealth,latchProtocol:z.literal(1).optional()});
 export const MOD_WRITE_OPERATIONS=['send','state','prompt','register','recovery','observe','tip-agent','tip-sync','ref-capture','turn-stop-check','turn-completed'] as const;
 const writeSchema=z.object({operation:z.enum(MOD_WRITE_OPERATIONS)}).passthrough();
 const token=z.string().regex(/^[a-f0-9]{64}$/);
@@ -30,7 +30,7 @@ export class ModReadServer {
   private writes=new Map<string,Capability>();
   private pendingWrites=new Set<Promise<unknown>>();
   private pruning:Promise<void>;
-  constructor(home:string,private read:(actor:Actor,operation:ModReadOperation,receipt:ModReadReceipt,endpointEpoch:string,health?:TurnHealth)=>Promise<unknown>,private write?:(input:Record<string,unknown>,actor:Actor,receipt:ModReadReceipt,endpointEpoch:string,admit:()=>void)=>Promise<unknown>,private paused=()=>false){
+  constructor(home:string,private read:(actor:Actor,operation:ModReadOperation,receipt:ModReadReceipt,endpointEpoch:string,health?:TurnHealth,latchProtocol?:1)=>Promise<unknown>,private write?:(input:Record<string,unknown>,actor:Actor,receipt:ModReadReceipt,endpointEpoch:string,admit:()=>void)=>Promise<unknown>,private paused=()=>false){
     this.pruning=pruneModReadReceipts(home).catch(error=>{process.stderr.write('nxbridge 只读票据清理：'+String(error)+'\n');});
   }
   async open(receipt:ModReadReceipt,actor:Actor,endpointEpoch:string):Promise<ModReadTransport>{
@@ -108,7 +108,7 @@ export class ModReadServer {
       let parsed:ReturnType<typeof requestSchema.parse>;try{parsed=requestSchema.parse(JSON.parse(raw));}catch{this.reject(response);return;}
       if(this.paused()||capability.inflight.has(parsed.operation)){this.reject(response);return;}
       operation=parsed.operation;capability.inflight.add(operation);
-      const value=await this.read(capability.actor,operation,capability.receipt,capability.endpointEpoch,parsed.nativeHealth),body=JSON.stringify(value);
+      const value=await this.read(capability.actor,operation,capability.receipt,capability.endpointEpoch,parsed.nativeHealth,parsed.latchProtocol),body=JSON.stringify(value);
       if(Buffer.byteLength(body)>256*1024)throw denied();
       response.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});response.end(body);
     }catch(error){if(!response.destroyed&&!response.headersSent){if(writing&&nonce&&phase&&capability?.transport.write)this.writeReply(response,capability.transport.write,phase,nonce,submitted?500:409,{admitted:submitted,error:modelError(error)});else this.reject(response);}}

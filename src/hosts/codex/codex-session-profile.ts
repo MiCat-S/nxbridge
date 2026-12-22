@@ -12,6 +12,10 @@ import {nativeServiceTier,observedServiceTier} from './codex-service-tier.js';
 import type {TakeoverModelSettings,TakeoverPermission} from '../takeover-permission.js';
 import { timeCodexRestart } from './codex-restart-timing.js';
 import {codexRates,mergeCodexRates,type CodexRates} from '../provider-reset-signals.js';
+import {profileRecordSettings,profileRecordTurn,readProfileTail,type CodexProfileFacts,type ProfilePatrolCheckpoint} from './codex-profile-patrol.js';
+import type {PatrolReads} from './codex-patrol-reads.js';
+import {rolloutPathKey,ROLLOUT_SCAN_MS} from './codex-rollout.js';
+import {healthCheckpoint,rememberSetting,restoreHealthCheckpoint,type HealthCheckpoint,type HealthRead,type HealthSources} from './codex-health-checkpoint.js';
 import {currentRollout,currentZstdRollout,matchesRolloutSeam,openRolloutSync,parseCodexRolloutRecord,readRolloutSeam,rolloutMetadata,rolloutReads,rolloutRecordPrefix,RolloutCache,RolloutFrames,ROLLOUT_HEADER_BYTES,sameRollout,sameRolloutVersion,scanRollout,scanZstdRollout,settleRollout,type RolloutFrame,type RolloutSeam} from './codex-rollout.js';
 
 export interface SessionPolicy {
@@ -35,12 +39,16 @@ export interface SessionProfile {
   rateLimits?:{value:CodexRates;at:number};
   compaction?:{id:string;at:number};
 }
-interface Cache {profile:SessionProfile;stat:BigIntStats;invalid:boolean;frames:RolloutFrames;seam?:RolloutSeam}
+interface Cache {
+  profile:SessionProfile;stat:BigIntStats;invalid:boolean;frames:RolloutFrames;seam?:RolloutSeam;
+  sources?:HealthSources;dirty?:boolean;indexOffset?:number;continuation?:RolloutSeam&{incremental:boolean};
+}
 
 export interface SessionProfileReadOptions extends FileReadOptions {deadline?:number}
 interface ReadProfileOptions extends SessionProfileReadOptions {trackWork?:boolean;abandonedTail?:true;allowCompressed?:boolean}
 const caches=new RolloutCache<Cache>();
-const pendingProfiles=new Map<string,{stat:BigIntStats;work:Promise<SessionProfile>}>();
+const HEALTH_SCAN_BYTES=1024*1024;
+const pendingProfiles=new Map<string,{stat:BigIntStats;work:Promise<SessionProfile>;health?:HealthRead}>();
 const settingsViews=new WeakMap<SessionProfile,SessionProfile>();
 
 
@@ -96,24 +104,69 @@ function knownTier(profile:SessionProfile):string|undefined{
 export function readSessionProfile(file:unknown,sessionId:string,options:ReadProfileOptions={}):Promise<SessionProfile>{
   return timeCodexRestart('profile_read',()=>readSessionProfileInner(file,sessionId,options));
 }
-async function readSessionProfileInner(filename:unknown,sessionId:string,options:ReadProfileOptions):Promise<SessionProfile>{
+
+interface HealthFacts extends CodexProfileFacts {verifiedSettings?:SessionProfile['settings'];verifiedCheckpoint?:HealthCheckpoint;deferred?:true}
+function completeProfileFacts(profile:SessionProfile):HealthFacts|undefined{
+  if(profile.verified&&profile.complete)return{runtime:{model:profile.settings.model,effort:profile.settings.reasoningEffort},
+    verifiedSettings:profile.settings,turn:profile.turn,usage:profile.usage,compaction:profile.compaction};
+}
+
+
+export async function readHealthProfile(file:unknown,sessionId:string,load:HealthRead['load'],
+  patrol?:HealthRead['patrol'],budget:HealthRead['budget']='all'):Promise<HealthFacts|undefined>{
+  const health:HealthRead={load,patrol,budget};
+  const facts=completeProfileFacts(await readSessionProfileInner(file,sessionId,{allowCompressed:false,health}));
+  if(health.deferred)return{deferred:true};
+  if(facts&&health.checkpoint)facts.verifiedCheckpoint=health.checkpoint;
+  return facts;
+}
+
+
+export async function readPatrolProfile(filename:unknown,sessionId:string,reads:Pick<PatrolReads,'claim'>,saved?:()=>ProfilePatrolCheckpoint|undefined):Promise<HealthFacts|undefined>{
+  if(typeof filename!=='string'||!filename)return;
+  let fd:number|undefined;
+  try{
+    const opened=openRolloutSync(filename,false),file=opened.file;
+    fd=opened.fd;
+    const stat=fstatSync(fd,{bigint:true}),name=rolloutPathKey(file),key=JSON.stringify([name,sessionId,false]);
+    if(!stat.isFile()||!Number.isSafeInteger(Number(stat.size)))return;
+    for(const known of [caches.get(key),caches.get(JSON.stringify([name,sessionId,'health']))]){
+      if(!known||known.continuation||!sameRolloutVersion(known.stat,stat))continue;
+      currentRollout(file,stat);
+      if(!known.invalid)return completeProfileFacts(known.profile);
+      return;
+    }
+    return await readProfileTail(file,sessionId,key,fd,stat,reads,saved);
+  }catch{return;}finally{if(fd!==undefined)closeSync(fd);}
+}
+async function readSessionProfileInner(filename:unknown,sessionId:string,options:ReadProfileOptions&{health?:HealthRead}):Promise<SessionProfile>{
   checkProfileRead(options);
   if(typeof filename!=='string'||!filename)return{...emptyProfile(sessionId),complete:false,readFailure:'missing'};
   let fd:number|undefined,stat:BigIntStats,file:string;
   try{({fd,file}=openRolloutSync(filename,options.allowCompressed));stat=fstatSync(fd,{bigint:true});}
   catch(error){if(fd!==undefined)closeSync(fd);return{...emptyProfile(sessionId),file:codexRolloutPath(filename),complete:false,readFailure:(error as NodeJS.ErrnoException).code==='ENOENT'?'missing':'unavailable'};}
-  const key=JSON.stringify([file,sessionId,!!options.abandonedTail]);
+  const key=JSON.stringify([rolloutPathKey(file),sessionId,options.health?'health':!!options.abandonedTail]);
 
   const shared=!options.signal&&!options.guard&&options.deadline===undefined,pending=shared?pendingProfiles.get(key):undefined;
   if(pending){
     closeSync(fd);
-    if(sameRolloutVersion(pending.stat,stat))return profileView(await pending.work,options.trackWork);
 
-    await pending.work;
+    if(options.health?.patrol&&!pending.health?.patrol){
+      options.health.deferred='cold';return{...emptyProfile(sessionId),complete:false};
+    }
+    const profile=await pending.work;
+
+    const deferred=pending.health?.deferred;
+    const canContinue=options.health?.budget==='cold'&&deferred==='tail';
+    if(sameRolloutVersion(pending.stat,stat)&&(!deferred||options.health?.patrol&&!canContinue)){
+      if(options.health&&deferred)options.health.deferred=deferred;
+      if(options.health&&pending.health?.checkpoint)options.health.checkpoint=pending.health.checkpoint;
+      return profileView(profile,options.trackWork);
+    }
     return readSessionProfileInner(filename,sessionId,options);
   }
   const work=readProfile(file,sessionId,key,fd,stat,options).finally(()=>{if(shared)pendingProfiles.delete(key);});
-  if(shared)pendingProfiles.set(key,{stat,work});
+  if(shared)pendingProfiles.set(key,{stat,work,health:options.health});
   const profile=await work;checkProfileRead(options);return profileView(profile,options.trackWork);
 }
 const emptyProfile=(sessionId:string):SessionProfile=>({sessionId,offset:0,complete:true,verified:false,meta:{},settings:{}});
@@ -122,7 +175,7 @@ function checkProfileBudget(options:SessionProfileReadOptions):void{
   if(options.deadline!==undefined)remainingTime(options.deadline,Infinity);
 }
 function checkProfileRead(options:SessionProfileReadOptions):void{options.signal?.throwIfAborted();options.guard?.();checkProfileBudget(options);}
-async function readProfile(file:string,sessionId:string,key:string,fd:number,stat:BigIntStats,options:ReadProfileOptions):Promise<SessionProfile>{
+async function readProfile(file:string,sessionId:string,key:string,fd:number,stat:BigIntStats,options:ReadProfileOptions&{health?:HealthRead}):Promise<SessionProfile>{
   const {abandonedTail}=options,compressed=zstdRolloutPath(file);
   const currentVersion=()=>compressed?currentZstdRollout(file,stat):currentRollout(file,stat);
   const empty=()=>({...emptyProfile(sessionId),file:codexRolloutPath(file)});
@@ -130,24 +183,27 @@ async function readProfile(file:string,sessionId:string,key:string,fd:number,sta
   const check=(admit=false)=>{try{if(admit)checkProfileRead(options);else checkProfileBudget(options);}catch(error){interrupted=true;throw error;}};
   try{
     let size=Number(stat.size);
-    const previous=caches.get(key),source=rolloutReads(fd);
+    const previous=caches.get(key),source=rolloutReads(fd,options.health?'codexHealthProfile':'codexSessionProfile');
 
     const read:ReturnType<typeof rolloutReads>=options.signal||options.deadline!==undefined?
       async(position,length,scratch)=>{check();const bytes=await source(position,length,scratch);check();return bytes;}:source;
     if(!stat.isFile()||!Number.isSafeInteger(size))return{...empty(),complete:false,readFailure:'unavailable'};
-    if(previous&&sameRolloutVersion(previous.stat,stat)){
+    const unchanged=previous&&sameRolloutVersion(previous.stat,stat);
+    if(unchanged&&!previous.continuation){
       currentVersion();return previous.invalid?{...empty(),complete:previous.profile.complete}:previous.profile;
     }
 
-    const append=!abandonedTail&&previous?.seam&&sameRollout(previous.stat,stat)&&stat.size>previous.stat.size&&await matchesRolloutSeam(read,previous.seam);
+    const append=!abandonedTail&&previous?.seam&&(unchanged||sameRollout(previous.stat,stat)&&stat.size>previous.stat.size&&
+      await matchesRolloutSeam(read,previous.seam)&&(!previous.continuation||await matchesRolloutSeam(read,previous.continuation)));
 
     const cache:SessionProfile=append?{...previous.profile,settings:{...previous.profile.settings},
       ...(previous.profile.rolloutWork?{rolloutWork:{...previous.profile.rolloutWork}}:{}),
       ...(previous.profile.recoveredHistory?{recoveredHistory:{...previous.profile.recoveredHistory}}:{})}:empty();
     let frames=append?previous.frames.clone():new RolloutFrames(0);
-    const seam=compressed?undefined:await readRolloutSeam(read,size);
+    const seam=compressed?undefined:unchanged?previous.seam:await readRolloutSeam(read,size);
     let invalid=append?previous.invalid:false;
-    const accept=(row:Record<string,any>|null|undefined,length:number)=>{
+    const sources=options.health?new Map(append?previous.sources:undefined) as HealthSources:undefined;
+    const accept=(row:Record<string,any>|null|undefined,length:number,start:number)=>{
       if(row===undefined)return;
       if(row===null){
         if(!cache.verified)invalid=true;
@@ -167,21 +223,26 @@ async function readProfile(file:string,sessionId:string,key:string,fd:number,sta
       }else if(row.type==='session_meta')return;
       else{
         const at=Date.parse(row.timestamp);
-        if(row.type==='compacted'&&Number.isFinite(at)){cache.compaction={id:[stat.dev,stat.ino,cache.offset].join(':'),at};delete cache.usage;}
+        if(row.type==='compacted'&&Number.isFinite(at)){
+          cache.compaction={id:[stat.dev,stat.ino,cache.offset].join(':'),at};delete cache.usage;
+          sources?.set('compaction',[start,cache.offset]);sources?.delete('usage');
+        }
         if(row.type==='event_msg'&&row.payload?.type==='token_count'&&Number.isFinite(at)){
           const inputTokens=row.payload.info?.last_token_usage?.input_tokens;
-          if(Number.isSafeInteger(inputTokens)&&inputTokens>=0&&at>=(cache.compaction?.at??0))cache.usage={inputTokens,at};
+          if(Number.isSafeInteger(inputTokens)&&inputTokens>=0&&at>=(cache.compaction?.at??0)){
+            cache.usage={inputTokens,at};sources?.set('usage',[start,cache.offset]);
+          }
           if(row.payload.rate_limits){
             const next=codexRates(row.payload.rate_limits),prior=cache.rateLimits;
             cache.rateLimits={at,value:mergeCodexRates(prior&&at-prior.at<=120000&&
               (next.limitId===undefined||next.limitId===prior.value.limitId)?prior.value:undefined,next)};
           }
         }
-        if(row.type==='event_msg'&&['task_started','task_complete','turn_complete','turn_aborted'].includes(row.payload?.type)&&typeof row.payload.turn_id==='string'){
-          if(Number.isFinite(at)){
-            cache.turn={id:row.payload.turn_id,state:row.payload.type==='task_started'?'running':row.payload.type==='turn_aborted'?'paused':'ready',at};
-            (cache.rolloutWork??={turnOffset:0,lastWorkOffset:0}).turnOffset=cache.offset;
-          }
+        const turn=profileRecordTurn(row,at);
+        if(turn){
+          cache.turn=turn;
+          sources?.set('turn',[start,cache.offset]);
+          (cache.rolloutWork??={turnOffset:0,lastWorkOffset:0}).turnOffset=cache.offset;
         }
         if(row.type==='event_msg'&&/^(?:exec_command|mcp_tool_call|patch_apply)_(?:begin|end)$/.test(row.payload?.type)
           ||row.type==='response_item'&&/^(?:function_call|custom_tool_call)(?:_output)?$/.test(row.payload?.type)){
@@ -195,7 +256,7 @@ async function readProfile(file:string,sessionId:string,key:string,fd:number,sta
           const work=cache.rolloutWork??={turnOffset:0,lastWorkOffset:0};
           work.lastWorkAt=Math.max(work.lastWorkAt??0,at);
         }
-        const value=row.type==='turn_context'?row.payload:row.type==='event_msg'&&row.payload?.type==='thread_settings_applied'&&row.payload.thread_id===sessionId?row.payload.thread_settings:undefined;
+        const value=profileRecordSettings(row,sessionId);
         if(!value||typeof value!=='object')return;
         if(row.type==='turn_context'&&cache.appliedTakeoverPermission&&takeoverContextChanged(cache.appliedTakeoverPermission,value)){
           delete cache.appliedTakeoverPermission;
@@ -214,9 +275,14 @@ async function readProfile(file:string,sessionId:string,key:string,fd:number,sta
           cache.activePermission=active===null||active===undefined?null:
             typeof active.id==='string'&&active.id?{id:active.id,...(typeof active.extends==='string'?{extends:active.extends}:{})}:undefined;
         }else if(row.type==='event_msg'||Object.hasOwn(value,'permission_profile')||Object.hasOwn(value,'sandbox_policy'))cache.activePermission=null;
-        for(const [source,target] of Object.entries(fields))if(Object.hasOwn(value,source))cache.settings[target]=value[source];
+        for(const [source,target] of Object.entries(fields))if(Object.hasOwn(value,source)){
+          cache.settings[target]=value[source];
+          if(sources)rememberSetting(sources,target,[start,cache.offset]);
+        }
 
-        if(Object.hasOwn(value,'permission_profile')&&!Object.hasOwn(value,'sandbox_policy'))delete cache.settings.sandbox;
+        if(Object.hasOwn(value,'permission_profile')&&!Object.hasOwn(value,'sandbox_policy')){
+          delete cache.settings.sandbox;sources?.delete('sandbox');
+        }
         if(row.type==='event_msg'){
           const active=cache.activePermission;
           if(value.permission_profile&&value.approval_policy!=null&&value.approvals_reviewer!=null&&active!==undefined
@@ -234,16 +300,16 @@ async function readProfile(file:string,sessionId:string,key:string,fd:number,sta
     };
     const settle=(frame:RolloutFrame)=>{
       cache.offset=frame.end;
-      if(frame.kind==='line')accept(parseCodexRolloutRecord(frame.bytes),frame.bytes.length);
+      if(frame.kind==='line')accept(parseCodexRolloutRecord(frame.bytes),frame.bytes.length,frame.start);
       else if(frame.kind==='oversize'){
-        if(frame.nul)accept(null,frame.end-frame.start-1);
+        if(frame.nul)accept(null,frame.end-frame.start-1,frame.start);
         else{
           const info=rolloutRecordPrefix(frame.head);
 
           if(!cache.verified||!info.type||info.type==='turn_context'||info.type==='event_msg'&&(!info.payload.type||info.payload.type==='thread_settings_applied'))invalid=true;
           else if(info.type==='compacted'){
 
-            delete cache.usage;
+            delete cache.usage;sources?.delete('usage');
           }else if(info.type==='response_item'){
             const work=cache.rolloutWork??={turnOffset:0,lastWorkOffset:0},at=Date.parse(info.timestamp??'');
             if(!info.payload.type||/^(?:function_call|custom_tool_call)(?:_output)?$/.test(info.payload.type))work.lastWorkOffset=cache.offset;
@@ -255,30 +321,63 @@ async function readProfile(file:string,sessionId:string,key:string,fd:number,sta
       }
       if(!cache.verified&&invalid)return false as const;
     };
+    const large=size>512*1024;
+    const restored=options.health&&!previous&&large?await restoreHealthCheckpoint(options.health,sessionId,stat,read):undefined;
+    if(restored===null){options.health!.deferred='cold';return{...empty(),complete:false};}
+    if(restored){
+      cache.offset=restored.header.end;
+      accept({type:'session_meta',payload:restored.header.meta},0,0);
+      for(const {range:[start,end],row} of restored.rows){
+        cache.offset=end;accept(row,end-start-1,start);
+      }
+      cache.offset=restored.offset;frames=new RolloutFrames(cache.offset);
+    }
+    const priorSources=restored?new Map(sources):append?previous.sources:undefined;
+
+    const incremental=!!restored||!!append&&previous.profile.verified&&(previous.continuation?.incremental??true);
+    const patrol=options.health?.budget==='cold'&&incremental?undefined:options.health?.patrol;
+    const end=patrol?frames.offset+patrol.claim(Math.min(HEALTH_SCAN_BYTES,size-frames.offset),'health:'+key):size;
+    if(patrol&&end===frames.offset&&end<size&&!restored){
+      options.health!.deferred=incremental?'tail':'cold';return{...empty(),complete:false};
+    }
+    const deadline=patrol?performance.now()+ROLLOUT_SCAN_MS:options.deadline;
     if(compressed){
       await scanZstdRollout(file,stat,source,frames,frame=>{
         if(!cache.verified&&frame.end>ROLLOUT_HEADER_BYTES+1){invalid=true;return false;}
         return settle(frame);
       },check);
       size=frames.offset;
-    }else if(!cache.verified&&frames.offset<Math.min(size,ROLLOUT_HEADER_BYTES+1))await scanRollout(read,frames,Math.min(size,ROLLOUT_HEADER_BYTES+1),settle,options.deadline);
+    }else if(!cache.verified&&frames.offset<Math.min(end,ROLLOUT_HEADER_BYTES+1))await scanRollout(read,frames,Math.min(end,ROLLOUT_HEADER_BYTES+1),settle,deadline);
     check();
     if(!cache.verified&&frames.offset>=ROLLOUT_HEADER_BYTES+1){
 
       invalid=true;
       frames=new RolloutFrames(frames.offset);
     }
-    if(!compressed&&cache.verified)await scanRollout(read,frames,size,settle,options.deadline);
+    if(!compressed&&cache.verified)await scanRollout(read,frames,end,settle,deadline);
     check();
     if(abandonedTail&&frames.partial&&frames.offset===size)frames.finish(settle);
+
+    const continuation=patrol&&!invalid&&frames.offset<size?{...await readRolloutSeam(read,frames.offset),incremental}:undefined;
     const current=!seam?stat:abandonedTail?currentRollout(file,stat):await settleRollout(file,stat,read,seam);
     check(true);
+    if(patrol&&!invalid&&(continuation||current.size!==stat.size))options.health!.deferred=incremental?'tail':'cold';
 
     cache.complete=size>0&&cache.offset===size&&current.size===stat.size;
     if(cache.complete)delete cache.pendingTail;else cache.pendingTail=true;
+    let dirty=!!sources&&(!!(append&&previous.dirty)||!isDeepStrictEqual(priorSources,sources)||!!append&&previous.stat.size<=524288n&&large);
 
+    let indexOffset=restored?.offset??(append?previous.indexOffset:undefined);
+    const advanced=indexOffset!==undefined&&cache.offset-indexOffset>=1024*1024;
     const weight=freezeProfile(cache)+frames.retainedBytes;
-    if(caches.get(key)===previous)caches.set(key,{profile:cache,stat,invalid,frames,seam},false,weight);
+
+    if(caches.get(key)===previous){
+      if(options.health&&(dirty||advanced)&&sources&&large&&seam&&cache.complete&&cache.verified&&!invalid){
+        options.health.checkpoint=healthCheckpoint(sessionId,sources,stat,seam);
+        indexOffset=options.health.checkpoint?.position.offset;dirty=false;
+      }
+      caches.set(key,{profile:cache,stat,invalid,frames,seam,sources,dirty,indexOffset,continuation},!!continuation,weight);
+    }
     if(invalid)return{...empty(),complete:cache.complete};
     return cache;
   }catch(error){
@@ -289,6 +388,7 @@ async function readProfile(file:string,sessionId:string,key:string,fd:number,sta
       catch{return{...empty(),complete:false,readFailure:'changed'};}
     }
     const code=(error as {code?:string}).code;
+    if(options.health?.patrol&&code==='history_changed')options.health.deferred='cold';
     return{...empty(),complete:false,readFailure:code==='ENOENT'?'missing':code==='history_changed'?'changed':'unavailable'};
   }finally{closeSync(fd);}
 }
@@ -324,7 +424,7 @@ export function sessionFile(home:string,sessionId:string):string|undefined{
 }
 
 
-export async function handoffSessionFile(home:string,sessionId:string,signal:AbortSignal,pinned?:string):Promise<string|undefined>{
+export async function handoffSessionFile(home:string,sessionId:string,signal:AbortSignal,pinned?:string,absent:readonly string[]=[]):Promise<string|undefined>{
   if(!home||!path.isAbsolute(home))return;
   const patterns=sessionPatterns(sessionId);
   signal.throwIfAborted();
@@ -385,6 +485,8 @@ export async function handoffSessionFile(home:string,sessionId:string,signal:Abo
     throw new BridgeError('handoff_native_unverified','原生历史不在对应配置目录中。');
   };
   signal.throwIfAborted();
+
+  for(const file of absent)if(!await sourceStore(file))throw new BridgeError('handoff_native_unverified','原生历史不在对应配置目录中。');
   if(pinned){
     try{const file=await resolveFile(pinned);if(file)return file;}
     catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}

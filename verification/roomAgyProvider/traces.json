@@ -1,0 +1,764 @@
+{
+  "specHash": "eca3866ffc442878585919c93f4866b66831d4badeb215e4e4e8643efe95b1b9",
+  "runs": {
+    "roomBoundary": [
+      {
+        "event": "room",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "rpc503",
+        "state": {
+          "kind": "failure",
+          "turn": 1
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "disableEnable",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      }
+    ],
+    "roomInterrupted": [
+      {
+        "event": "room",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "rpc503",
+        "state": {
+          "kind": "failure",
+          "turn": 1
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "cancelled",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "maxTokens",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "maxRequests",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "refusal",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      }
+    ],
+    "roomMixed": [
+      {
+        "event": "room",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "log503",
+        "state": {
+          "kind": "failure",
+          "turn": 1
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "kind": "output",
+          "turn": 2
+        }
+      }
+    ],
+    "roomProvider": [
+      {
+        "event": "room",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "partial503",
+        "state": {
+          "kind": "failure",
+          "turn": 1
+        }
+      },
+      {
+        "event": "provider",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "review",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "kind": "output",
+          "turn": 2
+        }
+      }
+    ],
+    "roomReattach": [
+      {
+        "event": "room",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "drain",
+        "state": {
+          "kind": "output",
+          "turn": 1
+        }
+      }
+    ],
+    "roomReopen": [
+      {
+        "event": "room",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "partial503",
+        "state": {
+          "kind": "failure",
+          "turn": 1
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "review",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "kind": "output",
+          "turn": 2
+        }
+      }
+    ],
+    "roomReview": [
+      {
+        "event": "room",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "partial503",
+        "state": {
+          "kind": "failure",
+          "turn": 1
+        }
+      },
+      {
+        "event": "review",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "rpc503",
+        "state": {
+          "kind": "failure",
+          "turn": 2
+        }
+      },
+      {
+        "event": "review",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "kind": "output",
+          "turn": 3
+        }
+      }
+    ],
+    "roomSession": [
+      {
+        "event": "room",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "partial503",
+        "state": {
+          "kind": "failure",
+          "turn": 1
+        }
+      },
+      {
+        "event": "review",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "newSid",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      }
+    ],
+    "roomWork": [
+      {
+        "event": "room",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "rpc503",
+        "state": {
+          "kind": "failure",
+          "turn": 1
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "toolOnly",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "noOutput",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "reply",
+        "state": {
+          "kind": "output",
+          "turn": 5
+        }
+      }
+    ],
+    "wireDirect": [
+      {
+        "event": "direct",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "kind": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "foreign",
+        "state": {
+          "kind": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "thought",
+        "state": {
+          "kind": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "empty",
+        "state": {
+          "kind": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "usage",
+        "state": {
+          "kind": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "lateTool",
+        "state": {
+          "kind": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "space",
+        "state": {
+          "kind": "work",
+          "turn": 1
+        }
+      },
+      {
+        "event": "media",
+        "state": {
+          "kind": "work",
+          "turn": 1
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "kind": "work",
+          "turn": 1
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "kind": "work",
+          "turn": 1
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "kind": "work",
+          "turn": 1
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "kind": "",
+          "turn": 2
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "kind": "text",
+          "turn": 2
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "kind": "text",
+          "turn": 2
+        }
+      },
+      {
+        "event": "thought",
+        "state": {
+          "kind": "text",
+          "turn": 2
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "kind": "text",
+          "turn": 2
+        }
+      }
+    ],
+    "wireInFlight": [
+      {
+        "event": "holder",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "kind": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "kind": "text",
+          "turn": 1
+        }
+      },
+      {
+        "event": "thought",
+        "state": {
+          "kind": "text",
+          "turn": 1
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "kind": "text",
+          "turn": 1
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "kind": "text",
+          "turn": 1
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "kind": "text",
+          "turn": 1
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "kind": "text",
+          "turn": 1
+        }
+      },
+      {
+        "event": "drain",
+        "state": {
+          "kind": "text",
+          "turn": 1
+        }
+      }
+    ],
+    "wireTerminal": [
+      {
+        "event": "holder",
+        "state": {
+          "kind": "",
+          "turn": 0
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "kind": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "detach",
+        "state": {
+          "kind": "",
+          "turn": 1
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "kind": "text",
+          "turn": 1
+        }
+      },
+      {
+        "event": "thought",
+        "state": {
+          "kind": "text",
+          "turn": 1
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "kind": "text",
+          "turn": 1
+        }
+      },
+      {
+        "event": "attach",
+        "state": {
+          "kind": "text",
+          "turn": 1
+        }
+      },
+      {
+        "event": "drain",
+        "state": {
+          "kind": "text",
+          "turn": 1
+        }
+      },
+      {
+        "event": "prompt",
+        "state": {
+          "kind": "",
+          "turn": 2
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "kind": "work",
+          "turn": 2
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "kind": "work",
+          "turn": 2
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "kind": "work",
+          "turn": 2
+        }
+      },
+      {
+        "event": "drain",
+        "state": {
+          "kind": "work",
+          "turn": 2
+        }
+      }
+    ]
+  }
+}

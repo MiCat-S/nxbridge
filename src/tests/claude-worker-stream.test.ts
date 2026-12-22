@@ -8,8 +8,13 @@ import {syncBuiltinESMExports} from 'node:module';
 import {Store} from '../storage/store.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {writeConfiguration} from '../config/configuration.js';
-import {childCall,claudeChild,ensureClaudeChild,stopClaudeChild,type ClaudeChildRecord} from '../hosts/claude/claude-child.js';
+import {loadConfig} from '../config/load.js';
+import {launchProfilesFile} from '../hosts/launch-profiles.js';
+import {childCall,claudeChild,claudeChildFile,claudeChildRestoreAffinity,ensureClaudeChild,stopClaudeChild,type ClaudeChildRecord} from '../hosts/claude/claude-child.js';
 import {ClaudeAdapter,type ClaudeReleaseGeneration} from '../hosts/claude/adapter.js';
+import {modelTraces} from './support/model-traces.js';
+import {workerExited} from '../hosts/claude/claude-mode.js';
+import {atomicJson} from '../shared/files.js';
 import {saveClaudeBackground} from '../hosts/claude/claude-capability.js';
 import {NATIVE_RESUME_HANDBACK,nativeOwnership,saveNativeOwnership,type NativeOwnership} from '../process/owned-native.js';
 import {ensureHome} from '../ipc/home.js';
@@ -51,6 +56,14 @@ else{
       fs.writeFileSync(path.join(home,'profile-request'),JSON.stringify(message.request.settings));
       if(message.request.settings.effortLevel==='host-rejected'){process.stdout.write(JSON.stringify({type:'control_response',response:{subtype:'error',request_id:message.request_id,error:'unsupported'}})+'\n');return;}
       currentEffort=message.request.settings.effortLevel??currentEffort;
+      if(next==='missing-profile-model')fs.writeFileSync(mode,next);
+      if(next==='hold-profile'){
+        const wait=setInterval(()=>{
+          if(!fs.existsSync(mode))return;
+          clearInterval(wait);fs.rmSync(mode);process.stdout.write(reply(message.request_id));
+        },10);
+        return;
+      }
       process.stdout.write(reply(message.request_id));return;
     }
     if(message.request?.subtype==='get_settings'){
@@ -113,6 +126,43 @@ async function managedWorker(t:TestContext,wrapped=false,rewriteHome=false){
     call:(method:'status'|'interrupt',record:ClaudeChildRecord)=>childCall<WorkerStatus>(home,record,method)};
 }
 
+test('Quint 回放，安装恢复原生能力时复用存活 worker，确认整组退出后才恢复原生',linux,async t=>{
+  const f=await managedWorker(t),{peer,home,config}=f,adapter=new ClaudeAdapter(config,home);
+  t.after(()=>adapter.close());
+  const frames=new Map(modelTraces<{result:string}>('claudeMode')).get('regain')!;
+  const noLaunch=()=>assert.fail('存活 worker 不能被替换');
+  let worker:ClaudeChildRecord|undefined;
+  const ready=Error('已到达原生提交边界');
+  adapter.list=async()=>[];
+  for(const {event,state} of frames){
+    switch(event){
+      case 'child':case 'native':saveClaudeBackground(home,config,{available:event==='native',checkedAt:Date.now()});break;
+      case 'worker':worker=await f.start();break;
+      case 'create':assert.equal(await adapter.create(peer,noLaunch),peer.sessionId);break;
+      case 'closing':
+
+        atomicJson(claudeChildFile(home,peer.id),{...worker,phase:'released'});break;
+      case 'gone':
+        atomicJson(claudeChildFile(home,peer.id),worker);
+        await stopClaudeChild(home,worker!);
+        await until(()=>workerExited(worker!),'原进程组仍未退出');break;
+      case 'wake':
+        if(state.result==='native'){
+          await assert.rejects(adapter.wake(peer,undefined,undefined,()=>{throw ready;}),error=>error===ready);
+          assert.equal(claudeChild(home,peer.id),undefined);
+          const proof=nativeOwnership(home,peer.id)!;
+          assert.equal(proof.sessionId,peer.sessionId);assert.equal(proof.configHome,f.configHome);
+          assert.equal(proof.submission?.stage,'absent');
+        }else if(state.result==='hold')await assert.rejects(adapter.wake(peer,undefined,undefined,noLaunch),{code:'claude_mode_pending'});
+        else await adapter.wake(peer,undefined,undefined,noLaunch);
+        break;
+    }
+    if(state.result==='reuseWorker'){
+      assert.equal(claudeChild(home,peer.id)?.worker?.pid,worker?.worker?.pid);assert.equal(nativeOwnership(home,peer.id),undefined);
+    }
+  }
+});
+
 test('真实 Claude worker 采用原生回读，支持宿主强度并保留实际拒绝',linux,async t=>{
   const f=await managedWorker(t),active=await f.start();
   const changed=await childCall(f.home,active,'profile',{model:'requested-alias',effort:'max'});
@@ -120,8 +170,32 @@ test('真实 Claude worker 采用原生回读，支持宿主强度并保留实�
   assert.deepEqual(JSON.parse(readFileSync(path.join(f.configHome,'profile-request'),'utf8')),{model:'requested-alias',effortLevel:'max',ultracode:false});
   assert.deepEqual(claudeChild(f.home,f.peer.id)?.modelProfile,{model:'host-actual-model',effort:'max'});
   f.next('missing-profile-model');assert.deepEqual(await childCall(f.home,active,'profile.get'),{effort:'max'});
+  f.next('missing-profile-model');
+  assert.deepEqual(await childCall(f.home,active,'profile',{model:'unverified-alias',effort:'high'}),{effort:'high'});
+  assert.deepEqual(claudeChild(f.home,f.peer.id)?.modelProfile,{model:'host-actual-model',effort:'high'});
   await assert.rejects(childCall(f.home,active,'profile',{effort:'host-rejected'}),{code:'claude_control_rejected'});
   await stopClaudeChild(f.home,claudeChild(f.home,f.peer.id)!);
+});
+
+test('Claude 原生写入期间不能抢先回读，交接后的旧 worker 不能再改设置',linux,async t=>{
+  const f=await managedWorker(t),active=await f.start();
+  const file=claudeChildFile(f.home,f.peer.id),request=path.join(f.configHome,'profile-request');
+  f.next('hold-profile');
+  const pending=childCall(f.home,active,'profile',{model:'first'});
+  await until(()=>existsSync(request),'等待原生进程收到设置');
+  await assert.rejects(childCall(f.home,active,'profile.get'),{code:'session_busy'});
+  const released={...active,phase:'released' as const};
+  atomicJson(file,released);
+  try{
+    f.next('release-profile');
+    await assert.rejects(pending,{code:'session_changed',uncertain:true,phase:'enqueue'});
+    await assert.rejects(childCall(f.home,active,'profile',{model:'second'}),{code:'session_busy',uncertain:false,phase:'prepare'});
+    assert.deepEqual(JSON.parse(readFileSync(request,'utf8')),{model:'first'});
+    assert.deepEqual(claudeChild(f.home,f.peer.id),released);
+  }finally{
+    atomicJson(file,active);
+    await stopClaudeChild(f.home,active);
+  }
 });
 
 test('托管 Claude 仅在 -p 会话应用一次附加参数，命令前缀和成员设置按层合并',linux,async t=>{
@@ -144,6 +218,86 @@ test('托管 Claude 仅在 -p 会话应用一次附加参数，命令前缀和�
     assert.equal(active.executable,claudeCommand[1]);
     assert.ok(!JSON.stringify(active).includes(trace));
   }finally{await stopClaudeChild(f.home,active);}
+});
+
+test('worker 预约后配置改指同一 Node 的另一脚本，不能探测或启动新入口',linux,async t=>{
+  const {home,configHome,config,peer}=await managedWorker(t);
+  const other=path.join(configHome,'other.cjs'),trace=path.join(configHome,'other.jsonl');
+  writeFileSync(other,nativeSource,'utf8');
+  let claimed:string|undefined;
+  await assert.rejects(ensureClaudeChild(home,config,peer,(_cause,id,_begin,selection)=>{
+    claimed=id;assert.deepEqual(selection,{workerExecutable:config.claudeCommand[1],workerProfile:null});
+    writeConfiguration(home,[{key:'hosts.claude.command',value:[process.execPath,other]},
+      {key:'hosts.claude.env',value:{FIXTURE_ARGUMENTS:trace}}],'setup');
+  }),{code:'claude_child_failed',message:/入口或登录/});
+  const failed=claudeChild(home,peer.id)!;
+  assert.equal(failed.launchId,claimed);assert.equal(failed.executable,config.claudeCommand[1]);
+  assert.equal(failed.hostUnsubmitted,true);assert.equal(existsSync(trace),false);
+});
+
+for(const change of ['取消固定命令','原窗口更换模板'])test('worker 预约后'+change+'，确认未提交后以新编号接回原登录的最新模板',linux,async t=>{
+  const {home,configHome,peer,config}=await managedWorker(t);
+  const original=path.join(configHome,'original.cjs'),trace=path.join(configHome,'arguments.jsonl');
+  writeFileSync(original,nativeSource,'utf8');
+  const source={sessionId:'原窗口',kind:'captured'} as const;
+  const affinity={configHome,configHomeExplicit:true,executable:original,profileId:'原模板',profileSource:source};
+  const publish=(id:string)=>atomicJson(launchProfilesFile(home),{version:1,preferred:{},profiles:[{
+    id,host:'claude',exe:original,version:'2.1.328',cwd:peer.cwd,configHome,configHomeExplicit:true,env:{},
+    sourceSession:source.sessionId,sourcePid:11,sourceGeneration:'代次',capturedAt:Date.now(),dropped:[]}]});
+  publish(affinity.profileId);
+  const pinned=change==='取消固定命令';
+  writeConfiguration(home,[{key:'hosts.claude.command',value:pinned?config.claudeCommand:undefined},
+    {key:'hosts.claude.env',value:{FIXTURE_ARGUMENTS:trace}}],'setup');
+  let before='';
+  await assert.rejects(ensureClaudeChild(home,loadConfig(home),peer,(_cause,_id,_begin,selection)=>{
+    assert.equal(selection?.workerExecutable,pinned?config.claudeCommand[1]:original);
+    before=readFileSync(trace,'utf8');
+    if(pinned)writeConfiguration(home,[{key:'hosts.claude.command'}],'setup');
+    publish('新模板');
+  },undefined,undefined,affinity),{code:'claude_child_failed',message:/入口或登录/});
+  const failed=claudeChild(home,peer.id)!;
+  assert.equal(failed.hostUnsubmitted,true);assert.equal(readFileSync(trace,'utf8'),before);
+  if(pinned){
+    assert.equal(claudeChildRestoreAffinity(failed,{configHome}).executable,failed.executable);
+    assert.equal(claudeChildRestoreAffinity(failed,{...affinity,configHomeExplicit:false}).executable,failed.executable);
+    assert.equal(claudeChildRestoreAffinity({...failed,hostUnsubmitted:undefined},affinity).executable,failed.executable);
+  }
+  await until(()=>workerExited(failed),'未提交的 worker 尚未退出');
+  const latest=loadConfig(home),adapter=new ClaudeAdapter(latest,home);
+  t.after(()=>adapter.close());
+  saveClaudeBackground(home,latest,{available:false,checkedAt:Date.now()});
+  let claimed:string|undefined;
+  await adapter.wake(peer,undefined,undefined,(_cause,id,_begin,selection)=>{
+    claimed=id;
+    assert.deepEqual(selection,{workerExecutable:original,workerProfile:{id:'新模板',source}});
+  },affinity);
+  const active=claudeChild(home,peer.id)!;
+  try{
+    assert.ok(claimed);assert.notEqual(claimed,failed.launchId);assert.equal(active.launchId,claimed);
+    assert.equal(active.phase,'active');assert.equal(active.sessionId,peer.sessionId);
+    assert.equal(active.configHome,configHome);assert.equal(active.configHomeExplicit,true);
+    assert.equal(active.profileId,'新模板');assert.deepEqual(active.profileSource,source);
+    const sessions=readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line) as string[]).filter(args=>args.includes('-p'));
+    assert.equal(sessions.length,1);
+    const args=sessions[0]!;
+    assert.equal(args[args.indexOf('--resume')+1],peer.sessionId);
+  }finally{await stopClaudeChild(home,active);}
+});
+
+test('含 Node 选项的命令只变更包装器参数，worker 在版本探测前拒绝且预约不记录参数',linux,async t=>{
+  const {home,configHome,config,peer}=await managedWorker(t);
+  const trace=path.join(configHome,'arguments.jsonl'),claudeEnv={FIXTURE_ARGUMENTS:trace};
+  const prefix=[process.execPath,'--no-warnings',config.claudeCommand[1]!,'--settings'];
+  const marker='仅供测试的私有参数',claudeCommand=[...prefix,JSON.stringify({marker})];
+  writeConfiguration(home,[{key:'hosts.claude.command',value:claudeCommand},{key:'hosts.claude.env',value:claudeEnv}],'setup');
+  let original='';
+  await assert.rejects(ensureClaudeChild(home,{...config,claudeCommand,claudeEnv},peer,()=>{
+    original=readFileSync(trace,'utf8');assert.match(original,/--version/);
+    writeConfiguration(home,[{key:'hosts.claude.command',value:[...prefix,'{}']}],'setup');
+  }),{code:'claude_child_failed',message:/入口或登录/});
+  assert.equal(readFileSync(trace,'utf8'),original);
+  const failed=claudeChild(home,peer.id)!;
+  assert.equal(failed.hostUnsubmitted,true);assert.equal(JSON.stringify(failed).includes(marker),false);
 });
 
 test('恢复包装器改写原生配置目录时，不认领其中同一会话的登记',linux,async t=>{

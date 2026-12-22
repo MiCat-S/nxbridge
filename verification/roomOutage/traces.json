@@ -1,0 +1,1505 @@
+{
+  "specHash": "c2fe3252468cdc095b5e6ca07c9a1e10e557d41599896adc206d981269458763",
+  "runs": {
+    "backoff": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "denied",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 0,
+          "effect": "passiveSignal",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "rebind",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "backoffLastMs",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 0,
+          "effect": "passiveSignal",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "backoffEnd",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 2,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 2,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "passivePrepare",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 2,
+          "effect": "body",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      }
+    ],
+    "brief": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 1,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "markerUnknown",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "staleFailure",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "denied",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "down",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "codex",
+        "state": {
+          "attempt": 0,
+          "effect": "body",
+          "owner": "codex",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "bodyUnknown",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "codex",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "denied",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "codex",
+          "phase": "admitted"
+        }
+      }
+    ],
+    "concurrent": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 1,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "concurrentProbe",
+        "state": {
+          "attempt": 0,
+          "effect": "body",
+          "owner": "codex",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "codex",
+          "phase": "admitted"
+        }
+      }
+    ],
+    "gate": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "startup",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "pair",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "codex",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "startupEnd",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "block",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "allow",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 1,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "block",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "denied",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "pair",
+        "state": {
+          "attempt": 0,
+          "effect": "body",
+          "owner": "pair",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "allow",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "pair",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 0,
+          "effect": "passiveSignal",
+          "owner": "pair",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "passivePrepare",
+        "state": {
+          "attempt": 0,
+          "effect": "passiveBody",
+          "owner": "pair",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "pair",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "codex",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "pair",
+          "phase": "admitted"
+        }
+      }
+    ],
+    "hook": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "managed",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "wrongHook",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "rpcUnknown",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "ledgerBusy",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "codex",
+        "state": {
+          "attempt": 0,
+          "effect": "body",
+          "owner": "codex",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "bodyUnknown",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "codex",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "codex",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "pair",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "codex",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 0,
+          "effect": "passiveSignal",
+          "owner": "codex",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "codex",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "codex",
+          "phase": "admitted"
+        }
+      }
+    ],
+    "interrupted": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 1,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "down",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "sameHeartbeat",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 1,
+          "effect": "body",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "stable",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "closed"
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "denied",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 0,
+          "effect": "passiveSignal",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "backoffEnd",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 2,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 2,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "oldPrepare",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "oldDenied",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "passivePrepare",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "staleFailure",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "denied",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "stable",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "closed"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "closed"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "closed"
+        }
+      },
+      {
+        "event": "denied",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "closed"
+        }
+      },
+      {
+        "event": "passivePrepare",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "closed"
+        }
+      },
+      {
+        "event": "staleFailure",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "closed"
+        }
+      }
+    ],
+    "recovery": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 1,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 1,
+          "effect": "body",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "down",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "stable",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "codex",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "stable",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "closed"
+        }
+      },
+      {
+        "event": "down",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "pair",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "codex",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 0,
+          "effect": "passiveSignal",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "cooled",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "passivePrepare",
+        "state": {
+          "attempt": 0,
+          "effect": "passiveBody",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "passivePrepare",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "oldDenied",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 1,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "oldPrepare",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 1,
+          "effect": "body",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      }
+    ],
+    "retry": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 1,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 2,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "oldEnqueue",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "oldDenied",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 2,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "oldPrepare",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "oldDenied",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 2,
+          "effect": "body",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      }
+    ],
+    "scope": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "rebind",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 2,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 2,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 3,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 3,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "oldDenied",
+        "state": {
+          "attempt": 3,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "oldPrepare",
+        "state": {
+          "attempt": 3,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 3,
+          "effect": "body",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      }
+    ],
+    "shared": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "pair",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "codex",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 1,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "markerUnknown",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 1,
+          "effect": "body",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "bodyUnknown",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "denied",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      },
+      {
+        "event": "codex",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      }
+    ],
+    "timeout": [
+      {
+        "event": "init",
+        "state": {
+          "attempt": 0,
+          "effect": "none",
+          "owner": "none",
+          "phase": "free"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 1,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "denied",
+        "state": {
+          "attempt": 1,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 2,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 2,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 2,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "claude",
+        "state": {
+          "attempt": 3,
+          "effect": "signal",
+          "owner": "claude",
+          "phase": "reserved"
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempt": 3,
+          "effect": "marker",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "oldPrepare",
+        "state": {
+          "attempt": 3,
+          "effect": "none",
+          "owner": "claude",
+          "phase": "enqueued"
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempt": 3,
+          "effect": "body",
+          "owner": "claude",
+          "phase": "admitted"
+        }
+      }
+    ]
+  }
+}

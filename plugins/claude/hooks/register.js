@@ -2,27 +2,33 @@ import { questionSubmit, questionCall, questionStart, questionAppend, questionTu
 import { modelMessage, userMessage, referenceDeny, debugLog } from './errors.js';
 import {invocation,committedMessageId,sendFailure,settledToolIds} from './mod-outcome.js';
 import { configurationStart, configurationCall, configurationCommand } from './configuration.js';
-import { call, read, OFF_TEXT, captureContext, rootTurnFloor, recoverContextRegistration, observeImageReceiver, publishImageReceiver, markContextEnd, setModVersion, observePermission, noteReceiptFailure, noteReadFailure, refreshLaunchFacts, beginEffortCommand, observeEffortAppend, scheduleProfileRead, ownedProfileContext, userOwnedContext, predictedHold, isOff, markContextStarted, publishFacts, observeDecision, observeInteractive, observeUserSurface, observeSdkUserPrompt, modelTime, refreshMemberRulesModel } from './mod-control.js';
+import { call, read, OFF_TEXT, captureContext, rootTurnFloor, recoverContextRegistration, observeImageReceiver, publishImageReceiver, markContextEnd, setModVersion, observePermission, noteReadFailure, refreshLaunchFacts, beginEffortCommand, observeEffortAppend, scheduleProfileRead, ownedProfileContext, userOwnedContext, predictedHold, isOff, markContextStarted, publishFacts, observeDecision, observeInteractive, observeUserSurface, observeSdkUserPrompt, observeSdkInput, resetWindowCapabilities, modelTime, refreshMemberRulesModel, observeUserTurn, formsShown } from './mod-control.js';
 import { observeAutoDecision, autoModeText } from './auto-mode.js';
 import { switchStart, switchCall, switchCommand, SWITCH_COMMAND } from './switch.js';
 import { pairingStart, pairingCall, partnerProfileCall, choosePartner, lostReasonText, lostPartnerName, setPairingInteractive, pickInChat, pairingModelResult, noPairOptionsText, selectionModelJson } from './pairing.js';
-import { nativeFormCall, nativeFormFailure, isNativeForm, nativeFormOpen } from './native-form.js';
-import { formationSend, formationCommand, formationOpenCall, observeFormation, formationSupport, formationClientOptions } from './formation.js';
-import { recoveryStart, recoveryCall, recoveryCompact, compactions } from './recovery.js';
+import { nativeFormCall, nativeFormFailure, isNativeForm, nativeFormOpen, resetNativeForm } from './native-form.js';
+import { formationSend, formationCommand, formationOpenCall, observeFormation, formationSupport, formationClientOptions, roomContinuation } from './formation.js';
+import { recoveryStart, recoveryCall } from './recovery.js';
+import { compactSession, compactMarker, observeCompact, syncCompact } from './compaction.js';
 import { MOD_REVISION } from './integration-revision.js';
-import { deliverNotice, noticePrompt, noticeFailure, isMonitorRecipient, preSubmitBusy, retryable, hasHeld, takeHeld, settleHeld, noticePickup, upgradeHeld } from './notices.js';
-import { reloadStart, reloadCall, serviceReload } from './reload.js';
+import { deliverNotice, noticePrompt, noticeFailure, isMonitorRecipient, preSubmitBusy, retryable, hasHeld, takeHeld, settleHeld, noticePickup, upgradeHeld, resetNotices, retryNoticeReceipt, hasNoticeReceipts, noticeRetryAt } from './notices.js';
+import { reloadStart, reloadCall, serviceReload, deferReload } from './reload.js';
 import { startProgress, progress, streamProgress, observeRateLimits } from './progress.js';
-import {startRootProgress,terminalReceipt,pendingTerminal,restoreTerminal,endRootProgress} from './turn-state.js';
+import {startRootProgress,pendingTerminal,hasPendingTurnReceipts,restoreTerminal,turnInput,turnScope} from './turn-state.js';
+import {ReceiptHealth,NoticeFault,StatusPoll,localStatus} from './local-status.js';
+import {receipt,receiptCause,resumePrompt,requestPermission,finishPermission,retryTurnReceipts} from './turn-receipts.js';
+import {currentContext,isCurrentContext,currentLoad,retireLoad,contextPublication} from './mod-control.js';
 import { hostingText, hostingModel, hostingHoldText, permissionChangeText, permissionRecheckText, LAUNCH_REASON } from './hosting.js';
 import { HumanTurns } from './human-turns.js';
 import { providerText, failedText } from './provider.js';
 import { humanOrigin, humanPrompt, inputSource, attestedHuman } from './human-origin.js';
 import { permissionText, pairPermission, admissionText } from './admission.js';
 import { TurnCompletion, isFallbackTool, checkTurnStop, closeTurnStop, turnCompletionFacts, modReloadBoundary, publishStopConfirmation } from './turn-completion.js';
-import { createNativeUser, observeNativeRequests, nativeRequestsText, nextNativeRequest, popNativeRequest } from './native-user.js';
+import { createNativeUser, observeNativeRequests, nativeRequestsText, nextNativeRequest, popNativeRequest, showNativeFeedback } from './native-user.js';
 import { createRoom, observeCapabilities, roomEnabled, roomPending, imagesEnabled, parseAddress, parseMarkers, bridgeAddress, roomSendFields, roomSendText, rosterSize, rosterLines, canonicalRoom, currentRoster, tickRoster, captureImages, uploadImages, holdUploads, dropUploads, awaitUploads, failedUploads, failedUploadText, pendingUploads, pendingUploadText } from './room.js';
-import { prepareFirstMemberRules, prepareInputMemberRules, prepareToolMemberRules, rejectMemberRuleCarrier, settleMemberRuleInput, recordMemberRulesRow, confirmMemberRulesStep, finishMemberRulesTurn, compactMemberRules, pruneMemberRules, observeComposedMemberModel } from './member-rule-adoption.js';
+
+const codexRunStep = command => /^nxbridge open\b/.test(command) ? `在你能看到并输入的终端窗口里运行 ${command}` : `在这个 Codex 之外运行 ${command}`;
+import { prepareFirstMemberRules, prepareInputMemberRules, prepareToolMemberRules, rejectMemberRuleCarrier, settleMemberRuleInput, recordMemberRulesRow, confirmMemberRulesStep, finishMemberRulesTurn, pruneMemberRules, observeComposedMemberModel } from './member-rule-adoption.js';
 
 const ADDRESS = 'nxbridge:codex';
 
@@ -35,8 +41,8 @@ const INTEGRATION_TEXT = {
 
 
   hooks_trust_required: issue => (issue?.config_home
-    ? `Codex 的 nxbridge hooks 需要重新信任（在使用配置目录 ${issue.config_home} 的 Codex 窗口里打开 /hooks，信任 nxbridge）`
-    : 'Codex 的 nxbridge hooks 需要重新信任（在 Codex 的 /hooks 里信任 nxbridge）')
+    ? `Codex 的 nxbridge hooks 需要重新信任（新开一个使用配置目录 ${issue.config_home} 的 Codex 窗口，在 /hooks 里信任 nxbridge；已经开着的窗口里信任可能无效）`
+    : 'Codex 的 nxbridge hooks 需要重新信任（新开一个 Codex 窗口，在 /hooks 里信任 nxbridge；已经开着的窗口里信任可能无效）')
     + (Array.isArray(issue?.user_windows) && issue.user_windows.length ? `；信任后你开的 ${issue.user_windows.length} 个 Codex 窗口要逐个退出再恢复原会话（命令见 /nxbridge）` : ''),
 
   hooks_restart_required: {
@@ -58,12 +64,12 @@ const INTEGRATION_TEXT = {
     if ((issue?.state === 'blocked' || issue?.state === 'waiting_idle') && /^(root|child)_terminal$/.test(issue?.work_blocker?.kind ?? '')) return `后台 Codex 要等${issue.work_blocker.kind === 'child_terminal' ? '子代理的' : '它的'}后台终端任务结束才能自动重启（Codex 记录它还没结束），nxbridge 不会去结束它（详情见 /nxbridge）`;
     if (issue?.state === 'held' && typeof issue?.exit_command === 'string' && issue.exit_command.startsWith('nxbridge unpair')) return `后台 Codex 暂时还不能按原来的设置恢复，已暂停投递；原因修好后会自动恢复，不想等可运行 ${issue.exit_command} 解除配对（会作废还没发出的消息，详情见 /nxbridge）`;
     if (issue?.state === 'held') return command
-      ? `后台 Codex 的自动重启没能确认完成，已暂停给它投递：等它空闲后在 Codex 之外的终端运行 ${command}`
+      ? `后台 Codex 的自动重启没能确认完成，已暂停给它投递：等它空闲后${codexRunStep(command)}`
       : '后台 Codex 的自动重启没能确认完成，已暂停给它投递（运行 /nxbridge 查看）';
     if (issue?.state === 'blocked') return Number.isSafeInteger(issue?.blocker?.pid)
-      ? `后台 Codex 要等进程 ${issue.blocker.pid} 退出才能自动重启，退出后会自己重试` + (command ? `；一直不退出、可以停掉的话，等它空闲后在 Codex 之外的终端运行 ${command}（这个进程可能会被一并结束）` : '（详情见 /nxbridge）')
-      : '没法确认后台 Codex 能安全重启，暂时没有自动重启，状态变化后会再试' + (command ? `；也可以等它空闲后在 Codex 之外的终端运行 ${command}` : '（详情见 /nxbridge）');
-    if (issue?.state === 'service_outdated') return 'nxbridge 后台服务还是旧版本，暂时没法自动重启后台 Codex' + (command ? `：在 Codex 之外的普通终端运行一次 ${command} 让新版接手` : '（运行 /nxbridge 查看要执行的命令）');
+      ? `后台 Codex 要等进程 ${issue.blocker.pid} 退出才能自动重启，退出后会自己重试` + (command ? `；一直不退出、可以停掉的话，等它空闲后${codexRunStep(command)}（这个进程可能会被一并结束）` : '（详情见 /nxbridge）')
+      : '没法确认后台 Codex 能安全重启，暂时没有自动重启，状态变化后会再试' + (command ? `；也可以等它空闲后${codexRunStep(command)}` : '（详情见 /nxbridge）');
+    if (issue?.state === 'service_outdated') return 'nxbridge 后台服务还是旧版本，暂时没法自动重启后台 Codex' + (command ? `：在 AI 工具之外的普通终端运行一次 ${command} 让新版接手` : '（运行 /nxbridge 查看要执行的命令）');
     if (issue?.state === 'bootstrap_required') return `后台 Codex 要重启才能用上新插件，但 nxbridge 的独立后台还没启动：在普通 PowerShell 运行一次 ${command ?? 'nxbridge bootstrap'}`;
     return 'Codex 插件已更新：后台 Codex 空闲后，nxbridge 会自动按原会话重启它，不用操作';
   },
@@ -126,7 +132,8 @@ const statusBar = status => status?.status_bar;
 const projectedBar = bar => !!bar && typeof bar === 'object' && !Array.isArray(bar);
 const roomProjection = status => status?.room?.kind === 'room' && status.problems !== undefined && Array.isArray(status.lines) ? status : undefined;
 const barText = value => typeof value === 'string' && value ? value : undefined;
-const brokerIntegrationText = issue => typeof issue?.human_message==='string'&&issue.human_message.trim()?issue.human_message:undefined;
+const brokerIntegrationText = issue => issue?.quiet===true?undefined:
+  [issue?.status_text?.zh,issue?.human_message].find(text=>typeof text==='string'&&text.trim());
 function ownReloadText(status){
   const self=status?.self?.id;
   if(!self)return;
@@ -136,13 +143,13 @@ function ownReloadText(status){
   if(restart)return restart.state==='failed'?brokerIntegrationText(restart):undefined;
   const stale=own('mod_stale');
   const outcome=status.integrationReloadOutcome;
-  return stale&&['executed','unavailable','unconfirmed_limit'].includes(outcome?.kind)
+  return stale&&stale.quiet!==true&&['executed','unavailable','unconfirmed_limit'].includes(outcome?.kind)
     ?brokerIntegrationText(outcome)??brokerIntegrationText(stale):undefined;
 }
 const integrationText = (status,reload=false) => {
 
   const self = status?.self?.id;
-  const issues = (status?.integrationIssues ?? []).filter(issue => !(issue?.code === 'contract_inactive' && self && issue.peerId === self));
+  const issues = (status?.integrationIssues ?? []).filter(issue => issue?.quiet!==true&&!(issue?.code === 'contract_inactive' && self && issue.peerId === self));
 
   const codeOf = issue => issue?.scope === 'config' && issue?.code === 'hooks_restart_required' && Array.isArray(issue?.user_windows) ? 'stale_user_windows'
     : issue?.code === 'hooks_refresh_unavailable' && /^user_records_(invalid|quarantined|busy)$/.test(issue?.reason ?? '') ? `stale_${issue.reason}` : issue?.code ?? issue;
@@ -176,7 +183,7 @@ const waitName = wait => wait?.name ? `「${wait.name}」` : "";
 const resumeHint = wait => typeof wait?.resume_command === "string" && wait.resume_command ? `（窗口已关的话，先在项目目录的终端运行 ${wait.resume_command} 重新打开）` : "";
 const waitText = wait => !wait?.pending ? undefined
   : wait.state === "waiting_native_input" ? `有 ${wait.pending} 条消息还没送到 Codex 窗口${waitName(wait)}：这个会话现在不能自动唤醒，到那个窗口输入 nxbridge pickup 即可取件${resumeHint(wait)}`
-  : wait.state === "waiting_native_interaction" ? `有 ${wait.pending} 条消息在等 Codex 窗口${waitName(wait)}下一次原生交互时取件（这个会话现在不能自动唤醒；空闲时到那个窗口输入 nxbridge pickup 即可取件）${resumeHint(wait)}`
+  : wait.state === "waiting_native_interaction" ? `有 ${wait.pending} 条消息在等 Codex 窗口${waitName(wait)}取件：它正在工作，下次调用工具或这一轮结束时会取走，不需要你操作（这一轮结束后还没取走的话，到那个窗口输入 nxbridge pickup）${resumeHint(wait)}`
 
   : wait.state === "context_changing" && wait.reason === "native_context_changed" ? `有 ${wait.pending} 条消息还没送到 Codex 会话${waitName(wait)}：这个项目里开了新的 Codex 对话，原会话暂不唤醒；在要用的对话里输入 nxbridge pair 重新配对，或回原会话输入一次`
 
@@ -300,31 +307,24 @@ const profileText = peer => [peer?.model, peer?.effort !== undefined ? `effort=$
 function withListing(original,listing){const {ref,...metadata}=original;return{...metadata,result:{...original.result,listing}};}
 
 async function permissionObserved($,e,next){try{const context=await captureContext($),before=context.nativePermission?.mode;await observePermission($,e);const after=context.nativePermission?.mode;if(after!==before&&after!=='unknown')await observeDecision($);await publishFacts($,context);}catch{}return next(e);}
-function currentProgress(value,turns){return value&&turns.get('root')?.context===value.context&&turns.get('root')?.turnId===value.turnId&&value.context.nativeHealth?.turnId===value.turnId&&(!value.toolId||value.context.nativeHealth.tools.includes(value.toolId));}
+function currentProgress(value,turns){
+  const root=turns.get('root'),health=value?.context.nativeHealth;
+
+  return health&&!health.terminal&&health.turnId===value.turnId&&(!value.toolId||health.tools.includes(value.toolId))&&
+    (root?root.context===value.context&&root.turnId===value.turnId:health.turnSeq&&isCurrentContext(value.context));
+}
 async function healthFor($,e,turns,agentProgress){
-  const context=await captureContext($);
-  if(!e.agentId)return{context,turnId:e.turnId??turns.get('root')?.turnId};
+  const context=await captureContext($,true);
+  if(!context)return;
+  if(!e.agentId){
+
+    if(!context.nativeHealth&&!turns.has('root')&&!isOff())await restoreTerminal($,context);
+    if(!isCurrentContext(context))return;
+    return{context,turnId:e.turnId??turns.get('root')?.turnId??(!context.nativeHealth?.terminal?context.nativeHealth?.turnId:undefined)};
+  }
   const value=agentProgress.get(e.agentId);
   return value?.context===context&&currentProgress(value,turns)?value:undefined;
 }
-
-
-const HOST_UPDATE_TEXT='Claude 程序在本窗口运行期间已更新，nxbridge 无法核验本窗口身份，消息和回执都会失败：请关闭并重新打开本窗口（/resume 可回到原会话）；重新加载插件无效';
-function receiptCause(state){return state.code==='host_update_unverified'?'host_update':state.failures>=3?'receipts':undefined;}
-async function receipt($,operation,payload,state){
-  const health=operation==='state'&&['ready','paused'].includes(payload.state)&&payload.context?.nativeHealth;
-  let ok=false;
-  try{await call($,operation,payload);state.failures=0;state.code=undefined;state.text=undefined;state.told=undefined;state.lastError=undefined;ok=true;return true;}
-  catch(error){
-    state.lastError=error;state.failures++;state.code=typeof error?.code==='string'?error.code:undefined;
-    const cause=receiptCause(state);
-    if(cause){state.text=error?.user_text??(cause==='host_update'?HOST_UPDATE_TEXT:'消息回执连续失败，搭档可能以为你没看到它的消息；消息保留原状态。');$.ui.status(state.text);}
-    noteReceiptFailure(operation,error,state.failures);
-    return false;
-  }finally{if(health?.terminal)await terminalReceipt($,payload.context,health,ok);}
-}
-
-
 
 function keepSnapshot(room,snapshots,entry,value){
   snapshots.delete(entry);snapshots.set(entry,value);
@@ -336,7 +336,7 @@ function keepSnapshot(room,snapshots,entry,value){
 
 function foldedText(e,result){
   const message=result?.message??e.message;
-  if(e.agentId||!['composer','sdk'].includes(e.origin?.kind)||!['delivery','attachment'].includes(e.door)||message?.type!=='attachment'||message?.name!=='queued_command')return undefined;
+  if(e.agentId||!['composer','sdk','bridge'].includes(e.origin?.kind)||!['delivery','attachment'].includes(e.door)||message?.type!=='attachment'||message?.name!=='queued_command')return undefined;
   const content=Array.isArray(message?.content)?message.content:[];
   const text=content.filter(block=>block?.type==='text'&&typeof block.text==='string').map(block=>block.text).join('\n');
   const quoted=/while you were working:\r?\n([\s\S]*?)\r?\n\r?\nThis is how Claude Code surfaces/.exec(text);
@@ -347,6 +347,7 @@ function bindImages($,room,snapshots,bound){
   for(const {entry,turnId} of bound){
     const snapshot=snapshots.get(entry);if(!snapshot)continue;
     snapshots.delete(entry);
+    if(isOff()||!entry.sameWindow()){dropUploads(room,snapshot.images,true);continue;}
     uploadImages($,room,snapshot.context,snapshot.images.map(image=>({...image,turnId})));
   }
 }
@@ -369,29 +370,18 @@ async function observeIds($,room,state,ids,fields){
 }
 
 
-const OBSERVE_RETRY_LIMIT=32,OBSERVE_RETRY_MS=10*60_000;
 const transient=error=>!!error&&(error.uncertain===true||['helper_start_failed','helper_generation_changed'].includes(error.code)||typeof error.code!=='string');
 function queueObserveRetry(state,payloads){
-  if(!transient(state.lastError))return;
-  state.observeRetries??=[];
-  for(const payload of payloads)state.observeRetries.push({payload,at:Date.now()});
-  if(state.observeRetries.length>OBSERVE_RETRY_LIMIT)state.observeRetries.splice(0,state.observeRetries.length-OBSERVE_RETRY_LIMIT);
+  if(state.retired||!transient(state.lastError))return;
+  state.queue(payloads);
 }
 async function retryObserves($,state){
-  const queued=state.observeRetries;if(!queued?.length)return;
-  state.observeRetries=[];
-  const now=Date.now();
-  for(const {payload,at} of queued){
-    if(now-at>OBSERVE_RETRY_MS)continue;
-    try{await call($,'observe',payload);state.failures=0;state.code=undefined;state.text=undefined;state.told=undefined;state.lastError=undefined;}catch{}
+  for(const {payload,ticket} of state.take()){
+    if(state.retired||!state.active.has(ticket))return;
+    let ok=false;
+    try{await call($,'observe',payload);ok=isCurrentContext(payload.context);}catch{}
+    finally{state.finish(ticket,ok);}
   }
-}
-async function resumePrompt($,context,state,{turnId,...human}){
-  if(await captureContext($)!==context||context.nativeHealth?.turnId!==turnId||!await receipt($,'prompt',{context,...human},state))return;
-
-
-  const health=context.nativeHealth;
-  if(health&&health.turnId===turnId&&(health.terminal||health.state==='needsHuman'))await receipt($,'state',{state:health.completion==='interrupted'?'paused':health.state==='needsHuman'?'needsHuman':'ready',context},state);
 }
 
 async function publishTurnCompletion($,context,tracker,turn,state){
@@ -445,6 +435,7 @@ async function finishRoot($,context,tracker,turn,state){
   if(!turn.pendingCompletion)turn.finishedReceipts=ready;
 }
 function cleanupTurn(context,turnId,agentId,turns,turnContexts,agentProgress){
+  if(!isCurrentContext(context))return;
   if(turns.get(agentId??'root')?.turnId===turnId)turns.delete(agentId??'root');
   if(turnId)turnContexts.delete(turnId);
 
@@ -468,13 +459,24 @@ const SILENT_REMINDER_LANGUAGE = 'Use user lang as their prompt ask.';
 
 function startedContext($,room,context,value){
   markContextStarted(context);
+  observeCompact(context,value);
   pruneMemberRules($,context);
   observeCapabilities(room,value,true);
   observeFormation(value,true);
   room.nextRefreshAt=0;
 }
-async function startContext($,room){
-  const context=await captureContext($);
+
+
+const starting=new WeakMap();
+async function startContext($,room,context){
+  if(!isCurrentContext(context)||isOff()||contextPublication(context).started)return;
+  const pending=starting.get(context);
+  if(pending)return pending;
+  const work=registerContext($,room,context);
+  starting.set(context,work);
+  try{await work;}finally{starting.delete(context);}
+}
+async function registerContext($,room,context){
   try{
     const value=await call($,'context-start',{context});
     if(!value||value.disabled||value.registered===false||isOff()||await captureContext($)!==context)return;
@@ -485,14 +487,35 @@ async function startContext($,room){
   }
 }
 
+async function rememberReceipt($,context,state){
+  const key='receipt-health:'+JSON.stringify([context.sessionId,context.inbox]);
+  try{state.restore(await $.store.get(key));}catch{}
+  if(state.retired)return;
+  let writes=Promise.resolve(),last=state.snapshot();
+  const persist=clear=>{
+    const cause=clear?undefined:state.snapshot();
+    if(last===cause)return;
+    last=cause;
+    writes=writes.then(()=>cause?$.store.set(key,cause):$.store.delete(key)).catch(()=>{});
+    return writes;
+  };
+  state.changed=()=>{if(!state.retired)persist();};
+  return persist;
+}
+
 
 export function register(on) {
 
   const sendInvocations=new Map();
   const turns=new Map();
-  let nativeBoundaries=0;
+
+
+  const nativeBoundaries=new Set();
+  let activity=0,compactSerial=0;
+  const beginNative=()=>{const ticket=++activity;nativeBoundaries.add(ticket);return ticket;};
   const humanTurns=new HumanTurns();
   const completion=new TurnCompletion();
+  const rootTurn=()=>{const root=turns.get('root');return root&&completion.current(root.context,root.turnId);};
   const turnContexts=new Map();
   const agentContexts=new Map();
 
@@ -500,31 +523,35 @@ export function register(on) {
 
   const snapshots=new Map();
 
-  const nativeUser=createNativeUser();
+  let nativeUser=createNativeUser();
   const agentProgress=new Map(),activeCalls=new Map();
+  const locallyIdle=()=>!nativeBoundaries.size&&!turns.size&&!activeCalls.size&&!nativeFormOpen()&&!nativeUser.open&&!nativeUser.submitting.size;
   const nativeIdleEvidence=context=>{
-    const turn=completion.current(context),boundary=modReloadBoundary(turn);
-    const current=()=>!isOff()&&completion.current(context)===turn&&turn?.cleanupComplete&&!turn.stopPending&&
-      nativeBoundaries===0&&turns.size===0&&activeCalls.size===0&&!nativeFormOpen()&&!nativeUser.submitting.size;
+    const turn=completion.current(context),boundary=modReloadBoundary(turn),observed=activity;
+    const current=()=>!isOff()&&isCurrentContext(context)&&activity===observed&&completion.current(context)===turn&&turn?.cleanupComplete&&!turn.stopPending&&
+      locallyIdle();
     if(boundary&&current())return{...boundary,current};
   };
-
-  const permissionWaits=new WeakMap();
-  let interactive=false;
+  let interactive=false,clockLoad;
   let syncContext,syncCheckedAt=0;
   const withTip=(message,response)=>[message,extraFacts(response),response.tip].filter(Boolean).join('\n');
 
-  const receiptState={failures:0,code:undefined,text:undefined,told:undefined};
+  const newReceipts=()=>new ReceiptHealth(()=>{
+    const context=currentContext(),turn=context&&completion.current(context);
+    return !!(context&&(hasPendingTurnReceipts(context)||hasNoticeReceipts(context)||turn?.pendingConfirmation||turn?.pendingCompletion));
+  });
+  let receiptState=newReceipts(),resetMonitor,priorityStatus;
+  let receiptStore;
   const reloadCause=()=>receiptCause(receiptState);
   function reloadIdleEvidence(context){
-    const turn=completion.current(context),idle=nativeIdleEvidence(context);
+    const turn=completion.current(context),idle=nativeIdleEvidence(context),serial=compactSerial;
     const current=()=>{
       if(!idle?.current())return false;
       const pending=turn.pendingCompletion,confirmation=turn.pendingConfirmation;
 
       return !pending?.inFlight&&!confirmation?.inFlight&&((turn.finishedReceipts&&!confirmation)||pending?.rejected===true);
     };
-    if(current())return{...idle,current};
+    if(current())return{...idle,current,sameTurn:()=>completion.current(context)===turn&&compactSerial===serial};
   }
 
 
@@ -542,6 +569,23 @@ export function register(on) {
   let replyLinks={context:undefined,observed:[],linked:0};
 
   const linksFor=context=>{if(replyLinks.context!==context)replyLinks={context,observed:[],linked:0};return replyLinks;};
+
+
+  let detached;
+  function retireSession(context,switched,reload=false){
+    if(!reload)receiptStore?.(true);
+    receiptStore=undefined;
+    detached=switched?{context,root:turns.get('root')?.turnId,children:new Set(agentContexts.keys())}:undefined;
+    activity++;nativeBoundaries.clear();
+    turns.clear();turnContexts.clear();agentContexts.clear();agentProgress.clear();activeCalls.clear();sendInvocations.clear();
+    humanTurns.clear(context);completion.clear(context);restoredNotes.delete(context);
+    profiles.delete(context.sessionId);syncContext=undefined;syncCheckedAt=0;replyLinks={};
+    for(const snapshot of snapshots.values())dropUploads(room,snapshot.images,false);
+    snapshots.clear();
+    receiptState.retired=true;receiptState=newReceipts();nativeUser=createNativeUser();
+    questionReset();resetNativeForm();resetMonitor?.();
+    return resetNotices(context);
+  }
   on('classic.SessionStart',permissionObserved);
   on('classic.UserPromptSubmit',permissionObserved);
   on('classic.PreToolUse',permissionObserved);
@@ -586,7 +630,7 @@ export function register(on) {
         turn.stopPending=turn.stop=undefined;
         progress(context,turn.id,'failed');
 
-        const login=e.api_error_status===401?401:e.api_error_status==null&&e.error==='authentication_failed'?'authentication_failed':undefined;
+        const login=e.api_error_status===401||e.api_error_status===403?e.api_error_status:e.api_error_status==null&&e.error==='authentication_failed'?'authentication_failed':undefined;
         const eventTurn=e.turn_id??e.turnId;
         if(login&&!e.agentId&&(eventTurn==null||eventTurn===turn.id)&&context.nativeHealth?.turnId===turn.id)context.nativeHealth.loginRejection=login;
         const detail=login===401?'HTTP 401':login??e.error_details??e.error;
@@ -613,44 +657,72 @@ export function register(on) {
   on('classic.PermissionRequest',async($,e,next)=>{
     const value=await healthFor($,{agentId:e.agent_id},turns,agentProgress);
     if(value&&e.session_id===value.context.sessionId){
-      progress(value.context,value.turnId,'human',undefined,false);
-      if(value.context.nativeHealth?.state==='needsHuman'&&value.context.nativeHealth.turnId===value.turnId){permissionWaits.set(value.context,(permissionWaits.get(value.context)??0)+1);try{await receipt($,'state',{state:'needsHuman',context:value.context},receiptState);}catch{}}
+      const turnId=value.turnId;
+      if(!turnId||e.turn_id&&e.turn_id!==turnId)return next(e);
+
+      let id=e.tool_use_id;
+      if(!id){
+        const candidates=[...activeCalls].filter(([,entry])=>entry.agentId===e.agent_id&&entry.tool===e.tool_name&&currentProgress(entry,turns));
+        if(candidates.length===1)id=candidates[0][0];
+      }
+      const active=activeCalls.get(id);
+      if(!active||currentProgress(active,turns)&&active.agentId===e.agent_id)
+        await requestPermission($,value.context,turnId,id,receiptState);
     }
     return next(e);
   });
 
   on('telemetry.log',{to:'collector',event:'tool_decision'},async($,e,next)=>{
-    const value=activeCalls.get(e.attributes?.tool_use_id);
-    if(currentProgress(value,turns)&&value.context===await captureContext($)&&['accept','reject'].includes(e.attributes?.decision)){
-      progress(value.context,value.turnId,'progress');
-
-      const waits=permissionWaits.get(value.context)??0;
-      if(waits>0&&e.attributes?.source!=='config'){permissionWaits.set(value.context,waits-1);if(waits===1&&value.context.nativeHealth?.state==='running')try{await receipt($,'state',{state:'busy',context:value.context},receiptState);}catch{}}
+    const id=e.attributes?.tool_use_id,value=activeCalls.get(id);
+    if(id&&['accept','reject'].includes(e.attributes?.decision)){
+      const context=await captureContext($,true);
+      if(context&&(!e.attributes['session.id']||e.attributes['session.id']===context.sessionId)){
+        if(!context.nativeHealth)await restoreTerminal($,context);
+        const current=currentProgress(value,turns)&&value.context===context,turnId=e.attributes.turn_id??e.attributes['turn.id'];
+        if((!value||current)&&(!turnId||turnId===context.nativeHealth?.turnId)){
+          if(current)progress(context,value.turnId,'progress');
+          await finishPermission($,context,id,receiptState);
+        }
+      }
     }
 
     try{const denied=await observeAutoDecision($,e.attributes);if(denied)await receipt($,'state',{state:'busy',context:denied},receiptState);}catch{}
     return next(e);
   });
   on('prompt.submit', async ($, e, next) => {
-    nativeBoundaries++;
+    const ticket=beginNative();
     try{
 
 
-    const context=e.agentId?undefined:await captureContext($);
+
+    const previous=currentContext(),off=isOff();
+    const initial=!e.agentId&&!off&&isCurrentContext(previous)?turnInput(previous):undefined;
+    const context=e.agentId?undefined:await captureContext($,'start');
+    if(!e.agentId&&!context)return next(e);
+    nativeBoundaries.add(ticket);
     const input=context?completion.prompt(context):undefined;
-    const humanInput=context?humanTurns.begin(context):undefined;
+    if(context&&!e.turnId)completion.promptSource(context,e.text,e.origin);
+    const humanInput=context&&!off&&!isOff()?(context===previous?initial:turnInput(context)):undefined;
+    const sameWindow=()=>isCurrentContext(context)&&!isOff()&&humanInput?.sameWindow();
     const source=await inputSource($,e),human=await humanPrompt($,e,source);
 
     const surface=humanOrigin(e,source);
-    const sdkPrompt=context&&source.kind==='sdk'&&!surface&&!e.command;
+    const sdkPrompt=context&&!e.agentId&&source.kind==='sdk'&&!surface&&!e.command;
     if(sdkPrompt)observeSdkUserPrompt(context,human);
+    if(!e.agentId&&source.kind==='sdk'&&!surface)observeSdkInput();
+    if(!e.agentId&&(surface||source.kind==='sdk'))observeUserTurn();
     if(surface){
       observeUserSurface(surface);try{await publishFacts($,context);}catch{}
-      if(context&&userOwnedContext(context)&&!isOff())try{
-        const {forwarded_forms:forms}=await call($,'native-user-status',{context});
-        if(await captureContext($)===context&&Array.isArray(forms)&&forms.length){
-          const notes=forms.map(id=>`[nxbridge] A saved question needs the user in this window. Open the full form now with answer_question(request_id: ${id}, action: needs_user, rationale: "需要你决定已保存的问题"). Use the existing request.`);
-          e={...e,context:[...(e.context??[]),...notes]};
+      if(sameWindow()&&userOwnedContext(context))try{
+
+        const budget=Math.min(5000,(next.budget?.remainingMs??Infinity)-500);
+        const {forwarded_forms:forms}=await call($,'native-user-status',{context,deadline_at:Date.now()+budget,turnScope:humanInput.scope,
+          onTurnScope:(admission,registered)=>{if(sameWindow()&&userOwnedContext(context))humanInput.observe(admission,registered);}});
+        if(await captureContext($)===context&&sameWindow()&&userOwnedContext(context)){
+          if(Array.isArray(forms)&&forms.length){
+            const notes=forms.map(id=>`[nxbridge] A saved question needs the user in this window. Open the full form now with answer_question(request_id: ${id}, action: needs_user, rationale: "需要你决定已保存的问题"). Use the existing request.`);
+            e={...e,context:[...(e.context??[]),...notes]};
+          }
         }
       }catch{}
     }
@@ -660,19 +732,25 @@ export function register(on) {
 
 
     let images;
-    if(human&&context&&humanInput&&!isOff()){({e,images}=await captureImages($,room,e));if(images){holdUploads(room,images);keepSnapshot(room,snapshots,humanInput,{context,images});}}
+    if(human&&sameWindow()){
+      const captured=await captureImages($,room,e);
+      if(!isCurrentContext(context))return next(e);
+      if(sameWindow()){
+        ({e,images}=captured);
+        if(images){holdUploads(room,images);keepSnapshot(room,snapshots,humanInput,{context,images});}
+      }
+    }
 
 
 
     let heldContext,entries=[];
     const attachHeld=async changed=>{
-      if(changed.agentId||!hasHeld())return changed;
-      try{heldContext=await captureContext($);entries=await takeHeld($,heldContext);}catch{return changed;}
+      if(changed.agentId||!hasHeld()||!isCurrentContext(context))return changed;
+      try{heldContext=context;entries=await takeHeld($,context);}catch{return changed;}
       return entries.length?{...changed,context:[...(changed.context??[]),...entries.map(entry=>entry.text)]}:changed;
     };
     const wake=!!noticePickup(e);
     if(!wake)e=await attachHeld(e);
-    const before=human?humanInput?.before:undefined;
     let result,ruleDelivery,restoredNote;
     try{result=await noticePrompt($,e,async changed=>{
       if(wake)changed=await attachHeld(changed);
@@ -691,7 +769,10 @@ export function register(on) {
           changed={...changed,context:[...(changed.context??[]),RESTORED_NOTE]};
         }
       }
-      return questionSubmit($,changed,next);
+      return context&&!isCurrentContext(context)?next(changed):questionSubmit($,changed,admitted=>{
+        if(sameWindow())humanTurns.begin(context,humanInput,human);
+        return next(admitted);
+      });
     },completion,input);}
     catch(error){if(restoredNote)restoredNote.carrying=false;if(images){snapshots.delete(humanInput);dropUploads(room,images,false);}if(ruleDelivery)await settleMemberRuleInput($,context,ruleDelivery);if(context)completion.dropped(context,input);if(humanInput&&!human)humanTurns.yieldTo(context,humanInput,e.text);if(entries.length)await settleHeld($,entries,heldContext,'unknown',userMessage(error));throw error;}
     if(restoredNote){
@@ -709,41 +790,60 @@ export function register(on) {
       const entered=!result?.drop&&entries.every(entry=>result?.context?.includes(entry.text));
       await settleHeld($,entries,heldContext,result?.drop?'requeue':entered?'submitted':'unknown',result?.drop||entered?undefined:'通知正文未出现在宿主上下文回执中');
     }
-    const accepted=human&&await captureContext($)===context&&humanTurns.submit(context,e,result,before,humanInput,sdkPrompt?'sdk':surface);
+    if(context&&!isCurrentContext(context))return result;
 
-    if(images&&(result?.drop!==undefined||typeof result?.text!=='string'||await captureContext($)!==context)){snapshots.delete(humanInput);dropUploads(room,images,false);}
+    const received=human&&humanInput?.arrived!==undefined&&await captureContext($)===context&&sameWindow();
+    const accepted=received&&(images||humanInput.current())&&humanTurns.submit(context,e,result,humanInput,surface,!surface&&source.kind==='sdk');
+    if(images&&!humanInput.accepted){snapshots.delete(humanInput);dropUploads(room,images,result?.drop===undefined);}
     try{bindImages($,room,snapshots,humanTurns.takeBound());}catch{}
     if(accepted)await resumePrompt($,context,receiptState,accepted);
     return result;
-    }finally{nativeBoundaries--;}
+    }finally{nativeBoundaries.delete(ticket);}
   }).catch(noticeFailure);
   on('tool.call', {tool:'AskUserQuestion'}, async ($,e,next)=>{
 
     return nativeFormCall($,e,next);
   }).catch(nativeFormFailure);
   on('tool.call',async($,e,next)=>{
+    const ticket=beginNative();
+    try{
     const questionOutcome=beginQuestionInvocation(e);
 
 
     if(e.agentId&&isFallbackTool(e.tool))return{deny:'nxbridge fallback tools: root session only; subagent -> native SendMessage to nxbridge:<name> (subagent policy applies)'};
     const health=await healthFor($,e,turns,agentProgress),turnId=health?.turnId,work=!/receive_messages$/.test(e.tool??'');
+    if(!e.agentId&&!health)return next(e);
+    nativeBoundaries.add(ticket);
 
 
     const own=isNativeForm(e),context=own&&!turnId?undefined:health?.context;
     const value=context&&(e.agentId?health:{context,turnId,toolId:e.tool_use_id});
     const bridgeSend=e.tool==='SendMessage'&&bridgeAddress(room,e.to);
-    if(context&&turnId)completion.action(completion.current(context,turnId),e.tool,e.tool_use_id,bridgeSend);
-    if(value&&e.tool_use_id)activeCalls.set(e.tool_use_id,{...value,delegation:['Agent','Task'].includes(e.tool)});
+    if(context&&turnId)completion.action(completion.current(context,turnId),e.tool,e.tool_use_id,bridgeSend,!e.agentId);
+    const entry=value&&{...value,agentId:e.agentId,tool:e.tool,delegation:['Agent','Task'].includes(e.tool)};
+    if(entry&&e.tool_use_id)activeCalls.set(e.tool_use_id,entry);
     if(context)progress(context,turnId,e.agentId?'progress':'tool_start',e.agentId?undefined:e.tool_use_id,work);
-    if(context&&e.tool==='AskUserQuestion')progress(context,turnId,'human',undefined,false);
     if(context&&syncContext!==context){syncContext=context;syncCheckedAt=Date.now();}
     let result;
-    try{result=await questionCall($,e,next,{outcome:questionOutcome,off:isOff,verifiedUserTurn:(context,turnId)=>userOwnedContext(context)&&humanTurns.attested(context,turnId)});}finally{if(e.tool_use_id)activeCalls.delete(e.tool_use_id);if(context&&turnId&&!e.agentId)completion.finished(completion.current(context,turnId),e.tool,bridgeSend);if(context&&(!e.agentId||currentProgress(health,turns)))progress(context,turnId,e.agentId?'progress':'tool_end',e.agentId?undefined:e.tool_use_id,work);}
-    if(own)return result;
+    try{result=await questionCall($,e,next,{outcome:questionOutcome,off:isOff,verifiedUserTurn:(context,turnId)=>userOwnedContext(context)&&humanTurns.attested(context,turnId)});}
+    finally{
+
+      if(context&&turnId&&!e.agentId){
+        completion.fallbackSent(completion.current(context,turnId),e.tool,e.tool_use_id,result);
+        completion.read(completion.current(context,turnId),e.tool,result);
+      }
+      if(entry&&activeCalls.get(e.tool_use_id)===entry){
+        activeCalls.delete(e.tool_use_id);
+        if(currentProgress(entry,turns))await finishPermission($,context,e.tool_use_id,receiptState);
+      }
+      if(context&&turnId&&!e.agentId)completion.finished(completion.current(context,turnId),e.tool,bridgeSend);
+      if(context&&(!e.agentId||currentProgress(health,turns)))progress(context,turnId,e.agentId?'progress':'tool_end',e.agentId?undefined:e.tool_use_id,work);
+    }
+    if(own||!nativeBoundaries.has(ticket)||context&&!isCurrentContext(context))return result;
     if(!result?.deny){const note=receiptNote(e);if(note)result={...result,context:[...(result?.context??[]),note]};}
 
     if(!e.agentId&&!result?.deny&&hasHeld()){
-      const heldContext=await captureContext($),entries=await takeHeld($,heldContext);
+      const heldContext=context,entries=await takeHeld($,context);
       if(entries.length){result={...result,context:[...(result?.context??[]),...entries.map(entry=>entry.text)]};await settleHeld($,entries,heldContext,'submitted');}
     }
     if(e.agentId||!context||result?.deny)return result;
@@ -752,9 +852,12 @@ export function register(on) {
     if(syncContext===context&&now-syncCheckedAt>=60000){
       syncCheckedAt=now;
 
-      let usage;try{const tokens=(await $.session.usage())?.context?.tokens;if(Number.isFinite(tokens)&&tokens>0)usage={tokens,observedAt:Date.now()};}catch{}
-      const compaction=compactions.get(context);
-      try{const response=await call($,'tip-sync',{context,...(usage?{usage}:{}),...(compaction?{compaction}:{})});if(response.tip)result={...result,context:[...(result?.context??[]),response.tip]};}catch{}
+      const compaction=await compactMarker($,context);
+      let usage;try{const tokens=(await $.session.usage())?.context?.tokens;if(Number.isFinite(tokens)&&tokens>0)usage={tokens,observedAt:Math.max(Date.now(),compaction?.at??0)};}catch{}
+      if(isCurrentContext(context)&&await compactMarker($,context)===compaction)try{
+        const response=await call($,'tip-sync',{context,...(usage?{usage}:{}),...(compaction?{compaction}:{})});
+        if(response.tip&&isCurrentContext(context))result={...result,context:[...(result?.context??[]),response.tip]};
+      }catch{}
     }
 
     if(turnId&&!next.signal?.aborted&&!isOff()){
@@ -775,44 +878,47 @@ export function register(on) {
       }
     }
     return result;
-  }).catch(questionFailure);
+    }finally{nativeBoundaries.delete(ticket);}
+  }).catch(($,e,next)=>{
+
+    if(!e.agentId&&isFallbackTool(e.tool))completion.sendUnknown(rootTurn());
+    return questionFailure($,e,next);
+  });
   on('tool.call', {tool:'mcp__nxbridge__select_partner'}, async ($, e, next) => pairingCall($, e, next));
 
-  on('tool.call', {tool:'mcp__nxbridge__choose_partner'}, ($, e, next) => formationOpenCall($, e, next, interactive));
+
+  on('tool.call', {tool:'mcp__nxbridge__choose_partner'}, ($, e, next) => formationOpenCall($, e, next, interactive||formsShown()));
   on('tool.call', {tool:'mcp__nxbridge__partner_profile'}, partnerProfileCall);
   on('tool.call', {tool:'mcp__nxbridge__config'}, async ($, e, next) => configurationCall($, e, next));
   on('tool.call', {tool:'mcp__nxbridge__checkpoint'}, recoveryCall);
-  on('tool.call', {tool:'mcp__nxbridge__read_messages'}, recoveryCall);
+  on('tool.call', {tool:'mcp__nxbridge__read_messages'}, async($,e,next)=>{
+    const result=await recoveryCall($,e,next);
+    if(!e.agentId)completion.read(rootTurn(),e.tool,result);
+    return result;
+  });
   on('tool.call', {tool:'mcp__nxbridge__recover_partner'}, recoveryCall);
   on('tool.call', {tool:'mcp__nxbridge__set_enabled'}, switchCall);
   on('tool.call', {tool:'mcp__nxbridge__reload_plugins'}, async ($, e, next) => reloadCall($, e, next, reloadCause));
 
   on('session.compact', async ($, e, next) => {
 
-    nativeBoundaries++;
+    const ticket=beginNative();compactSerial++;
     try{
-      const context=e.agentId?undefined:await captureContext($),before=context&&compactions.get(context);
-      const result=await recoveryCompact($,e,next);
-      if(context&&compactions.get(context)!==before)try{
-        const activeTurn=turns.get('root');
-        if(await compactMemberRules($,context,e.trigger==='auto'&&activeTurn?.context===context?activeTurn.turnId:undefined)&&
-          context===await captureContext($)&&!isOff())await call($,'register',{context});
-      }catch{}
-      return result;
-    }finally{nativeBoundaries--;}
+      const root=turns.get('root'),context=e.agentId?undefined:await captureContext($,true);
+      if(context){nativeBoundaries.add(ticket);await deferReload($,context);}
+      return await compactSession($,e,next,context,()=>e.trigger==='auto'&&root&&root.context===context&&root===turns.get('root')?root.turnId:undefined);
+    }finally{nativeBoundaries.delete(ticket);}
   });
   on('session.start', async ($, e, next) => {
-    interactive=e.isInteractive===true;setPairingInteractive(interactive);
+    retireLoad($);
+    interactive=e.isInteractive===true;setPairingInteractive(interactive);resetWindowCapabilities();
 
     try{await observeInteractive($,e.isInteractive===true?true:undefined);}catch{}
-    turns.clear();
-    turnContexts.clear();
-    agentContexts.clear();
-    agentProgress.clear();
-    activeCalls.clear();
 
-    try { setModVersion(JSON.parse(await $.fs.read($.plugin.root + '/.claude-plugin/plugin.json')).version,MOD_REVISION); } catch { setModVersion(undefined,MOD_REVISION); }
-    let priorityStatus;
+    let loadedVersion;
+    try { loadedVersion=JSON.parse(await $.fs.read($.plugin.root + '/.claude-plugin/plugin.json')).version; } catch {}
+    setModVersion(loadedVersion,MOD_REVISION,retireSession);
+    const load=clockLoad=currentLoad();
     try {
       profiles.clear();
       await questionStart($);
@@ -823,49 +929,74 @@ export function register(on) {
       await switchStart($);
       await observeImageReceiver($);
       await $.command.register({ name: 'nxbridge', description: '组房间、查看成员状态或修改配置', argumentHint: '[room|on|off [self|claude|codex|agy]|config list|get|set|unset|confirm]' });
-      await startContext($,room);
+      const context=await captureContext($);
+      const state=receiptState,persist=await rememberReceipt($,context,state);
+      if(state===receiptState)receiptStore=persist;
+      await startContext($,room,context);
 
-      $.clock.after(0,async()=>{try{if(!isOff())await tickRoster($,room);}catch{}});
+      $.clock.after(0,async()=>{try{if(load===currentLoad()&&!isOff())await tickRoster($,room);}catch{}});
     } catch (error) { priorityStatus=error?.user_text;$.ui.status(userMessage(error)); }
 
-      let strikes = 0;
+      if(resetMonitor)return next(e);
+
+      const poll=new StatusPoll();
+      let legacyOffline=0;
       let monitoring = false;
       let checkingStatus = false;
       let inboundTicks = 0;
-      let noticeFailureText,noticeDenied=false,shownStuckSession;
+      const failure=new NoticeFault();
+      let lastScope,lastEpoch;
+      function noticeScope(context){
+        const epoch=context.binding?.epoch,scope=turnScope(context);
+        if(lastEpoch!==epoch||lastScope!==scope){
+          if(lastEpoch!==undefined){
+            receiptState.rebind(lastEpoch!==epoch);
+            resetMonitor();
+          }
+          lastEpoch=epoch;lastScope=scope;
+        }
+        return ()=>isCurrentContext(context)&&epoch===context.binding?.epoch&&scope===turnScope(context);
+      }
       const provided=new Map(),outageClaims=new Map();
 
 
       const awaitingMode=new Map();
 
 
-      const retries=new Map();let failedNotice;
-      const showFailure=(id,text)=>{noticeFailureText=text;noticeDenied=false;failedNotice=id;$.ui.status(priorityStatus??text);};
-      const reportNotice=(id,state,error)=>{
+      const retries=new Map();
+      resetMonitor=()=>{
+        provided.clear();outageClaims.clear();awaitingMode.clear();retries.clear();
+        priorityStatus=failure.current=undefined;
+        poll.strikes=legacyOffline=inboundTicks=0;
+      };
+      const showFailure=(id,text,denied=false)=>{failure.fail(id,text,denied);$.ui.status(priorityStatus??text);};
+      const reportNotice=(id,state,error,previous)=>{
 
         if(state==='cancelled'){provided.delete(id);retries.delete(id);return;}
         if(state==='retry'){
-          const attempts=(retries.get(id)?.attempts??0)+1,wait=attempts<4?0:Math.min(60_000*2**(attempts-4),600_000);
-          retries.delete(id);retries.set(id,{attempts,nextAt:Date.now()+wait});if(retries.size>32)retries.delete(retries.keys().next().value);
+          const attempts=(retries.get(id)?.attempts??0)+1;
+          retries.delete(id);retries.set(id,{attempts,nextAt:noticeRetryAt(attempts)});if(retries.size>32)retries.delete(retries.keys().next().value);
           provided.delete(id);
 
           if(attempts===4)showFailure(id,`运行时通知暂未送达：${error}（会自动重试）`);
           return;
         }
-        if(state==='submitted'){retries.delete(id);if(failedNotice===id){failedNotice=undefined;noticeFailureText=undefined;}}
+        if(state==='submitted'){retries.delete(id);failure.submitted(previous,id);}
         provided.set(id,{state,error});if(provided.size>32)provided.delete(provided.keys().next().value);
         if(state==='submitted')return;
 
-        noticeFailureText=`运行时通知${state==='denied'?'被宿主策略拒绝':'未确认'}${error?'：'+error:''}`;
-        failedNotice=state!=='denied'?id:undefined;noticeDenied=state==='denied';
-        $.ui.status(priorityStatus??noticeFailureText);
+        showFailure(id,`运行时通知${state==='denied'?'被宿主策略拒绝':'未确认'}${error?'：'+error:''}`,state==='denied');
       };
       $.clock.every(15_000, async () => {
-        if(monitoring)return;monitoring=true;
+        if(clockLoad!==currentLoad()||monitoring)return;monitoring=true;
         try{
 
-          const health=await read($,'monitor');
           const noticeContext=await captureContext($);
+          if(!isCurrentContext(noticeContext))return;
+          const current=noticeScope(noticeContext),observedFailure=failure.current;
+
+          const [health]=await Promise.all([read($,'monitor'),retryNoticeReceipt($,noticeContext),retryTurnReceipts($,noticeContext,receiptState)]);
+          if(!isCurrentContext(noticeContext))return;
           const turn=completion.current(noticeContext);
           if(turn?.pendingConfirmation){
             await publishStopConfirmation($,completion,noticeContext,turn);
@@ -874,14 +1005,15 @@ export function register(on) {
             await publishTurnCompletion($,noticeContext,completion,turn,receiptState);
           }else{
             const terminal=pendingTerminal(noticeContext);
-            if(terminal&&!isOff()&&!nativeBoundaries&&!turns.has('root')){
+            if(terminal&&!isOff()&&!nativeBoundaries.size&&!turns.has('root')){
               const ok=await receipt($,'state',{state:terminal.completion==='interrupted'?'paused':'ready',context:noticeContext},receiptState);
               if(ok&&turn)turn.finishedReceipts=true;
             }
           }
 
-          const pendingIds=new Set((health.notices??[]).map(notice=>notice.id));
-          if(failedNotice&&!pendingIds.has(failedNotice)){failedNotice=undefined;noticeFailureText=undefined;}
+          if(!current())return;
+          const pendingIds=failure.reconcile(observedFailure,health?.notices);
+          if(!pendingIds)return;
           for(const id of retries.keys())if(!pendingIds.has(id))retries.delete(id);
           for(const notice of health.notices??[]){
 
@@ -895,11 +1027,14 @@ export function register(on) {
 
             provided.set(notice.id,{state:'queued'});if(provided.size>32)provided.delete(provided.keys().next().value);
             try{
-              const result=await deliverNotice($,notice,noticeContext,(state,error)=>reportNotice(notice.id,state,error));
+              const previous=failure.current;
+              const result=await deliverNotice($,notice,noticeContext,(state,error)=>{if(current())reportNotice(notice.id,state,error,previous);});
+              if(!current())return;
 
               if(result?.drop==='condition resolved before delivery'||result?.deferred===true)provided.delete(notice.id);
               if(result?.drop&&result.drop!=='condition resolved before delivery')reportNotice(notice.id,'denied',String(result.drop));
             }catch(cause){
+              if(!current())return;
 
               if(cause?.code==='permission_unknown'){provided.delete(notice.id);awaitingMode.set(notice.id,noticeContext.nativePermission?.observedAt??0);continue;}
               if(retryable(cause)){reportNotice(notice.id,'retry',preSubmitBusy(cause)?'数据库繁忙':userMessage(cause));continue;}
@@ -909,23 +1044,25 @@ export function register(on) {
         }catch(error){debugLog($,'monitor loop',error);}finally{monitoring=false;}
       });
       $.clock.every(15_000, async () => {
-        if(checkingStatus)return;checkingStatus=true;
+        if(clockLoad!==currentLoad()||checkingStatus)return;checkingStatus=true;
         try{
-        let status,context,contextFault;
+        let status,context,contextFault,check;
         try {
           context=await captureContext($);
-          if(!nativeBoundaries&&!turns.has('root')&&!isOff())await restoreTerminal($,context);
-          status=await read($, 'status');
-          if(await captureContext($)!==context)return;
+          if(!isCurrentContext(context))return;
+          if(context.contextReason&&context.contextStart){
+            await startContext($,room,context);
+            if(!isCurrentContext(context))return;
+          }
+          if(!nativeBoundaries.size&&!turns.has('root')&&!isOff())await restoreTerminal($,context);
+          let current=noticeScope(context);
+          check=poll.start(receiptState);
+          status=await read($,'status',bound=>{if(bound===context)current=noticeScope(context);});
+          if(await captureContext($)!==context||!current())return;
           completion.status(context,status);
           observeCapabilities(room,status);observeNativeRequests(nativeUser,status);
-          if (!isOff() && Array.isArray(status?.native_feedback)) for (const id of status.native_feedback) {
-            if (await captureContext($) !== context) break;
-            try {
-              const response = await call($, 'native-user-status', { context, feedback_id:id });
-              if (response?.user_text) $.ui.toast(response.user_text.replace(/。$/, ''));
-            } catch (error) { debugLog($, 'native request feedback', error); }
-          }
+          if(status&&!isOff())await syncCompact($,context,status);
+          if (Array.isArray(status?.native_feedback)) await showNativeFeedback($, context, status.native_feedback);
 
           const refresh=++inboundTicks>=8;
           if(refresh)inboundTicks=0;
@@ -943,8 +1080,6 @@ export function register(on) {
               if(restored?.context){
                 startedContext($,room,restored.context,restored.value);
                 if(restored.refusedCalls)restoredNotes.set(restored.context,{carrying:false});
-
-                Object.assign(receiptState,{failures:0,code:undefined,text:undefined,told:undefined,lastError:undefined,observeRetries:[]});
                 priorityStatus=undefined;$.ui.status(undefined);
                 $.clock.after(0,async()=>{try{
                   if(await captureContext($)!==restored.context)return;
@@ -956,17 +1091,18 @@ export function register(on) {
             }catch{}
           }
         }
+        if(context&&!isCurrentContext(context))return;
         const state = status?.paired ? status.partner?.state : undefined;
-        strikes = !status || state === 'offline' ? strikes + 1 : 0;
+        poll.settle(check??poll.start(receiptState),status);
 
         if(status?.disabled===true){priorityStatus=OFF_TEXT;$.ui.status(OFF_TEXT);return;}
-        const stuck=status?.stuck_session_result;
-        if(stuck?.id&&stuck.id!==shownStuckSession&&typeof stuck.line==='string'&&stuck.line){
-          $.ui.toast(stuck.line);shownStuckSession=stuck.id;
-        }
         const integration=integrationText(status);
         const reload=integrationText(status,true);
-        if(context&&await captureContext($)===context)await serviceReload($,context,reloadIdleEvidence(context),reloadCause,status,'status');
+        if(context&&await captureContext($)===context){
+          const observed=activity;
+          await serviceReload($,context,reloadIdleEvidence(context),reloadCause,status,'status',()=>activity===observed&&locallyIdle());
+        }
+        if(context&&!isCurrentContext(context))return;
         const managedContextHold=status?.partner?.claude_context_hold?.zh??status?.members?.find(member=>member.claude_context_hold?.zh)?.claude_context_hold.zh;
         const permission=status?.permission_guidance??status?.partner?.permission_guidance;
         const permissionAdvisory=permission?.state==='class_mismatch'?permissionText(permission):undefined;
@@ -977,8 +1113,10 @@ export function register(on) {
         const legacyAdmission=admissionText(status?.delivery_admission,permission);
         const activeApproval=Number.isInteger(status?.delivery_admission?.inbound?.held)&&status.delivery_admission.inbound.held>0?legacyAdmission:undefined;
         const partnerApproval=state==='needsHuman'&&status.partner?.delivery_wait?.state==='needs_human'?humanWaitText(status.partner.delivery_wait):undefined;
-        const projected=projectedBar(bar);
-        const userAction=partnerApproval??activeApproval??nativeRequestsText(nativeUser)??barText(bar?.user)??(!status||projected ? undefined
+        const projected=projectedBar(bar)||Array.isArray(status?.problems);
+
+        legacyOffline=!projected&&state==='offline'?legacyOffline+1:0;
+        const userAction=projected?barText(bar?.user):partnerApproval??activeApproval??(!status ? undefined
           : !status.paired && status.pair_lost ? lostStatusText(status.pair_lost)
           : status.partner?.enabled === false ? 'Codex 的 nxbridge 已关闭，不会向它投递或拉起它（输入 /nxbridge on codex 打开）'
           : status.paused ? '配对已暂停（运行 nxbridge resume' + (status.self?.id ? ' --member ' + status.self.id : '') + ' 恢复）'
@@ -987,11 +1125,10 @@ export function register(on) {
           : launchIssue&&!recovery ? launchFailedText(launchIssue)
           : state === 'needsHuman' ? 'Codex 等待人工处理（到 Codex 窗口查看）'
           : legacyAdmission??(permissionAdvisory?undefined:permissionText(permission)));
-        const ownFault=contextFault??status?.self?.claude_context_hold?.zh??receiptState.text??ownReloadText(status);
-        const actionable=managedContextHold??(!status ? (strikes >= 2 ? '获取不到 nxbridge 状态，后台服务可能停了：持续 2 分钟会自动请一个 AI 处理（也可自己运行 nxbridge bootstrap）' : undefined)
-
+        const ownFault=contextFault??(projected?undefined:status?.self?.claude_context_hold?.zh??ownReloadText(status));
+        const unreachable=!status&&poll.strikes>=2?'获取不到 nxbridge 状态，后台服务可能停了：持续 2 分钟会自动请一个 AI 处理（也可自己运行 nxbridge bootstrap）':undefined;
+        const actionable=projected?barText(bar?.info):managedContextHold??(!status?undefined
           : autoModeText(status.self?.claude_auto_mode) ? autoModeText(status.self.claude_auto_mode)
-          : projected ? undefined
 
 
           : status.partner?.hosting?.delivery_hold?.code !== 'profile_pending_takeover' && profileHeldText(status.partner?.partner_profile) ? profileHeldText(status.partner.partner_profile)
@@ -1015,18 +1152,24 @@ export function register(on) {
           : permissionRecheckText(status.partner) ? permissionRecheckText(status.partner)
 
           : hostingHoldText(status.partner?.hosting) ? hostingHoldText(status.partner.hosting)
-          : strikes >= 8 ? 'Codex 离线超过 2 分钟（运行 nxbridge status 查看）'
+          : legacyOffline >= 8 ? 'Codex 离线超过 2 分钟（运行 nxbridge status 查看）'
 
           : undefined)??barText(bar?.info);
         const tierNotice=status?.partner?.partner_profile?.tier_notice;
         const informational=status?permissionChangeText(status.partner)||(tierNotice?.saved===undefined?tierNotice?.message:undefined):undefined;
 
-        priorityStatus=userAction??ownFault;
-        $.ui.status(priorityStatus??(noticeFailureText&&!(noticeDenied&&actionable)?noticeFailureText:actionable??permissionAdvisory??informational??reload));
+        priorityStatus=localStatus({native:nativeRequestsText(nativeUser),user:userAction,context:ownFault,receipt:receiptState.text});
+        $.ui.status(localStatus({user:priorityStatus,notice:failure.current,unreachable,
+          info:actionable??(projected?undefined:permissionAdvisory??informational??reload)}));
 
-        if(status&&status.disabled!==true&&interactive&&!turns.has('root')&&nextNativeRequest(nativeUser))$.clock.after(0,async()=>{try{await popNativeRequest($,nativeUser,await captureContext($),()=>!turns.has('root')&&!isOff());}catch{}});
+        if(status&&status.disabled!==true&&interactive&&!turns.has('root')&&nextNativeRequest(nativeUser))$.clock.after(0,async()=>{
+          if(!isCurrentContext(context))return;
+          const ticket=beginNative();
+          try{await popNativeRequest($,nativeUser,context,()=>isCurrentContext(context)&&!turns.has('root')&&!isOff());}catch{}
+          finally{nativeBoundaries.delete(ticket);}
+        });
 
-        if(status&&status.disabled!==true)$.clock.after(0,async()=>{try{await retryObserves($,receiptState);}catch{}try{await publishImageReceiver($,!turns.has('root'));}catch{}try{await tickRoster($,room);}catch{}});
+        if(status&&status.disabled!==true)$.clock.after(0,async()=>{if(!isCurrentContext(context))return;try{await retryObserves($,receiptState);}catch{}try{await publishImageReceiver($,!turns.has('root'));}catch{}try{await tickRoster($,room);}catch{}});
         }finally{checkingStatus=false;}
       });
     return next(e);
@@ -1076,9 +1219,15 @@ export function register(on) {
     const result = await next(e);
     if(isOff())return result;
     try {
-
       const context=await captureContext($);
-      const [state,rosterState] = await Promise.allSettled([call($, 'status', {context, model_view: true }),roomEnabled(room)?currentRoster($,room):undefined]);
+
+      const providerNotes=!e.agentId&&typeof result?.result?.listing==='string';
+
+      const [state,rosterState] = await Promise.allSettled([
+        call($, 'status', {context, model_view:true, ...(providerNotes?{provider_notes:true}:{})}),
+        roomEnabled(room)?currentRoster($,room):undefined
+      ]);
+      if(!isCurrentContext(context))return result;
       const roster=rosterState.status==='fulfilled'?rosterState.value:undefined;
       if(state.status==='rejected'){
 
@@ -1095,7 +1244,14 @@ export function register(on) {
 
       const projection=roomProjection(status);
       const inRoom = !status.paired && (!!projection || canonicalRoom(roster));
-      const line = status.paired
+
+
+      const historyLost = status.paired && status.partner?.history_unavailable === true;
+      const partnerNotes = historyLost && Array.isArray(status.problems) ? status.problems.filter(problem=>problem?.code==='history_unavailable'&&problem.quiet!==true&&typeof problem.en==='string'&&problem.en.trim()&&
+        (!status.partner.member_id||!problem.member_id||problem.member_id===status.partner.member_id)).map(problem=>problem.en) : [];
+      const line = historyLost
+        ? `codex peer ${ADDRESS}: `+(partnerNotes.length ? partnerNotes.join('; ') : 'original session history missing on this machine; messages kept; reconnects automatically if the record returns to its original location; not replaced automatically')
+        : status.paired
         ? `codex peer: ${ADDRESS}, state ${status.partner.state}${status.partner.context_state?', '+status.partner.context_state:''}${status.partner.health ? ', native=' + status.partner.health.state : ''}${profileText(status.partner) ? ', ' + profileText(status.partner) : ''}${status.partner.delivery_mode==='daemon-direct' ? ', delivery daemon-direct (wakes while that Codex window is open; receipt still required)' : ''}${status.partner.delivery_mode==='daemon-pull' ? ', delivery daemon-pull (no wake; idle needs user input in that Codex window'+(status.partner.delivery_wait?.pending ? ', '+status.partner.delivery_wait.pending+' waiting' : '')+')' : ''}${status.paused ? ', pair paused' : ''}${status.partner.delivery_wait?.open_command ? ', needs ' + humanAskModel(status.partner.delivery_wait) + ': user runs "' + status.partner.delivery_wait.open_command + '" in project terminal' : ''}${status.partner.delivery_wait?.reason === 'awaiting_first_prompt' ? ', codex window has no conversation yet: user types once there' : ''}${(status.permission_guidance ?? status.partner.permission_guidance) ? ', permission ' + (status.permission_guidance ?? status.partner.permission_guidance).state : ''}${status.partner.native_issue ? ', last native issue ' + status.partner.native_issue.kind + ' (tool fact, not task outcome)' : ''}${status.partner.recovery?.state ? `, managed recovery ${status.partner.recovery.state}${status.partner.recovery.attempts_used !== undefined ? ' ' + status.partner.recovery.attempts_used + '/' + status.partner.recovery.attempts_max + (status.partner.recovery.extra_used ? '+1' : '') : ''}${status.partner.recovery.precondition ? ' (' + status.partner.recovery.precondition + ')' : ''}${status.partner.recovery.user_step ? ', user step `' + status.partner.recovery.user_step + '`' : ''} incident ${status.partner.recovery.incident_id}` : ''}. send via SendMessage; member ${status.self?.member_id}, conversation ${status.self?.session_id}, pair ${status.pair_id}`
         : inRoom ? undefined
         : status.window_recovery&&typeof status.notice==='string' ? status.notice
@@ -1109,13 +1265,25 @@ export function register(on) {
       const continuation=projection?[]:(status.problems??[]).filter(problem=>problem?.code==='continuation_pair_conflict'&&typeof problem.en==='string').map(problem=>problem.en);
       if (result && result.result && typeof result.result.listing === 'string') {
 
-        return withListing(result,result.result.listing + (line === undefined ? '' : '\n' + line + (status.paired && hostingModel(status.partner?.hosting) ? '; ' + hostingModel(status.partner.hosting) : '')) + [...members,...continuation,...[enrollment,formation,outbound].filter(value=>typeof value==='string'&&value),...noteLines(status)].map(note => '\n' + note).join(''));
+        return withListing(result,result.result.listing + (line === undefined ? '' : '\n' + line + (status.paired && !historyLost && hostingModel(status.partner?.hosting) ? '; ' + hostingModel(status.partner.hosting) : '')) + [...members,...continuation,...[enrollment,formation,outbound].filter(value=>typeof value==='string'&&value),...noteLines(status)].map(note => '\n' + note).join(''));
       }
       return result;
     } catch { return result; }
   });
 
+
+
+  const notSent=outcome=>outcome.noSend||!outcome.message&&!outcome.uncertain&&!outcome.selectionId&&!outcome.planId&&outcome.error?.uncertain===false;
+  const noteSend=(e,failed=false)=>{
+    const outcome=e.tool_use_id?sendInvocations.get(e.tool_use_id):undefined,turn=rootTurn();
+    if(!turn||!outcome||!failed&&notSent(outcome))return;
+    const saved=outcome.message?.owner==='current'?outcome.message.id:undefined;
+    if(saved&&!e.agentId&&!failed&&!outcome.replayed)completion.sent(turn,e.tool_use_id,saved);
+    else if(saved||failed||outcome.phase||outcome.uncertain)completion.sendUnknown(turn);
+  };
   on('tool.call', { tool: 'SendMessage' }, async ($, e, next) => {
+    const sendEvent=e;
+    try{
     if(isMonitorRecipient(e.to))return{result:{success:false,message:'runtime monitor is not a recipient; act on facts or tell user',display:'运行时监测不是收件人'}};
 
 
@@ -1161,11 +1329,14 @@ export function register(on) {
 
       const original = await call($, 'send', { context,invocation:outcome, message: e.message, via: e.agentId, agents, callId: e.tool_use_id,turnId,...(evidence?{auto_reply_to:evidence.id,auto_reply_text:evidence.text}:{}),...(replyExpected?{reply_expected:true}:{}),...roomFields,...formationClientOptions() });
       acceptedMessageId=receiptId(original);
+
+      if(original?.reused===true||original?.persisted!==true)outcome.replayed=true;
       const resolved=original?.status==='resolved'&&Array.isArray(original.resolved_request_ids)&&original.resolved_request_ids.length>0;
+      if(resolved&&!acceptedMessageId)outcome.noSend=true;
       if(links&&acceptedMessageId)links.linked=Math.max(links.linked,observed);
 
       if((await captureContext($))!==context)return{result:resolved?{success:true,message:original.model_text,display:'原对话已记录请求处理结果'}:{success:!!acceptedMessageId,message:`send result belongs to the previous conversation; check it there before retrying${acceptedMessageId?'; message_id='+acceptedMessageId:''}`,display:acceptedMessageId?'原对话的消息已保存':'对话已切换，请回原对话查看发送结果'}};
-      if(original?.disabled===true)return{result:{success:false,message:original.message??'nxbridge is off in this window; message not sent',display:'本窗口的 nxbridge 已关闭，消息未发送'}};
+      if(original?.disabled===true){outcome.noSend=true;return{result:{success:false,message:original.message??'nxbridge is off in this window; message not sent',display:'本窗口的 nxbridge 已关闭，消息未发送'}};}
       if(resolved)return{result:{success:true,message:withTip(original.model_text,original),display:original.user_text}};
 
       if(original?.status==='formation_required')return{result:await formationSend($,original,{agentId:e.agentId,requestId:e.tool_use_id,invocation:outcome})};
@@ -1185,8 +1356,8 @@ export function register(on) {
       if(!acceptedMessageId){
         if(['selection_required','bootstrap_required','launch_precondition','lineage_held'].includes(response.status)&&response.selection_id)
           return{result:{success:false,message:response.status==='selection_required'?selectionModelJson({...response,persisted:false}):`${response.message??'draft pending'}; selection_id=${response.selection_id}; no message receipt yet; do not resend the draft`,display:response.user_text??(response.reason==='pair_lost'?'原配对已断开，等待选择恢复或新建':'原消息暂留草稿，等待配对或后台就绪')}};
-        if(response.status==='selection_declined'||response.status==='unpaired')
-          return{result:{success:false,message:response.message??'No message was sent.',display:'配对未完成，消息未发送'}};
+        if(response.status==='selection_declined'||response.status==='unpaired'){
+          outcome.noSend=true;return{result:{success:false,message:response.message??'No message was sent.',display:'配对未完成，消息未发送'}};}
         return{result:{success:false,message:`send outcome unknown; no committed message receipt; check status and do not resend while the original may still commit${e.tool_use_id?'; request_id='+e.tool_use_id:''}`,display:'发送结果未确认：消息可能已经送出，不会自动重发。'}};
       }
 
@@ -1210,7 +1381,7 @@ export function register(on) {
       }
       if(['waiting_native_input','waiting_native_interaction'].includes(response.status)){
         const wait=response.delivery_wait??{},idle=response.status==='waiting_native_input';
-        return{result:{success:true,message:withTip(`${response.message??'saved'}; NOT delivered/observed: shared-daemon Codex ${wait.name?'"'+wait.name+'" ':''}(session ${wait.session_id??'unknown'}) cannot be woken; ${idle?'picks up only after user types in that Codex window':'picks up at its next native interaction'}; tell user: type "nxbridge pickup" in that Codex window to collect (marked as pickup only, not an answer or approval)${wait.resume_command?'; if that window is closed, user first runs "'+wait.resume_command+'" in a terminal in the project dir to reopen the same session':''}; do not resend; message_id=${response.message_id}`,response),display:idle?`消息已保存但未送达：到 Codex 窗口${waitName(wait)}输入 nxbridge pickup 即可取件${resumeHint(wait)}`:`消息已保存，等 Codex 窗口${waitName(wait)}下一次交互时取件`}};
+        return{result:{success:true,message:withTip(`${response.message??'saved'}; NOT delivered/observed: shared-daemon Codex ${wait.name?'"'+wait.name+'" ':''}(session ${wait.session_id??'unknown'}) ${idle?'cannot be woken; picks up only after user types in that Codex window; tell user: type "nxbridge pickup" in that Codex window to collect (marked as pickup only, not an answer or approval)'+(wait.resume_command?'; if that window is closed, user first runs "'+wait.resume_command+'" in a terminal in the project dir to reopen the same session':''):'mid-turn; picks up at its next tool call or turn end; no user action needed'}; do not resend; message_id=${response.message_id}`,response),display:idle?`消息已保存但未送达：到 Codex 窗口${waitName(wait)}输入 nxbridge pickup 即可取件${resumeHint(wait)}`:`消息已保存：Codex 窗口${waitName(wait)}正在工作，下次调用工具或这一轮结束时会取走，不需要你操作`}};
       }
       if(response.status&&response.status!=='queued'&&response.status!=='observed'&&response.status!=='starting'){
 
@@ -1228,18 +1399,21 @@ export function register(on) {
 
       return { result: { success: true, message: withTip(`${response.message??'saved; queued for delivery; read not confirmed'}; message_id=${response.message_id}${pairWarning?'; '+pairWarning.model:''}`,response), display: (response.status==='observed'?'已确认原生上下文或回信':'消息已保存并排队，未确认已读')+(pairWarning?'。'+pairWarning.user:'') } };
     } catch (error) {
-      return{result:sendFailure(outcome,error)};
+      return{result:sendFailure(outcome,error,false,roomContinuation(outcome?.formation,outcome?.planId))};
     }
+    }finally{noteSend(sendEvent);}
   }).catch(($, e, next) => {
 
 
 
-    if (isMonitorRecipient(e.to) || typeof e.to === 'string' && /^nxbridge\s*:/i.test(e.to.trim())) return{result:sendFailure(sendInvocations.get(e.tool_use_id)??invocation('send',e.tool_use_id),next.error,true)};
+    if (isMonitorRecipient(e.to) || typeof e.to === 'string' && /^nxbridge\s*:/i.test(e.to.trim())) {const state=sendInvocations.get(e.tool_use_id)??invocation('send',e.tool_use_id);noteSend(e,true);return{result:sendFailure(state,next.error,true,roomContinuation(state.formation,state.planId))};}
     if (!next.called) return next(e);
     throw next.error;
   });
 
   on('session.receive', async ($, e, next) => {
+    const ticket=beginNative();
+    try{
 
     const roomReceipt = messageReceipt(e.text);
     const inRoom = roomEnabled(room) || (roomPending(room) && (!!roomReceipt || isRoomWire(e.text)));
@@ -1248,28 +1422,43 @@ export function register(on) {
     if (ids.length) {
 
       const fromMode = /from-mode="([^"]*)"/.exec(e.text)?.[1];
-      const hold = predictedHold(await captureContext($), fromMode);
+      const context=await captureContext($,true);
+      if(!context)return next(e);
+      const hold = predictedHold(context, fromMode);
 
       if (!inRoom || roomReceipt || hold) {
-        await observeIds($, room, receiptState, ids, { state: 'observed', ...(hold ? { admission: 'approval_required' } : {}), ...(roomReceipt ? { room_receipt: roomReceipt } : {}), ...(inRoom && !roomReceipt && hold ? { room_credential: true } : {}) });
+        await observeIds($, room, receiptState, ids, { state: 'observed', context, ...(hold ? { admission: 'approval_required' } : {}), ...(roomReceipt ? { room_receipt: roomReceipt } : {}), ...(inRoom && !roomReceipt && hold ? { room_credential: true } : {}) });
       }
     }
 
-    return next(e);
+    return await next(e);
+    }finally{nativeBoundaries.delete(ticket);}
   });
 
   on('session.append', async ($, e, next) => {
-    const context=await captureContext($);
+    const ticket=beginNative();
+    try{
+    const context=await captureContext($,true);
     const result = await next(e);
+    if(!isCurrentContext(context))return result;
     const settled=settledToolIds(result);for(const id of settled)sendInvocations.delete(id);retireQuestionInvocations(settled);
     if(!isOff())try{await recordMemberRulesRow($,context,e,result);}catch{}
 
     try{
       const folded=foldedText(e,result),rootTurn=turns.get('root');
-      if(folded&&attestedHuman(e,await inputSource($,e))&&rootTurn?.turnId&&rootTurn.context===context&&humanTurns.fold(context,folded,rootTurn.turnId))bindImages($,room,snapshots,humanTurns.takeBound());
+      if(folded&&attestedHuman(e,await inputSource($,e),{bridge:true})&&rootTurn?.turnId&&rootTurn.context===context&&
+        turns.get('root')===rootTurn&&!context.nativeHealth?.terminal){
+        const bound=humanTurns.fold(context,folded,rootTurn.turnId);
+        try{bindImages($,room,snapshots,humanTurns.takeBound());}catch{}
+        if(bound)await resumePrompt($,context,receiptState,bound);
+      }
     }catch{}
     observeEffortAppend($,e,result,context);
     const evidence=await questionAppend($, e, result,context);
+    if(!isCurrentContext(context))return result;
+
+    const peerText=appendedText(e,result);
+    if(peerText!==undefined)completion.appended(context,peerText);
     if (evidence) {
       const turn=completion.current(context);
       if(turn&&turnSource(undefined,context)?.id===evidence.id)turn.partnerMessageId=evidence.id;
@@ -1288,10 +1477,14 @@ export function register(on) {
       await observeIds($, room, receiptState, ids, { state: 'contextObserved',context,...(roomReceipt ? { room_receipt: roomReceipt } : {}),...rows });
     }
     return result;
+    }finally{nativeBoundaries.delete(ticket);}
   });
 
   on('agent.spawn', async ($, e, next) => {
-    const context=await captureContext($);
+    const ticket=beginNative();
+    try{
+    const context=await captureContext($,true);
+    if(!context)return next(e);
     const expanded=e.prompt.includes('nxref:')?await call($,'ref-expand',{text:e.prompt,context}):undefined;
     const changed=expanded&&expanded.text!==e.prompt;
 
@@ -1299,13 +1492,14 @@ export function register(on) {
     if(changed&&e.resume!==undefined)return{deny:'nxref is not expanded when continuing an existing subagent; resend with the needed text inline'};
     const result=await next(changed?{...e,prompt:expanded.text}:e);
 
-    if(result?.agentId){
+    if(result?.agentId&&isCurrentContext(context)){
       agentContexts.delete(result.agentId);agentContexts.set(result.agentId,context);
       if(agentContexts.size>256)agentContexts.delete(agentContexts.keys().next().value);
       const value=activeCalls.get(e.tool_use_id);
       if(value?.delegation&&currentProgress(value,turns))agentProgress.set(result.agentId,value);else agentProgress.delete(result.agentId);
     }
     return result;
+    }finally{nativeBoundaries.delete(ticket);}
   }).catch(($, e, next) => next.called ? next(e) : { deny: next.error?.code==='stale_context'?modelMessage(next.error):referenceDeny(modelMessage(next.error)) });
 
   on('tool.call', {tool:'Agent'}, async ($,e,next)=>{
@@ -1334,7 +1528,7 @@ export function register(on) {
         if (context&&(!turnId||context.nativeHealth?.turnId===turnId)&&await receipt($, 'state', { state: 'busy',context,...profile },receiptState)) profiles.set(session, profile);
       }
     }
-    try{for await(const chunk of next(e)){if(context&&(!e.agentId||currentProgress(health,turns))){streamProgress(context,turnId,chunk);completion.step(turn,chunk,inputChunks);}yield chunk;}}
+    try{for await(const chunk of next(e)){if(context&&(!e.agentId||currentProgress(health,turns))){streamProgress(context,turnId,chunk);completion.step(turn,chunk,inputChunks,e.agentId?undefined:e.index,!e.agentId);}yield chunk;}}
     catch(error){if(context&&!e.agentId){progress(context,turnId,'failed');if(context.nativeHealth?.turnId===turnId)context.nativeHealth.error=String(error).slice(0,1200);}throw error;}
     finally{if(turn&&[...inputChunks.values()].includes(false))turn.covered=false;}
   });
@@ -1342,20 +1536,23 @@ export function register(on) {
   on('turn.start', async ($, e, next) => {
     const startedAt=Date.now(),floor=rootTurnFloor();
 
-    nativeBoundaries++;
+    const index=e.agentId?undefined:++humanTurns.arrived;
+
+    const ticket=beginNative();
     let context;
-    try{context=await captureContext($);}finally{nativeBoundaries--;}
+    try{context=await captureContext($,e.agentId?true:'start');}finally{nativeBoundaries.delete(ticket);}
+    if(!context||index!==undefined&&index<humanTurns.arrived)return next(e);
     const previous=!e.agentId?completion.current(context):undefined;
     if(previous?.completed!==undefined&&!previous.cleanupComplete&&previous.id!==e.turnId)cleanupTurn(context,previous.id,undefined,turns,turnContexts,agentProgress);
     if(e.turnId){turns.set(e.agentId??'root',{turnId:e.turnId,context});turnContexts.set(e.turnId,context);}
+    if(detached&&e.agentId)detached.children.delete(e.agentId);
     questionTurn(e);
     if (!e.agentId){
       completion.start(context,e,startedAt);
       const turn=completion.current(context,e.turnId),partner=turnSource(undefined,context);
       if(turn&&partner)turn.partnerMessageId=partner.id;
-      const human=humanTurns.start(context,e,startedAt);
+      const human=humanTurns.start(context,e,startedAt,index);
       try{bindImages($,room,snapshots,humanTurns.takeBound());}catch{}
-      permissionWaits.delete(context);
       const health=await startRootProgress($,context,e.turnId,floor);
       if(health&&human)await resumePrompt($,context,receiptState,{turnId:health.turnId,...human});
       if(health&&context.nativeHealth===health&&!health.terminal)await receipt($,'state',{state:'busy',context},receiptState);
@@ -1363,9 +1560,27 @@ export function register(on) {
     return next(e);
   });
   on('turn.complete', async ($, e, next) => {
-    const context=e.turnId?turnContexts.get(e.turnId)??(e.agentId?agentContexts.get(e.agentId):undefined):await captureContext($);
+    let context=e.turnId?turnContexts.get(e.turnId)??(e.agentId?agentContexts.get(e.agentId):undefined):await captureContext($);
+    if(!context&&!e.agentId&&e.turnId){
+      const current=await captureContext($,true);
+      if(current&&!current.nativeHealth)await restoreTerminal($,current);
+      if(current?.nativeHealth?.turnId===e.turnId&&!current.nativeHealth.terminal)context=current;
+    }
+    const late=!context&&detached;
     const result = await next(e);
-    if(!context)return result;
+    if(late&&late===detached){
+      if(e.agentId&&late.children.has(e.agentId)&&!e.isAborted&&e.answer?.trim())try{
+        await call($,'ref-capture',{agent_id:e.agentId,text:e.answer,agents:await $.agent.list(),context:late.context});
+      }catch{}
+      if(!e.agentId&&e.isAborted&&e.turnId&&late.root===e.turnId){
+        late.root=undefined;
+        await questionComplete($,e,late.context);
+        progress(late.context,e.turnId,'paused');
+        try{await call($,'state',{state:'paused',context:late.context});}catch{}
+      }
+      return result;
+    }
+    if(!isCurrentContext(context))return result;
     if(!e.agentId)try{
       if(await finishMemberRulesTurn($,context,e.turnId)&&context===await captureContext($)&&!isOff())await call($,'register',{context});
     }catch{}
@@ -1377,6 +1592,7 @@ export function register(on) {
       const text = e.answer ?? final?.text;
       if (text?.trim() && (e.answer !== undefined || !final.toolUses?.length)) await call($, 'ref-capture', { agent_id: e.agentId, text, agents: await $.agent.list(),context });
     } catch {}
+    if(!isCurrentContext(context))return result;
     if(turn){
       turn.completed=Date.now();turn.aborted=e.isAborted===true;
       await finishRoot($,context,completion,turn,receiptState);
@@ -1396,14 +1612,18 @@ export function register(on) {
     return result;
   });
   on('session.end', async ($, e, next) => {
-    nativeBoundaries++;
-    try{
-      const context=await captureContext($);
-      const ending=(!e.sessionId||e.sessionId===context.sessionId)&&markContextEnd(context,e.reason);
-      if(ending){humanTurns.clear(context);completion.clear(context);questionReset();await endRootProgress($,context);try { await call($, 'context-end',{context,reason:ending}); } catch {}}
-      const result=await next(e);
-      if(ending&&await $.session.id()!==context.sessionId)try{await startContext($,room);}catch{}
-      return result;
-    }finally{nativeBoundaries--;}
+
+    const context=currentContext(),source=e.sessionId??e.session_id,load=currentLoad();
+    const ending=(!source||source===context?.sessionId)&&markContextEnd($,context,e.reason);
+    if(!ending)return next(e);
+    await ending.closing;
+    try{await call($,'context-end',{context,reason:ending.reason==='unknown'?ending.nativeReason:ending.reason,boundary_started_at:ending.at});}catch{}
+    const result=await next(e);
+    if(load===currentLoad())try{
+      const successor=await captureContext($);
+      if(load===currentLoad()&&successor.sessionId!==context.sessionId&&successor.contextStart)
+        await startContext($,room,successor);
+    }catch{}
+    return result;
   });
 }

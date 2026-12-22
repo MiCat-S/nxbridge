@@ -28,7 +28,7 @@ for(const scenario of ['暂缓','未确认','释放预约后换代'])test('升�
   const busy=scenario==='暂缓',replaced=scenario==='释放预约后换代';
   const f=fixture(t),ticket='9'.repeat(64),updateId='eeeef00012345678';
   await setup({home:f.home},f.services);
-  const from=publishRevision(f.directory,'deferred'),before=activeRuntime(f.home)!;
+  const from=await publishRevision(f.directory,'deferred'),before=activeRuntime(f.home)!;
   const server=localRpcServer(ticket,async method=>{
     if(method==='status')return{phase:'draining'};
     assert.equal(method,'seal');throw new BridgeError(busy?'handoff_busy':'timeout','仍有原生操作');
@@ -76,6 +76,44 @@ for(const scenario of ['暂缓','未确认','释放预约后换代'])test('升�
       assert.match(text,/\/hooks/);
     }
   }finally{await server.close();}
+});
+
+for(const scenario of ['就绪','超时后才确认服务','同版原进程'] as const)test('安装输出分开说明服务和会话交接：'+scenario,async t=>{
+  const f=fixture(t),progress:string[]=[],now=performance.now.bind(performance);
+  let started=false,offset=0;
+  t.mock.method(performance,'now',()=>now()+offset);
+  f.services.progress=message=>{const line=formatBrokerProgressLine(message);if(line)progress.push(line);};
+  f.services.broker=(async(method,_params,options)=>{
+    if(method==='status')return{peers:[],endpoints:[]};
+    if(method==='broker.handoff.prepare')throw new BridgeError('handoff_rejected','准备被拒绝');
+    assert.equal(method,'ping');
+    const runtime={generation:'current',buildId:activeRuntime(f.home)!.buildId,windowsIndependent:true};
+    if(scenario==='同版原进程')return{pid:process.pid,runtime,handoff:{protocol:CUSTODY_PROTOCOL}};
+    if(options?.reserved){
+      assert.equal(started,false);started=true;
+      const pending=scenario==='超时后才确认服务';
+      return{pid:process.pid,runtime,handoff:{protocol:CUSTODY_PROTOCOL,used:true,transferred:0,held:1,pendingRoutes:2,pending}};
+    }
+    if(!started)throw Object.assign(Error('隔离协调器还没启动'),{code:'ENOENT'});
+    if(options?.deadline!==undefined){offset+=60000;throw new BridgeError('timeout','交接截止');}
+
+    return{pid:process.pid,runtime,handoff:{protocol:CUSTODY_PROTOCOL,used:true,transferred:3,held:0}};
+  }) as SetupServices['broker'];
+  const result=await setup({home:f.home},f.services) as any;
+  const text=formatSetupOutput(result,'update');
+  assert.equal(result.brokerRestarted,scenario==='就绪');
+  if(scenario==='同版原进程'){
+    assert.match(text,/原协调器仍在运行/);
+    assert.doesNotMatch(text,/新版协调器已经在运行|会话还在重新连接/);
+    return;
+  }
+  assert.match(text,/3 个会话还在重新连接/);
+  assert.doesNotMatch([...progress,text].join('\n'),/切换没有完成|更新没有全部完成|重新运行 nxbridge update|协调器尚未切换|无法核验本次协调器交接/);
+  assert.equal(result.handoff.transferred,0);
+  if(scenario==='超时后才确认服务'){
+    assert.equal(result.brokerUpdateFailure.code,'timeout');assert.match(text,/新版协调器已经在运行/);
+    assert.doesNotMatch(text,/更新完成|协调器已切换/);
+  }
 });
 
 test('交接未确认且待办已经失效时下次使用核验，不要求额外操作',()=>{
@@ -187,7 +225,7 @@ test('确定的协调器更新阻塞给出对应操作，不重复相同更新�
   ] as const){
     const failure=brokerUpdateFailure('prepare',Object.assign(Error(raw),{code}));
     const view=updateGuidance({claude:true,codex:true},true,undefined,true,{reason:failure.message,nextStep:failure.nextStep,serving:'old'});
-    assert.deepEqual(view.next,[step,'另外，Codex 里 nxbridge 的 hook 需要重新信任才会生效：在使用同一配置目录的任意一个 Codex 窗口里打开 /hooks 确认一次即可；用了别的配置目录的 Codex 要分别确认。']);assert.ok(!view.notice.includes(raw));
+    assert.deepEqual(view.next,[step,'另外，Codex 里 nxbridge 的 hook 需要重新信任才会生效：新开一个 Codex 窗口，在 /hooks 里信任 nxbridge（已经开着的窗口里信任可能无效）；用了别的配置目录的 Codex 要分别信任。']);assert.ok(!view.notice.includes(raw));
     assert.doesNotMatch(view.next[0]!,/协调器切换结果还没确认/);
     assert.equal((JSON.stringify(view).match(/nxbridge update/g)??[]).length,code==='handoff_descriptor_invalid'?0:1);
   }
@@ -228,7 +266,7 @@ test('安装等待协调器启动超时后保留目标，释放原预约后可�
   const f=fixture(t);
   await setup({home:f.home},f.services);
   f.trust('modified');
-  const from=publishRevision(f.directory,'timeout-candidate');
+  const from=await publishRevision(f.directory,'timeout-candidate');
   const previous=activeRuntime(f.home),owner=await processIdentity(process.pid),starting=await reserveBrokerStartup(f.home,owner);
   assert.ok(previous);
   t.after(starting);
@@ -272,7 +310,7 @@ test('安装等待协调器启动超时后保留目标，释放原预约后可�
 test('安装等待期间另一安装改变待办时，不激活旧目标并允许按新待办重试',async t=>{
   const f=fixture(t);await setup({home:f.home},f.services);
   f.trust('modified');
-  const previous=activeRuntime(f.home),from=publishRevision(f.directory,'changed-candidate'),anotherFrom=publishRevision(f.directory,'another-candidate');
+  const previous=activeRuntime(f.home),from=await publishRevision(f.directory,'changed-candidate'),anotherFrom=await publishRevision(f.directory,'another-candidate');
   const starting=await reserveBrokerStartup(f.home,await processIdentity(process.pid));t.after(starting);
   const stateFile=path.join(f.home,'setup-state.json');let staged!:()=>void;
   const staging=new Promise<void>(resolve=>staged=resolve);

@@ -161,13 +161,17 @@ for(const missing of ['foreground','ownership'] as const)test('核对期间角�
 
   if(missing==='foreground')f.store.deactivate(f.c.id,foreground.epoch);else f.owned(false);
   await checking;
-  assert.equal(f.guard.startupStatus().length,1);
+  const checks=(f.guard as unknown as {startupChecks:Map<string,unknown>}).startupChecks;
+  assert.deepEqual(f.guard.startupStatus(),[]);assert.ok(checks.has(f.x.id));
   assert.equal(f.store.setting<{turnId:string}>('turnEndFact:'+f.x.id)?.turnId,'before-role-loss');
-  assert.equal(f.guard.native(f.bg(),{turnId:'after-role-loss',state:'running'}),false);
-  assert.equal(f.guard.startupStatus().length,1,'没有应用的原生开始也不能撤下门禁');
+  assert.equal(f.guard.native(f.bg(),{turnId:'after-role-loss',state:'running'}),missing==='foreground');
+  assert.equal(checks.has(f.x.id),missing==='ownership','只有已确认的后台新轮次可以撤下门禁');
   assert.equal(f.guard.budget.status(f.c.id).used,0);assert.deepEqual(f.pending(),[]);
   if(missing==='foreground')f.store.saveEndpoint(foreground);else f.owned(true);
-  t.mock.timers.tick(5001);await startupCheck(f.guard);f.guard.refresh(f.pair);
+  t.mock.timers.tick(5001);
+  if(missing==='foreground')f.guard.complete(f.bg(),{turnId:'after-role-loss',completedAt:Date.now(),stats:f.stats()});
+  else await startupCheck(f.guard);
+  f.guard.refresh(f.pair);
   assert.deepEqual(f.guard.startupStatus(),[]);assert.equal(f.guard.status(f.bg()).turn_id,'after-role-loss');
   assert.equal(f.pending().length,1);assert.equal(f.guard.budget.status(f.c.id).used,0);
 });
@@ -181,6 +185,9 @@ for(const unavailable of [false,true])for(const failed of [false,true])test('切
     row({type:'task_complete',turn_id:turnId,...(failed?{status:'failed',error:'原生轮次失败'}:{})},at+2),'utf8');
   let folded=false;for(let read=0;read<32&&!folded;read++)folded=await f.guard.scan(f.bg());
   assert.equal(folded,true);f.guard.refresh(f.pair);
+  const writes=t.mock.method(f.store,'setSetting');
+  assert.equal(await f.guard.scan(f.bg()),true);
+  assert.equal(writes.mock.calls.some(call=>call.arguments[0]==='turnEndFact:'+f.x.id),false,'重复核对同一终态不重写完成事实');
   const fact=f.store.setting<{state:string;terminal?:string;stats?:TurnEndStats}>('turnEndFact:'+f.x.id)!;
   assert.equal(fact.stats,undefined);assert.equal(f.guard.status(f.bg()).turn_id,turnId);
   if(failed){
@@ -393,6 +400,144 @@ test('先到的 Codex 原生回调保留同轮任务，迟到的开始通知不�
   assert.deepEqual(tracker.currentTaskMessages(peer,endpoint,'current'),[]);
 });
 
+function roomWorkFixture(t:TestContext){
+  const {x:peer,store}=fixture(t),endpoint=store.endpoint(peer.id)!,trace=new TurnEndEvidence();
+  let turnId='';
+  const emit=(method:string,params:object)=>trace.observe(peer,endpoint,{method,params:{threadId:peer.sessionId,...params}});
+  const begin=(id:string)=>{turnId=id;emit('turn/started',{turn:{id}});};
+  const task=(id:string)=>trace.observedMessage(peer,endpoint,turnId,id);
+  const start=(item:object)=>emit('item/started',{turnId,item});
+  const finish=(item:object)=>emit('item/completed',{turnId,item});
+  const end=(status='completed')=>emit('turn/completed',{turn:{id:turnId,status}});
+  const work=(completed=false)=>trace.roomWork(peer,endpoint,turnId,completed);
+  return{peer,endpoint,trace,emit,begin,task,start,finish,end,work};
+}
+const sendResult=(id:string,receipt:object)=>({
+  type:'mcpToolCall',id,server:'nxbridge',tool:'send_message',status:'completed',
+  result:{content:[{type:'text',text:JSON.stringify(receipt)}]},
+});
+const savedSend=(message_id:string,extra:object={})=>sendResult('call-'+message_id,
+  {status:'sent',send_outcome:'accepted',persisted:true,message_id,...extra});
+const resolvedSend=(id:string,extra:object={})=>sendResult(id,
+  {status:'resolved',send_outcome:'resolved',resolved_request_ids:['prior'],...extra});
+
+test('Codex 房间工作按发信回执和后续模型步骤排序，并行调用、迟到完成与重放均不推进',t=>{
+  const f=roomWorkFixture(t),send=savedSend('first'),model={type:'reasoning',id:'old-model'};
+  const parallel={type:'commandExecution',id:'parallel'},late={type:'fileChange',id:'late'};
+  f.begin('turn');f.task('one');f.task('one');f.task('two');
+  f.start({...send,status:'inProgress',result:null});f.start(model);f.start(parallel);
+  f.finish(send);f.finish(model);f.start(model);
+  f.start({type:'commandExecution',id:'same-batch'});
+  assert.equal(f.work(),undefined);
+  f.start({type:'reasoning',id:'next'});
+  f.finish(parallel);f.start(parallel);f.finish(late);f.start(late);
+  for(const item of [{type:'sleep'},{type:'toolSearch'},{type:'functionCall',namespace:'clock',name:'sleep'},
+    {type:'dynamicToolCall',tool:'ToolSearch'},{type:'customToolCall',name:'tools.WaitAgent'},
+    {type:'mcpToolCall',server:'workspace',tool:'Sleep'},
+    {type:'collabAgentToolCall',tool:'wait'},{type:'mcpToolCall',server:'mcp__claude',tool:'status'},
+    {type:'functionCall',name:'mcp__nxbridge__receive_messages'}])f.start({...item,id:randomUUID()});
+  assert.equal(f.work(),undefined);
+  f.start({type:'commandExecution',id:'new'});f.finish(send);
+  const first=f.work();
+  assert.deepEqual(first,{roomMessageIds:['one','two'],sends:[{message_id:'first',step:2}],lastWorkStep:3});
+  f.finish({...savedSend('report'),server:'mcp__claude'});
+  f.start({type:'webSearch',id:'same-report-batch'});
+  assert.equal(f.work()!.sends[1]!.step,f.work()!.lastWorkStep);
+  f.start({type:'agentMessage',id:'next-output'});
+  f.start({type:'mcpToolCall',server:'workspace',tool:'read_document',id:'read'});
+  const stop=f.work();
+  assert.deepEqual(stop?.sends,[{message_id:'first',step:2},{message_id:'report',step:3}]);
+  assert.equal(stop?.lastWorkStep,4);
+  assert.equal(first?.sends.length,1);
+  assert.equal(f.work(true),undefined);
+  f.end();f.task('too-late');f.finish(savedSend('replayed'));f.end();
+  assert.deepEqual(f.work(true),stop);assert.equal(f.work(),undefined);
+  assert.equal(f.trace.roomWork(f.peer,{...f.endpoint,bindingEpoch:'changed'},'turn',true),undefined);
+  assert.equal(f.trace.roomWork(f.peer,f.endpoint,'other',true),undefined);
+});
+
+test('Codex 轮中取件只排除漏记的其他任务，同件重读和附加摘要不改变已核实的任务来源',t=>{
+  const f=roomWorkFixture(t),read={type:'mcpToolCall',id:'read',server:'nxbridge',tool:'read_messages'};
+  const text=(value:unknown)=>({type:'text',text:JSON.stringify(value)});
+  const history=(...messages:object[])=>({...read,status:'completed',result:{content:[
+    text({room_id:'room',messages}),{type:'image',data:'image'},text({unread_pending:{messages:[{message_id:'preview'}]}}),
+  ]}});
+  for(const kind of ['same','another','pickup','legacy','truncated']){
+    f.begin(kind);f.task('task');f.finish(savedSend('reply'));
+    f.start({...read,status:'inProgress'});
+    f.start({type:'reasoning',id:'model'});f.start({type:'commandExecution',id:'work'});
+    assert.equal(f.work(),undefined);
+    const same={id:'task',body:'引用另一条消息 another'},own={id:'reply',senderId:f.peer.id};
+    if(kind==='truncated')f.finish({...read,status:'completed',result:{content:[{type:'text',text:'{"messages":['}]}});
+    else if(kind==='another')f.finish(history(same,own,{id:'another'}));
+    else f.finish(history(same,own));
+    if(kind==='pickup')f.finish({type:'functionCallOutput',id:'delivery',namespace:'claude',name:'receive_messages',
+      output:[{type:'input_text',text:JSON.stringify({messages:[{message_id:'another'}]})}]});
+    if(kind==='legacy')f.finish({...history({id:'another'}),id:'legacy-read',server:'mcp__plugin_nxbridge_codex'});
+    assert.deepEqual(f.trace.currentTaskMessages(f.peer,f.endpoint,kind),['task']);
+    assert.equal(!!f.work(),kind==='same',kind);
+    f.end();assert.equal(!!f.work(true),kind==='same',kind);
+  }
+});
+
+test('Codex 房间工作需要原件和完整的原生发送结果，未知回执只取消本提醒',t=>{
+  const f=roomWorkFixture(t),bad=savedSend('bad');
+  f.begin('queue');f.trace.partner(f.peer,f.endpoint,'queue',['queue-id']);f.finish(savedSend('reply'));
+  f.start({type:'reasoning',id:'model'});f.start({type:'commandExecution',id:'command'});
+  assert.equal(f.work(),undefined);
+  f.begin('foreign');f.task('task');f.finish({...bad,server:'other'});
+  f.start({type:'agentMessage',id:'model'});f.start({type:'commandExecution',id:'command'});
+  assert.equal(f.work(),undefined);
+  for(const item of [savedSend('bad',{persisted:false}),savedSend('bad',{send_outcome:'unknown'}),
+    savedSend('bad',{reused:true}),{...savedSend('reply'),id:bad.id},savedSend('bad',{uncertain:true}),{...bad,error:{message:'失败'}},
+    resolvedSend(bad.id,{reused:true}),resolvedSend(bad.id,{uncertain:true}),resolvedSend(bad.id,{send_outcome:'unknown'}),
+    resolvedSend(bad.id,{resolved_request_ids:[]}),resolvedSend(bad.id,{message_id:'unexpected',persisted:true}),
+    {...bad,status:'failed'},{...bad,result:{...bad.result,isError:true}},
+    {...bad,result:{content:[{type:'text',text:JSON.stringify({unread_pending:bad.result})}]}},
+    {...bad,result:{content:[...bad.result.content,...bad.result.content]}},{...bad,result:null}]){
+    f.begin(randomUUID());f.task('task');f.finish(savedSend('reply'));
+    f.start({type:'reasoning',id:'model'});f.start({type:'fileChange',id:'work'});
+    assert.ok(f.work());
+    f.start({...bad,status:'inProgress',result:null});assert.equal(f.work(),undefined);
+    f.finish(item);f.end();
+    assert.equal(f.work(true),undefined);assert.equal(f.trace.get(f.peer,f.endpoint)?.covered,true);
+  }
+});
+
+test('Codex 纯结算只解除自身的待确认状态，重放不占发信额度，冲突回执使证据失效',t=>{
+  const f=roomWorkFixture(t),withdraw=resolvedSend('withdraw'),reply=savedSend('last');
+  f.begin('turn');f.task('task');
+  for(let i=0;i<15;i++)f.finish(savedSend('msg-'+i));
+  f.start({type:'reasoning',id:'model'});f.start({type:'commandExecution',id:'work'});
+  for(const item of [withdraw,reply])f.start({...item,status:'inProgress',result:null});
+  f.finish(withdraw);f.finish(withdraw);
+  assert.equal(f.work(),undefined);
+  f.finish(reply);f.finish(withdraw);
+  assert.equal(f.work()?.sends.length,16);
+  f.finish({...withdraw,id:reply.id});
+  assert.equal(f.work(),undefined);
+});
+
+test('Codex 房间整轮证据在原件或发送超限、断流及非成功终态时失效，不裁剪当前任务',t=>{
+  const f=roomWorkFixture(t);
+  for(const kind of ['tasks','sends','disconnect','interrupted','failed','gap']){
+    f.begin(kind);
+    for(let i=0;i<32;i++)f.task('task-'+i);
+    f.task('task-0');
+    for(let i=0;i<16;i++)f.finish(savedSend('msg-'+i));
+    f.finish(savedSend('msg-0'));f.start({type:'reasoning',id:'model'});f.start({type:'webSearch',id:'work'});
+    assert.equal(f.work()?.roomMessageIds.length,32);assert.equal(f.work()?.sends.length,16);
+    if(kind==='tasks'){
+      f.task('task-32');
+      assert.equal(f.trace.currentTaskMessages(f.peer,f.endpoint,kind).length,33);
+    }else if(kind==='sends')f.finish(savedSend('msg-16'));
+    else if(kind==='disconnect')f.trace.disconnected(f.endpoint.address,[f.peer],()=>f.endpoint);
+    else if(kind==='gap')f.emit('item/started',{item:{type:'agentMessage',id:'unscoped'}});
+    f.end(kind==='failed'||kind==='interrupted'?kind:'completed');
+    assert.equal(f.work(true),undefined);
+  }
+});
+
 test('Codex 自己的输入和 queue 来源均不补额度，真人新轮次补额后只裁剪安全的旧来源编号',async t=>{
   const f=setup(t);f.store.updatePeer(f.c.id,{owner:'nxbridge'});f.store.updatePeer(f.x.id,{owner:'user'});
   const foreground=f.bg(),endpoint=f.store.endpoint(f.x.id)!;
@@ -423,8 +568,10 @@ function managedFixture(t:TestContext){
   f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,modRevision:MOD_REVISION});f.broker.foregroundHealth.observe(f.c,'ready','foreground');
   saveManagedRuntime(home,{id:runtimeId,owner:managedMarker(home),kind:'owned',state:'ready',dedicated:true,endpoint:previous.address,
     peerId:f.x.id,sessionId:f.x.sessionId!,pid:previous.pid!,procStart:previous.procStart!,configHome:home,createdAt:Date.now()});
-  const native=(method:string,extra:object)=>f.codex.emit('native',{address:previous.address,message:{jsonrpc:'2.0',method,params:{threadId:f.x.sessionId,...extra}}});
-  return{...f,pair,native,previous};
+  const sender=f.store.endpoint(f.x.id)!;
+  const native=(method:string,extra:object)=>f.codex.emit('native',{address:previous.address,sender,message:{jsonrpc:'2.0',method,params:{threadId:f.x.sessionId,...extra}}});
+  const ready=()=>f.codex.emit('state',f.x.sessionId,'ready',previous.address,sender);
+  return{...f,pair,native,previous,ready};
 }
 
 test('当前搭档端点缺失时，转录补证不读取后台归属账本',async t=>{
@@ -437,6 +584,10 @@ test('当前搭档端点缺失时，转录补证不读取后台归属账本',asy
   assert.equal(await f.broker.turnEnds.scan(bg),false);
   assert.equal(f.broker.turnEnds.status(bg).state,'not_applicable');
   f.store.saveEndpoint(foreground);
+  f.store.saveEndpoint({...foreground,epoch:'另一个活动前台'});
+  assert.throws(()=>f.store.endpoint(f.c.id),{code:'ambiguous_endpoint'});
+  assert.equal(f.broker.turnEnds.status(bg).state,'not_applicable');
+  f.store.deactivate(f.c.id,'另一个活动前台');
   assert.throws(()=>f.broker.turnEnds.status(bg),{code:'runtime_record_invalid'});
 });
 
@@ -485,7 +636,7 @@ for(const failed of [false,true])test('投递核对期间完成 T1 补证后，T
   f.native('turn/started',{turn:{id:'T2',status:'inProgress'}});
   assert.equal(f.broker.turnEnds.status(bg()).turn_id,'T2');
   f.native('turn/completed',{turn:{id:'T2',status:failed?'failed':'completed'}});
-  f.codex.emit('state',f.x.sessionId,'ready',f.previous.address);
+  f.ready();
   await new Promise(resolve=>setImmediate(resolve));
   f.broker.turnEnds.refresh(f.pair);
   assert.equal(f.broker.turnEnds.status(bg()).turn_id,'T2');
@@ -535,14 +686,14 @@ test('交接路由丢失订阅时仍做普通复核，但空闲 L2 回收直到�
 });
 
 test('Codex 真实 hook 分发在原生终态之前拦 Stop，保持工作状态且只在成功终态后登记完成',async t=>{
-  const f=managedFixture(t),{native,pair,previous}=f;
+  const f=managedFixture(t),{native,pair}=f;
   f.codex.emit('turnOriginObserved',f.x.id,'codex-root','partner');native('turn/started',{turn:{id:'codex-root',status:'inProgress'}});
   await new Promise(resolve=>setImmediate(resolve));
   const stop=(active:boolean)=>f.broker.dispatch('hook',{session_id:f.x.sessionId,hook_event_name:'Stop',turn_id:'codex-root',stop_hook_active:active}) as Promise<any>;
   const blocked=await stop(false);assert.equal(blocked.decision,'block');assert.match(blocked.reason,/no work-tool calls/);
   assert.equal(f.store.peer(f.x.id).state,'busy');assert.equal(f.broker.turnEnds.status(f.x).state,'running');
   await stop(true);assert.equal(f.broker.turnEnds.status(f.x).state,'running','Stop 放行也不能代替原生成功终态');
-  native('turn/completed',{turn:{id:'codex-root',status:'completed'}});f.codex.emit('state',f.x.sessionId,'ready',previous.address);
+  native('turn/completed',{turn:{id:'codex-root',status:'completed'}});f.ready();
   await new Promise(resolve=>setImmediate(resolve));f.broker.turnEnds.refresh(pair);
   assert.equal(f.broker.turnEnds.status(f.x).turn_id,'codex-root');assert.equal(f.broker.turnEnds.status(f.x).reason,'no_tools');
 });
@@ -637,7 +788,7 @@ test('失败轮次不能被无错误字段的文件终态覆盖，重绑也不�
 test('实际完成门槛：空闲前台收到后台原生完成；暂缓的完成提醒不占用其他唤醒',async t=>{
   const f=managedFixture(t);
   f.native('turn/started',{turn:{id:'background',status:'inProgress'}});
-  f.native('turn/completed',{turn:{id:'background',status:'completed'}});f.codex.emit('state',f.x.sessionId,'ready',f.previous.address);
+  f.native('turn/completed',{turn:{id:'background',status:'completed'}});f.ready();
   await new Promise(resolve=>setImmediate(resolve));f.broker.turnEnds.refresh(f.pair);
   assert.equal(f.broker.turnEnds.ready(f.pair),true);
   const notice=f.broker.deliveryHealth.peek(f.pair.id,f.c.id).find(n=>n.source==='background_completed');assert.ok(notice);
@@ -657,7 +808,7 @@ test('完成提醒按原顺序报告配对暂停、待人处理和原生端点�
   const f=managedFixture(t),foreground=()=>f.store.peer(f.c.id);
   f.native('turn/started',{turn:{id:'background',status:'inProgress'}});
   f.native('turn/completed',{turn:{id:'background',status:'completed'}});
-  f.codex.emit('state',f.x.sessionId,'ready',f.previous.address);
+  f.ready();
   await new Promise(resolve=>setImmediate(resolve));f.broker.turnEnds.refresh(f.pair);
   assert.equal(f.broker.turnEnds.ready(f.pair),true);
   const life=lifecycle(f.broker),hold=()=>f.broker.turnEnds.status(foreground()).hold;
@@ -682,7 +833,7 @@ test('实际完成门槛：后台先完成、前台后 Stop；过期或已结束
   const health={turnId,state:'running' as const,lastEventAt:at,lastProgressAt:at,tools:[]};
   f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,nativeHealth:health});
   f.native('turn/started',{turn:{id:'background',status:'inProgress'}});
-  f.native('turn/completed',{turn:{id:'background',status:'completed'}});f.codex.emit('state',f.x.sessionId,'ready',f.previous.address);
+  f.native('turn/completed',{turn:{id:'background',status:'completed'}});f.ready();
   await new Promise(resolve=>setImmediate(resolve));f.broker.turnEnds.refresh(f.pair);
   assert.equal(f.broker.turnEnds.ready(f.pair),false);
   const stats={startedAt:at,covered:true,actions:0,workTools:0},input={actor:{host:'claude',memberId:f.c.id,sessionId:f.c.sessionId!,callId:randomUUID()},turn_id:turnId,stop_hook_active:false,stats,background:{tasks:0,crons:0},deadline_at:at+4500};

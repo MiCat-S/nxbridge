@@ -3,6 +3,7 @@ import type {OwnedIdentity} from '../../process/process-stop.js';
 import type {ImageAdmissionRejection} from '../../shared/image-admission.js';
 import type {NativeFormValue,NativePermissionOption,NativeUserDecision,NativeUserRequestContent} from '../../shared/native-user.js';
 import type {AgyProviderError} from './stdio.js';
+import type {AgyRuntimeRecord} from './runtime-record.js';
 import type {AgyCustodyPort,AgyCustodySnapshot,AgyReattachOptions} from './custody.js';
 export type {AgyCustodyPort,AgyCustodySnapshot,AgyReattachOptions,AgyCustodyPrompt,AgyCustodyRequest} from './custody.js';
 
@@ -24,6 +25,15 @@ export interface AgyClosedRoute extends AgyRoute {
   bindingEpoch?: string;
 }
 
+
+export interface AgyStopCommand {
+  holder:OwnedIdentity;
+  lease:number;
+  id:number;
+}
+export interface AgyStopSubmission {command?:AgyStopCommand}
+export type AgyStoppingRoute=AgyClosedRoute&AgyStopSubmission;
+
 export interface AgyOpeningHolder extends AgyMemberScope {
   generation:string;
   process:OwnedIdentity;
@@ -31,6 +41,7 @@ export interface AgyOpeningHolder extends AgyMemberScope {
 export interface AgyOpeningReceipt extends AgyOpeningHolder {sessionId:string}
 
 export interface AgyWindow {
+  window_gate?:boolean;
   gated:true;
   peer:Peer;
   leaseId:string;
@@ -68,6 +79,8 @@ export interface AgyOpenInput {
 
   args?:readonly string[];
   launchKey?:string;
+
+  matchesLegacyKey?:(saved:string)=>boolean;
   customLaunch?:boolean;
 
   expectedNativeImage?:string;
@@ -78,6 +91,10 @@ export interface AgyOpenInput {
   mcpServers?: readonly AgyStdioMcpServer[];
 
   authorize?: () => void;
+
+  resumeRejected?: (original:AgyRuntimeRecord) => void;
+
+  authorizeForegroundResume?: (record:AgyRuntimeRecord) => (()=>void)|undefined;
 
   authorizeEmptyRetry?: (previousGeneration:string) => void;
 
@@ -99,7 +116,7 @@ export interface AgyTurnProgress {
 }
 export type AgyRecoveryBlock='agy_recovery_close_unverified'|'agy_recovery_close_unsupported'|'agy_recovery_already_used'
   |'agy_recovery_active_tools'|'agy_recovery_config_unverified';
-export type AgyHeldRecovery='available'|Exclude<AgyRecoveryBlock,'agy_recovery_close_unverified'>;
+export type AgyHeldRecovery='available'|AgyRecoveryBlock;
 
 export interface AgyTranscriptRoot {
   readonly rawRoot: string;
@@ -135,7 +152,7 @@ export type AgyPromptReceipt =
   | {state: 'submitted'}
   | {state: 'not_submitted'; code: string}
   | {state: 'not_processed'; code: string}
-  | {state: 'observed'; stopReason: AgyStopReason; producedOutput?:boolean}
+  | {state: 'observed'; stopReason: AgyStopReason; producedOutput?:boolean; modelResponse?:true}
   | {state: 'unknown'; code: string; producedOutput?:boolean; providerError?:AgyProviderError; imageRejection?: ImageAdmissionRejection; recoveryPossible?:true; retryReady?:true};
 
 interface AgyPromptWork {
@@ -179,6 +196,8 @@ export interface AgyRuntimeEvents {
   generationClosed?(route:AgyClosedRoute):void;
   toolActivity?(route:AgyRoute):void;
   stateChanged?(route: AgyRoute, state: AgyReadyState): void;
+
+  providerInvalidated?(route:AgyRoute):void;
   profileObserved?(route:AgyRoute,profile:ModelProfile):void;
   profileOptionsObserved?(route:AgyRoute,shape:Record<string,unknown>):void;
   nativeRequest?(request: AgyNativeRequest): void | Promise<void>;
@@ -199,6 +218,8 @@ export interface AgyAcpHostIdentity {readonly pid:number;readonly startedAt:stri
 export interface AgyHostOps {
   openOwned(input: AgyOpenInput): Promise<AgyOpenResult>;
 
+  checkLoginOwned?(input:AgyOpenInput):Promise<boolean>;
+
   reattachOwned?(snapshot:AgyCustodySnapshot,options:AgyReattachOptions):Promise<AgyOpenResult|undefined>;
   detachOwned?(scope:AgyMemberScope):void;
   needsReplacement?(route:AgyRoute):boolean;
@@ -214,13 +235,18 @@ export interface AgyHostOps {
   contextRecoveryNeeded(route: AgyRoute): true | undefined;
   answerNative(route: AgyRoute, requestKey: string, input: AgyNativeReplyInput): Promise<AgyNativeReplyReceipt>;
   cancelOwned(route: AgyRoute): Promise<void>;
-  closeOwned(route: AgyRoute,options?:{handoff:true}): Promise<void>;
+  closeOwned(route: AgyRoute,options?:{handoff:true;beforeSubmit?:(submission:AgyStopSubmission)=>void}): Promise<void>;
+
+  stopNotReceived?(route:AgyStoppingRoute):Promise<boolean>;
   heldRecovery(route:AgyRoute):AgyHeldRecovery|undefined;
   canRetryHeld?(route:AgyRoute):boolean;
   recoverHeld(route:AgyRoute,authorize:()=>void,extra?:boolean):Promise<boolean>;
   disconnectOwned(route: AgyRoute): Promise<void>;
 
-  reconnectReady?(route:AgyRoute):boolean;
+  reconnectReady?(route:AgyRoute,profileOwner?:()=>void):boolean;
+  heldTools?(route:AgyRoute):{count:number;lastAt:number;stale:boolean}|undefined;
+  rearmReady?(route:AgyRoute):boolean;
+  verifyHeldIdle?(route:AgyRoute,authorize:()=>boolean):Promise<boolean>;
 
   rearmOwned?(scope:AgyMemberScope,authorize:()=>void,expectedSessionId?:string,emptyGeneration?:string):Promise<boolean>;
   openingGeneration?(scope:AgyMemberScope):string|undefined;
@@ -234,6 +260,7 @@ export interface AgyHostOps {
   ownedTranscriptRoot?(scope:AgyMemberScope):AgyTranscriptRoot|undefined;
   ownedProcess(route:AgyRoute):AgyOwnedProcess|undefined;
   previousProcessState(scope:AgyMemberScope):Promise<'none'|'alive'|'dead'|'unknown'>;
-  modelProfile(peer: Peer): ModelProfile;
+
+  modelProfile(peer: Peer, purpose?:'provider'): ModelProfile;
   setProfile(peer: Peer, endpoint: Endpoint, profile: ModelProfile, guard: () => void): Promise<ModelProfile>;
 }

@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Store } from '../storage/store.js';
-import {agentReferenceFamily} from '../storage/settings.js';
+import {initializeRoomSchema,repairRoomSchema} from '../storage/schema-rooms.js';
 import { References } from '../broker/delivery/references.js';
 import {DEFAULT_RETENTION} from '../config/defaults.js';
 import {loadConfig} from '../config/load.js';
@@ -71,6 +71,39 @@ test('活动房间欠答超过数量配额仍可读取，但受历史保留年�
   assert.ok(ledger.message(recent.id));
 });
 
+test('修补既有房间账本后，删除消息按外键定位待删除副本和待解除的答复引用',t=>{
+  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+  initializeRoomSchema(db);
+  repairRoomSchema(db);
+  const plan=db.prepare('EXPLAIN QUERY PLAN DELETE FROM room_messages WHERE id=?').all('过期消息').map(row=>row.detail).join('\n');
+  assert.match(plan,/SEARCH message_recipients .*\((?:message_id=\? AND room_id=\?|room_id=\? AND message_id=\?)\)/);
+  assert.match(plan,/SEARCH message_recipients .*\(reply_message_id=\?\)/);
+  assert.doesNotMatch(plan,/SCAN message_recipients/);
+});
+
+test('终态答复先于原请求过期时清除答复副本，保留已答时间和其他收件人的待发副本',t=>{
+  const {store,c,x}=fixture(t),other=store.register(registration('codex','other'));
+  const ledger=store.rooms,room=ledger.create([c.id,x.id,other.id]),scope={roomId:room.id,expectedRevision:room.revision};
+  const request=ledger.accept({...scope,senderId:c.id,callId:'request',body:'请分别答复',
+    addressees:[x,other].map(peer=>({peerId:peer.id,replyRequired:true}))}).message;
+  ledger.transition(ledger.deliveryFor(request.id,x.id)!,'contextObserved');
+  const reply=ledger.accept({...scope,senderId:x.id,callId:'answer',body:'已完成',inReplyTo:request.id,
+    addressees:[{peerId:c.id,replyRequired:false}]});
+  for(const copy of reply.deliveries)ledger.transition(copy,'contextObserved');
+  const answered=ledger.deliveryFor(request.id,x.id)!,pending=ledger.deliveryFor(request.id,other.id)!;
+  assert.equal(answered.replyMessageId,reply.message.id);
+  assert.equal(answered.repliedAt,reply.message.createdAt);
+  assert.equal(pending.state,'accepted');
+  store.maintain({historyMaxAgeMs:1},Date.now()+1000);
+  assert.deepEqual(ledger.message(request.id),request);
+  assert.deepEqual(ledger.deliveryFor(request.id,x.id),{...answered,replyMessageId:null});
+  assert.deepEqual(ledger.deliveryFor(request.id,other.id),pending);
+  assert.equal(ledger.message(reply.message.id),undefined);
+  assert.deepEqual(ledger.deliveries(reply.message.id),[]);
+  const db=(store as any).db as DatabaseSync;
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
 test('一个不可解析的问答记录不阻止裁剪无关终态正文，待处理消息仍受保护',async t=>{
   const {store,broker,c,x}=fixture(t),pair=store.pair(c.id,x.id);
   const old=store.accept(pair,c,'应当过期的正文','old-unrelated');store.transition(old.id,'responded');
@@ -86,7 +119,8 @@ test('损坏的引用快照不回退到原始正文，其他引用和事件回�
   const {store,c,x}=fixture(t),pair=store.pair(c.id,x.id),refs=new References(store),sql=(store as any).db as DatabaseSync;
   const corrupt=store.accept(pair,c,'含私有引用的原始消息','snapshot-damaged'),valid=store.accept(pair,c,'正常引用消息','snapshot-valid');
   refs.snapshot(corrupt,'失效的展开正文');refs.snapshot(valid,'正常展开正文');refs.capture(c,'broken','失效子代理');refs.capture(c,'valid','正常子代理');
-  const damage=sql.prepare("UPDATE settings SET value='{bad' WHERE key=?");damage.run('ref:message:'+corrupt.id);damage.run(agentReferenceFamily(c)+':broken');
+  const damage=sql.prepare("UPDATE settings SET value='{bad' WHERE key=?");damage.run('ref:message:'+corrupt.id);
+  assert.equal(damage.run(store.agentReferences.keys(c).get('broken')!).changes,1);
   assert.deepEqual(store.referenceCandidates(c.id,pair.id),[{kind:'msg',id:valid.id,text:'正常展开正文'},{kind:'agent',id:'valid',text:'正常子代理'}]);
   const evidence='Codex native，thread='+x.sessionId+'，turn=turn，item=match';
   store.transition(valid.id,'contextObserved',evidence);store.transition(valid.id,'responded');
@@ -121,7 +155,7 @@ test('成员、配对及消息的设置跟随原对象清理，活动状态和�
   store.deactivate(old.id);store.updatePeer(old.id,{state:'offline'});
   const retired=['modReload:'+old.id,'runtimeIncident:'+old.id,'subagentCompletions:'+old.id,'subagentCompletionSeen:'+old.id+':scope:child','providerRecovery:'+old.id,'receive:'+old.id+':binding:call'];
   const other=['modReload:'+c.id,'runtimeIncident:'+x.id,'subagentCompletionSeen:'+x.id+':scope:child','daemonWakeConsent:'+pair.id,'turnHealthDelivery:'+pair.id+':'+x.id,'custom:'+old.id];
-  for(const family of ['claudeContextHold','modReloadRestart','roomImageExposure','roomImageRejections']){
+  for(const family of ['claudeContextHold','modReloadRestart','roomImageExposure','roomImageRejections','roomImageLog']){
     retired.push(family+':'+old.id);other.push(family+':'+c.id);
   }
   for(const key of [...retired,...other])store.setSetting(key,{present:true});
@@ -157,7 +191,7 @@ test('nxref 和取件缓存共享数量/字节/年龄额度；终态快照过期
   const {store,c,x}=fixture(t),pair=store.pair(c.id,x.id),refs=new References(store);
   refs.capture(c,'a','甲'.repeat(20));refs.capture(c,'b','乙'.repeat(20));refs.capture(c,'c','丙'.repeat(20));
   store.maintain({maxReferences:2,maxReferenceBytes:200});
-  assert.equal(store.referenceCandidates(c.id).length,2);
+  assert.deepEqual(store.referenceCandidates(c.id).map(row=>row.id),['c','b']);
   const m=store.accept(pair,c,'nxref:agent:a','snapshot');refs.snapshot(m,'正确正文');store.transition(m.id,'runtimeQueued');
   store.setSetting('receive:'+x.id+':old',{messages:[{message_id:m.id,message:'缓存正文'}]});
   store.maintain({maxReferences:1,maxReferenceBytes:1});

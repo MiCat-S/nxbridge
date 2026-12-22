@@ -86,7 +86,13 @@ $acl.SetOwner($user);$acl.SetAccessRuleProtection($true,$false)
 $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($user,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
 $temporary=$env:NXBRIDGE_NATIVE_STAGE
 $socketMode=$env:NXBRIDGE_NATIVE_SOCKET_MODE
-$directory=if($socketMode){$env:NXBRIDGE_NATIVE_CACHE}elseif($temporary){[IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'),$temporary)}else{$env:NXBRIDGE_NATIVE_DIRECTORY}
+$directory=if($socketMode){$env:NXBRIDGE_NATIVE_CACHE}elseif($temporary){
+                                        
+  $base=[Environment]::GetFolderPath('LocalApplicationData')
+  if(!$base){$base=[Environment]::GetFolderPath('UserProfile')}
+  if(!$base -or [IO.Path]::GetFullPath($base) -ne $base){throw 'No absolute Windows profile path for native helper staging.'}
+  [IO.Path]::Combine($base,$temporary)
+}else{$env:NXBRIDGE_NATIVE_DIRECTORY}
 if($temporary -and [IO.Directory]::Exists($directory)){throw 'The private staging directory already exists.'}
 $chain=[Collections.Generic.Stack[IO.DirectoryInfo]]::new()
 for($item=[IO.DirectoryInfo]::new($directory);$null -ne $item;$item=$item.Parent){$chain.Push($item)}
@@ -342,9 +348,13 @@ export async function windowsBrokerPipeOwner(address:string|undefined,identity:P
     String(remainingTime(deadline,1000))],deadline);
 }
 
-export async function windowsDirectoryBusy(home:string,directory:string):Promise<boolean>{
+export async function windowsDirectoryBusy(home:string,directory:string,resources:readonly string[]=[]):Promise<boolean>{
   const helper=await windowsHookIdentityHelper(home,10000);
-  return readProcessSnapshot<boolean>(helper,['directory-busy',directory],performance.now()+3000);
+  const code=await readProcessSnapshot<number>(helper,['directory-busy',directory,...resources],performance.now()+3000);
+  if(code===5)throw new BridgeError('agy_plugin_access_denied','没有权限改动 '+directory+'。');
+  if(code===32||code===33)return true;
+  if(code===0)return false;
+  throw new BridgeError('agy_plugin_unverified','无法确认 Gemini 插件目录能否移动，暂缓更新。');
 }
 
 export async function readWindowsFileOwners(filename:string,deadline:number):Promise<{pid:number;startedAt:string}[]>{

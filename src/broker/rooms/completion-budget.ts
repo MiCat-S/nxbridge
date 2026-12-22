@@ -86,7 +86,11 @@ export class RoomCompletionBudget extends CompletionWakeBudget {
     const member=this.store.rooms.membership(room.id,current.id);
     if(!member||at<member.joinedAt||at<(this.store.bindings.current(current.id)?.activatedAt??0)||
       observedMemberFacts(this.store,current).user_window!=='here')return false;
-    return this.human(room.id,{id:JSON.stringify([current.host,current.sessionId,id]),at});
+    return this.store.transaction(()=>{
+      if(!this.human(room.id,{id:JSON.stringify([current.host,current.sessionId,id]),at}))return false;
+      this.store.rooms.followups.human(room.id);
+      return true;
+    });
   }
   override admit(roomId:string,id:string,scope:string,peerId:string):{epoch:string}|undefined{
     return this.store.transaction(()=>{

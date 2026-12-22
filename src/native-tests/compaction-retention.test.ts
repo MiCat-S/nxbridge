@@ -7,12 +7,14 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readModelBody } from './model-http-fixture.js';
 import { stringify } from 'smol-toml';
 import { connectAppServer } from '../hosts/codex/adapter.js';
+import {codexServerVersion} from '../hosts/codex/codex-client-identity.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {delay} from '../shared/time.js';
 import {ensureHome,socketDirectory} from '../ipc/home.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import {resolveCli} from '../process/host-command.js';
 import { startNativeTestHost } from '../tests/support/native-launch.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import { FakeAdapter } from '../tests/support/fake-adapter.js';
 import { registration } from '../tests/support/registration.js';
 import { temporaryDirectory } from '../tests/support/temporary.js';
@@ -21,13 +23,22 @@ import { Broker } from '../broker/coordinator.js';
 import { listenBroker } from '../ipc/ipc.js';
 import { RECOVERY_DIGEST_LIMIT } from '../broker/recovery/recovery-digest.js';
 import { nativeDescendant } from '../process/process.js';
+import {hookGuardTimeout} from '../integration/hooks/hook-output.js';
 
 
 test('安装版 Codex 本地压缩：真实窗口的最后五条通信直接恢复；再次压缩不回填旧消息',{timeout:90000},async t=>{
   const temp=temporaryDirectory(),root=temp.directory,home=path.join(root,'bridge'),codexhome=path.join(root,'codex');mkdirSync(codexhome);await ensureHome(home);
   const requests:any[]=[],launchId=randomUUID(),recoveries:string[]=[];let phase='initial';
+  let reply:{ms:number;disconnected:boolean}|undefined;
   const store=new Store(path.join(home,'nxbridge.db')),broker=new Broker(store,{...DEFAULT_CONFIG,implicit:'never'},{codex:new FakeAdapter(),claude:new FakeAdapter()} as any,home),partner=store.register(registration('claude','counterpart',{cwd:root}));
-  const ipc=await listenBroker(home,async(method,params)=>{const result:any=await broker.dispatch(method,params);if(method==='hook'&&(params as any).source==='compact')recoveries.push(result?.hookSpecificOutput?.additionalContext??'');return result;});
+  const ipc=await listenBroker(home,async(method,params,socket)=>{
+    const start=performance.now(),result:any=await broker.dispatch(method,params);
+    if(method==='hook'&&(params as any).source==='compact'){
+      recoveries.push(result?.hookSpecificOutput?.additionalContext??'');
+      if(recoveries.length===1)reply={ms:Math.round(performance.now()-start),disconnected:socket.destroyed};
+    }
+    return result;
+  });
   const model=http.createServer(async(req,res)=>{
     try{
       const raw=await readModelBody(req);
@@ -50,9 +61,12 @@ test('安装版 Codex 本地压缩：真实窗口的最后五条通信直接恢�
   const exe=resolveCli('codex'),endpoint='unix://'+path.join(await socketDirectory(home),'retention.sock');
   const launch={executable:exe,configHome:codexhome,cwd:root,env:{...process.env,CODEX_HOME:codexhome,NXBRIDGE_HOME:home,OPENAI_API_KEY:'local-only',OPENAI_BASE_URL:baseUrl}};
   const {child,record}=await startNativeTestHost(launch,['--dangerously-bypass-hook-trust','app-server','--listen',endpoint],{home,launchId});
-  for(let i=0;i<80&&!client;i++){try{client=await connectAppServer(endpoint,{...DEFAULT_CONFIG,codexHome:codexhome},undefined,home);}catch{await delay(50);}}
-  assert.ok(client);const completed=new Set<string>();let serial=0;
-  client.on('notification',message=>{if(message.method==='turn/completed'){completed.add(message.params.turn.id);serial++;}});
+  client=await waitForAppServer(child,signal=>connectAppServer(endpoint,{...DEFAULT_CONFIG,codexHome:codexhome},undefined,home,{signal}));
+  const completed=new Set<string>(),runs:any[]=[];let serial=0;
+  client.on('notification',message=>{
+    if(message.method==='turn/completed'){completed.add(message.params.turn.id);serial++;}
+    if(message.method==='hook/completed')runs.push(message.params.run);
+  });
   const wait=async(check:()=>boolean)=>{const end=Date.now()+15000;while(!check()){if(Date.now()>end)throw Error('原生压缩探针等待超时');await delay(20);}};
   const spec=JSON.parse(readFileSync(path.join(PACKAGE_ROOT,'plugins/codex/hooks/hooks.json'),'utf8')).hooks.SessionStart[0].hooks[0];
   writeFileSync(path.join(codexhome,'hooks.json'),JSON.stringify({hooks:{SessionStart:[{hooks:[{...spec,command:'node "'+path.join(PACKAGE_ROOT,'publish/nxbridge.mjs').replaceAll('\\','/')+'" hook --host codex'}]}]}}),'utf8');
@@ -64,8 +78,9 @@ test('安装版 Codex 本地压缩：真实窗口的最后五条通信直接恢�
   const turn=async(input:any)=>{const value=await client!.request('turn/start',{threadId:thread.id,...input});await wait(()=>completed.has(value.turn.id));};
   await turn({input:[{type:'text',text:'OLD_WINDOW_USER_PROMPT'}]});
   phase='partner';
+  const latest='NEW_PARTNER_TASK_MARKER '+('最新完整正文'.repeat(2000));
   for(let index=0;index<6;index++){
-    const body=index===0?'EXCLUDED_SIXTH_OLDEST':index===1?'中文旧消息'.repeat(12000):index===5?'NEW_PARTNER_TASK_MARKER '+('最新完整正文'.repeat(2000)):'WINDOW_EXCHANGE_'+index;
+    const body=index===0?'EXCLUDED_SIXTH_OLDEST':index===1?'中文旧消息'.repeat(12000):index===5?latest:'WINDOW_EXCHANGE_'+index;
     const message=store.accept(pair,index%2?partner:peer,body,'exchange-'+index);messages.push(message);
     await turn({input:[],toolOutput:{namespace:'nxbridge',name:index%2?'receive_messages':'send_message',output:JSON.stringify(index%2?{messages:[{message_id:message.id,message:body}]}:{message_id:message.id,persisted:true})}});
   }
@@ -79,11 +94,20 @@ test('安装版 Codex 本地压缩：真实窗口的最后五条通信直接恢�
   assert.ok(serialized.includes('OLD_WINDOW_USER_PROMPT'));
   assert.ok(serialized.includes('CONTROLLED_COMPACTION_SUMMARY'));assert.ok(serialized.includes('CONTINUITY_DEVELOPER_INSTRUCTION'));
   assert.equal((after.input??[]).some((item:any)=>item.type==='function_call_output'&&JSON.stringify(item).includes('NEW_PARTNER_TASK_MARKER')),false);
+
+  const evidence=(text:string)=>({bytes:Buffer.byteLength(text),digest:text.includes('nxbridge partner recovery digest rev '),
+    marker:text.includes('NEW_PARTNER_TASK_MARKER'),fullBody:text.includes(latest),spill:text.includes('Full hook output saved to:')});
+  const modelInput=evidence(serialized);
+  if(!modelInput.fullBody||modelInput.spill){
+    t.diagnostic(JSON.stringify({version:codexServerVersion(client),limit:hooks[0].additionalContextLimit,broker:{...reply,...evidence(recoveries[0]??'')},modelInput,
+      runs:runs.map(run=>({event:run.eventName,status:run.status,ms:run.durationMs,timeout:hookGuardTimeout(run.entries),
+        entries:run.entries?.map((entry:any)=>entry.kind==='context'?evidence(entry.text):entry.kind)}))}));
+  }
   assert.equal(recoveries.length,1,'实际 SessionStart(compact) 未生成恢复上下文');
   const digest=recoveries[0]!.slice(recoveries[0]!.indexOf('nxbridge partner recovery digest rev '));
   const ids=digest.trimEnd().split('\n').slice(1).filter((_:string,index:number)=>index%2===0).map((line:string)=>JSON.parse(line).message_id);
   assert.deepEqual(ids,messages.slice(-5).map(message=>message.id));assert.ok(digest.length<=RECOVERY_DIGEST_LIMIT);assert.match(digest,/truncated; read_messages/);
-  assert.ok(serialized.includes('NEW_PARTNER_TASK_MARKER')&&serialized.includes('最新完整正文'),'恢复正文必须直接进入原生模型上下文，不能被默认限额转存文件');
+  assert.ok(modelInput.fullBody&&!modelInput.spill,'压缩后模型请求须直接包含最新消息全文，不能缺失或仅保留文件预览');
   assert.ok(!digest.includes('EXCLUDED_SIXTH_OLDEST')&&!digest.includes('EXCLUDED_UNOBSERVED_NEW_MESSAGE'));
   assert.ok(JSON.stringify(summary).includes('COMPACT_PROMPT_OVERRIDE_MARKER'));
   phase='summary2';const second=serial;await client.request('thread/compact/start',{threadId:thread.id});await wait(()=>serial>second);

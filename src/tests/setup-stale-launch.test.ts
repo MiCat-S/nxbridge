@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import fs,{ existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { cp } from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import path from 'node:path';
 import { stringify } from 'smol-toml';
 import { preparePlugins, setup } from '../install/setup.js';
@@ -41,6 +42,35 @@ function successor(f:ReturnType<typeof staleDesktop>){
   writeFileSync(executable,image,{mode:0o755});return executable;
 }
 
+test('安装记录和窗口记录中的目录都已移除时，只有自动查找也缺少程序才可跳过',async t=>{
+  const f=staleDesktop(t),services={...f.services};delete services.run;
+
+  atomicJson(f.stateFile,{...f.state,disabled:false,codexInstalled:true});
+  const original=readFileSync(f.stateFile);
+  for(const directory of [f.codex,f.claude])renameSync(directory,directory+'-已移除');
+  const configure=(home?:string)=>writeFileSync(f.configFile,stringify({hosts:{codex:{env:{PATH:f.bin},...(home?{home}:{})}}}),'utf8');
+  configure();
+
+  const stat=fs.statSync,commands=new Set(['codex','claude','codex.exe','claude.exe','codex.js','cli.js']);
+  t.mock.method(fs,'statSync',(...args:any[])=>{
+    const file=args[0];
+    if(args[1]?.throwIfNoEntry===false&&typeof file==='string'&&commands.has(path.basename(file))&&!file.startsWith(f.directory+path.sep))return;
+    return Reflect.apply(stat,fs,args);
+  });
+  syncBuiltinESMExports();t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+  const preview=()=>setup({home:f.home,dryRun:true},services);
+  await assert.rejects(preview(),{code:'setup_hosts_required'});
+  configure(f.codex);
+  await assert.rejects(preview(),{code:'launch_profile_missing',message:/codex/});
+  configure();
+  writeFileSync(path.join(f.bin,process.platform==='win32'?'codex.exe':'codex'),'仅核验存在性',{mode:0o700});
+  await assert.rejects(preview(),{code:'launch_profile_missing',message:/codex/});
+  successor(f);
+  await assert.rejects(preview(),{code:'launch_profile_missing',message:/claude/});
+  assert.deepEqual(readFileSync(f.stateFile),original);
+  assert.equal(existsSync(f.claude)||existsSync(f.codex),false);
+});
+
 function assertCompleted(f:ReturnType<typeof staleDesktop>,result:any){
   assert.equal(result.installed,true);assert.equal(f.registry.claude.installed,true);assert.equal(f.registry.codex.installed,true);
   assert.equal(existsSync(path.join(f.home,'bin','nxbridge.cjs')),true);assert.equal(existsSync(path.join(f.bin,process.platform==='win32'?'nxbridge.cmd':'nxbridge')),true);
@@ -77,6 +107,23 @@ test('旧发布包 prepared 阶段留下的 pendingSetup 可直接无新选项�
   const result:any=await setup({home:f.home},f.services);
   assertCompleted(f,result);assert.equal(result.runtime.buildId,candidate.buildId);assert.equal(result.bin.directory,f.bin);assert.equal(result.runtimeLaunches.claude.executable,executable);assert.equal(result.runtimeLaunches.claude.configHome,f.claude);
   assert.equal(existsSync(path.join(f.home,'setup-pending.json')),false);
+});
+
+test('安装入口仍可用时单独说明新建后台所缺的目录，不把配置目录误报成程序',async t=>{
+  const f=staleDesktop(t),missing=path.join(f.directory,'原登录');
+  const original={...f.profiles[0]!,configHome:missing};
+  atomicJson(path.join(f.home,'launch-profiles.json'),{version:1,profiles:[original,...f.profiles.slice(1)],preferred:{claude:original.sourceSession}});
+  for(const pinned of [false,true]){
+    writeFileSync(f.configFile,stringify({hosts:{codex:{binary:process.execPath,home:f.codex},claude:{binary:process.execPath,...(pinned?{home:missing}:{})}}}),'utf8');
+    const preview:any=await setup({home:f.home,dryRun:true},f.services);
+    const result=preview.runtimeLaunches.claude,notice=preview.notes.find((note:string)=>note.includes(missing));
+    assert.equal(result.code,'launch_profile_missing');
+    assert.ok(notice?.includes('hosts.claude.home'));
+    assert.doesNotMatch(notice,/hosts\.claude\.binary|程序已不存在/);
+    if(pinned)assert.equal(result.entry.key,'hosts.claude.home');
+    else{assert.equal(result.missingHome,missing);assert.match(notice,/这个项目.*已经在运行的成员不受影响/);}
+    assert.equal(existsSync(missing),false);
+  }
 });
 
 test('运行入口解析失败只作为预览和正式安装的说明，不在 prepared 后中止安装',async t=>{

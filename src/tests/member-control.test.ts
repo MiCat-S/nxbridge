@@ -18,12 +18,31 @@ import {type Actor,type Host} from '../types.js';
 import {ensureHome} from '../ipc/home.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import { processIdentity } from '../process/process.js';
-import {withExternalTerminal} from './support/external-terminal.js';
 import { CodexDirectDelivery } from '../hosts/codex/codex-direct.js';
 import { listenBroker } from '../ipc/ipc.js';
 import {composerAuthority} from './support/composer.js';
 
 const actor=(host:Host,sessionId:string):Actor=>({host,sessionId,callId:'control'});
+
+test('同一毫秒内停启、交还、切回原会话也不能重新使用旧钩子身份',t=>{
+  t.mock.timers.enable({apis:['Date'],now:2000000});
+  const {store,c,x}=fixture(t);
+  for(const peer of [c,x]){
+    const boundary=()=>store.rawSetting('memberHookBoundary:'+peer.id);
+    const initial=boundary();
+    store.updatePeer(peer.id,{enabled:false});
+    const disabled=boundary();
+    store.updatePeer(peer.id,{enabled:true});
+    store.updatePeer(peer.id,{state:'busy'});
+    assert.equal(boundary(),disabled);
+    store.updatePeer(peer.id,{owner:'nxbridge'});
+    store.updatePeer(peer.id,{owner:'user'});
+    const returned=boundary();
+    store.updatePeer(peer.id,{sessionId:'other'});
+    store.updatePeer(peer.id,{sessionId:peer.sessionId});
+    assert.equal(new Set([initial,disabled,returned,boundary()]).size,4);
+  }
+});
 const change=async(broker:Broker,who:Actor,target:'self'|'partner',enabled:boolean,human=false)=>broker.dispatch('member.switch',{...(human&&who.host==='claude'?await composerAuthority(broker,who):{actor:who}),target,enabled,user_requested:true,...(human?{origin:'composer'}:{})});
 
 for(const host of ['codex','claude'] as const)test(host+' 关闭后保留配对和消息，拒绝新发送、窗口退出不恢复，自己开启后继续原消息',async t=>{
@@ -49,23 +68,29 @@ for(const host of ['codex','claude'] as const)test(host+' 关闭后保留配对�
   assert.equal(f.store.message(message.id).attempts,1);assert.ok(f[host].delivered.some(item=>item.id===message.id));
 });
 
-test('开关只接受明确要求的根窗口，搭档不能开启另一侧；独立终端可开启未配对成员',async t=>{
+test('原生开关仍要求明确的根窗口操作，CLI 可直接开关指定的未配对成员',async t=>{
   const f=fixture(t);f.store.pair(f.c.id,f.x.id);const who=actor('claude','c');
   await assert.rejects(f.broker.dispatch('member.switch',{actor:who,target:'partner',enabled:false,user_requested:false}));
   await assert.rejects(change(f.broker,{...who,via:'child'},'partner',false),{code:'subagent_denied'});
   await change(f.broker,who,'partner',false);
-  await assert.rejects(change(f.broker,who,'partner',true),{code:'member_enable_human_required'});
-  await assert.rejects(change(f.broker,actor('codex','x'),'self',true),{code:'member_enable_human_required'});
+  await assert.rejects(f.broker.dispatch('member.switch',{actor:who,target:'partner',enabled:true}));
+  await assert.rejects(change(f.broker,{...who,via:'child'},'partner',true),{code:'subagent_denied'});
+  assert.equal(f.store.peer(f.x.id).enabled,false);
+  await change(f.broker,who,'partner',true);
+  assert.equal(f.store.peer(f.x.id).enabled,true);
+  await change(f.broker,who,'partner',false);
+  await change(f.broker,actor('codex','x'),'self',true);
+  assert.equal(f.store.peer(f.x.id).enabled,true);
+  await change(f.broker,who,'partner',false);
   assert.equal(f.store.peer(f.x.id).enabled,false);
   f.store.unpair(f.store.pairFor(f.x.id)!.id);
-  const terminal={host:'codex',peer_id:f.x.id,enabled:true},identity=await processIdentity(process.pid),terminal_origin={pid:identity.pid,procStart:identity.startedAt,tty:true as const};
-  await assert.rejects(f.broker.dispatch('member.switch.terminal',{...terminal,peer_id:'不可访问的目标'}),{code:'user_terminal_required'});
-  await assert.rejects(f.broker.dispatch('member.switch.terminal',{...terminal,terminal_origin:{...terminal_origin,procStart:'错误代次'}}),{code:'user_terminal_required'});
+  const terminal={host:'codex',peer_id:f.x.id,enabled:true};
+  await assert.rejects(f.broker.dispatch('member.switch.terminal',{...terminal,peer_id:'不存在的目标'}));
   assert.equal(f.store.peer(f.x.id).enabled,false);
-  await withExternalTerminal(t,async terminal_origin=>{
-    await f.broker.dispatch('member.switch.terminal',{...terminal,terminal_origin});
-    assert.equal(f.store.peer(f.x.id).enabled,true);assert.equal(f.codex.created.length,0);
-  });
+  await f.broker.dispatch('member.switch.terminal',terminal);
+  assert.equal(f.store.peer(f.x.id).enabled,true);assert.equal(f.codex.created.length,0);
+  await f.broker.dispatch('member.switch.terminal',{...terminal,enabled:false});
+  assert.equal(f.store.peer(f.x.id).enabled,false);
 });
 
 test('关闭状态持久化，broker 重启不改待发和提交中消息、不访问或替换关闭侧',async t=>{
@@ -114,6 +139,27 @@ test('同一个原生会话的两个窗口，关闭一个成员不会影响另�
   assert.equal(disabledMember(home,{host:'codex',sessionId:'twins',pid:101,procStart:'generation-101',configHome})?.peerId,one.id);
   assert.equal(disabledMember(home,{host:'codex',sessionId:'twins',pid:202,procStart:'generation-202',configHome}),undefined);
   assert.equal((f.broker as any).disabledRegistration(input(202)),undefined);
+});
+
+test('同会话 App Server 的旧进程不能借已启用成员登记，当前代次登记保留暂停',t=>{
+  const {store,codex,x}=fixture(t);
+  store.updatePeer(x.id,{enabled:false});
+  const input=registration('codex','x',{state:'busy'});
+  const native={pid:process.pid,procStart:'current'};
+  input.endpoint={...input.endpoint,address:'unix://other',epoch:'other',native};
+  const other=store.register(input);
+  assert.notEqual(other.id,x.id);
+  store.updatePeer(other.id,{owner:'nxbridge',state:'paused',pauseReason:'interrupted'});
+  const before=store.peer(other.id);
+
+  codex.emit('register',{...input,name:'旧回读',endpoint:{...input.endpoint,native:{...native,procStart:'old'}}},other.id);
+  assert.deepEqual(store.peer(other.id),before);
+  codex.emit('register',{...input,name:'当前回读'},other.id);
+  const current=store.peer(other.id);
+  assert.equal(current.name,'当前回读');
+  assert.equal(current.state,'paused');
+  assert.equal(current.pauseReason,'interrupted');
+  assert.equal(store.peer(x.id).enabled,false);
 });
 
 test('关闭期间不结束问题或改写问题消息，开启后才恢复时限处理',async t=>{

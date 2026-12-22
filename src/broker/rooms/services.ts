@@ -27,6 +27,7 @@ import {RoomInstructions,type MemberRulesComposer} from './instructions.js';
 import {currentMemberEndpoint,observedMemberFacts} from './member-facts.js';
 import {RoomReplyDuties} from './reply-duties.js';
 import {receivedRoomMessage} from './presentation.js';
+import {liveRoomPayload,recordTipOmission} from './completion-tip.js';
 import {agyTaskContext} from './agy-context.js';
 import {resolveVisibleRoomMessageId} from './message-ids.js';
 import type {RoomContext} from './coordinator.js';
@@ -40,10 +41,11 @@ import type {AgyTurnFailure} from './agy-provider-state.js';
 import type {ProviderPauses} from '../health/provider-pause.js';
 import {readAgyUsage} from '../../hosts/agy/launch.js';
 
-export interface RoomServicePorts extends Omit<RoomRuntimePorts,'renderCodex'>,Pick<AgyRoomPorts,'syncTip'|'usage'|'compacted'> {
+export interface RoomServicePorts extends Omit<RoomRuntimePorts,'renderCodex'>,Pick<AgyRoomPorts,'syncTip'|'usage'|'compacted'|'historyMissing'> {
   ownedBroker?:boolean;
   profileSource?(peer:Peer):AgyTurnFailure['profileSource'];
   modelObserved?(peer:Peer,model:string|undefined):void;
+  agyProfileResumed?(peer:Peer,open:Pick<AgyOpenResult,'route'|'transcriptRoot'>):void;
   modelSelectionProtected?(peer:Peer):boolean;
   profilePending?(peer:Peer):boolean;
   wakeWork(work:readonly RoomPendingActivity[]):readonly RoomPendingActivity[];
@@ -65,6 +67,7 @@ export interface RoomServicePorts extends Omit<RoomRuntimePorts,'renderCodex'>,P
 
 
 export class RoomServices {
+  private readonly exposeImages:NonNullable<RoomRuntimePorts['exposeImages']>;
   readonly images:RoomImages;
   readonly runtime:RoomRuntime;
   readonly agy:AgyRoomRuntime;
@@ -118,21 +121,22 @@ export class RoomServices {
       return probeReceiver(home,evidence,endpoint,{state,native});
     }});
     if(store.setting<number>(AGY_PROMPT_BATCH_CUTOFF_KEY)===undefined)store.setSetting(AGY_PROMPT_BATCH_CUTOFF_KEY,Date.now());
+    this.exposeImages=(peer,endpoint,turnId,scopes)=>{
+      this.images.exposed(peer,endpoint,turnId,scopes);
+      if(peer.host==='codex')ports.exposeImages?.(peer,endpoint,turnId,scopes);
+    };
     this.runtime=new RoomRuntime(store,adapters.claude,{...ports,
       rulesAdopted:peer=>this.instructions.adopted(peer),
       agyActivePromptIds:peerId=>this.agy.activePromptIds(peerId),
       agyAcpPickup:(...args)=>this.agy.pickup(...args),
       agyTranscript:(peer,membershipId)=>this.agy.transcriptSource(peer,membershipId),
-      exposeImages:(peer,endpoint,turnId,scopes)=>{
-        this.images.exposed(peer,endpoint,turnId,scopes);
-        ports.exposeImages?.(peer,endpoint,turnId,scopes);
-      },
-      renderCodex:(peer,endpoint,text,messages)=>this.renderCodex(peer,endpoint,text,messages)});
+      exposeImages:this.exposeImages,
+      renderCodex:(...args)=>this.renderCodex(...args)});
     this.agyForeground=new AgyForegroundDelivery(store,this.instructions,this.runtime,ports,this.replyDuties);
     const custody=ports.ownedBroker?new AgyRoomCustody(store):undefined;
     pruneStaleAgyHookBundles(home,custody?.launchIds());
     this.agy=new AgyRoomRuntime(store,config,adapters.agy,{
-      home,custody,
+      home,custody,historyMissing:ports.historyMissing,
       wakeAdmission:ports.wakeAdmission,
       syncTip:ports.syncTip,usage:ports.usage,compacted:ports.compacted,
       wakeWork:ports.wakeWork,wake:ports.wake,
@@ -147,29 +151,38 @@ export class RoomServices {
       pluginRevision:()=>agyPluginRevision(process.env),
       hookConfig:()=>({entry:CLI_PATH,home,node:resolveHookNode(home)}),
       renderMidturn:(open,originals,batchId)=>renderAgyMidturn(store,ports.body,open.route.roomId,originals,batchId),
-      registered:(open,peer)=>{const current=this.registerAgy(open,peer);ports.modelObserved?.(current,current.model??undefined);},
+      registered:(open,peer)=>{
+        const current=this.registerAgy(open,peer);
+        ports.agyProfileResumed?.(current,open);
+        ports.modelObserved?.(current,current.model??undefined);
+      },
       rulesSubmitting:(route,rules)=>this.instructions.submitAgy(route,rules),
       rulesSettled:(route,rules,observed)=>this.instructions.settleAgy(route,rules,observed),
-      completed:(route,turnId)=>{
+      completed:(route,turnId,work)=>{
         const key=this.agyFactsKey(route),pending=this.agyPendingFacts.get(key);
         this.agyPendingFacts.delete(key);
         if(pending)this.agyDeliveredFacts.set(key,pending);
-        if(turnId)this.replyDuties.ended(store.peer(route.memberId),turnId);
+        if(turnId)this.replyDuties.ended(store.peer(route.memberId),turnId,work);
       },
       midturnObserved:(route,turnId,ids)=>this.replyDuties.observed(store.peer(route.memberId),turnId,ids),
       imageRejected:(route,scopes,rejection)=>{
         const peer=store.peer(route.memberId);
         for(const scope of scopes)this.images.recordNativeRejection(peer,scope,rejection);
       },
-      render:async(open,originals,contextRecovery,batchId)=>{
+      render:async(open,originals,contextRecovery,batchId,review)=>{
         const factsRouteKey=this.agyFactsKey(open.route);
         this.agyPendingFacts.delete(factsRouteKey);
         const peer=store.peer(open.route.memberId),endpoint=store.endpoint(peer.id);
         if(!endpoint)throw new BridgeError('room_route_changed','AGY 会话线路已变化。');
         const prepared=this.instructions.prepareAgy(open.route,contextRecovery),recovery=contextRecovery&&ports.recoveryFacts?.(open.route);
         if(contextRecovery&&(!recovery||!prepared))throw new BridgeError('agy_context_recovery_unavailable','暂时无法准备 AGY 的恢复上下文。');
-        const prefix=[prepared?.text,recovery].filter(Boolean).join('\n\n');
+        const prefix=[prepared?.text,recovery,review].filter(Boolean).join('\n\n');
         const textLimit=IMAGE_LIMITS.textBytes-(prefix?Buffer.byteLength(prefix):0);
+
+        if(review&&!originals.length){
+          if(textLimit<0)throw new BridgeError('agy_prompt_limit','继续提示和房间规则超过原生提示的文本上限。');
+          return{content:[{type:'text' as const,text:prefix}],count:0,selected:[],rules:prepared?.adoption,contextRecovery};
+        }
         const rawFacts=ports.memberViews?.(open.route.roomId).map(({member_id,model,model_family,user_window})=>
           ({member_id,model,model_family,user_window}));
         const factsSnapshot=rawFacts?.length?JSON.stringify(rawFacts):undefined;
@@ -215,14 +228,15 @@ export class RoomServices {
         if(Buffer.byteLength(packet(packedRows,facts,context))>textLimit)context.operator=undefined;
         const messages=selected.map(original=>original.message);
         const text=packet(packedRows,facts,context);
+        const {payload:textWithExtras,tipOmission}=liveRoomPayload(store,selected,packedRows,rows=>rows===packedRows?text:packet(rows,facts,context),textLimit);
         const prepend=(wire:unknown)=>prefix?[{type:'text' as const,text:prefix},...wire as import('../../hosts/agy/contracts.js').AgyPromptContent[]]:wire;
-        const rendered=await this.images.render(peer,endpoint,'agy-acp',text,this.assets(peer,messages),wire=>({
+        const rendered=await this.images.render(peer,endpoint,'agy-acp',{text,textWithExtras},this.assets(peer,messages),wire=>({
           jsonrpc:'2.0',id:Number.MAX_SAFE_INTEGER,method:'session/prompt',params:{sessionId:open.route.sessionId,prompt:prepend(wire)},
         }));
         if(facts?.length&&factsSnapshot)this.agyPendingFacts.set(factsRouteKey,factsSnapshot);
         else this.agyPendingFacts.delete(factsRouteKey);
         return{content:prepend(rendered.wire) as import('../../hosts/agy/contracts.js').AgyPromptContent[],count:selected.length,selected,
-          imageScope:rendered.scopeRevision,imageCurrent:rendered.imageCurrent,
+          imageScope:rendered.scopeRevision,imageCurrent:rendered.imageCurrent,tipOmission:tipOmission??rendered.extrasOmitted,
           ...(prepared?.adoption?{rules:prepared.adoption}:{}),contextRecovery};
       },
     });
@@ -298,16 +312,19 @@ export class RoomServices {
     return refs.length?this.images.assetsForMember(this.context(peer),refs):[];
   }
 
-  async renderCodex(peer:Peer,endpoint:Endpoint,text:string,messages:readonly RoomMessage[]):Promise<Omit<RoomInjectionOutput,'noticeIds'>>{
+  async renderCodex(peer:Peer,endpoint:Endpoint,text:string,messages:readonly RoomMessage[],textWithoutTips?:string):Promise<Omit<RoomInjectionOutput,'noticeIds'>>{
     const assets=this.assets(peer,messages);
     if(!assets.length)return{wire:text};
     try{
-      const rendered=await this.images.render(peer,endpoint,'codex-function',text,assets,wire=>({
+      const content=textWithoutTips===undefined?text:{text:textWithoutTips,textWithExtras:text};
+      const rendered=await this.images.render(peer,endpoint,'codex-function',content,assets,wire=>({
         jsonrpc:'2.0',id:Number.MAX_SAFE_INTEGER,method:'thread/inject_items',
         params:codexPickupInjection(peer,endpoint,'nxbridge-room-'+'0'.repeat(36),wire as CodexFunctionOutput),
       }));
-      const current=rendered.imageCurrent;
+      const {imageCurrent:current,extrasOmitted}=rendered;
       return{wire:rendered.wire as CodexFunctionOutput,imageScope:rendered.scopeRevision,
+
+        ...(extrasOmitted?{onInjected:(replaced:boolean)=>{if(!replaced)recordTipOmission(this.store,extrasOmitted);}}:{}),
         referencesIfRevoked:current?()=>current()?undefined:[
           {type:'input_text',text},{type:'input_text',text:roomImagesRevokedLine(assets.map(asset=>asset.id))},
         ]:undefined};
@@ -321,7 +338,7 @@ export class RoomServices {
   async result(actor:Actor,value:unknown,format:ImageWireFormat,selectedRefs?:readonly string[],context?:{connected?:()=>boolean;connection?:object}){
     if(!value||typeof value!=='object')return value;
     const peer=this.store.resolve(actor);if(!peer)return value;
-    const result=value as {messages?:{message_id?:string;id?:string}[]};
+    const result=value as {status?:string;messages?:{message_id?:string;id?:string;tip?:string}[]};
     const room=this.store.cooperationFor(peer.id);
     const messages=(result.messages??[]).flatMap(row=>{
       const ref=row.message_id??row.id??'';
@@ -344,14 +361,18 @@ export class RoomServices {
       const envelope:ImageRenderInput['envelope']=format==='claude-mod'?wire=>({
         value:{result:wire},context:{sessionId:actor.sessionId,binding:actor.binding},turnFloor:Number.MAX_SAFE_INTEGER,
       }):undefined;
-      const endpoint=this.store.endpoint(peer.id),rendered=await this.images.render(peer,endpoint,format,JSON.stringify(value),assets,envelope,context?.connection);
+      const live=JSON.stringify(value);
+      const content=room?.kind==='room'&&result.status==='received'&&result.messages?.some(row=>row.tip)?
+        {text:JSON.stringify({...value,messages:result.messages.map(({tip:_,...row})=>row)}),textWithExtras:live}:live;
+      const endpoint=this.store.endpoint(peer.id),rendered=await this.images.render(peer,endpoint,format,content,assets,envelope,context?.connection);
       if(context?.connected?.()===false)return references();
       if(rendered.imageCurrent&&!rendered.imageCurrent())return references();
       if(rendered.scopeRevision&&endpoint){
         const agy=peer.host==='agy'?this.agyOpen.get(peer.id):undefined;
         if(agy)this.agy.exposeImage(agy.route,rendered.scopeRevision);
-        else if(actor.turnId)this.images.exposed(peer,endpoint,actor.turnId,[rendered.scopeRevision]);
+        else if(actor.turnId)this.exposeImages(peer,endpoint,actor.turnId,[rendered.scopeRevision]);
       }
+      recordTipOmission(this.store,rendered.extrasOmitted);
       return format==='claude-mod'?{result:rendered.wire}:{mcp_content:rendered.wire};
     }catch(error){
 
@@ -380,7 +401,6 @@ export class RoomServices {
   status(peer:Peer){
     const room=this.store.cooperationFor(peer.id);
     return{images:this.images.status(peer),native_requests:this.nativeUser.status(peer.id),
-      ...(peer.host==='claude'?this.nativeUser.feedback(peer.id):{}),
       ...(room?{agy:this.agy.status(room.id,peer)}:{})};
   }
   remember(message:RoomMessage,actor:Actor):void{this.agy.rememberOrigin(message,actor);}

@@ -98,7 +98,7 @@ test('上次启动一直没结果的后台 Claude：nxbridge status 说明没法
       partner:peer('claude',{owner:'nxbridge',launchFailure:{code,message:'旧诊断'}})},{showTarget:true});
     assert.doesNotMatch(status,/旧诊断|修复后重试|nxbridge open|room leave/);
     if(code==='claude_creation_exhausted')assert.match(status,/已停止自动尝试.*命令：nxbridge unpair --member claude/);
-    else{assert.match(status,/5 分钟.*不会重复启动/);assert.doesNotMatch(status,/unpair/);}
+    else{assert.match(status,/启动确认.*不会重复启动/);assert.doesNotMatch(status,/5 分钟|unpair/);}
   }
   const other = formatStatus({ paired: true, pending: 0, questions: [], self: peer('codex', { state: 'ready' }),
     partner: peer('claude', { launchFailure: { code: 'workspace_untrusted', message: '项目目录还没被信任' } }) });

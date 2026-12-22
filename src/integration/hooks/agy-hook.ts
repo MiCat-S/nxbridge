@@ -3,7 +3,7 @@ import {AGY_HOOK_TOKEN_ENV} from '../../hosts/agy/hook-bundle.js';
 import {agyPluginActive,type AgyProcessReader} from '../../hosts/agy/foreground-process.js';
 import {brokerCall} from '../../ipc/ipc.js';
 import {bridgeHome} from '../../shared/local-paths.js';
-import {hookBudget,hookDeadline,hookStartedAt} from '../../shared/time-budget.js';
+import {commandHookStart,hookBudget,hookDeadline,hookStartedAt} from '../../shared/time-budget.js';
 
 interface AgyHookStdin {
   hookEventName?:unknown;
@@ -29,12 +29,13 @@ type HookCall=(method:string,params:unknown,opts:{home:string;start:boolean;dead
 const events=new Set(['SessionStart','PreInvocation','PostInvocation','Stop']);
 
 
-async function foregroundHook(payload:AgyHookStdin,call:HookCall,options:{home:string;deadline:number},hook_pid:number,started_at:number){
+async function foregroundHook(payload:AgyHookStdin,call:HookCall,options:{home:string;deadline:number},hook_pid:number,
+  timing:{started_at:number;monotonic_start_ms:number}){
   const {hookEventName:event,conversationId:conversation_id,rootConversationId:root}=payload;
   if(!conversation_id||payload.parentConversationId||
     (root&&root!==conversation_id)||String(payload.trajectorySource).endsWith('SUBAGENT'))return'{}';
   const response=await call('agy.foreground.hook',{
-    event,conversation_id,hook_pid,started_at,cwd:payload.cwd,transcript_path:payload.transcriptPath,
+    event,conversation_id,hook_pid,...timing,cwd:payload.cwd,transcript_path:payload.transcriptPath,
     ...(root?{root_conversation_id:root}:{}),...(payload.modelName?{model_name:payload.modelName}:{}),
     ...(event==='PreInvocation'||event==='PostInvocation'?{invocation_num:payload.invocationNum??0,initial_num_steps:payload.initialNumSteps}:{}),
     ...(event==='Stop'||event==='PreInvocation'?{continuation_active:payload.continuationActive}:{}),
@@ -86,13 +87,14 @@ export async function runAgyHook(
 
   if(typeof payload?.hookEventName!=='string'||!events.has(payload.hookEventName))return'';
   const started_at=options.startedAt??hookStartedAt();
-  const deadline=hookDeadline(started_at,hookBudget('agy','PreInvocation').request);
+  const timing={started_at,monotonic_start_ms:commandHookStart(started_at)};
+  const deadline=hookDeadline(started_at,hookBudget('agy',payload.hookEventName).request,timing.monotonic_start_ms);
   const home=options.home||env.NXBRIDGE_HOME||bridgeHome();
   const call=options.call??brokerCall<AgyHookResult>;
   if(!token){
     try{
       if(await agyPluginActive('hook',env,deadline,options.reader))
-        return await foregroundHook(payload,call,{home,deadline},options.pid??process.pid,started_at);
+        return await foregroundHook(payload,call,{home,deadline},options.pid??process.pid,timing);
     }catch{                             }
     return'{}';
   }
@@ -112,7 +114,7 @@ export async function runAgyHook(
       ...(initialNumSteps!==undefined?{initial_num_steps:initialNumSteps}:{}),
       ...(transcriptPath?{transcript_path:transcriptPath}:{}),
       hook_pid:options.pid??process.pid,
-      started_at,
+      ...timing,
     },{home,start:false,deadline});
     if(typeof response?.inject_text==='string'&&response.inject_text){
       return JSON.stringify({injectSteps:[{systemMessage:{systemMessage:response.inject_text}}]});

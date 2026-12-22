@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'ci/**']
+    branches: [main, 'ci/**', '!ci/upgrade-**', '!ci/native-**']
   workflow_dispatch:
     inputs:
       extended:
@@ -24,7 +24,7 @@ jobs:
   models:
     name: advisory / Quint
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

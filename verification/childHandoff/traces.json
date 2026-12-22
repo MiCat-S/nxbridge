@@ -1,0 +1,950 @@
+{
+  "specHash": "41dcfe673b31d285bbc4e35a54134cb16adc1b7d7031ea7f808a8a30695308f8",
+  "runs": {
+    "closed": [
+      {
+        "event": "init",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 1
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 2
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 3
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "due": 1,
+          "linked": true,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 3
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 3
+        }
+      },
+      {
+        "event": "exhaust",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      }
+    ],
+    "displaced": [
+      {
+        "event": "init",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 1
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 2
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": true,
+          "publicPending": false,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 3
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": true,
+          "publicPending": false,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 3
+        }
+      },
+      {
+        "event": "exhaust",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": true,
+          "publicPending": false,
+          "receiptHold": true,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "due": 0,
+          "linked": true,
+          "open": true,
+          "publicPending": false,
+          "receiptHold": true,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      },
+      {
+        "event": "foreign",
+        "state": {
+          "due": 0,
+          "linked": true,
+          "open": true,
+          "publicPending": false,
+          "receiptHold": true,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      }
+    ],
+    "exhaust": [
+      {
+        "event": "init",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 1
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 2
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 3
+        }
+      },
+      {
+        "event": "exhaust",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "due": 0,
+          "linked": true,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      }
+    ],
+    "legacy": [
+      {
+        "event": "upgrade",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 1
+        }
+      }
+    ],
+    "lostSave": [
+      {
+        "event": "init",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 1
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 2
+        }
+      },
+      {
+        "event": "lostSave",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 3
+        }
+      },
+      {
+        "event": "exhaust",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      },
+      {
+        "event": "discard",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      }
+    ],
+    "native": [
+      {
+        "event": "init",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 1
+        }
+      },
+      {
+        "event": "native",
+        "state": {
+          "due": 1,
+          "linked": true,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 2
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 1,
+          "linked": true,
+          "open": true,
+          "publicPending": false,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 3
+        }
+      },
+      {
+        "event": "exhaust",
+        "state": {
+          "due": 0,
+          "linked": true,
+          "open": true,
+          "publicPending": false,
+          "receiptHold": true,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      },
+      {
+        "event": "foreign",
+        "state": {
+          "due": 0,
+          "linked": true,
+          "open": true,
+          "publicPending": false,
+          "receiptHold": true,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": true,
+          "used": 3
+        }
+      }
+    ],
+    "priorLoss": [
+      {
+        "event": "init",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "prepareLoss",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": false,
+          "spent": false,
+          "used": 1
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": false,
+          "spent": false,
+          "used": 2
+        }
+      },
+      {
+        "event": "lostSave",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": false,
+          "spent": false,
+          "used": 3
+        }
+      },
+      {
+        "event": "exhaust",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": false,
+          "spent": true,
+          "used": 3
+        }
+      },
+      {
+        "event": "discard",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": false,
+          "spent": true,
+          "used": 3
+        }
+      }
+    ],
+    "prior": [
+      {
+        "event": "init",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 1
+        }
+      },
+      {
+        "event": "native",
+        "state": {
+          "due": 1,
+          "linked": true,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 2
+        }
+      },
+      {
+        "event": "prepareLoss",
+        "state": {
+          "due": 1,
+          "linked": true,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": false,
+          "spent": false,
+          "used": 3
+        }
+      },
+      {
+        "event": "exhaust",
+        "state": {
+          "due": 0,
+          "linked": true,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": false,
+          "spent": true,
+          "used": 3
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": false,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": false,
+          "spent": true,
+          "used": 3
+        }
+      }
+    ],
+    "queued": [
+      {
+        "event": "single",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "quiesce",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "later",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "due": 0,
+          "linked": true,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "foreign",
+        "state": {
+          "due": 0,
+          "linked": true,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      }
+    ],
+    "stale": [
+      {
+        "event": "init",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "due": 2,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 1
+        }
+      },
+      {
+        "event": "lostSave",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 2
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 2
+        }
+      },
+      {
+        "event": "prepareLoss",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": false,
+          "spent": false,
+          "used": 3
+        }
+      },
+      {
+        "event": "exhaust",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": false,
+          "spent": true,
+          "used": 3
+        }
+      },
+      {
+        "event": "discard",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": false,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": false,
+          "spent": true,
+          "used": 3
+        }
+      }
+    ],
+    "unknown": [
+      {
+        "event": "single",
+        "state": {
+          "due": 1,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "later",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": true,
+          "publicPending": true,
+          "receiptHold": true,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      },
+      {
+        "event": "discard",
+        "state": {
+          "due": 0,
+          "linked": false,
+          "open": false,
+          "publicPending": false,
+          "receiptHold": false,
+          "safe": true,
+          "spent": false,
+          "used": 0
+        }
+      }
+    ]
+  }
+}

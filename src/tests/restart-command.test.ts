@@ -44,6 +44,28 @@ test('独立协调器保留原身份，仅重启选中会话，不影响其他�
   assert.match((await restartCommand({session_id:'project-a'},home)).text,/^原会话已恢复/);assert.equal(restarts,1);
 });
 
+test('显式确认重启将同一进程代次和令牌传给预检和提交',async t=>{
+  const home=temporary(t);await ensureHome(home);
+  const calls:string[]=[],proof={peer_id:'chosen',accept_unconfirmed:'token'};
+  let origin:{pid:number;procStart:string}|undefined;
+  const server=await listenBroker(home,async(method,params:any)=>{
+    if(method==='ping')return{pid:process.pid};
+    calls.push(method);
+    assert.equal(params.peer_id,proof.peer_id);
+    assert.equal(params.accept_unconfirmed,proof.accept_unconfirmed);
+    if(method==='codex.restart.accept.target'){
+      origin=params.terminal_origin;
+      assert.equal(origin?.pid,process.pid);assert.ok(origin?.procStart);
+      return{owner:'nxbridge',peer_id:proof.peer_id,session_id:'chosen',broker:{pid:process.pid,generation:'same',windowsIndependent:true}};
+    }
+    assert.deepEqual(params.terminal_origin,origin);
+    return{text:'原会话已恢复'};
+  });
+  t.after(()=>server.close());
+  await restartCommand(proof,home);
+  assert.deepEqual(calls,['codex.restart.accept.target','codex.restart.accept']);
+});
+
 test('重启调用属于目标宿主时先拒绝，不停止自身或其他会话',async t=>{
   const home=temporary(t);await ensureHome(home);const generation=(await processIdentity(process.pid)).startedAt;
   const server=await listenBroker(home,async method=>{if(method==='ping')return{pid:process.pid};assert.equal(method,'codex.restart.target');return{owner:'nxbridge',runtime:{pid:process.pid,procStart:generation},broker:{windowsIndependent:true}};});t.after(()=>server.close());

@@ -55,7 +55,7 @@ export function roomPendingProjection(store:Store,peer:Peer,now=Date.now(),limit
     from:roomAlias(store,scope.id,original.message.senderId),
     ...(original.message.intent!=='message'?{intent:original.message.intent}:{}),
     ...(original.delivery.addressed?{addressed:true as const}:{}),
-    ...(original.delivery.replyRequired?{reply_expected:true as const}:{}),
+    ...(original.replyOpen?{reply_expected:true as const}:{}),
     age_s:Math.max(0,Math.floor((now-original.message.createdAt)/1000)),
   }));
   const hint=peer.host==='agy'?(currentMemberEndpoint(store,peer)?.mode==='agy-foreground'?AGY_FOREGROUND_HINT:AGY_PENDING_HINT):

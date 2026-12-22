@@ -2,7 +2,8 @@ import { VERSION } from '../version.js';
 import {CLAUDE_LAUNCH_DIAGNOSTICS} from '../shared/claude-launch-text.js';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {cp} from 'node:fs/promises';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse, stringify } from 'smol-toml';
 import type { SetupServices } from '../install/setup.js';
@@ -28,7 +29,7 @@ export function fixture(t:Parameters<typeof temporary>[0]){
       if(args[1]==='marketplace'&&args[2]==='list')return JSON.stringify(state.market?[{name:'nxbridge-local',path:marketSource}]:[]);
       if(args[1]==='list')return JSON.stringify(state.installed?[{id:'nxbridge@nxbridge-local',installed:true,enabled:state.enabled,version:state.version,scope:'user',installPath:cache(host)}]:[]);
       if(args[1]==='marketplace'){state.market=args[2]==='add';return '{}';}
-      if(args[1]==='install'||args[1]==='add'){state.installed=true;state.enabled=true;state.version=readJson<{version:string}>(path.join(home,'marketplace','plugins',host,host==='claude'?'.claude-plugin':'.codex-plugin','plugin.json')).version;cpSync(path.join(home,'marketplace','plugins',host),cache(host),{recursive:true});return '{}';}
+      if(args[1]==='install'||args[1]==='add'){state.installed=true;state.enabled=true;state.version=readJson<{version:string}>(path.join(home,'marketplace','plugins',host,host==='claude'?'.claude-plugin':'.codex-plugin','plugin.json')).version;await cp(path.join(home,'marketplace','plugins',host),cache(host),{recursive:true});return '{}';}
       if(args[1]==='uninstall'||args[1]==='remove'){state.installed=false;if(!retainCache)rmSync(cache(host),{recursive:true,force:true});return '{}';}
       if(args[1]==='update')return '{}';
       throw Error('未处理的隔离命令 '+args.join(' '));
@@ -64,8 +65,9 @@ export function revisedHooks(content:Buffer):Buffer{
   return Buffer.from(JSON.stringify(document)+'\n');
 }
 
-export function publishRevision(directory:string,name:string):string{
-  const source=path.join(directory,name);cpSync(path.join(PACKAGE_ROOT,'publish'),source,{recursive:true});
+
+export async function publishRevision(directory:string,name:string):Promise<string>{
+  const source=path.join(directory,name);await cp(path.join(PACKAGE_ROOT,'publish'),source,{recursive:true});
   const entry=path.join(source,'nxbridge.mjs'),hooks=path.join(source,'plugins/codex/hooks/hooks.json');
   writeFileSync(entry,readFileSync(entry,'utf8')+'\n','utf8');
   writeFileSync(hooks,revisedHooks(readFileSync(hooks)));

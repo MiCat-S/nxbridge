@@ -174,6 +174,50 @@ test('无窗口租约的托管 Codex 仅采纳与旧尝试完全一致的原生�
   assert.deepEqual(f.store.rooms.deliveryFor(message.id,target.id),copy);
 });
 
+function enableAdmission(f:ReturnType<typeof install>){
+  Object.assign(f.broker.adapters,{agy:new AgyAdapter(f.broker.home,{},async()=>{throw new Error('此夹具不启动宿主。');})});
+  f.broker.installRoomSupport(rules);
+  return f.broker['engineAdmission']!;
+}
+
+test('配对升级不会在退订或观察读取期间切换执行路径',async t=>{
+  const f=install(t),pair=f.store.pair(f.c.id,f.x.id),admission=enableAdmission(f);
+  f.prepare(f.c,f.x);
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>release=resolve);
+  f.codex.releaseIdle=async()=>{await held;return 'idle';};
+  const sweeping=f.broker['releaseIdleCodexSubscriptions']();
+  assert.deepEqual(admission.poll(),[]);
+  release();await sweeping;
+  f.codex.observeActive=async()=>{};
+  const observing=f.broker['observeActiveCodex'](f.store.updatePeer(f.x.id,{state:'busy'}));
+  assert.deepEqual(admission.poll(),[]);
+  await observing;
+  f.store.updatePeer(f.x.id,{state:'ready'});
+  assert.equal(admission.poll()[0]?.id,pair.id);
+});
+
+for(const sameProcess of [true,false])test('窗口断连期间加入第三人，重连只能接回原进程的轮次空窗：'+sameProcess,t=>{
+  const {store,broker,c,x}=install(t),pair=store.pair(c.id,x.id),input=broker['codexInput'];
+  const peer=store.peer(x.id),endpoint=store.endpoint(x.id)!;
+  input.started(peer,endpoint,'T1');
+  input.terminal(peer,endpoint,'T1','ready');
+  input.beginObservation(peer,endpoint);
+  input.disconnected(peer,endpoint);
+  store.deactivate(peer.id);
+  store.rooms.join(pair.id,store.register(registration('codex','third')).id);
+  store.saveEndpoint({...endpoint,procStart:sameProcess?endpoint.procStart:'新进程'});
+  const current=store.endpoint(peer.id)!;
+  assert.notEqual(current.deliveryRevision,endpoint.deliveryRevision);
+  input.reconnected(peer,current);
+  assert.equal(input.observing(peer,current),sameProcess);
+  if(!sameProcess)return;
+  assert.deepEqual(input.observation(peer,current)?.turnIds,['T1']);
+  store.rooms.leave(pair.id,peer.id);
+  store.rooms.join(pair.id,peer.id);
+  assert.equal(input.observing(peer,current),false);
+});
+
 test('另一配对的问题长轮询保留停机计入，但不会占住房间升级',async t=>{
   const f=install(t),pair=f.store.pair(f.c.id,f.x.id);
   const c=f.store.register(registration('claude','waiting-c')),x=f.store.register(registration('codex','waiting-x'));
@@ -186,8 +230,7 @@ test('另一配对的问题长轮询保留停机计入，但不会占住房间�
     assert.equal(broker.questionWaits,1);
     assert.equal(broker.workPending,true);
     f.prepare(f.c,f.x);
-    Object.assign(f.broker.adapters,{agy:new AgyAdapter(f.broker.home,{},async()=>{throw new Error('此夹具不启动宿主。');})});
-    f.broker.installRoomSupport(rules);
+    enableAdmission(f);
 
     await broker.roomRuntime.pump();
     assert.equal(f.store.rooms.room(pair.id)?.kind,'room');

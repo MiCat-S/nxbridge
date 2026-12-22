@@ -35,11 +35,11 @@ test('自动刷新用完重试次数时，状态显示保留原进程和手动�
   const room=formatStatus({...base,integrationIssues:[issue]});
   const global=formatGlobalStatus({pairs:[],peers:[peer],messages:[],questions:[],capabilities:{integrationIssues:[issue]}});
   for(const projection of [room,global,hookRefreshIssueMessage(issue,true)]){
-    assert.match(projection,/自动刷新几次都没成功，已停止自动重试；它仍在运行原来的版本。.*在 Codex 之外的终端运行 nxbridge restart codex --member bg/);
+    assert.match(projection,/自动刷新几次都没成功，已停止自动重试；它仍在运行原来的版本。.*运行 nxbridge restart codex --member bg（不要在这个 Codex 里运行）/);
     assert.doesNotMatch(projection,/暂停给它投递|自动恢复/);
   }
   assert.match(hookRefreshIssueMessage(issue),/automatic retries stopped.*original Codex process keeps running.*nxbridge restart codex --member bg/);
-  assert.doesNotMatch(hookRefreshIssueMessage({...issue,retry_command:undefined},true),/在 Codex 之外的终端|nxbridge restart/);
+  assert.doesNotMatch(hookRefreshIssueMessage({...issue,retry_command:undefined},true),/不要在这个 Codex 里运行|nxbridge restart/);
 });
 
 test('全局状态说明自动回收已放弃的旧成员：还在运行的写进程号和重新核验命令，只有记录的不说进程已结束',()=>{
@@ -47,6 +47,12 @@ test('全局状态说明自动回收已放弃的旧成员：还在运行的写�
   const alive=formatGlobalStatus({...base,capabilities:{retirements:[{peerId:'old',attempts:3,exhausted:true,state:'alive',processes:[{pid:4242},{pid:4243}],action:'nxbridge retire --member old'}]}});
   assert.match(alive,/已不在协作里的后台 Codex「旧搭档」还在运行（进程 4242、4243），nxbridge 没能确认可以安全结束它，所以保留着没动。不再需要它的话，运行 nxbridge retire --member old 可以让 nxbridge 重新核验后回收，核验不通过仍会保留，不会强行结束。/);
   assert.doesNotMatch(alive,/详情见 nxbridge doctor/);
+  const observed=(state:string,processes:{pid:number;state:string}[])=>formatGlobalStatus({...base,
+    capabilities:{retirements:[{peerId:'old',exhausted:true,state,processes,action:'nxbridge retire --member old'}]}});
+  const dead={pid:41,state:'dead'},unverified={pid:43,state:'unknown'};
+  assert.equal(observed('dead',[dead]),formatGlobalStatus(base));
+  assert.doesNotMatch(observed('unknown',[dead,unverified]),/还在运行/);
+  assert.match(observed('alive',[dead,{pid:42,state:'alive'},unverified]),/还在运行（进程 42）/);
   const unknown=formatGlobalStatus({...base,capabilities:{retirements:[{peerId:'gone',attempts:3,exhausted:true,state:'unknown',processes:[],action:'nxbridge retire --member gone'}]}});
   assert.match(unknown,/已不在协作里的后台成员「gone」的回收还没核实完，nxbridge 保留着记录、没有结束任何进程。运行 nxbridge retire --member gone/);
   assert.doesNotMatch(unknown,/详情见 nxbridge doctor/);
@@ -54,7 +60,8 @@ test('全局状态说明自动回收已放弃的旧成员：还在运行的写�
   const evidence=formatGlobalStatus({...base,capabilities:{retirements:[{peerId:'old',attempts:3,exhausted:true,state:'unknown',processes:[]}]}});
   assert.match(evidence,/已不在协作里的后台 Codex「旧搭档」的回收还没核实完，nxbridge 保留着记录、没有结束任何进程。它缺少能核验的启动证据，nxbridge 不会强行处理；原会话重新出现或确认已经退出后，这条记录会自动清掉。/);
   assert.doesNotMatch(evidence,/nxbridge doctor/);
-  const named=formatGlobalStatus({...base,peers:[{id:'old',name:'Codex',host:'codex'}],capabilities:{retirements:[{peerId:'old',attempts:3,exhausted:true,processes:[],action:'nxbridge retire --member old'}]}});
+  const named=formatGlobalStatus({...base,peers:[{id:'old',name:'Codex',host:'codex'}],capabilities:{retirements:[{peerId:'old',attempts:3,exhausted:true,state:'unknown',processes:[],action:'nxbridge retire --member old'}]}});
+  assert.match(named,/nxbridge retire --member old/);
   assert.doesNotMatch(named,/Codex「Codex/);
   assert.doesNotMatch(formatGlobalStatus({...base,capabilities:{retirements:[{peerId:'old',attempts:1,exhausted:false,processes:[{pid:4242}]}]}}),/回收|已不在协作里/);
 });
@@ -72,9 +79,9 @@ test('原来的设置恢复不了时给出换搭档的退路，写明会作废�
   const human=hookRefreshMessage('held',exit,true);
   assert.match(human,/核实原启动结果或原因修好后会自动恢复。不想等的话，运行 nxbridge unpair --member bg 解除这个配对、不再等它：原会话和历史都保留；还没发出的消息会作废（记录保留），发送结果不明的标成待核对；可安全回收的自有后台可能被结束，无法核实的进程会保留。之后可以再选新的搭档。/);
   assert.doesNotMatch(human,/等它空闲后/);
-  const ai=hookRefreshMessage('held',exit);assert.match(ai,/auto-resumes once launch outcome is verified or cause fixed.*nxbridge unpair --member bg.*Don't run it yourself/);assert.doesNotMatch(ai,/\p{Script=Han}/u);
+  const ai=hookRefreshMessage('held',exit);assert.match(ai,/auto-resumes once launch outcome is verified or cause fixed.*on user request, run nxbridge unpair --member bg/);assert.doesNotMatch(ai,/\p{Script=Han}/u);
   assert.doesNotMatch(hookRefreshIssueMessage({state:'held',exit_command:exit.command},true),/nxbridge unpair/);
-  assert.match(hookRefreshMessage('held','nxbridge restart codex --member x',true),/核实结果或原因修好后会自动恢复。等它空闲后在 Codex 之外的终端运行 nxbridge restart codex --member x/);
+  assert.match(hookRefreshMessage('held','nxbridge restart codex --member x',true),/核实结果或原因修好后会自动恢复。等它空闲后运行 nxbridge restart codex --member x（不要在这个 Codex 里运行）/);
 });
 
 test('提示文字：没有用户窗口时不附恢复说明；AI 文字不含中文',()=>{
@@ -105,8 +112,8 @@ test('被进程挡住时只写进程号，一直不退出才需要手动命令�
   const base={paired:true,self:{id:'me',name:'Claude',host:'claude',state:'ready'},partner:{id:'bg',name:'后台搭档',host:'codex',state:'ready'},pending:0,questions:[]};
   const blocked=formatStatus({...base,integrationIssues:[{...refresh('blocked'),blocker:{pid:4242,image:'C:\\Program Files\\nodejs\\node.exe'}}]});
   assert.match(blocked,/要等进程 4242 退出才能自动重启，退出后 nxbridge 会自己重试.*nxbridge restart codex --member bg/);
-  assert.match(hookRefreshMessage('blocked','cmd',false,{pid:9,image:'codex-code-mode-host (deleted)'}),/waits for PID 9 to exit.*run cmd outside codex when idle \(that process may be stopped too\)/);
-  assert.match(blocked,/可以停掉的进程.*（这个进程可能会被一并结束）/);
+  assert.match(hookRefreshMessage('blocked','cmd',false,{pid:9,image:'codex-code-mode-host (deleted)'}),/waits for PID 9 to exit.*run cmd when idle, not from that codex's own session \(that process may be stopped too\)/);
+  assert.match(blocked,/可以停掉的进程.*；这个进程可能会被一并结束）/);
 
   assert.match(hookRefreshMessage('blocked','cmd',true),/没法确认这个后台 Codex 能安全重启.*新消息仍会送达，可能稍晚.*运行 cmd/);assert.doesNotMatch(hookRefreshMessage('blocked','cmd',true),/等.*进程.*退出/);
   assert.match(hookRefreshMessage('blocked','cmd'),/not attempted: could not verify it is idle\/safe/);
@@ -137,7 +144,7 @@ test('配对通知档位：等待和重启中只进状态，被挡住或要 boot
   const quarantined=hookPairIssues([{code:'hooks_refresh_pending',message:'q',state:'held',request_id:'r2',quarantined:true}])[0]!;
   assert.deepEqual([quarantined.tier,quarantined.terminal,quarantined.factKey],[3,undefined,'quarantine:r2']);
   assert.ok((issues[3]!.settleMs??0)>=60_000);assert.equal(issues[4]!.settleMs,undefined);
-  assert.match(hookRefreshMessage('service_outdated','nxbridge bootstrap',true),/后台服务还是旧版本.*普通终端运行一次 nxbridge bootstrap 让新版接手.*更新本身报错.*nxbridge doctor/);
+  assert.match(hookRefreshMessage('service_outdated','nxbridge bootstrap',true),/后台服务还是旧版本.*：在 AI 工具之外的普通终端（Windows 上是普通 PowerShell）运行一次 nxbridge bootstrap 让新版接手.*更新本身报错.*nxbridge doctor/);
 });
 
 test('恢复命令：默认配置目录不加前缀；其他目录按平台带上 CODEX_HOME 并转义引号',()=>{
@@ -190,11 +197,11 @@ test('插件更新前就开着的用户窗口：按恢复方式给出办法，�
   assert.match(human,/由你重启这个后台，再按会话 ID s-3 恢复（后台进程结束后这条提示自动消失）/);
   assert.match(human,/- 「丙」可能还在用旧版 hooks（没报这个错就不用管）：它在 Codex 的共用后台（后台进程 77）里运行，后台本身重新加载或重启后才会用上新插件，nxbridge 不会替你操作：.*由你重启这个后台，再按会话 ID s-3 恢复/);
   assert.match(human,/要它空闲、且没有别的窗口或程序还连着/);
-  assert.doesNotMatch(human,/先在 \/hooks 里信任/);assert.match(staleUserWindowsMessage('/cfg','required',windows,true),/先在 \/hooks 里信任 nxbridge，再按下面处理/);
+  assert.doesNotMatch(human,/先在 \/hooks 里信任/);assert.match(staleUserWindowsMessage('/cfg','required',windows,true),/先新开一个 Codex 窗口，在 \/hooks 里信任 nxbridge，再按下面处理/);
   const ai=staleUserWindowsMessage('/cfg','required',windows);
 
   assert.doesNotMatch(ai.replace(/[甲乙丙]/g,''),/\p{Script=Han}/u);
-  assert.match(ai,/re-trust hooks in \/hooks first.*possible = inferred.*don't run yourself: 甲 \(\/w\/a\): when idle exit, then run codex resume s-1; 乙 \[possible\]: exit it; codex shared backend unloads the session only when idle with no other client attached.*丙 \[possible\]: runs in codex shared backend \(backend pid 77\).*nxbridge won't do it/);
+  assert.match(ai,/re-trust hooks in \/hooks from a new codex window.*possible = inferred.*don't run yourself: 甲 \(\/w\/a\): when idle exit, then run codex resume s-1; 乙 \[possible\]: exit it; codex shared backend unloads the session only when idle with no other client attached.*丙 \[possible\]: runs in codex shared backend \(backend pid 77\).*nxbridge won't do it/);
   const group={scope:'config',code:'hooks_restart_required',owner:'user',tier:1,config_home:'/cfg',trust:'required',user_windows:windows,message:'ai'};
   const text=formatGlobalStatus({pairs:[],peers:[],messages:[],questions:[],capabilities:{integrationIssues:[configIssue,group,{...group}]}});
   assert.equal(text.match(/你自己开的 3 个 Codex 窗口/g)?.length,1);assert.doesNotMatch(text,/「丙」：退出后用原会话 ID 恢复/);

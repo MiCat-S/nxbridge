@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import net from 'node:net';
 import { managedRuntimes, managedRuntimeState, managedRuntimeNativeState, reconcileManagedRuntimeConflicts, removeManagedRuntime, runtimeFile, runtimeFor, saveManagedRuntime, createRuntimeToken,managedRuntimeToken,managedRemoteAuthentication,localCodexEndpoint,probeRuntimeIdentity,withRuntimeObservation,writeExistingRuntime,type ManagedRuntime } from '../hosts/managed-runtimes.js';
-import {atomicJson} from '../shared/files.js';
+import {atomicJson,directoryKey} from '../shared/files.js';
 import {ensureHome} from '../ipc/home.js';
 import {delay} from '../shared/time.js';
 import { managedMarker } from '../install/installation.js';
@@ -101,6 +101,19 @@ test('预检完成后出现另一个后台预约时不会提交新启动',async 
   t.mock.method(adapter as any,'prepareRuntimeLaunch',async()=>({authenticatedLoopback:true,launch:{notes:[],executable:{command:process.execPath,prefix:[]},env:{NXBRIDGE_OWNED_LAUNCH:'codex:'+runtimeId}}}));
   await assert.rejects(adapter.ensureEndpoint(home,'same',undefined,undefined,undefined,()=>saveManagedRuntime(home,pending)),{code:'runtime_changed'});
   assert.equal(runtimeFor(home,{peerId:'same'})?.value.id,pending.id);assert.equal(runtimeFor(home,{id:runtimeId}),undefined);
+});
+
+test('恢复 Codex 时预检后原配置目录被移走，即使路径拼写未变也不提交启动预约',async t=>{
+  const home=fs.realpathSync.native(temporary(t)),configHome=path.join(home,'login'),moved=path.join(home,'moved');
+  fs.mkdirSync(configHome);
+  const adapter=new CodexAdapter(DEFAULT_CONFIG,home);t.after(()=>adapter.close());
+  const launch={configHome,notes:[],executable:{command:path.join(home,'codex'),prefix:[]},env:{NXBRIDGE_OWNED_LAUNCH:'codex:'+randomUUID()}};
+  t.mock.method(adapter as any,'prepareRuntimeLaunch',async()=>({authenticatedLoopback:true,launch}));
+  t.mock.method(adapter.nativeControls,'begin',()=>assert.fail('原配置目录消失后不能提交启动'));
+  await assert.rejects(adapter.ensureEndpoint(home,'same',undefined,randomUUID(),configHome,
+    ()=>fs.renameSync(configHome,moved),{configHomeKey:directoryKey(configHome)}),{code:'original_home_changed'});
+  assert.ok(existsSync(moved));
+  assert.deepEqual(managedRuntimes(home),[]);
 });
 
 test('原生恢复只借用同配置目录中实际加载的明确会话，死代次与未加载线程不接管',async t=>{

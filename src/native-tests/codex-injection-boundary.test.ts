@@ -9,6 +9,7 @@ import { readModelBody } from './model-http-fixture.js';
 import { temporaryDirectory } from '../tests/support/temporary.js';
 import {readCompleteJsonl} from '../tests/support/jsonl.js';
 import { releaseNativeTestLaunches, startNativeTestHost } from '../tests/support/native-launch.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import {selectHostLaunch} from '../hosts/host-launch.js';
 import {delay} from '../shared/time.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
@@ -53,7 +54,7 @@ test('隔离原生 Codex：流中及空闲转活动时成对注入不拆散工�
   ({child}=await startNativeTestHost(launch,['app-server','--listen',endpoint,...option('model_provider','boundary_probe'),...option('model_providers.boundary_probe.name','隔离边界探针'),...option('model_providers.boundary_probe.base_url',`http://127.0.0.1:${(model.address() as AddressInfo).port}/v1`),...option('model_providers.boundary_probe.wire_api','responses'),...option('model_providers.boundary_probe.requires_openai_auth',false),...option('model_providers.boundary_probe.request_max_retries',0),...option('model_providers.boundary_probe.stream_max_retries',0)],{home,stdio:['ignore','ignore','pipe']}));
   child.stderr!.on('data',()=>{});
   const wait=async(check:()=>boolean,reason:string)=>{const until=Date.now()+20000;while(!check()){assert.ok(Date.now()<until,reason+'；'+errors.join(';'));await delay(20);}};
-  for(let i=0;i<80;i++){try{rpc=await connectAppServer(endpoint,DEFAULT_CONFIG);break;}catch{await delay(100);}}assert.ok(rpc,'隔离 App Server 未就绪');
+  rpc=await waitForAppServer(child,signal=>connectAppServer(endpoint,DEFAULT_CONFIG,undefined,home,{signal}),()=>errors.join('\n'));
   rpc.on('notification',(event:RpcMessage)=>events.push(event));
   const {thread}=await rpc.request('thread/start',{cwd:directory,model:'gpt-5.1-codex',approvalPolicy:'never',sandbox:'read-only',dynamicTools:[{type:'function',name:'boundary_probe',description:'隔离边界工具',inputSchema:{type:'object',properties:{},additionalProperties:false}}]});
 

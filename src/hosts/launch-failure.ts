@@ -10,11 +10,11 @@ const versionProbeCommand=(exe:string)=>process.platform==='win32'
 
 
 export const LAUNCH_VERSION_PROBE_TEXT={
-  desktop:(exe:string,detail:string)=>`暂时没能运行 ${exe} 核验版本（${detail}），所以没有启动。一直不行的话，在独立终端${process.platform==='win32'?'（PowerShell）':''}运行 ${versionProbeCommand(exe)}，看能不能正常显示版本号。`,
-  unavailable:{zh:'暂时没能核验程序版本。一直不行的话，在独立终端用平时启动它的命令加 --version 运行一次，看能不能正常显示版本号。',
-    en:'Program version could not be verified. If it persists, run the usual launch command with --version in an independent terminal to check it works.'},
-  retrying:{zh:'暂时没能核验程序版本，nxbridge 会自动重试。一直不行的话，在独立终端用平时启动它的命令加 --version 运行一次，看能不能正常显示版本号。',
-    en:'Program version could not be verified (retrying automatically). If it persists, run the usual launch command with --version in an independent terminal to check it works.'},
+  desktop:(exe:string,detail:string)=>`暂时没能运行 ${exe} 核验版本（${detail}），所以没有启动。一直不行的话，${process.platform==='win32'?'在 PowerShell 里':''}运行 ${versionProbeCommand(exe)}，看能不能正常显示版本号。`,
+  unavailable:{zh:'暂时没能核验程序版本。一直不行的话，用平时启动它的命令加 --version 运行一次，看能不能正常显示版本号。',
+    en:'Program version could not be verified. If it persists, run the usual launch command with --version to check it works.'},
+  retrying:{zh:'暂时没能核验程序版本，nxbridge 会自动重试。一直不行的话，用平时启动它的命令加 --version 运行一次，看能不能正常显示版本号。',
+    en:'Program version could not be verified (retrying automatically). If it persists, run the usual launch command with --version to check it works.'},
 };
 
 
@@ -28,6 +28,12 @@ export const retryableRestartConfigFailure=(code:string|undefined)=>retryableRes
 
 export const launchReadFailureNeedsRecheck=(code:string|undefined)=>code==='invalid_config'||isHistoryUnavailable(code);
 export const deterministicEntryFailure=(code:string|undefined)=>entryFailures.has(code??'');
+
+const correctableLaunchFailures=new Set(['launch_owner_unverified','app_server_start_failed',
+  'launch_proxy_unavailable','bootstrap_required','bootstrap_policy_unsupported','dedicated_mode_unsupported',
+  'workspace_untrusted','trust_required','autonomous_policy_unavailable','recommended_model_unavailable',
+  'claude_bypass_consent_required','claude_bypass_disabled','claude_inbound_restricted']);
+export const pairLaunchRetryable=(code:string|undefined)=>deterministicEntryFailure(code)||correctableLaunchFailures.has(code??'');
 export const claudeBypassPrerequisite=(code:string|undefined)=>!!claudeRootDiagnostic(code)||code==='claude_bypass_consent_required'||code==='claude_bypass_disabled';
 
 export function claudeLaunchFacts(error:unknown){

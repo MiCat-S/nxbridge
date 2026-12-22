@@ -35,6 +35,8 @@ export type NativeDecision=z.infer<typeof nativeDecisionSchema>;
 const turnId=z.string().min(1).max(256),at=z.number().finite().nonnegative(),count=z.number().int().safe().nonnegative();
 export const modContextRecoverySchema=z.object({floorAt:at,startedAt:at,endedAt:at.optional(),completedAt:at});
 export const claudeTurnStatsSchema=z.object({startedAt:at,covered:z.boolean(),actions:count,workTools:count,lastWorkAt:at.optional(),
+  roomMessageIds:z.array(z.string().min(1).max(128)).max(32).optional(),
+  sends:z.array(z.object({message_id:z.string().min(1).max(128),step:count})).max(16).optional(),lastWorkStep:count.optional(),
   partnerDriven:z.boolean().optional(),partnerMessageIds:z.array(z.string().min(1).max(128)).max(16).optional()});
 export const claudeTurnBackgroundSchema=z.object({tasks:count.optional(),crons:count.optional()});
 export const claudeTurnStopSchema=z.object({turn_id:turnId,stop_hook_active:z.boolean(),stats:claudeTurnStatsSchema,background:claudeTurnBackgroundSchema,deadline_at:at.optional()});
@@ -42,9 +44,13 @@ export const claudeTurnCompletedSchema=z.object({turn_id:turnId,completed_at:at,
   interventions:z.array(z.object({id:z.string().min(1).max(128),inert:z.boolean()})).max(16)});
 export const claudeHumanPromptSchema=z.object({human_origin:userSurfaceSchema,human_turn_id:turnId,human_input_at:at});
 
+export const claudeSdkPromptSchema=z.object({sdk_user_prompt:z.literal(true),human_turn_id:turnId,human_input_at:at,
+  human_origin:z.undefined().optional(),composer_credential:z.undefined().optional()});
+
 
 export const modContextSchema=z.object({
-  room_capability:z.literal(1).optional(),formation_capability:z.literal([1,2]).optional(),image_receiver:nativeImageReceiverSchema.optional(),
+  manual_reload:z.boolean().optional(),
+  room_capability:z.literal(1).optional(),formation_capability:z.literal([1,2]).optional(),formation_form:z.boolean().optional(),image_receiver:nativeImageReceiverSchema.optional(),
   neutral_rules_capability:z.literal(1).optional(),neutral_rules_revision:z.string().min(1).max(128).optional(),
   neutral_rules_gap:memberRulesGapSchema.optional(),
   sessionId:z.string(),inbox:z.string().min(1),cwd:z.string().optional(),
@@ -67,8 +73,10 @@ const observedLimits=limits.extend({
     .transform(windows=>windows.filter(window=>window!==null)),
 });
 export const modReceiverSchema=modContextSchema.extend({
+  manual_reload:modContextSchema.shape.manual_reload.catch(undefined),
   room_capability:modContextSchema.shape.room_capability.catch(undefined),
   formation_capability:modContextSchema.shape.formation_capability.catch(undefined),
+  formation_form:modContextSchema.shape.formation_form.catch(undefined),
   neutral_rules_capability:modContextSchema.shape.neutral_rules_capability.catch(undefined),
   neutral_rules_gap:modContextSchema.shape.neutral_rules_gap.catch(undefined),
   neutral_rules_revision:modContextSchema.shape.neutral_rules_revision.catch(undefined),

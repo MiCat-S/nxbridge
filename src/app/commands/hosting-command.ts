@@ -2,7 +2,7 @@ import path from 'node:path';
 import {BridgeError} from '../../shared/errors.js';
 import { brokerCall } from '../../ipc/ipc.js';
 import type { TargetSelector } from '../../broker/pairing/admin-target.js';
-import { externalTerminalOrigin } from '../../hosts/user-origin.js';
+import {terminalOrigin} from '../../hosts/user-origin.js';
 
 export function hostingArguments(args:string[]):TargetSelector&{host?:'agy';home?:string;cwd?:string}{
   const agy=args[0]==='agy'||args[0]==='gemini';
@@ -16,10 +16,10 @@ export function hostingArguments(args:string[]):TargetSelector&{host?:'agy';home
 export async function hostingCommand(command:'adopt'|'release',args:string[]):Promise<unknown>{
   const target=hostingArguments(args);
   const result=await brokerCall<{window?:import('../../hosts/agy/contracts.js').AgyWindow}>('hosting.'+command,
-    {...target,terminal_origin:await externalTerminalOrigin(),...(target.host==='agy'?{agy_gate:true}:{})},{mutation:true,timeout:60000});
+    {...target,...(target.host==='agy'&&command==='release'?{terminal_origin:await terminalOrigin(),agy_gate:true,window_gate:true}:{})},{mutation:true,timeout:60000});
   if(result.window&&target.host==='agy'&&command==='release'){
     const {launchAgyWindow}=await import('../../hosts/launch.js');
-    process.exitCode=await launchAgyWindow(result.window);
+    process.exitCode=await launchAgyWindow(result.window,target);
     return brokerCall('hosting.status',{host:'agy',peer_id:result.window.peer.id});
   }
   return result;

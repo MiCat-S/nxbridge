@@ -1,0 +1,1677 @@
+{
+  "specHash": "051e9975f292df92de80cb661f707f5384dc294106c1a9a2d6e349b7d48ccd90",
+  "runs": {
+    "blocked": [
+      {
+        "event": "message",
+        "state": {
+          "command": 0,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "ready",
+          "writes": 0
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "resumeTask",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "prepared",
+          "writes": 0
+        }
+      },
+      {
+        "event": "blocked",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "accepted",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 1,
+          "stage": "committed",
+          "writes": 0
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "accepted",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 1,
+          "stage": "done",
+          "writes": 0
+        }
+      }
+    ],
+    "committed": [
+      {
+        "event": "notice",
+        "state": {
+          "command": 0,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "ready",
+          "writes": 0
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "resumeTask",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "prepared",
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "submitted",
+          "writes": 1
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "submitted",
+          "writes": 1
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 1,
+          "local": 0,
+          "noticeResult": "submitted",
+          "outcome": "contextObserved",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "committed",
+          "writes": 1
+        }
+      },
+      {
+        "event": "saveFailed",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 1,
+          "local": 0,
+          "noticeResult": "submitted",
+          "outcome": "contextObserved",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 1
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 1,
+          "local": 0,
+          "noticeResult": "submitted",
+          "outcome": "contextObserved",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "committed",
+          "writes": 1
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 1,
+          "local": 0,
+          "noticeResult": "submitted",
+          "outcome": "contextObserved",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "committed",
+          "writes": 1
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 1,
+          "local": 0,
+          "noticeResult": "submitted",
+          "outcome": "contextObserved",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "done",
+          "writes": 1
+        }
+      },
+      {
+        "event": "upgrade",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 1,
+          "local": 0,
+          "noticeResult": "submitted",
+          "outcome": "contextObserved",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 1
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 1,
+          "local": 0,
+          "noticeResult": "submitted",
+          "outcome": "contextObserved",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "committed",
+          "writes": 1
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 1,
+          "local": 0,
+          "noticeResult": "submitted",
+          "outcome": "contextObserved",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "done",
+          "writes": 1
+        }
+      }
+    ],
+    "conflict": [
+      {
+        "event": "mixed",
+        "state": {
+          "command": 0,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "ready",
+          "writes": 0
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "foreignPrompt",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      }
+    ],
+    "epoch": [
+      {
+        "event": "message",
+        "state": {
+          "command": 0,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "ready",
+          "writes": 0
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "foreignCommand",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      }
+    ],
+    "expired": [
+      {
+        "event": "mixed",
+        "state": {
+          "command": 0,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "ready",
+          "writes": 0
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "resumeTask",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "prepared",
+          "writes": 0
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "unknown",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "unknown",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 0
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "unknown",
+          "outcome": "unknown",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "committed",
+          "writes": 0
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "unknown",
+          "outcome": "unknown",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "done",
+          "writes": 0
+        }
+      }
+    ],
+    "gap": [
+      {
+        "event": "message",
+        "state": {
+          "command": 0,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "ready",
+          "writes": 0
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "inbound",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": true,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "crash",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": true,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": true,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 0
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": true,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 0
+        }
+      },
+      {
+        "event": "confirmPrefix",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 0
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "accepted",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 1,
+          "stage": "committed",
+          "writes": 0
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "accepted",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 1,
+          "stage": "done",
+          "writes": 0
+        }
+      }
+    ],
+    "lateTask": [
+      {
+        "event": "mixed",
+        "state": {
+          "command": 0,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "ready",
+          "writes": 0
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "inbound",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": true,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "resumeTask",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": true,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "prepared",
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": true,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "submitted",
+          "writes": 1
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": true,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 1
+        }
+      },
+      {
+        "event": "oldSave",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": true,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 1
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": true,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 1
+        }
+      },
+      {
+        "event": "oldWrite",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": true,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 1
+        }
+      },
+      {
+        "event": "pendingQuery",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": true,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 1
+        }
+      },
+      {
+        "event": "confirmPrefix",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 1
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 1
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 1
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 1,
+          "local": 0,
+          "noticeResult": "submitted",
+          "outcome": "contextObserved",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "committed",
+          "writes": 1
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 1,
+          "local": 0,
+          "noticeResult": "submitted",
+          "outcome": "contextObserved",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "done",
+          "writes": 1
+        }
+      }
+    ],
+    "laterNotice": [
+      {
+        "event": "mixed",
+        "state": {
+          "command": 0,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "ready",
+          "writes": 0
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "resumeTask",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "prepared",
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "submitted",
+          "writes": 1
+        }
+      },
+      {
+        "event": "legacyNotice",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 1
+        }
+      },
+      {
+        "event": "newNotice",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 1
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 1
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 1
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 1
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 1,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "contextObserved",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "committed",
+          "writes": 1
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 1,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "contextObserved",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "done",
+          "writes": 1
+        }
+      }
+    ],
+    "legacy": [
+      {
+        "event": "notice",
+        "state": {
+          "command": 0,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "ready",
+          "writes": 0
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "legacyGap",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 0
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "pending",
+          "outcome": "accepted",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 1,
+          "stage": "committed",
+          "writes": 0
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "pending",
+          "outcome": "accepted",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 1,
+          "stage": "done",
+          "writes": 0
+        }
+      }
+    ],
+    "lostClaim": [
+      {
+        "event": "message",
+        "state": {
+          "command": 0,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "ready",
+          "writes": 0
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "legacyGap",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "lostClaim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "unknown",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "unknown",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "unknown",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 0
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "unknown",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "committed",
+          "writes": 0
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "unknown",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "done",
+          "writes": 0
+        }
+      }
+    ],
+    "reboot": [
+      {
+        "event": "message",
+        "state": {
+          "command": 0,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "ready",
+          "writes": 0
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "resumeTask",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "prepared",
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "submitted",
+          "writes": 1
+        }
+      },
+      {
+        "event": "reboot",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 1
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 1
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 1
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "unknown",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "committed",
+          "writes": 1
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "unknown",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "done",
+          "writes": 1
+        }
+      }
+    ],
+    "retained": [
+      {
+        "event": "mixed",
+        "state": {
+          "command": 0,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "ready",
+          "writes": 0
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "reserved",
+          "writes": 0
+        }
+      },
+      {
+        "event": "legacyNotice",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "recover",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "detached",
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "command": 1,
+          "committed": false,
+          "effects": 0,
+          "local": 1,
+          "noticeResult": "",
+          "outcome": "sending",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 0,
+          "stage": "rechecking",
+          "writes": 0
+        }
+      },
+      {
+        "event": "notReceived",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "pending",
+          "outcome": "accepted",
+          "prefix": false,
+          "prompt": 1,
+          "refunded": 1,
+          "stage": "committed",
+          "writes": 0
+        }
+      },
+      {
+        "event": "ack",
+        "state": {
+          "command": 1,
+          "committed": true,
+          "effects": 0,
+          "local": 0,
+          "noticeResult": "pending",
+          "outcome": "accepted",
+          "prefix": false,
+          "prompt": 0,
+          "refunded": 1,
+          "stage": "done",
+          "writes": 0
+        }
+      }
+    ]
+  }
+}

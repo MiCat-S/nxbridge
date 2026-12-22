@@ -44,6 +44,8 @@ test('Mod 标准输入支持长正文和跨块 UTF-8，旧 argv 兼容，输入�
 test('问答和普通 Mod 调用共享完整上下文；宿主权限观察仍需校验',()=>{
   const context={sessionId:'current',inbox:'native-inbox',contextStart:true,contextReason:'switch',binding:{key:'window',epoch:'epoch'},nativeSession:{transcriptPath:'/native/current.jsonl',interactive:false},nativePermission:{mode:'default',observedAt:100},nativeDecision:{bash:'ask',observedAt:100},nativeInbound:{policy:'default',dialogExpiry:'5m',dialogTimeoutMs:5000,observedAt:101}};
   assert.deepEqual(modContextSchema.strict().parse(context),context);
+  assert.equal(modContextSchema.strict().parse({...context,manual_reload:true}).manual_reload,true);
+  assert.equal(modContextSchema.strict().safeParse({...context,manual_reload:'true'}).success,false);
   const neutral={...context,neutral_rules_capability:1,neutral_rules_revision:'mr:current'};
   assert.deepEqual(modContextSchema.strict().parse(neutral),neutral);
   const gap={...context,neutral_rules_gap:{code:'unsupported_engine',version:'2.1.329'}};
@@ -100,6 +102,8 @@ test('问答入口丢弃未知字段，操作、租约、身份和权限仍严�
   const input={operation:'origin',sessionId:'current',inbox:'native-inbox',message_id:'source',binding:{key:'window',epoch:'epoch'},
     nativeHealth:{turnId:'turn',state:'running',lastProgressAt:100,lastEventAt:100,tools:[],claudeRateLimits:{at:90,windows:[{type:'five_hour',percentUsed:42.5}]}}};
   assert.deepEqual(modQuestionControlSchema.parse(input),input);
+  assert.equal(modQuestionControlSchema.parse({...input,manual_reload:false}).manual_reload,false);
+  assert.equal(modQuestionControlSchema.parse({...input,manual_reload:'false'}).manual_reload,undefined);
   const observed=modQuestionControlSchema.parse({...input,room_capability:9,
     nativeProfile:{runtimeEffort:'high',observedAt:110,extra:1},neutral_rules_gap:{code:'future'}});
   assert.deepEqual(observed.nativeProfile,{runtimeEffort:'high',observedAt:110});

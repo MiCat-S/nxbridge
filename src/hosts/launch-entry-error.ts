@@ -4,13 +4,12 @@ import {configLocation} from '../storage/toml-document.js';
 import {BridgeError} from '../shared/errors.js';
 import {resolveConfiguredCommand} from '../process/host-command.js';
 import {commandDiagnostics,redactDiagnosticText} from '../shared/diagnostic-redaction.js';
-import {LaunchEntryError,launchEntryFacts,type LaunchEntryIssue} from '../shared/launch-entry.js';
-import {statSync} from 'node:fs';
+import {LaunchEntryError,launchEntryFacts,MissingRecordedHome,type LaunchEntryIssue} from '../shared/launch-entry.js';
+import {directoryAvailable} from '../shared/files.js';
 import type {BridgeConfig,Host} from '../types.js';
 
-export function checkConfiguredHome(host:Host,home:string,config:BridgeConfig,pinHome:string){
-  try{if(statSync(pinHome,{throwIfNoEntry:false})?.isDirectory())return;}catch{                           }
-  throw launchEntryError('launch_profile_missing',home,config,host,'home',pinHome);
+export function checkConfiguredHome(host:Host,home:string,config:BridgeConfig,pinHome:string,directory=directoryAvailable){
+  if(!directory(pinHome))throw launchEntryError('launch_profile_missing',home,config,host,'home',pinHome);
 }
 
 
@@ -50,4 +49,5 @@ export function configuredEntry(host:Host,config:BridgeConfig,home:string|undefi
 }
 export const launchSelectionFailure=(error:unknown)=>({
   error:redactDiagnosticText(error instanceof Error?error.message:String(error)),...launchEntryFacts(error),
+  ...(error instanceof MissingRecordedHome?{missingHome:error.missingHome}:{}),
 });

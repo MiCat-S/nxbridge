@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { cp } from 'node:fs/promises';
 import path from 'node:path';
 import { preparePlugins, setup, uninstall } from '../install/setup.js';
+import {BridgeError} from '../shared/errors.js';
 import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {PACKAGE_ROOT} from '../shared/package-location.js';
 import {loadConfig} from '../config/load.js';
@@ -78,10 +79,118 @@ test('候选安装入口损坏时拒绝执行或回退，未提供入口的旧�
   await assert.rejects(setup(options,f.services),{code:'runtime_drift'});
   assert.equal(existsSync(state),false);
   renameSync(release.source,release.source+'.损坏');
-  const old=await recoveryRelease(f.directory,undefined,source=>unlinkSync(sourceEntry(source)));
+  const old=await recoveryRelease(f.directory,undefined,source=>{
+    unlinkSync(sourceEntry(source));
+    unlinkSync(path.join(source,'runtime-setup-hosts.mjs'));
+  });
   const result:any=await setup({...options,from:old.source},f.services);
   assert.equal(result.runtime.buildId,old.buildId);
   assert.equal(f.registry.codex.installed&&f.registry.claude.installed,true);
+});
+
+function acpSetup(t:Parameters<typeof fixture>[0]){
+  const f=fixture(t),run=f.services.run!,available={claude:true,codex:true};
+  f.services.run=async(host,args)=>{
+    if(!available[host]&&args.length===1&&args[0]==='--version')throw new BridgeError('cli_missing','找不到 '+host);
+    return run(host,args);
+  };
+  f.services.agy=async()=>({directory:path.join(f.directory,'gemini','nxbridge'),version:'仅后台 ACP',run:async args=>{
+    if(args[0]==='list')throw Error('不支持插件清单');
+    return assert.fail('意外的 Gemini 命令 '+args.join(' '));
+  }});
+  return {...f,available};
+}
+
+test('只有 V1 入口的旧包在写入前拒绝单市场，双市场仍调用候选入口',async t=>{
+  const f=acpSetup(t),events:string[]=[];
+  const old=await recoveryRelease(f.directory,undefined,source=>{
+    unlinkSync(path.join(source,'runtime-setup-hosts.mjs'));
+    writeFileSync(path.join(source,'runtime-setup.mjs'),`
+      import {planPluginSetupV1 as prepare} from './runtime-dispatch.mjs';
+      export function planPluginSetupV1(plan){
+        plan.services.checkpoint('旧版双市场入口');
+        return prepare(plan);
+      }`,'utf8');
+  });
+  f.services.checkpoint=step=>events.push(step);
+  const options={home:f.home,from:old.source};
+  for(const host of ['claude','codex'] as const){
+    f.available[host]=false;
+    for(const dryRun of [true,false]){
+      await assert.rejects(setup({...options,dryRun},f.services),error=>{
+        assert.ok(error instanceof BridgeError&&error.code==='setup_host_subset_unsupported');
+        assert.match(error.message,/node nxbridge\.mjs update --from \./);
+        assert.deepEqual((error as {status_text?:unknown}).status_text,{zh:error.message});
+        return true;
+      });
+      assert.equal(existsSync(f.home),false);
+    }
+    f.available[host]=true;
+  }
+  assert.equal(events.length,0);assert.equal(f.edits.length,0);
+  assert.equal(f.registry.claude.market||f.registry.codex.market,false);
+  await setup(options,f.services);
+  assert.ok(events.includes('旧版双市场入口'));
+  assert.equal(f.registry.claude.installed&&f.registry.codex.installed,true);
+});
+
+test('单市场专用入口接收已核验的宿主，未返回安装操作时不能改用双市场入口',async t=>{
+  const f=acpSetup(t),events:string[]=[];
+  f.available.codex=false;
+  const release=await recoveryRelease(f.directory,undefined,source=>{
+    writeFileSync(path.join(source,'runtime-setup-hosts.mjs'),`
+      export function planPluginSetupV1(plan){
+        plan.services.checkpoint(plan.inventories.map(item=>item.host).join(','));
+        plan.services.checkpoint(plan.preflight.agyBackground?.version);
+      }`,'utf8');
+  });
+  f.services.checkpoint=step=>events.push(step);
+  await assert.rejects(setup({home:f.home,from:release.source},f.services),{code:'publish_invalid'});
+  assert.deepEqual(events,['claude','仅后台 ACP']);
+  assert.equal(existsSync(path.join(f.home,'setup-state.json')),false);
+  assert.equal(activeRuntime(f.home),undefined);assert.equal(f.registry.claude.market,false);
+});
+
+for(const planned of [false,true])test(planned?'中断后原定市场宿主缺席，保留原计划直至恢复':'中断后新出现的市场宿主留到下次更新再安装',async t=>{
+  const f=acpSetup(t),state=path.join(f.home,'setup-state.json');
+  f.available.codex=planned;
+  await assert.rejects(setup({home:f.home},{...f.services,checkpoint:step=>{
+    if(step==='plan')throw Error('保存宿主计划后中断');
+  }}),/保存宿主计划后中断/);
+  const resume=()=>setup({home:f.home},f.services);
+  if(planned){
+    const saved=readFileSync(state);
+    f.available.codex=false;
+    await assert.rejects(resume(),BridgeError);
+    assert.deepEqual(readFileSync(state),saved);
+    assert.equal(activeRuntime(f.home),undefined);assert.equal(f.registry.claude.market,false);
+  }
+  f.available.codex=true;
+  await resume();
+  assert.equal(readJson<{pendingSetup?:unknown}>(state).pendingSetup,undefined);
+  assert.equal(f.registry.claude.installed,true);assert.equal(f.registry.codex.installed,planned);
+  if(!planned){
+    assert.equal(f.registry.codex.market,false);assert.equal(f.edits.length,0);
+    await setup({home:f.home,repairLegacy:true},f.services);
+    assert.equal(f.registry.codex.installed,true);
+  }
+});
+
+test('指定目录的宿主缺席不能被忽略，清除旧命令后可按同一参数续装',async t=>{
+  const f=acpSetup(t);
+  f.available.codex=false;
+  const home=f.home;
+  await assert.rejects(setup({home,hostHomes:{codex:f.codex}},f.services),{code:'cli_missing'});
+  assert.equal(existsSync(home),false);
+  const options={home,commands:{codex:null}};
+  await assert.rejects(setup(options,{...f.services,checkpoint:step=>{
+    if(step==='plan')throw Error('保存后中断');
+  }}),/保存后中断/);
+  await assert.rejects(setup({home,commands:{codex:[process.execPath]}},f.services),{code:'setup_recovery_pending'});
+  await setup(options,f.services);
+  assert.equal(loadConfig(home).codexCommand,undefined);
+  assert.equal(f.registry.codex.market,false);
+  assert.equal(f.registry.claude.installed,true);
 });
 
 test('Claude 原生 GC 标记不属于插件载荷，重复更新保留标记且仍报告实际载荷漂移',async t=>{

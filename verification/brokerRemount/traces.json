@@ -1,0 +1,285 @@
+{
+  "specHash": "77987a6af6b10390bbe60875a7b375a35b3cf49f4c8d438472838d1593c9d371",
+  "runs": {
+    "alias": [
+      {
+        "event": "init",
+        "state": {
+          "boot": "previous",
+          "locks": "free",
+          "op": "",
+          "socket": "remount",
+          "stage": "idle"
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "boot": "previous",
+          "locks": "both",
+          "op": "repair",
+          "socket": "remount",
+          "stage": "checked"
+        }
+      },
+      {
+        "event": "alias",
+        "state": {
+          "boot": "previous",
+          "locks": "both",
+          "op": "repair",
+          "socket": "alias",
+          "stage": "checked"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "boot": "previous",
+          "locks": "both",
+          "op": "repair",
+          "socket": "alias",
+          "stage": "kept"
+        }
+      }
+    ],
+    "repair": [
+      {
+        "event": "init",
+        "state": {
+          "boot": "previous",
+          "locks": "free",
+          "op": "",
+          "socket": "remount",
+          "stage": "idle"
+        }
+      },
+      {
+        "event": "oldFailure",
+        "state": {
+          "boot": "lost",
+          "locks": "free",
+          "op": "",
+          "socket": "remount",
+          "stage": "idle"
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "boot": "lost",
+          "locks": "free",
+          "op": "",
+          "socket": "remount",
+          "stage": "kept"
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "boot": "lost",
+          "locks": "free",
+          "op": "",
+          "socket": "remount",
+          "stage": "kept"
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "boot": "lost",
+          "locks": "both",
+          "op": "repair",
+          "socket": "remount",
+          "stage": "checked"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "boot": "lost",
+          "locks": "both",
+          "op": "repair",
+          "socket": "none",
+          "stage": "removed"
+        }
+      },
+      {
+        "event": "reobserve",
+        "state": {
+          "boot": "current",
+          "locks": "writer",
+          "op": "repair",
+          "socket": "new",
+          "stage": "restored"
+        }
+      }
+    ],
+    "replacement": [
+      {
+        "event": "init",
+        "state": {
+          "boot": "previous",
+          "locks": "free",
+          "op": "",
+          "socket": "remount",
+          "stage": "idle"
+        }
+      },
+      {
+        "event": "update",
+        "state": {
+          "boot": "previous",
+          "locks": "both",
+          "op": "update",
+          "socket": "remount",
+          "stage": "checked"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "boot": "previous",
+          "locks": "both",
+          "op": "update",
+          "socket": "none",
+          "stage": "removed"
+        }
+      },
+      {
+        "event": "changed",
+        "state": {
+          "boot": "previous",
+          "locks": "both",
+          "op": "update",
+          "socket": "changed",
+          "stage": "removed"
+        }
+      },
+      {
+        "event": "reobserve",
+        "state": {
+          "boot": "previous",
+          "locks": "both",
+          "op": "update",
+          "socket": "changed",
+          "stage": "kept"
+        }
+      }
+    ],
+    "startup": [
+      {
+        "event": "init",
+        "state": {
+          "boot": "previous",
+          "locks": "free",
+          "op": "",
+          "socket": "remount",
+          "stage": "idle"
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "boot": "previous",
+          "locks": "both",
+          "op": "start",
+          "socket": "remount",
+          "stage": "checked"
+        }
+      },
+      {
+        "event": "interrupted",
+        "state": {
+          "boot": "previous",
+          "locks": "free",
+          "op": "",
+          "socket": "remount",
+          "stage": "idle"
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "boot": "previous",
+          "locks": "both",
+          "op": "start",
+          "socket": "remount",
+          "stage": "checked"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "boot": "current",
+          "locks": "writer",
+          "op": "start",
+          "socket": "new",
+          "stage": "restored"
+        }
+      }
+    ],
+    "update": [
+      {
+        "event": "init",
+        "state": {
+          "boot": "previous",
+          "locks": "free",
+          "op": "",
+          "socket": "remount",
+          "stage": "idle"
+        }
+      },
+      {
+        "event": "oldFailure",
+        "state": {
+          "boot": "lost",
+          "locks": "free",
+          "op": "",
+          "socket": "remount",
+          "stage": "idle"
+        }
+      },
+      {
+        "event": "oldUpdate",
+        "state": {
+          "boot": "lost",
+          "locks": "free",
+          "op": "",
+          "socket": "remount",
+          "stage": "pending"
+        }
+      },
+      {
+        "event": "update",
+        "state": {
+          "boot": "lost",
+          "locks": "both",
+          "op": "update",
+          "socket": "remount",
+          "stage": "checked"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "boot": "lost",
+          "locks": "both",
+          "op": "update",
+          "socket": "none",
+          "stage": "removed"
+        }
+      },
+      {
+        "event": "reobserve",
+        "state": {
+          "boot": "current",
+          "locks": "writer",
+          "op": "update",
+          "socket": "new",
+          "stage": "restored"
+        }
+      }
+    ]
+  }
+}

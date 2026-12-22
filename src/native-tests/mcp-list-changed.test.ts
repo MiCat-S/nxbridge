@@ -12,6 +12,7 @@ import { selectHostLaunch } from '../hosts/host-launch.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import { releaseRecordedProcesses } from '../process/owned-processes.js';
 import { startNativeTestHost } from '../tests/support/native-launch.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import { connectAppServer } from '../hosts/codex/adapter.js';
 import { randomUUID } from 'node:crypto';
 
@@ -23,9 +24,10 @@ test('原生 MCP 工具清单刷新探针：实际记录 list_changed 与显式 
   t.after(async()=>{client?.close();model.closeAllConnections();await new Promise<void>(resolve=>model.close(()=>resolve()));try{assert.deepEqual(await releaseRecordedProcesses(home,r=>r.proof.launchId===launchId),[]);}finally{await temp.cleanup();}});
   writeFileSync(path.join(configHome,'config.toml'),stringify({model:'gpt-5.1-codex',model_provider:'probe',approval_policy:'never',sandbox_mode:'read-only',check_for_update_on_startup:false,features:{apps:false,remote_plugin:false,code_mode:false},mcp_servers:{dynamic:{command:process.execPath,args:[script],required:true}},model_providers:{probe:{name:'本地无费用探针',base_url:`http://127.0.0.1:${(model.address() as any).port}/v1`,wire_api:'responses',requires_openai_auth:false}}}),'utf8');
   const config={...DEFAULT_CONFIG,codexHome:configHome,...(process.env.NXBRIDGE_TEST_CODEX_BINARY?{codexBinary:process.env.NXBRIDGE_TEST_CODEX_BINARY}:{})},launch=selectHostLaunch('codex',config,{home,cwd:root}),address='unix://'+path.join(await socketDirectory(home),'mcp-probe.sock');
-  await startNativeTestHost(launch,['--no-daemon','app-server','--listen',address],{home,launchId});
+  const {child}=await startNativeTestHost(launch,['--no-daemon','app-server','--listen',address],{home,launchId});
   const wait=async(check:()=>boolean|Promise<boolean>,reason:string)=>{const end=Date.now()+15000;while(!await check()){assert.ok(Date.now()<end,reason+' '+errors.join(';'));await delay(50);}};
-  await wait(async()=>{try{client=await connectAppServer(address,config,undefined,home,{readOnly:true});return true;}catch{return false;}},'专用后台未就绪');let completed=0;client!.on('notification',event=>{if(event.method==='turn/completed')completed++;});
+  client=await waitForAppServer(child,signal=>connectAppServer(address,config,undefined,home,{readOnly:true,signal}),()=>errors.join('\n'));
+  let completed=0;client!.on('notification',event=>{if(event.method==='turn/completed')completed++;});
   const {thread}=await client!.request('thread/start',{cwd:root,approvalPolicy:'never',sandbox:'read-only'}),turn=async()=>{const before=completed;await client!.request('turn/start',{threadId:thread.id,input:[{type:'text',text:'只输出探针完成，不调用任何工具'}]},{mutation:true});await wait(()=>completed>before,'原生轮次未结束');};
   await turn();assert.match(JSON.stringify(requests[0]!.tools),/original_probe/);writeFileSync(signal,'changed','utf8');await wait(()=>readFileSync(events,'utf8').includes('notification'),'MCP 通知未发出');await delay(1000);await turn();
   const notified=JSON.stringify(requests.at(-1).tools).includes('new_probe');let reloadSupported=false,reloaded=false;

@@ -489,9 +489,9 @@ export async function finishMemberRulesTurn($, context, turnId) {
   return before !== context.neutral_rules_revision || gap !== context.neutral_rules_gap?.code;
 }
 
-export async function compactMemberRules($, context, autoTurn) {
+export async function compactMemberRules($, context, autoTurn, current) {
   const state = await stateFor($, context);
-  if (!state.supported) return false;
+  if (!state.supported || !current()) return false;
   state.episode++;
   state.checked = state.firstTried = state.uncertain = false;
   clearDisk(state);
@@ -499,6 +499,6 @@ export async function compactMemberRules($, context, autoTurn) {
   state.retried = state.retryPending = false;
   state.retryFamily = undefined;
   state.fence = state.failed = state.pending = undefined;
-  state.recoveryTurn = autoTurn;
+  state.recoveryTurn = autoTurn();
   return publish(context, state);
 }

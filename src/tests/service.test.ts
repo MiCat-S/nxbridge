@@ -164,6 +164,10 @@ test('多个客户端竞争启动同一协调器时只保留一个实例，正�
   });
   const responses=await Promise.all(Array.from({length:4},()=>brokerCall('ping',{}, {home})));
   pid=responses[0].pid;assert.equal(new Set(responses.map(r=>r.pid)).size,1);
+  const perf=await brokerCall('perf.snapshot',{}, {home,start:false});
+  assert.ok(perf.totals.ipc.ping.count>=4);
+  assert.equal(perf.totals.ipc['perf.snapshot'],undefined);
+  assert.ok(perf.totals.fs.writerChecks>=4);
 
   await delay(300);
   const log=readFileSync(path.join(home,'run','broker.log'),'utf8');assert.doesNotMatch(log,/EADDRINUSE|already_running|ExperimentalWarning/);

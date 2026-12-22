@@ -11,6 +11,7 @@ import { readModelBody } from './model-http-fixture.js';
 import { parse } from 'smol-toml';
 import { temporaryDirectory } from '../tests/support/temporary.js';
 import { startNativeTestHost, releaseNativeTestLaunches } from '../tests/support/native-launch.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import { setupPublish as setup, uninstallPublish as uninstall } from './publish-fixture.js';
 import {CODEX_DEVELOPER_ANCHOR} from '../integration/hooks/hook-output.js';
 import {CODEX_MCP_INSTRUCTIONS} from '../integration/instructions.js';
@@ -153,8 +154,7 @@ test('隔离官方 CLI：安装保留配置、直连、命名空间工具、双�
   const {child}=await startNativeTestHost(selectHostLaunch('codex',config),args,{home:serverControl,launchId:serverLaunchId,stdio:['ignore','pipe','pipe']});
   let logs='';child.stderr?.on('data',b=>{logs=(logs+b.toString()).slice(-4000);});
   serverPid=await remember(child.pid);
-  for(let i=0;i<40;i++){try{client=await connectAppServer(endpoint,config,undefined,nxhome);break;}catch{await delay(100);}}
-  assert.ok(client,'无法连接官方 App Server：'+logs);
+  client=await waitForAppServer(child,signal=>connectAppServer(endpoint,config,undefined,nxhome,{signal}),()=>logs);
   const control=await ensureBroker(nxhome);const identity=await control.request('ping');control.close();brokerPid=await remember(identity.pid);
   await brokerCall('codex.connect',{endpoint});
   const {thread}=await client.request('thread/start',{cwd:directory,approvalPolicy:'never',sandbox:'read-only'});

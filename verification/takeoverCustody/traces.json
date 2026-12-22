@@ -1,0 +1,3594 @@
+{
+  "specHash": "07d23aa8a9ec518b272a56736672febd4d9f63e83824a1bd5d4b8fb517b8a23b",
+  "runs": {
+    "asserted": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "crash",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "wrongLease",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "asserted",
+        "state": {
+          "asserted": true,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "crash",
+        "state": {
+          "asserted": true,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "asserted": true,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "nativeBound",
+        "state": {
+          "asserted": true,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": true,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": true,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "queued",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "applied",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "blockedTransfer": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "wrapperOnly",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": true,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "paused",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "resumed",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "nativeBound",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "changed": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "archived",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "upgradeMoved",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "archived",
+          "target": "upgradeMoved",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "archived",
+          "target": "upgradeMoved",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "writeStopped",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "stopped",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "archived",
+          "target": "upgradeMoved",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "stopped",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "archived",
+          "target": "upgradeMoved",
+          "writer": "clear"
+        }
+      }
+    ],
+    "departure": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "left",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "join",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "left",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "disabled",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "left",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "crash",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "left",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "left",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "left",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "left",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "detachedSuccessor": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "archive",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "archived",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "archived",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "successor",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "archived",
+          "target": "successor",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "archived",
+          "target": "successor",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "archived",
+          "target": "successor",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "archived",
+          "target": "successor",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "archived",
+          "target": "successor",
+          "writer": "clear"
+        }
+      }
+    ],
+    "detachedTransfer": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "wrapperOnly",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": true,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "unpair",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "unpaired",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "upgradeRejoined",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "rejoined",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "nativeBound",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "rejoined",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "rejoined",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "rejoined",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "disabledPause": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "wrapperOnly",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": true,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "paused",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "disabled",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "enabled",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "nativeBound",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "resumed",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "foreign": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "claudeAdopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "backgroundRegister",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "claudeAdopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "claudeAdopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "newBinding",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "claudeAdopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "newBinding",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "markerReplaced",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "foreign",
+          "mode": "claudeAdopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "newBinding",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "foreign",
+          "mode": "claudeAdopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "newBinding",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "foreign",
+          "mode": "claudeAdopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "room",
+          "target": "newBinding",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "foreign",
+          "mode": "claudeAdopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "newBinding",
+          "writer": "clear"
+        }
+      }
+    ],
+    "lostWriter": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "submitted"
+        }
+      },
+      {
+        "event": "ordered",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "submitted"
+        }
+      },
+      {
+        "event": "crash",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "unknown"
+        }
+      },
+      {
+        "event": "asserted",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "unknown"
+        }
+      },
+      {
+        "event": "nativeBound",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "unknown"
+        }
+      },
+      {
+        "event": "ordered",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "unknown"
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "unknown"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "unknown"
+        }
+      },
+      {
+        "event": "wrongWriter",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "unknown"
+        }
+      },
+      {
+        "event": "writerExited",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "nativeBound",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "released",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "pause": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "paused",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "enabled",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "pausedDisable": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "disabled",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "paused",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": true,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "resumed",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "writeStopped",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "stopped",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "stopped",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": false,
+          "file": "stopped",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "promoted": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "promoted",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "promoted",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "secondWindow",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "promoted",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "promoted",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "writeStopped",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "stopped",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "promoted",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "crash",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "stopped",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "promoted",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "stopped",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "promoted",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "stopped",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "promoted",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "writeStopped",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "stopped",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "promoted",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "stopped",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "promoted",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "stopped",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "promoted",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "queuedWriter": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "submitted"
+        }
+      },
+      {
+        "event": "enqueued",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "enqueued"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "enqueued"
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "enqueued"
+        }
+      },
+      {
+        "event": "ordered",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "enqueued"
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "enqueued"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "enqueued"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "enqueued"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "enqueued"
+        }
+      },
+      {
+        "event": "ordered",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "durableOrder"
+        }
+      },
+      {
+        "event": "newConnection",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "enqueued"
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "enqueued"
+        }
+      },
+      {
+        "event": "ordered",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "durableOrder"
+        }
+      },
+      {
+        "event": "oldRead",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "durableOrder"
+        }
+      },
+      {
+        "event": "freshRead",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "staleRelease",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "race": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "remote",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "remote",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "queued",
+          "history": true,
+          "marker": "none",
+          "mode": "remote",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "successor",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "remote",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "successor",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "remote",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "successor",
+          "writer": "clear"
+        }
+      }
+    ],
+    "rejoin": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "unpair",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "unpaired",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "unpaired",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "upgradeRejoined",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "rejoined",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "staleProof",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "rejoined",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "rejoined",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "rejoined",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "rejoined",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "release": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "remote",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "wrapperOnly",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "remote",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "remote",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "nativeBound",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "remote",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "remote",
+          "native": true,
+          "offline": false,
+          "owner": "released",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "remote",
+          "native": true,
+          "offline": false,
+          "owner": "released",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "switch",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "remote",
+          "native": false,
+          "offline": false,
+          "owner": "released",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "switch",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "remote",
+          "native": false,
+          "offline": false,
+          "owner": "released",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "switch",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "remote",
+          "native": false,
+          "offline": false,
+          "owner": "released",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "switch",
+          "writer": "clear"
+        }
+      }
+    ],
+    "restore": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "claudeAdopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "unpair",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "claudeAdopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "unpaired",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "claudeAdopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "unpaired",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "claudeAdopted",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "unpaired",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "claudeAdopted",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "claudeAdopted",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "pair",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "return": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": true,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "own",
+          "mode": "adopted",
+          "native": false,
+          "offline": false,
+          "owner": "temporary",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "queued",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "applied",
+          "history": true,
+          "marker": "none",
+          "mode": "adopted",
+          "native": false,
+          "offline": true,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ],
+    "successor": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "user",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "successor",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "different",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "successor",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "writeStopped",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "different",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "successor",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "crash",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "different",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "successor",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "different",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "proven",
+          "releasePending": false,
+          "seat": "room",
+          "target": "successor",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "different",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "successor",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "followUp",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "different",
+          "follow": "none",
+          "history": true,
+          "marker": "none",
+          "mode": "child",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "done",
+          "releasePending": false,
+          "seat": "room",
+          "target": "successor",
+          "writer": "clear"
+        }
+      }
+    ],
+    "transfer": [
+      {
+        "event": "init",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": true,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "wrapperOnly",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": false,
+          "offline": false,
+          "owner": "managed",
+          "paused": false,
+          "phase": "active",
+          "releasePending": true,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "nativeBound",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": true,
+          "offline": false,
+          "owner": "released",
+          "paused": false,
+          "phase": "transferred",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "verified",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": true,
+          "offline": false,
+          "owner": "released",
+          "paused": false,
+          "phase": "transferred",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "asserted": false,
+          "enabled": true,
+          "file": "none",
+          "follow": "none",
+          "history": false,
+          "marker": "none",
+          "mode": "agy",
+          "native": true,
+          "offline": false,
+          "owner": "released",
+          "paused": false,
+          "phase": "transferred",
+          "releasePending": false,
+          "seat": "room",
+          "target": "original",
+          "writer": "clear"
+        }
+      }
+    ]
+  }
+}

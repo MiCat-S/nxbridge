@@ -1,0 +1,892 @@
+{
+  "specHash": "13cbcca61490f6d346843ae0b85344bfa8ae6be9eaf920be2127764a76fa4d12",
+  "runs": {
+    "blocked": [
+      {
+        "event": "start",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "sending",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "paused",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "sending",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "partial",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "due",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "paused",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "retry503",
+        "state": {
+          "attempts": 2,
+          "delayMs": 300000,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "attempts": 2,
+          "delayMs": 300000,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "due",
+        "state": {
+          "attempts": 2,
+          "delayMs": 300000,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 2,
+          "delayMs": 300000,
+          "first": "unknown",
+          "hints": 2,
+          "prompts": 3,
+          "second": ""
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "unknown",
+          "hints": 2,
+          "prompts": 3,
+          "second": ""
+        }
+      }
+    ],
+    "denied": [
+      {
+        "event": "start",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "sending",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "paused",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "sending",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "permission",
+        "state": {
+          "attempts": 1,
+          "delayMs": -1,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "attempts": 1,
+          "delayMs": -1,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempts": 1,
+          "delayMs": -1,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": "accepted"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": -1,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": "accepted"
+        }
+      }
+    ],
+    "disabled": [
+      {
+        "event": "start",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "sending",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "partial",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "off",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      }
+    ],
+    "fresh": [
+      {
+        "event": "start",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "sending",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "retry503",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "due",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": "accepted"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 2,
+          "second": "sending"
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 2,
+          "second": "contextObserved"
+        }
+      }
+    ],
+    "hard": [
+      {
+        "event": "start",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "sending",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "partial",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "due",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "permission",
+        "state": {
+          "attempts": 1,
+          "delayMs": -1,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempts": 1,
+          "delayMs": -1,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": "accepted"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": -1,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": "accepted"
+        }
+      }
+    ],
+    "legacy": [
+      {
+        "event": "start",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "sending",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "partial",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "attempts": 1,
+          "delayMs": -1,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "due",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      }
+    ],
+    "proved": [
+      {
+        "event": "start",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "sending",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "verified503",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "contextObserved",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "due",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "contextObserved",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "contextObserved",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "contextObserved",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      }
+    ],
+    "queued": [
+      {
+        "event": "start",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "sending",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "partial503",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": "accepted"
+        }
+      },
+      {
+        "event": "due",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": "accepted"
+        }
+      },
+      {
+        "event": "paused",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": "accepted"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": "accepted"
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": "accepted"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": "sending"
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": "contextObserved"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": "contextObserved"
+        }
+      }
+    ],
+    "repeated": [
+      {
+        "event": "start",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "sending",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "partial",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 0,
+          "prompts": 1,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 1,
+          "delayMs": 60000,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "retry503",
+        "state": {
+          "attempts": 2,
+          "delayMs": 300000,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "due",
+        "state": {
+          "attempts": 2,
+          "delayMs": 300000,
+          "first": "unknown",
+          "hints": 1,
+          "prompts": 2,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 2,
+          "delayMs": 300000,
+          "first": "unknown",
+          "hints": 2,
+          "prompts": 3,
+          "second": ""
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 3,
+          "delayMs": 900000,
+          "first": "unknown",
+          "hints": 2,
+          "prompts": 3,
+          "second": ""
+        }
+      },
+      {
+        "event": "due",
+        "state": {
+          "attempts": 3,
+          "delayMs": 900000,
+          "first": "unknown",
+          "hints": 2,
+          "prompts": 3,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 3,
+          "delayMs": 900000,
+          "first": "unknown",
+          "hints": 3,
+          "prompts": 4,
+          "second": ""
+        }
+      },
+      {
+        "event": "retry503",
+        "state": {
+          "attempts": 4,
+          "delayMs": 900000,
+          "first": "unknown",
+          "hints": 3,
+          "prompts": 4,
+          "second": ""
+        }
+      },
+      {
+        "event": "due",
+        "state": {
+          "attempts": 4,
+          "delayMs": 900000,
+          "first": "unknown",
+          "hints": 3,
+          "prompts": 4,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 4,
+          "delayMs": 900000,
+          "first": "unknown",
+          "hints": 4,
+          "prompts": 5,
+          "second": ""
+        }
+      },
+      {
+        "event": "success",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "unknown",
+          "hints": 4,
+          "prompts": 5,
+          "second": ""
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "attempts": 0,
+          "delayMs": 0,
+          "first": "unknown",
+          "hints": 4,
+          "prompts": 5,
+          "second": ""
+        }
+      }
+    ]
+  }
+}

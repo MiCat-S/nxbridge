@@ -509,7 +509,15 @@ public static class NxHookIdentity {
    if(args.Length>0&&args[0]=="probe")return Probe(args,output);
    if(args.Length==4&&args[0]=="directory-acl"){NxDirectorySecurity.Protect(args[1],args[2]=="medium",args[3]=="recursive");return 0;}
    if(args.Length==2&&args[0]=="file-owners")return NxFileOwners.Run(args[1]);
-   if(args.Length==2&&args[0]=="directory-busy"){output.Write(NxDirectorySecurity.Busy(args[1])?"true":"false");return 0;}
+   if(args.Length>=2&&args[0]=="directory-busy"){
+    int blocker=0;
+    for(int i=1;i<args.Length;i++){
+     int code=NxDirectorySecurity.DeleteBlocker(args[i]);
+     if(code!=0)blocker=code;
+     if(code==5)break;
+    }
+    output.Write(blocker);return 0;
+   }
    if(args.Length>0&&args[0]=="stop")return Stop(args);
    if(args.Length>0&&(args[0]=="job-attach"||args[0]=="job-observe"))return NxOwnedCommand.Attach(args);
    if(args.Length>0&&args[0]=="job-hold")return NxJobHolder.Run(args);
@@ -885,13 +893,13 @@ public static class NxDirectorySecurity {
  [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr memory);
  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
  static Exception Error(int code){return new System.ComponentModel.Win32Exception(code);}
-                                           
- public static bool Busy(string path){
+                                              
+ public static int DeleteBlocker(string path){
   IntPtr handle=CreateFileW(path,0x10000,7,IntPtr.Zero,3,0x02200000,IntPtr.Zero);
-  if(handle!=new IntPtr(-1)){CloseHandle(handle);return false;}
+  if(handle!=new IntPtr(-1)){CloseHandle(handle);return 0;}
   int code=Marshal.GetLastWin32Error();
-  if(code==32)return true;
-  if(code==2||code==3)return false;
+  if(code==32||code==33||code==5)return code;
+  if(code==2||code==3)return 0;
   throw Error(code);
  }
  static IntPtr Descriptor(string sddl){

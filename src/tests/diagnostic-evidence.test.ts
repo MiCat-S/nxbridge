@@ -4,7 +4,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {configurationCommand} from '../app/commands/config-command.js';
-import {diagnoseGeminiHost} from '../app/commands/doctor.js';
+import {diagnoseGeminiHost,doctorLaunchFailure} from '../app/commands/doctor.js';
 import {buildDoctorVerdict,buildRepairVerdict} from '../app/commands/doctor-verdict.js';
 import {faultCause} from '../broker/health/runtime-incidents.js';
 import {inspectLegacyBrokers} from '../broker/broker-legacy.js';
@@ -12,9 +12,12 @@ import {brokerOutageNotice,inspectBrokerOutageLedger,observeBrokerReachable} fro
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {configurationStatus,writeConfiguration} from '../config/configuration.js';
 import {loadConfig} from '../config/load.js';
+import {versionCompatibility} from '../install/compatibility.js';
 import {inspectAgyHost} from '../hosts/agy/launch.js';
+import {agyPluginDirectory} from '../hosts/agy/plugin.js';
 import {launchStatus,selectHostLaunch} from '../hosts/host-launch.js';
 import {selectSessionLaunch} from '../hosts/session-launch.js';
+import {BridgeError} from '../shared/errors.js';
 import {LaunchEntryError,launchEntryText} from '../shared/launch-entry.js';
 import {launchFailureText,agyStatusText} from '../integration/room-copy.js';
 import {temporary} from './support/temporary.js';
@@ -51,7 +54,7 @@ test('受管 home 提供取消固定命令，配置损坏改指实际错误行�
   const home=temporary(t),missing=path.join(home,'上一版目录');
   writeConfiguration(home,[{key:'hosts.claude.home',value:missing}],'terminal');
   const config=loadConfig(home),launch=()=>selectHostLaunch('claude',config,{home,cwd:home,baseline:{}});
-  assert.throws(launch,/请在独立终端运行 nxbridge config set hosts.claude.home <正确的配置目录>；不需要固定目录的话，运行 nxbridge config unset hosts.claude.home，沿用你平时的方式。/);
+  assert.throws(launch,/请运行 nxbridge config set hosts.claude.home <正确的配置目录>；不需要固定目录的话，运行 nxbridge config unset hosts.claude.home，沿用你平时的方式。/);
   for(const value of ['"未闭合的秘密','["非法类型的秘密"]']){
     writeFileSync(path.join(home,'config.toml'),'# 新编辑\n[hosts.codex]\nhome = '+value);
     assert.throws(launch,error=>{
@@ -115,16 +118,14 @@ test('失效的 Gemini 包装命令优先处理覆盖项，手写和自动保存
   const step=(configuration=configurationStatus(home))=>buildDoctorVerdict({geminiHost,configuration}).issues[0]?.step_zh??'';
   assert.match(step(),/nxbridge config unset hosts\.agy\.command/);
 
-  const terminal={origin:{pid:7,procStart:'10',tty:true as const},
-    ancestry:async()=>({ancestors:[{pid:7,parentPid:0,name:'xonsh',startedAt:'10'}],complete:true,reason:'root'})};
-  await configurationCommand(home,['unset','hosts.agy.command'],terminal);
+  await configurationCommand(home,['unset','hosts.agy.command']);
   assert.equal((await inspectAgyHost(loadConfig(home),home,home,execute)).state,'available');
 
   const userFile=path.join(home,'config.toml');
   writeFileSync(userFile,'[hosts.agy]\ncommand = '+JSON.stringify([script])+'\n','utf8');
   assert.match(step(),/config\.toml.*hosts\.agy\.command/);
   assert.doesNotMatch(step(),/config unset/);
-  await assert.rejects(configurationCommand(home,['unset','hosts.agy.command'],terminal),{code:'config_user_override'});
+  await assert.rejects(configurationCommand(home,['unset','hosts.agy.command']),{code:'config_user_override'});
 });
 
 test('Gemini 启用或有成员时才探测；缺少入口、未核验和版本可读各自有结论',async t=>{
@@ -146,6 +147,98 @@ test('Gemini 启用或有成员时才探测；缺少入口、未核验和版本�
   }
   assert.equal(buildDoctorVerdict({geminiHost:{enabled:true,state:'available',version:'agy 1.2.3'}}).status,'ok');
   assert.equal(buildDoctorVerdict({geminiHost:{enabled:true,state:'unverified',reason:'version_failed'}}).unchecked[0]?.section,'gemini');
+});
+
+for(const host of ['claude','codex'] as const)test(`Gemini 与另一宿主可用时，doctor 只略过自动查找不到且未安装、未使用的 ${host}`,async t=>{
+  const home=temporary(t),other=host==='claude'?'codex':'claude';
+  const state={version:1,hostHomes:{[other]:home},[`${other}Installed`]:true,[`${host}Installed`]:false};
+  const save=(patch:object)=>writeFileSync(path.join(home,'setup-state.json'),JSON.stringify({...state,...patch}),'utf8');
+  save({});
+  const error=new BridgeError('cli_missing','自动查找不到程序'),failure={error:error.message};
+  const absent=doctorLaunchFailure(home,host,error),available={status:'tested',version:'1.0.0'};
+  const geminiHost={state:'available',enabled:true,plugin:'absent'};
+  const report={
+    configuration:configurationStatus(home),geminiHost,launches:{selections:{[host]:failure}},
+    compatibility:{hosts:{[host]:absent,[other]:available}},[`${host}Version`]:failure,
+    ...(host==='claude'?{claudePlugin:failure,claudeBackground:{...failure,available:false,mode:'unsupported'}}:{codexCapabilities:failure}),
+  };
+  const enabled=report.configuration.entries.find(field=>field.key===`hosts.${other}.enabled`);
+  assert.equal(enabled?.value,true);
+  assert.equal(enabled?.source,'default');
+  const verdict=buildDoctorVerdict(report);
+  assert.equal(verdict.status,'ok');
+  assert.deepEqual(verdict.unchecked,[]);
+  assert.equal(buildDoctorVerdict({...report,geminiHost:{...geminiHost,plugin:'enabled'},bridge:{peers:[{host,state:'offline'}]}}).status,'ok');
+  const disabled={...report,configuration:{entries:report.configuration.entries.map(field=>
+    field.key===`hosts.${host}.enabled`?{...field,source:'file',value:false}:field)}};
+  assert.equal(buildDoctorVerdict(disabled).status,'ok');
+  assert.ok(buildDoctorVerdict({...disabled,bridge:{rooms:[{members:[{host}]}]}}).issues.some(row=>row.code===`host_compat_${host}`));
+  const wrapper=buildDoctorVerdict({...report,compatibility:{hosts:{[host]:absent,[other]:versionCompatibility(other,'自定义包装命令的版本输出')}}});
+  assert.deepEqual(wrapper.issues.map(issue=>issue.code),[`host_compat_${other}`]);
+  assert.deepEqual(wrapper.unchecked,[]);
+
+  const config={...DEFAULT_CONFIG,agyEnv:{HOME:home,USERPROFILE:home,SystemRoot:home,PATH:path.join(home,'System32')}};
+  const inspect=()=>diagnoseGeminiHost(config,home,home,[],async()=>({state:'available',version:'agy 1.2.3',executable:'模拟'}),
+    async(_exe,args)=>{
+      if(args[0]==='plugin')throw Error('宿主不支持插件清单');
+      return{stdout:'',stderr:''};
+    });
+  const acp=await inspect();
+  assert.equal(acp.plugin,'unverified');
+  assert.equal(acp.pluginDirectoryAbsent,true);
+  const inline=buildDoctorVerdict({...report,geminiHost:acp});
+  assert.deepEqual(inline.issues,[]);
+  assert.deepEqual(inline.unchecked.map(item=>item.section),['gemini']);
+  mkdirSync(agyPluginDirectory(config.agyEnv),{recursive:true});
+  const unknown=await inspect();
+  assert.equal(unknown.pluginDirectoryAbsent,undefined);
+  const unavailable={status:'unavailable'};
+  for(const patch of [
+    {geminiHost:unknown},
+    {compatibility:{hosts:{[host]:unavailable,[other]:available}}},
+    {compatibility:{hosts:{[host]:absent,[other]:unavailable}}},
+    {geminiHost:{...geminiHost,enabled:false}},{geminiHost:{...geminiHost,plugin:'disabled'}},{geminiHost:{state:'not_installed'}},
+    {geminiHost:{enabled:true,state:'unverified',reason:'custom_command'}},
+    {bridge:{rooms:[{members:[{host}]}]}},{bridge:{peers:[{host,state:'ready'}]}},{bridge:{pairs:[{[host]:'p'}]}},
+    ...(host==='codex'?[{broker:{state:'offline'},managedRuntimes:[{state:'ready',processState:'alive'}]}]:[]),
+    {pluginCaches:[{host}]},{processes:{records:[{role:host==='claude'?'claude-child':'codex-runtime',state:'alive'}]}},
+    {configuration:{entries:report.configuration.entries.map(field=>field.key===`hosts.${other}.enabled`?{...field,value:false}:field)}},
+  ]){
+    const broken=buildDoctorVerdict({...report,...patch});
+    assert.ok(broken.issues.some(issue=>issue.code===`launch_selection_${host}`));
+    assert.ok(broken.issues.some(issue=>issue.code===`host_compat_${host}`));
+    assert.ok(broken.unchecked.some(item=>item.section===`${host}Version`));
+  }
+  writeFileSync(path.join(home,'config.toml'),`[hosts.${host}]\nhome = ${JSON.stringify(home)}\n`,'utf8');
+  assert.ok(buildDoctorVerdict({...report,configuration:configurationStatus(home)}).issues.some(issue=>issue.code===`host_compat_${host}`));
+  assert.deepEqual(doctorLaunchFailure(home,host,new BridgeError('launch_command_missing',error.message)),unavailable);
+  for(const patch of [{hostHomes:undefined},{hostHomes:{...state.hostHomes,[host]:home}},{pendingSetup:{}},{[`${host}Installed`]:true},{[`${host}Marketplace`]:true}]){
+    save(patch);
+    assert.deepEqual(doctorLaunchFailure(home,host,error),unavailable);
+  }
+});
+
+test('双市场安装只略过未登记、未配置且未使用的 Gemini，保留临时缺席和版本故障',async t=>{
+  const home=temporary(t),setup={version:1,hostHomes:{claude:home,codex:home},claudeInstalled:true,codexInstalled:true};
+  const inspect=async(patch:object)=>{
+    writeFileSync(path.join(home,'setup-state.json'),JSON.stringify({...setup,...patch}),'utf8');
+    return diagnoseGeminiHost(DEFAULT_CONFIG,home,home,[],async()=>({state:'not_installed',source:'path'}));
+  };
+  const hosts={claude:versionCompatibility('claude','2.1.332 (Claude Code)'),codex:versionCompatibility('codex','codex-cli 0.166.0')};
+  const report={configuration:configurationStatus(home),compatibility:{hosts},geminiHost:await inspect({}),geminiInUse:false};
+  assert.equal(report.geminiHost.installed,false);
+  assert.equal(buildDoctorVerdict(report).status,'ok');
+  const warns=(patch:object)=>buildDoctorVerdict({...report,...patch}).issues.some(issue=>issue.code==='agy_unavailable');
+  for(const patch of [{pendingSetup:{}},{disabled:true},{hostHomes:undefined},{codexInstalled:false},
+    {agyInstalled:true},{agyDirectory:home},{agyPluginVerified:true},{agyPluginStatus:'removed'},{agySync:{}}])
+    assert.ok(warns({geminiHost:await inspect(patch)}));
+  assert.ok(warns({geminiInUse:true}));
+  assert.ok(warns({bridge:{rooms:[{members:[{host:'agy',enabled:false}]}]}}));
+  assert.ok(warns({compatibility:{hosts:{...hosts,claude:{status:'unavailable'}}}}));
+  const unverified=buildDoctorVerdict({...report,geminiHost:{enabled:true,state:'unverified',reason:'version_failed'}});
+  assert.deepEqual(unverified.unchecked.map(item=>item.section),['gemini']);
+  writeConfiguration(home,[{key:'partners.agy.model',value:'gemini-custom'}],'terminal');
+  assert.ok(warns({configuration:configurationStatus(home)}));
 });
 
 test('中断记录不可读时保留原文件，已核验离线只提供启动协调器的路径',async t=>{

@@ -1,0 +1,363 @@
+{
+  "specHash": "527ae6466ce84716011d2202f2b1c8875e29acd297b4804947e7a0688624b379",
+  "runs": {
+    "arrival": [
+      {
+        "event": "init",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "held": true,
+          "missing": true,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "held": true,
+          "missing": true,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "held": true,
+          "missing": true,
+          "retained": true,
+          "row": "recover",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "held": true,
+          "missing": true,
+          "retained": true,
+          "row": "recover",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": true,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": true,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "held": true,
+          "missing": true,
+          "retained": true,
+          "row": "recover",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "settled",
+        "state": {
+          "held": true,
+          "missing": true,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "held": true,
+          "missing": true,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "found",
+        "state": {
+          "held": false,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      }
+    ],
+    "checking": [
+      {
+        "event": "init",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "almost",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "check",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "held": true,
+          "missing": true,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "almost",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "check",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "found",
+        "state": {
+          "held": false,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      }
+    ],
+    "uncertain": [
+      {
+        "event": "init",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "held": true,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "directoryGone",
+        "state": {
+          "held": false,
+          "missing": false,
+          "retained": false,
+          "row": "check",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "held": false,
+          "missing": false,
+          "retained": false,
+          "row": "check",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "held": true,
+          "missing": true,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "begin",
+        "state": {
+          "held": true,
+          "missing": true,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "newRoute",
+        "state": {
+          "held": false,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      },
+      {
+        "event": "absent",
+        "state": {
+          "held": false,
+          "missing": false,
+          "retained": false,
+          "row": "",
+          "waiting": false,
+          "wakes": 0
+        }
+      }
+    ]
+  }
+}

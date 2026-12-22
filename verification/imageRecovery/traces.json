@@ -1,0 +1,2118 @@
+{
+  "specHash": "2115fd79983fe577bf82a02cc5a822b96f02408de01ec2cd6bb2a0522b2a471c",
+  "runs": {
+    "alreadyClaimed": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "injected",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "uncertain",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "badRequest",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      }
+    ],
+    "ambiguous": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "injected",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mixedScope",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "ambiguous",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "badRequest",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "ambiguous",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "ambiguous",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "ambiguous",
+          "route": "current",
+          "turn": "refused"
+        }
+      }
+    ],
+    "archived": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "archivedLog",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      }
+    ],
+    "bounded": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "readFailure",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "readFailure",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "expired",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "pausedLog",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "expired",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "readRefusal",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "expired",
+          "notices": 0,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      }
+    ],
+    "cancelledRefusal": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "claimed": false,
+          "continuation": "submitted",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "cancel",
+        "state": {
+          "claimed": false,
+          "continuation": "cancelled",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "badRequest",
+        "state": {
+          "claimed": false,
+          "continuation": "cancelled",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "readRefusal",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      }
+    ],
+    "cancelled": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "claimed": false,
+          "continuation": "submitted",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "cancel",
+        "state": {
+          "claimed": false,
+          "continuation": "cancelled",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "claimed": false,
+          "continuation": "cancelled",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "readRefusal",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "injected",
+          "route": "rebound",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "readRefusal",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "injected",
+          "route": "rebound",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "injected",
+          "route": "rebound",
+          "turn": "refused"
+        }
+      }
+    ],
+    "earlyNotice": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "badRequest",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "observing"
+        }
+      }
+    ],
+    "generation": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "injected",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "wrongTurn",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "rebound",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "readRefusal",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "rebound",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "rebound",
+          "turn": "refused"
+        }
+      }
+    ],
+    "genericCredit": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "uncertain",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "readFailure",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "failed"
+        }
+      }
+    ],
+    "isolated": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "retrying",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "badRequest",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "readFailure",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "newSession",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "other",
+          "turn": "retired"
+        }
+      }
+    ],
+    "lateCause": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "unsupported",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      }
+    ],
+    "lateReceipt": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "unsupported",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "injected",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "unsupported",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "preSubmit",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "uncertain",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "next",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "retired"
+        }
+      }
+    ],
+    "laterRead": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "readRefusal",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      }
+    ],
+    "mixedReceipt": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "claimed": false,
+          "continuation": "submitted",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": false,
+          "continuation": "submitted",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mixedScope",
+        "state": {
+          "claimed": false,
+          "continuation": "submitted",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "ambiguous",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "readRefusal",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "ambiguous",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "ambiguous",
+          "route": "current",
+          "turn": "refused"
+        }
+      }
+    ],
+    "paused": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "pausedLog",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      }
+    ],
+    "rebound": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "badRequest",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "readRefusal",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "uncertain",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "readFailure",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "mcp",
+          "route": "rebound",
+          "turn": "refused"
+        }
+      }
+    ],
+    "receiptAfterError": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "claimed": false,
+          "continuation": "submitted",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "cancel",
+        "state": {
+          "claimed": false,
+          "continuation": "cancelled",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "badRequest",
+        "state": {
+          "claimed": false,
+          "continuation": "cancelled",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "readFailure",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "readRefusal",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      }
+    ],
+    "receiptAfterFailure": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "claimed": false,
+          "continuation": "submitted",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "cancel",
+        "state": {
+          "claimed": false,
+          "continuation": "cancelled",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": false,
+          "continuation": "cancelled",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "injected",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "readRefusal",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 1,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      }
+    ],
+    "retired": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "next",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "retired"
+        }
+      },
+      {
+        "event": "badRequest",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "retired"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "retired"
+        }
+      }
+    ],
+    "startup": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "submit",
+        "state": {
+          "claimed": false,
+          "continuation": "submitted",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "claimed": false,
+          "continuation": "submitted",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "readFailure",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "badRequest",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 1,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      }
+    ],
+    "unknown": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "silence",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "generic",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "pending",
+          "notices": 0,
+          "paused": false,
+          "pixels": "mcp",
+          "route": "current",
+          "turn": "failed"
+        }
+      }
+    ],
+    "unrelated": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "foreignScope",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "references",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "disconnected",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "badRequest",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "next",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "retired"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "retired"
+        }
+      }
+    ],
+    "unverified": [
+      {
+        "event": "init",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "badRequest",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "none",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "injected",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": false,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "observing"
+        }
+      },
+      {
+        "event": "unsupported",
+        "state": {
+          "claimed": false,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 0,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      },
+      {
+        "event": "admit",
+        "state": {
+          "claimed": true,
+          "continuation": "none",
+          "logs": "fresh",
+          "notices": 1,
+          "paused": true,
+          "pixels": "injected",
+          "route": "current",
+          "turn": "refused"
+        }
+      }
+    ]
+  }
+}

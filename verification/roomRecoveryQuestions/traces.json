@@ -1,0 +1,2119 @@
+{
+  "specHash": "e36191275b78b23313e4c2be1c1d79236181dfe9d72a933fb0d69c74c2b86f54",
+  "runs": {
+    "binding": [
+      {
+        "event": "init",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "epochB",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "sessionA",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "seeB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "epochA",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "sessionB",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      }
+    ],
+    "continuation": [
+      {
+        "event": "init",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "routeC",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "awaiting_user",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "seeB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "awaiting_user",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "continueB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "compact",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "seeA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "epochC",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      }
+    ],
+    "deadline": [
+      {
+        "event": "init",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "fallback",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "needs_user",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "needs_user",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askCA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "needs_user",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "seeB",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "seeA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      }
+    ],
+    "forward": [
+      {
+        "event": "init",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "forwardAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "seeB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "seeA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "selfA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": true
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "awaiting_user",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 2
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "holdA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": true
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "awaiting_user",
+                  "user": true
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "needs_user",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 3
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "cancel",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "awaiting_user",
+                  "user": true
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "needs_user",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 2
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "seeB",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      }
+    ],
+    "independent": [
+      {
+        "event": "init",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "ordinaryA",
+        "state": {
+          "groups": [],
+          "owed": true,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": true,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "compact",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": true,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "resume",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": true,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "seePair",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": 1,
+          "viewer": "pair"
+        }
+      },
+      {
+        "event": "compact",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": 1,
+          "viewer": "pair"
+        }
+      },
+      {
+        "event": "seeA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": true,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "groups": [],
+          "owed": true,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "settleA",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      }
+    ],
+    "limits": [
+      {
+        "event": "init",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "multiAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askCA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 2
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askCA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 2
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 2
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000a",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 3
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 2
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askCA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000a",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 3
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000009",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 3
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000a",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000008",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 4
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000009",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 3
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askCA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000a",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000008",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 4
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000009",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000007",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 4
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000a",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000008",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000006",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 5
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000009",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000007",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 4
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askCA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000a",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000008",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000006",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 5
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000009",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000007",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000005",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 5
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000a",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000008",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000006",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 1,
+              "role": "asked",
+              "total": 6
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000009",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000007",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000005",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 5
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askCA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000a",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000008",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000006",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 1,
+              "role": "asked",
+              "total": 6
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000009",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000007",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000005",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 1,
+              "role": "respondent",
+              "total": 6
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000a",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000008",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000006",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 2,
+              "role": "asked",
+              "total": 7
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000009",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000007",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000005",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 1,
+              "role": "respondent",
+              "total": 6
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000a",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000008",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000006",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000004",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 1,
+              "role": "asked",
+              "total": 6
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000009",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000007",
+                  "status": "pending",
+                  "user": false
+                },
+                {
+                  "request_id": "q-12345678-0000-4000-8000-000000000005",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 1,
+              "role": "respondent",
+              "total": 6
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      }
+    ],
+    "rejoin": [
+      {
+        "event": "init",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askCA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "rejoinB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000d",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "seeB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "rejoinA",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "seeA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000b",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      }
+    ],
+    "roles": [
+      {
+        "event": "init",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "multiAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "seeB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "seeC",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "C"
+        }
+      },
+      {
+        "event": "seeA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askBC",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askCA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            },
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "answer",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000c",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      }
+    ],
+    "user": [
+      {
+        "event": "init",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "askAB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "pending",
+                  "user": false
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "routeC",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "awaiting_user",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "seeB",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "awaiting_user",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "respondent",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "B"
+        }
+      },
+      {
+        "event": "seeC",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "C"
+        }
+      },
+      {
+        "event": "seeA",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "awaiting_user",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "holdC",
+        "state": {
+          "groups": [
+            {
+              "items": [
+                {
+                  "request_id": "q-12345678-0000-4000-8000-00000000000e",
+                  "status": "needs_user",
+                  "user": true
+                }
+              ],
+              "more": 0,
+              "role": "asked",
+              "total": 1
+            }
+          ],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      },
+      {
+        "event": "loseWindowC",
+        "state": {
+          "groups": [],
+          "owed": false,
+          "pairPending": -1,
+          "viewer": "A"
+        }
+      }
+    ]
+  }
+}

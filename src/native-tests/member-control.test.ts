@@ -10,7 +10,7 @@ import { FakeAdapter } from '../tests/support/fake-adapter.js';
 import { registration } from '../tests/support/registration.js';
 import { releaseNativeTestLaunches, startNativeTestHost } from '../tests/support/native-launch.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {delay} from '../shared/time.js';
+import {waitForAppServer} from '../tests/support/app-server-ready.js';
 import {privateDirectory} from '../process/permissions.js';
 import {selectHostLaunch} from '../hosts/host-launch.js';
 import { nativeDescendant, processIdentity } from '../process/process.js';
@@ -38,7 +38,7 @@ test('真实 Codex：关闭保留原进程，用户退出后重启 broker 不恢
   const launch=selectHostLaunch('codex',config,{home,cwd:root}),{child,record}=await startNativeTestHost(launch,['app-server','--listen',address],{home,launchId,stdio:['ignore','ignore','pipe']});
   let stderr='';child.stderr?.on('data',chunk=>stderr+=chunk);
   store=new Store(path.join(home,'state.db'));
-  for(let i=0;i<80&&!rpc;i++){try{rpc=await connectAppServer(address,config,undefined,home);}catch(error){if(i===79)throw new Error(stderr,{cause:error});await delay(100);}}
+  rpc=await waitForAppServer(child,signal=>connectAppServer(address,config,undefined,home,{signal}),()=>stderr);
   const native=await nativeDescendant(child.pid!,'codex',0,undefined,record),thread=(await rpc!.request('thread/start',{cwd:root})).thread;
   const source=store.register(registration('claude','off-native-source',{cwd:root})),target=store.register(registration('codex',thread.id,{cwd:root,endpoint:{mode:'app-server',address,epoch:address,pid:native.pid,procStart:native.startedAt,configHome:codexHome}})),pair=store.pair(source.id,target.id);store.updatePeer(target.id,{owner:'nxbridge'});
   const adapter=new CodexAdapter(config,home);broker=new Broker(store,config,{codex:adapter,claude:new FakeAdapter()} as any,home);

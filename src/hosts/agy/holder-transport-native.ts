@@ -3,7 +3,8 @@ import type {AgyMemberScope} from './contracts.js';
 import {agyHolderLifetime} from './holder-lifetime.js';
 import {AgyHolderStream,type AgyHolderLease,type AgyHolderState} from './holder-stream.js';
 import type {AgyTransportValue,AgyWireCommand,AgyWireSnapshot} from './holder-transport-channel.js';
-import {modelProgress,sessionProfileOptions,stopReasonOf,toolActivity} from './protocol.js';
+import {hasModelResponse,modelProgress,sessionProfileOptions,stopReasonOf,toolActivity} from './protocol.js';
+import {agyToolsStatus,updateAgyTool,type AgyTools} from './background-tools.js';
 import {AgyRpcError,rpcObject,type AgyInbound,type AgyStdio} from './stdio.js';
 
 function failure(error:unknown,model?:string):AgyTransportValue{
@@ -22,7 +23,7 @@ export class AgyNativeHolder {
   private idleProof=true;
   private promptReturned=false;
   private model?:string;
-  private tools=new Map<string,'pending'|'in_progress'>();
+  private tools:AgyTools=new Map();
   private completed=new Set<string>();
 
   constructor(private wire:AgyStdio,private scope:AgyMemberScope,generation:string,changed:(state:AgyHolderState)=>void){
@@ -37,8 +38,14 @@ export class AgyNativeHolder {
     if(!snapshot)return;
 
     const {events,...state}=snapshot;
-    return{...state,sessionId:this.sessionId,nativeNextId:this.wire.nextRequestId,idleProof:this.idleProof,buildId,
-      tools:[...this.tools].map(([id,state])=>({id,state})),completedTools:[...this.completed],contained:this.wire.contained,permission:this.wire.permission};
+    return{...state,sessionId:this.sessionId,nativeNextId:this.wire.nextRequestId,idleProof:this.idleProof,buildId,guardedRearm:true,
+      tools:[...this.tools].map(([id,tool])=>({id,...tool})),completedTools:[...this.completed],contained:this.wire.contained,permission:this.wire.permission};
+  }
+
+  canRearm({sessionId,ack}:{sessionId:string;ack:number}){
+    const state=this.stream.state;
+    return sessionId===this.sessionId&&state.issued===ack&&state.ack===ack&&
+      !state.permissions&&!state.pending&&!state.writing&&agyToolsStatus(this.tools)?.stale!==false;
   }
 
   lifetime(stale:boolean,idleExpired=false,removed=false){
@@ -81,6 +88,8 @@ export class AgyNativeHolder {
     }else{
       const {method}=command;
       if(stale&&method!=='session/cancel'&&method!=='session/close')return'refused';
+      if(command.kind==='request'&&command.handoff&&(method!=='session/close'||!this.sessionId||
+        rpcObject(command.params)?.sessionId!==this.sessionId))return'refused';
       const prompt=method==='session/prompt';
       if(prompt&&(command.kind!=='request'||!this.sessionId||
         rpcObject(command.params)?.sessionId!==this.sessionId))return'refused';
@@ -102,7 +111,7 @@ export class AgyNativeHolder {
     if(command.kind==='notify')return this.wire.notify(method,params);
     const expected=rpcObject(params)?.sessionId,modelId=rpcObject(params)?.modelId;
     if(method==='session/load'||method==='session/resume'){
-      this.loading=method==='session/load';
+      this.loading=true;
       if(typeof expected==='string')this.opening=expected;
     }
     const call=this.wire.request(method,params,command.timeout,(result,error)=>{
@@ -121,7 +130,13 @@ export class AgyNativeHolder {
         if(method==='session/set_model'&&typeof modelId==='string')this.model=modelId;
         this.observeModel(result);
       }
-      this.stream.complete(id,error?failure(error,this.model):{result});
+      const confirmed=this.stream.complete(id,error?failure(error,this.model):{result});
+
+
+      const receipt=command.handoff&&rpcObject(result);
+      if(confirmed&&!error&&receipt&&(receipt.sessionId===undefined||receipt.sessionId===expected))
+
+        queueMicrotask(()=>{if(expected===this.sessionId)this.wire.disconnect();});
     });
 
     void call.response.catch(error=>this.stream.uncertain(id,failure(error)));
@@ -168,18 +183,17 @@ export class AgyNativeHolder {
     const tool=!this.loading?toolActivity(update):undefined;
     const progress=!this.loading?modelProgress(update):undefined;
     const active=this.stream.active;
-    if(active)this.stream.progress(active.id,!!tool||progress==='response',progress?{kind:progress,at:receivedAt}:undefined);
+    if(active&&!tool)this.stream.progress(active.id,progress==='response',progress?{kind:progress,at:receivedAt}:undefined,
+      progress==='response'&&!active.modelResponse&&hasModelResponse(update));
     if(tool){
-      const {id,state}=tool,previous=this.tools.get(id);
-      if(!this.completed.has(id)&&previous!==state&&!(previous==='in_progress'&&state==='pending')){
-        if(state!=='terminal')this.tools.set(id,state);
-        else if(this.tools.delete(id))this.completed.add(id);
-        if(active&&(state!=='terminal'||previous))this.stream.progress(active.id,true,{kind:'tool',at:receivedAt});
-      }
+      const {id}=tool;
+      if(updateAgyTool(this.tools,this.completed,tool,receivedAt)&&active)
+        this.stream.progress(active.id,true,{kind:'tool',at:receivedAt});
 
       const inbound={method,receivedAt,params:{sessionId:params.sessionId,
         update:{sessionUpdate:kind,toolCallId:id,status:update?.status}}};
-      this.stream.inbound({inbound},{producedOutput:true});
+
+      this.stream.inbound({inbound},{producedOutput:kind==='tool_call'});
     }else if(kind==='usage_update'||kind==='config_option_update'||kind==='available_commands_update'){
       this.stream.inbound({inbound:{...message,receivedAt}});
     }

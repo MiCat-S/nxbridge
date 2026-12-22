@@ -31,6 +31,7 @@ import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
 import {setImmediate as yieldToIo} from 'node:timers/promises';
 import {readCodexHistory} from '../hosts/codex/codex-history.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
+import {markerUntil} from '../broker/health/mod-inbox.js';
 import type {BrokerLifecycleCoordinator} from '../broker/lifecycle/coordinator.js';
 import {turnNativeScope} from '../broker/turn-end-evidence.js';
 import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
@@ -369,12 +370,16 @@ for(const submitted of [false,true])test('Claude 配对投递在封存时'+(subm
   try{
     await Promise.race([entered.wait,delivery.then(()=>assert.fail('未进入原生发送'))]);
     assert.equal(f.store.message(original.id).state,'sending');
+    const source=f.store.endpoint(f.c.id)!;
     (await f.broker.sealForHandoff({updateId:'inbox',signal:AbortSignal.timeout(5000),commit:()=>{}})).close();
     const next=new Store(f.file);
     try{
       next.recover();
       const restored=next.message(original.id);
       assert.equal(restored.state,submitted?'unknown':'accepted');assert.equal(restored.attempts,1);
+      const until=markerUntil(next,'换绑后的成员',source);
+      assert.equal(until>0,submitted);
+      assert.ok(until<=Date.now()+3200,'交接不能延长原生写入期限');
       resume.open();await delivery;
       assert.deepEqual(sent,submitted?[original.id]:[]);assert.deepEqual(next.message(original.id),restored);
     }finally{next.close();}
@@ -643,6 +648,7 @@ test('接班补证期间仍响应 IPC，新原生轮次胜过先前探针，控�
   f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
   const endpoint=f.store.endpoint(f.x.id)!;
   f.store.saveEndpoint({...endpoint,mode:'app-server',address:'隔离原生连接'});
+  const sender=f.store.endpoint(f.x.id)!;
   f.codex.promoted=[f.x.id];
   const raced=barrier(),resume=barrier();holdNativeProbe(f,raced,resume);
   const start=f.broker.start(incoming(f));
@@ -650,10 +656,36 @@ test('接班补证期间仍响应 IPC，新原生轮次胜过先前探针，控�
   try{
     assert.equal((await f.broker.dispatch('ping',{}) as any).pid,process.pid);
     await assert.rejects(f.question(),{code:'starting'});
-    f.codex.emit('native',{address:'隔离原生连接',message:{method:'turn/started',params:{threadId:'x',turn:{id:'newer'}}}});
+    f.codex.emit('native',{address:'隔离原生连接',sender,message:{method:'turn/started',params:{threadId:'x',turn:{id:'newer'}}}});
     assert.equal(f.store.peer(f.x.id).state,'ready');
   }finally{resume.open();}
   await start;await caughtUp(f);assert.equal((await f.broker.dispatch('ping',{}) as any).pid,process.pid);assert.equal(f.store.peer(f.x.id).state,'busy');
+});
+
+test('接班占位后先放行查询，首轮同步维护让出 I/O 后才发起一次私有核验',async t=>{
+  const f=fixture(t),resume=barrier(),order:string[]=[];
+  await bindNativeFixture(f);
+  f.store.updatePeer(f.x.id,{owner:'nxbridge',state:'ready'});
+  const b=f.broker as unknown as {startupRoutes:StartupRoutes;maintain():void;pumpStage(stage:string,work:()=>void):Promise<boolean>};
+  const maintain=b.maintain.bind(b);
+  t.mock.method(b,'maintain',()=>{maintain();setImmediate(()=>order.push('维护已让出'));});
+  let ping:Promise<unknown>|undefined;
+  f.codex.acquireHandoff=async()=>{
+    order.push('核验');await resume.wait;
+    return{promoted:[],transferred:0,held:1};
+  };
+  try{
+    await f.broker.start(incoming(f),undefined,()=>setImmediate(()=>{
+      if(b.startupRoutes.claiming(f.x.id))order.push('已占位');
+      ping=f.broker.dispatch('ping',{});
+    }));
+    assert.deepEqual(order,['已占位','维护已让出','核验']);
+    assert.equal((await ping as {pid:number}).pid,process.pid);
+
+    let received=false;setImmediate(()=>{received=true;});
+    await b.pumpStage('fixture_acquire',()=>{});
+    assert.equal(received,true);
+  }finally{resume.open();await yieldToIo();}
 });
 
 test('慢路由认领不挡住查询和既有配对排队，控制与 hook 不等待认领，也不隐式创建搭档',async t=>{
@@ -794,6 +826,43 @@ test('认领期间的交接失败写入既有故障事件与阶段记录，不�
     assert.equal((events[0]!.data as {code:string}).code,'policy_verification_failed');
     assert.equal(fault?.error,'原生订阅交接未完成，原任务已保留（policy_verification_failed）。');
   }finally{resume.open();await start;}
+});
+
+test('认领转为订阅复核后沿用原计时，只在本组显示，不延长启动门禁',async t=>{
+  const f=fixture(t),id=f.x.id;
+  await bindNativeFixture(f);
+  const peer=f.store.updatePeer(id,{owner:'nxbridge',state:'ready'}),endpoint={...f.store.endpoint(id)!,runtimeId:randomUUID()};
+  f.store.saveEndpoint(endpoint);
+  saveManagedRuntime(f.home,{id:endpoint.runtimeId,owner:managedMarker(f.home),kind:'owned',state:'ready',dedicated:true,endpoint:endpoint.address,
+    peerId:id,sessionId:peer.sessionId!,pid:endpoint.pid!,procStart:endpoint.procStart!,configHome:f.home,createdAt:Date.now()});
+  const b=f.broker as unknown as {startupRoutes:StartupRoutes;runtimeHealth:BrokerHealthCoordinator;restoreOwnedCodexRoutes():Promise<void>};
+  const since=Date.now();
+  t.mock.timers.enable({apis:['Date'],now:since});
+  f.codex.attachFailure=Error('原连接暂时不可用');
+  const acquire=f.codex.acquireHandoff.bind(f.codex);
+  f.codex.acquireHandoff=async(...args)=>{t.mock.timers.tick(1000);return acquire(...args);};
+  await f.broker.start(incoming(f));
+  await b.runtimeHealth.waitForIdle();
+  assert.equal(b.startupRoutes.blocked(id),false);
+  const route=(status:any)=>status.startupRoutes.find((row:any)=>row.memberId===id&&row.phase==='subscription_pending');
+  const problem=(status:any)=>status.problems.find((row:any)=>row.member_id===id&&row.phase==='subscription_pending');
+  const global=f.broker.status() as any;
+  assert.equal(route(global.capabilities)?.since,since);
+  assert.equal(problem(global)?.quiet,true);
+  assert.doesNotMatch(problem(global).zh,/nxbridge doctor/);
+  f.store.register(registration('claude','unrelated'));
+  assert.equal(route(f.broker.status({host:'claude',sessionId:'unrelated',callId:'no-leak'})),undefined);
+  t.mock.timers.tick(298999);
+  await b.restoreOwnedCodexRoutes();
+  assert.equal(problem(f.broker.status(f.cx))?.quiet,true);
+  t.mock.timers.tick(1);
+  const visible=problem(f.broker.status(f.cx));
+  assert.equal(visible?.quiet,false);assert.equal(visible.since,since);assert.equal(visible.owner,'auto');
+  assert.match(visible.zh,/重新连接.*5 分钟.*nxbridge doctor/);assert.match(visible.en,/Reconnecting.*5 min.*nxbridge doctor/);
+  f.store.setPaused(true,f.pair.id);
+  assert.equal(problem(f.broker.status(f.cx)),undefined);
+  f.store.unpair(f.pair.id);
+  assert.equal(route((f.broker.status() as any).capabilities),undefined);
 });
 
 test('补证期间 hook 立即回退，稍后的原生历史结算回执；早到消息在补证结束前不提交',async t=>{
@@ -989,7 +1058,8 @@ test('补证连续失败在硬期限前保持排队，降级后仍取通知、�
   assert.equal(probe.mock.callCount(),3,'降级仍检查原生任务是否静默');assert.ok(availability.mock.callCount()>=3);
   assert.equal(b.startupRoutes.incomplete(f.x.id),true);
   f.store.updatePeer(f.x.id,{state:'needsHuman'});
-  f.codex.emit('native',{address:f.store.endpoint(f.x.id)!.address,message:{method:'turn/completed',params:{threadId:f.x.sessionId,turn:{id:'after-ceiling',status:'completed'}}}});
+  const sender=f.store.endpoint(f.x.id)!;
+  f.codex.emit('native',{address:sender.address,sender,message:{method:'turn/completed',params:{threadId:f.x.sessionId,turn:{id:'after-ceiling',status:'completed'}}}});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(f.store.peer(f.x.id).state,'ready','降级期间的原生业务回调仍应执行');
   probe.mock.restore();t.mock.timers.tick(5001);await b.catchUpOwnedRoutes([f.x.id]);
@@ -1030,7 +1100,9 @@ test('未接上的旧路由沿用普通健康和原生回调，完成检查单�
   t.mock.method(b.runtimeHealth,'deliveryAvailability',async()=>({state:'reachable' as const,reasons:[],checked_at:Date.now()}));
   await f.broker.start();await f.broker.pump();
   assert.equal(b.startupRoutes.blocked(f.x.id),false);assert.equal(b.startupRoutes.incomplete(f.x.id),false);
-  assert.equal(f.broker.turnEnds.startupStatus()[0]?.phase,'completion_pending');
+
+  assert.deepEqual(f.broker.turnEnds.startupStatus(),[]);
+  assert.ok(f.broker.turnEnds['startupChecks'].has(f.x.id));
   b.runtimeHealth.resetTurnCheck();await b.runtimeHealth.checkTurnHealth();assert.ok(probe.mock.callCount()>0);
   f.broker.deliveryHealth.enqueue(f.pair.id,f.c.id,{id:'legacy-independent',message:'独立健康提醒',state:'pending',wake:false});
   const notices=await b.runtimeHealth.prepareNotices({host:'claude',sessionId:'c',callId:'legacy-notices'},undefined,false);

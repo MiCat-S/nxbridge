@@ -1,5 +1,5 @@
 {
-  "specHash": "dbf483a190c0b2f388b0b06501ff5089f3a9d1dd704083d75284a7ef9623ec04",
+  "specHash": "041811828b987ec7a5a3e5b04b7bf2ab9c743f7466501f0a4945d6055b5471d5",
   "runs": {
     "append": [
       {
@@ -290,6 +290,151 @@
             "used": 0
           },
           "phase": "appendOnly"
+        }
+      }
+    ],
+    "combined": [
+      {
+        "event": "combined",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "due"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "knownUnsent",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "retry"
+        }
+      },
+      {
+        "event": "newAdmission",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": false,
+            "lease": "none",
+            "used": 0
+          },
+          "phase": "due"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "held",
+            "used": 1
+          },
+          "phase": "held"
+        }
+      },
+      {
+        "event": "uncertain",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "reserve",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "settleFirst",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "trySibling",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 1
+          },
+          "phase": "spent"
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "b": {
+            "cap": 4,
+            "config": 4,
+            "current": true,
+            "lease": "unproven",
+            "used": 2
+          },
+          "phase": "spent"
         }
       }
     ],

@@ -118,6 +118,62 @@ module brokerHandoff {
   run closureTest = init.expect(extend(reachable)==reachable and reachable.forall(s=>events.forall(e=>legal(s,e))) and
     busy.forall(r=>reachable.exists(s=>s.phase=="preparing" and s.a=="turn" and s.b==r)) and
     waiting.union(Set("held","catchup","degraded")).forall(r=>reachable.exists(s=>s.a=="delivered" and s.b==r)))
+
+  // 固定一次交接的预期代次。旧版没有生命周期锁记录，封存后仍可能同时留下进程和运行时登记。
+  // 登记已扣除自己和已释放的锁持有者。legacy 表示旧登记缺省格式，native 表示本机格式。
+  type Registration = { pid:int, start:str, format:str, probe:str }
+  type Inspection = { reserved:bool, updater:bool, origin:bool, target:bool, status:str,
+    readable:bool, records:Set[Registration] }
+  pure val predecessor = {pid:1,start:"old",format:"native",probe:"alive"}
+  pure val evidence = {reserved:true,updater:true,origin:true,target:true,status:"sealed",
+    readable:true,records:Set(predecessor)}
+  pure def admitted(custody:bool,i:Inspection):bool = {
+    // reserved 核对令牌和期限，updater 核对预约持有者代次。确认死亡只允许走普通登记检查。
+    val verified = i.reserved and i.updater and i.origin and i.target
+    val sealed = custody and i.status=="sealed"
+    and {
+      custody implies (verified and Set("sealed","dead").contains(i.status)),
+      i.readable,
+      i.records.forall(r=>r.probe=="dead" or (sealed and r.pid==predecessor.pid and
+        r.start==predecessor.start and Set("native","legacy").contains(r.format))),
+    }
+  }
+  pure val legacyRecord = predecessor.with("format","legacy")
+  pure val confirmed = Set(evidence,evidence.with("records",Set(legacyRecord)),
+    evidence.with("records",Set(legacyRecord,predecessor)),
+    evidence.with("records",Set(predecessor,predecessor.with("pid",2).with("probe","dead"))))
+  pure val exited = evidence.with("status","dead").with("records",Set(predecessor.with("probe","dead")))
+  pure val unrelated = Set(predecessor.with("pid",2),predecessor.with("start","reused"),predecessor.with("format","foreign"))
+    .map(r=>Set("alive","unknown").map(p=>r.with("probe",p))).flatten()
+  pure val blocked = Set(evidence.with("reserved",false),evidence.with("updater",false),evidence.with("origin",false),
+    evidence.with("target",false),evidence.with("status","preparing"),evidence.with("status","unknown"),
+    evidence.with("status","dead"),evidence.with("readable",false),exited.with("reserved",false),exited.with("status","unknown"))
+    .union(unrelated.map(r=>evidence.with("records",Set(r))))
+    .union(unrelated.map(r=>evidence.with("records",Set(predecessor,r))))
+  run legacyAdmissionTest = init.expect(and {
+    confirmed.forall(i=>admitted(true,i) and not(admitted(false,i))),
+    blocked.forall(i=>not(admitted(true,i))),
+    admitted(false,exited.with("reserved",false)) and admitted(true,exited),
+    not(admitted(false,evidence.with("records",Set(predecessor.with("probe","unknown"))))),
+  })
+
+  // 私有端点肯定答复 sealed 和库封存是不同的观察。只有 released 已经交还锁。
+  // 启动者预检和接班服务复核各取当时的证据，前一次许可不能跨越预约失效或新增登记。
+  pure def legacyTake(s:Switch,launch:Inspection,service:Inspection):Switch =
+    if (s.phase=="released" and admitted(true,launch) and admitted(true,service)) advance(s,"tick") else s
+  run legacyRecheckTest = init.expect({
+    val committed = advance(advance(initial,"prepare"),"tick")
+    val locked = advance(committed,"tick")
+    val ready = advance(locked,"tick")
+    val acquired = advance(ready,"tick")
+    and {
+      Set(initial,committed,locked,acquired).forall(s=>legacyTake(s,evidence,evidence)==s),
+      ready.lock=="free" and not(ready.oldWriter) and acquired.newWriter and not(acquired.oldWriter),
+      confirmed.union(Set(exited)).forall(i=>legacyTake(ready,evidence,i)==acquired),
+      blocked.forall(i=>legacyTake(ready,evidence,i)==ready and legacyTake(ready,i,evidence)==ready),
+    }
+  })
+
   run approvalReplayTest = init.then(take("aturn")).then(take("bapproval")).then(switch).then(take("aconnected"))
     .then(take("adeliver")).then(take("ahistory")).then(take("adeliver")).then(take("tick")).then(take("blate")).then(take("bconnected"))
   run overflowReplayTest = init.then(take("aobserver")).then(take("boverflow")).then(switch).then(take("aconnected"))

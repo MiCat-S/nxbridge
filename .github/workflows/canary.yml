@@ -4,12 +4,14 @@ on:
   schedule:
     - cron: '23 4 * * 1,4'
   workflow_dispatch:
+  push:
+    branches: ['ci/canary-**']
 
 permissions:
   contents: read
 
 concurrency:
-  group: canary
+  group: canary-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -47,6 +49,11 @@ jobs:
             os: ubuntu-latest
             codex: ''
             claude: ''
+            files: '"dist/native-tests/**/*.test.js"'
+          - name: Linux, WSL host versions
+            os: ubuntu-latest
+            codex: 0.177.4
+            claude: 2.1.346
             files: '"dist/native-tests/**/*.test.js"'
           - name: Windows, hosted-compatible
             os: windows-latest

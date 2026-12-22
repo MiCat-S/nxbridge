@@ -23,6 +23,8 @@ export function acceptNativeHealth(prior:Health|undefined,next:Health,floor:numb
       if(next.turnSeq!==prior.turnSeq)return next.turnSeq>prior.turnSeq;
       if(next.turnId!==prior.turnId||prior.terminal)return false;
       if(next.terminal)return true;
+
+      if(next.waitRevision!==prior.waitRevision)return (next.waitRevision??0)>(prior.waitRevision??0);
     }
   }
   return !prior||next.lastEventAt>prior.lastEventAt||allowEqualTime&&next.lastEventAt===prior.lastEventAt;

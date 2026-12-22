@@ -26,21 +26,62 @@ export function claudeRootDiagnostic(code?:string){
   if(code==='claude_bypass_root_env')return CLAUDE_LAUNCH_DIAGNOSTICS.rootEnvironment;
   if(code==='claude_bypass_root_unsupported')return CLAUDE_LAUNCH_DIAGNOSTICS.rootUnsupported;
 }
+export function claudeModeStep(name:string,exit?:RecoveryExit){
+  const room=exit?.kind==='room';
+  const zh='还没确认「'+name+'」原来的后台 Claude 是否已经退出。为免两个进程同时续写同一段对话，先不另开，消息都留着。等原会话重新连上，或 nxbridge 确认旧进程已经退出且能安全恢复时，会自动继续。';
+  const en='nxbridge is checking whether the original background Claude for '+name+' has exited. Messages are saved. To avoid two writers on the same history, nxbridge waits for the original session to reconnect or for a confirmed exit and safe resumption.';
+  if(!exit)return{zh,en};
+  return{zh:zh+'不想等的话，可以运行 '+exit.command+(room?' 让这个成员退出房间':' 解除配对')+'（未送达的消息会作废，聊天记录保留）。',
+    en:en+' To stop waiting, the user can run '+exit.command+(room?' to remove this member':' to unpair')+' (unsent messages cancelled, history kept).'};
+}
+
+export function claudeWorkerStep(name:string,exit?:RecoveryExit){
+  const zh='还没确认后台 Claude「'+name+'」是否已经启动。为免同一段对话被写两次，先不重开，消息都留着。等它连上，或电脑重启后，会自动继续。';
+  const en='Background Claude '+name+' launch unverified; no relaunch (avoids writing one history twice); msgs kept. Auto-continues when it connects or after a reboot.';
+  if(!exit)return{zh,en};
+  const room=exit.kind==='room';
+  return{zh:zh+'不想等的话，可以运行 '+exit.command+(room?' 让它退出房间':' 解除配对')+'（未送达的消息会作废，聊天记录保留）。',
+    en:en+' To stop waiting, run '+exit.command+(room?' to remove this member':' to unpair')+' (unsent msgs cancelled, history kept).'};
+}
+export function claudeNativeWaitStep(stop?:string){
+  switch(stop){
+    case 'asked':return{zh:'是否停止卡住的后台 Claude，正在等你在原窗口确认。',en:'Waiting for the user in the original window. Do not ask again.'};
+    case 'expired':return{zh:'停止确认已过期，这次未停止，nxbridge 会继续核对。',en:'Stop confirmation expired. Keep waiting. Do not ask again for this incident.'};
+    case 'submitted':return{zh:'停止结果还没确认，nxbridge 在核对，不会重复操作。',en:'Stop submitted. Checking exit without replay.'};
+    case 'changed':return{zh:'后台状态已变化，这次未停止，nxbridge 会继续核对。',en:'Stop cancelled because the evidence changed. Do not ask again for this incident.'};
+    default:return{zh:'后台 Claude 暂时没有恢复，nxbridge 会继续核对，消息都还在。',en:stop==='declined'?
+      "The user chose to keep waiting. Don't ask again for this incident.":'Background Claude is waiting for native recovery. Messages are kept.'};
+  }
+}
 export const CLAUDE_UNRESOLVED_LAUNCH_NOTICE=CLAUDE_LAUNCH_DIAGNOSTICS.unresolved.zh;
 export const CLAUDE_POLICY_WAIT='后台 Claude 已经启动，正在自动核对它的权限和收信设置，核对好之前先不给它派活。发给它的消息先存着。';
 export const CLAUDE_CREATION_DIAGNOSTICS={
   claude_creation_no_receipt:{
-    zh:'后台 Claude 启动 5 分钟了，还没收到它的启动确认，这台机器上也缺少能核对它的信息。要它做的事都留着，晚到的确认照样认，不会重复启动。',
-    en:'Five minutes have passed without confirmation that background Claude started. This machine lacks the information needed to verify the launch. nxbridge saved the work and will accept a late confirmation without starting another session.'},
+    zh:'还没收到后台 Claude 的启动确认，这台机器上也缺少能核对它的信息。要它做的事都留着，晚到的确认照样认，不会重复启动。',
+    en:'The launch of background Claude is unconfirmed. This machine lacks the information needed to verify it. nxbridge saved the work and will accept a late confirmation without starting another session.'},
   claude_creation_unverified:{
-    zh:'后台 Claude 启动 5 分钟了，还没收到它的启动确认，也还没法从运行中的进程里认出是哪一个。要它做的事都留着，nxbridge 会继续核对，不会重复启动。',
-    en:'Five minutes have passed without confirmation that background Claude started. nxbridge cannot yet identify it among the running processes. It saved the work and will keep checking without starting another session.'},
+    zh:'还没收到后台 Claude 的启动确认，也还没法从运行中的进程里认出是哪一个。要它做的事都留着，nxbridge 会继续核对，晚到的确认照样认，不会重复启动。',
+    en:'The launch of background Claude is unconfirmed. nxbridge cannot yet identify it among the running processes. Work is saved. nxbridge will keep checking and accept a late confirmation without starting another session.'},
   claude_creation_exhausted:{
     zh:'后台 Claude 连着两次没能启动起来（还没开始就中断了），已停止自动尝试，要它做的事先留着。',
     en:'Both attempts were interrupted before background Claude started. Automatic attempts stopped. Work is saved.'},
 };
 export function isClaudeCreationDiagnostic(code?:string):code is keyof typeof CLAUDE_CREATION_DIAGNOSTICS{
   return !!code&&Object.hasOwn(CLAUDE_CREATION_DIAGNOSTICS,code);
+}
+
+
+export function claudeCreationWaitStep({kind,command}:RecoveryExit){
+  const room=kind==='room';
+  return{
+    zh:'后台 Claude 可能已经在运行，你也不用重发消息。如果不想再等它，可以运行 '+command+
+      (room?' 让它退出房间。还没发给它的消息会取消，正在发的标记为结果未确认。':' 解除配对。双方还没发出的消息会取消。')+
+      '消息记录都保留。无法核实的后台进程不会被强行停止。',
+    en:'Claude may already be running. Do not relaunch or resend messages. Only if the user asks, run '+command+
+      (room?' to remove it from the room. Unsent messages to it are cancelled. In-flight messages are marked unknown.':
+        ' to unpair. Unsent messages in both directions are cancelled.')+
+      ' Message history is kept. Unverified processes are left running.',
+  };
 }
 
 
@@ -63,8 +104,8 @@ export function claudeLaunchGuidance(code:string|undefined,facts?:NonNullable<Pe
         en:`The Claude launcher cannot control background sessions. The user can open Claude normally in ${cwd??'the original working directory'}.`};
     case 'claude_bypass_consent_required':{
       const home=facts?.configHome;
-      return{zh:`后台 Claude 需要你先确认无人审批模式。如同意，请在独立终端使用这套 Claude 配置${home?'（'+home+'）':''}运行 claude --dangerously-skip-permissions，按提示确认后退出。`,
-        en:'Background Claude needs one-time consent. Only the user may run claude --dangerously-skip-permissions with the selected configuration'+(home?' ('+home+')':'')+' and accept the prompt.'};
+      return{zh:`后台 Claude 需要你先确认无人审批模式。如同意，请在你能看到并输入的终端窗口里，用这套 Claude 配置${home?'（'+home+'）':''}运行 claude --dangerously-skip-permissions，按提示确认后退出。`,
+        en:'Background Claude needs one-time user consent: in a terminal window they can see and type in, the user runs claude --dangerously-skip-permissions with the selected configuration'+(home?' ('+home+')':'')+' and accepts the prompt.'};
     }
     case 'claude_bypass_disabled':{
       if(facts?.denied)return{

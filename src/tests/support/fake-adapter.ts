@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events';
 import type { DeliveryResult, Endpoint, Message, Peer, PermissionClass, RegisterInput } from '../../types.js';
 import { CodexAdapter, type CodexContextReceipt } from '../../hosts/codex/adapter.js';
+import {CodexTurnControl,type CodexTurnTarget} from '../../hosts/codex/codex-turn-control.js';
+import type {RpcClient} from '../../ipc/rpc.js';
 import type {RuntimeAvailability} from '../../broker/health/contracts.js';
 import { registration } from './registration.js';
 
@@ -35,6 +37,10 @@ export class FakeAdapter extends EventEmitter{
   async continueInjected(peer:Peer,_endpoint:Endpoint,cause:'partner'|'notice'|'children'|'queue'='partner'){if(this.fail)throw this.fail;this.continuations.push({peerId:peer.id,cause});this.woken.push(peer);return'injection-turn-'+(++this.injectionTurn);}
   async probe(_peer:Peer):Promise<RuntimeAvailability>{return{state:'reachable',reasons:[],checked_at:Date.now()};}
   async connect(address:string){this.connected.push(address);return{request:async()=>({})};}
+  async withTurnControl<T>(target:CodexTurnTarget,work:(control:CodexTurnControl)=>Promise<T>){
+    const rpc=await this.connect(target.endpoint.address);
+    return work(new CodexTurnControl(rpc as unknown as RpcClient,target,{check:()=>{}}));
+  }
   async routeExited(_peer:Peer,_endpoint:Endpoint):Promise<boolean>{return false;}
   async interruptedHistory(){return undefined;}
   async attach(peer:Peer,endpoint:Endpoint){
@@ -44,6 +50,7 @@ export class FakeAdapter extends EventEmitter{
   async observe(peer:Peer,endpoint:Endpoint){await this.attach(peer,endpoint);}
   async observeActive(peer:Peer,endpoint:Endpoint){await this.attach(peer,endpoint);}
   async hookRestartReadiness(peer:Peer,_endpoint:Endpoint){return{ready:peer.state==='ready'||peer.state==='paused'&&peer.pauseReason==='interrupted'};}
+  subscriptionAddresses():ReadonlySet<string>{return new Set([...this.connected,...this.attached.map(({endpoint})=>endpoint.address)]);}
 
   hasSubscription(peer:Peer,endpoint:Endpoint):boolean{return peer.host==='codex'&&peer.owner==='nxbridge'&&!this.attachFailure&&!!peer.sessionId&&endpoint.active;}
   userSubscriptions():{peer:Peer;endpoint:Endpoint}[]{return[];}

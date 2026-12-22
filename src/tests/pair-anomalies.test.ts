@@ -1,13 +1,19 @@
 import test from 'node:test';
 import { VERSION } from '../version.js';
 import assert from 'node:assert/strict';
-import { pairIssues, type PairObservation } from '../broker/pairing/pair-anomalies.js';
-import { MOD_STALE_NOTICE_MS } from '../integration/mod/mod-reload.js';
+import { DELIVERY_GRACE_MS, pairIssues, type PairObservation } from '../broker/pairing/pair-anomalies.js';
+import {AgyAdapter} from '../hosts/agy/adapter.js';
+import {MEMBER_RULES} from '../integration/member-rules.js';
+import type {RoomMemberView} from '../shared/room-model.js';
+import {currentMemberStamp} from '../storage/effect-scope.js';
+import {QUIET_MS} from '../shared/status-visibility.js';
 import { SILENCE_MS } from '../broker/health/turn-health.js';
 import { fixture } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 import { MOD_REVISION } from '../mod-revision.js';
 import {deliveryHealthKey} from '../broker/health/contracts.js';
+import type {CodexDeliveryGate} from '../broker/delivery/codex-delivery-gate.js';
+import type {ProviderPause} from '../broker/health/provider-pause.js';
 
 test('单次或被成功 hook 清除的超时不冒充信任错误，连续三次才进状态栏（第 1 档，不排队给模型）',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
@@ -62,26 +68,121 @@ test('逐类异常有故障与正常对照：投递、上下文、Mod、hooks、
   assert.deepEqual(pairIssues({...base,peer:{...base.peer,state:'offline'},integration:{...base.integration,hookError:'错误',modVersion:'0.1.0',modSeenAt:0}}),[],'关闭的窗口不报告 Mod 或 hooks 缺失');
 });
 
-test('原生 hooks 证据按成员和上下文计数，恢复清除问题；旧 Mod 每种状态只通知一次',async t=>{
+test('升房后各宿主不再用配对回复协议判断规则，首次读取旧健康记录仍保留轮次故障和规则缺口',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {store,broker,c,x}=fixture(t,{agyRooms:true}),pair=store.pair(c.id,x.id),anomalies=broker.pairAnomalies;
+  const g=store.register(registration('agy','g',{state:'ready',endpoint:{
+    mode:'agy-acp',address:'agy:g',epoch:'g',runtimeId:'g',pid:process.pid,procStart:'test'}}));
+  const peers=[c,x,store.updatePeer(g.id,{owner:'nxbridge'})],gap={code:'delivery_unverified' as const};
+  store.saveEndpoint({...store.endpoint(c.id)!,neutralRulesGap:gap});
+  for(const peer of peers){store.deleteSetting('replyContract:'+peer.id);anomalies.evidence(peer);}
+  t.mock.timers.tick(DELIVERY_GRACE_MS+1);
+  anomalies.observe(pair,x);
+  const legacy=anomalies.issues(x.id).find(issue=>issue.kind==='contract_inactive');
+  assert.ok(legacy,'旧配对仍需报告回复协议未启用');
+
+  const room=store.rooms.promotePair(pair.id,g.id,store.rooms.room(pair.id)!.revision);
+  for(const peer of peers){
+    const issues=anomalies.roomIssues(room,peer,{turnId:'失败轮次',state:'failed',lastEventAt:Date.now(),lastProgressAt:Date.now(),tools:[]});
+    assert.equal(issues.some(issue=>issue.kind==='contract_inactive'),false,peer.host);
+
+    const scope=currentMemberStamp(store,peer,store.cooperationFor(peer.id),store.bindings.current(peer.id));
+    store.setSetting('groupHealthFacts:'+peer.id,{groupId:room.id,scope,issues:[legacy,...issues],notices:[]});
+  }
+  Object.assign(broker.adapters,{agy:new AgyAdapter(broker.home,{},async()=>{throw new Error('夹具不启动原生宿主');})});
+  broker.installRoomSupport(MEMBER_RULES);
+  const {members,integrationIssues}=broker.status({host:x.host,sessionId:x.sessionId!,memberId:x.id,binding:store.bindings.current(x.id),
+    callId:'房间状态'}) as {members:(RoomMemberView&{rules_ready?:boolean})[];integrationIssues:{code:string}[]};
+  assert.equal(integrationIssues.some(issue=>issue.code==='contract_inactive'),false,'原配对告警不能带入房间状态');
+  for(const peer of peers){
+    const member=members.find(row=>row.member_id===peer.id)!;
+    const kinds=member.health_issues?.map(issue=>issue.kind)??[];
+    assert.ok(kinds.includes('turn_failed'),peer.host);
+    assert.equal(kinds.includes('contract_inactive'),false,peer.host);
+    if(peer.id===c.id){assert.deepEqual(member.rules_gap,gap);assert.equal(member.rules_ready,false);}
+  }
+});
+
+test('配对只为超时待送消息查询阻塞原因，写锁内重新核对尚未记入额度账本的暂停',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {store,broker,c,x}=fixture(t),pair=store.pair(c.id,x.id);
+  store.updatePeer(x.id,{state:'ready'});
+  store.accept(pair,c,'第一条','first');store.accept(pair,c,'第二条','second');
+  const {codexDelivery}=broker as unknown as {codexDelivery:CodexDeliveryGate};
+  const blocked={code:'pending_user' as const,status:'等待确认',model:'pending'};
+  const verifying={code:'provider_paused' as const,status:'核验额度',model:'checking'};
+  let pause:ProviderPause|undefined,checking=true;
+  t.mock.method(broker.providerPauses,'effective',()=>pause);
+  const hold=t.mock.method(codexDelivery,'hold',()=>checking?verifying:blocked);
+  const check=()=>{
+    broker.pairAnomalies.observe(pair,store.peer(x.id));
+    return broker.pairAnomalies.issues(x.id).find(issue=>issue.kind==='delivery_accepted');
+  };
+  t.mock.timers.tick(119999);
+  assert.equal(check(),undefined);
+  t.mock.timers.tick(1);
+  pause={kind:'quota',attempts:1,observedAt:Date.now(),configFingerprint:'test'};
+  assert.equal(check(),undefined);
+  assert.equal(hold.mock.callCount(),0);
+  pause=undefined;
+  hold.mock.mockImplementationOnce(()=>blocked);
+  assert.equal(check(),undefined,'预检发现阻塞，但写入前已开始核验额度');
+  assert.equal(hold.mock.callCount(),2,'两条消息共用本次观察，写锁内独立重读');
+  checking=false;
+  assert.match(check()!.message,/2 msg\(s\).*pending \[pending_user\]/);
+});
+
+test('配对巡检在需要告警时才核对待答问题，同次耗尽共用结果，回答后重新判断',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {store,broker,c,x}=fixture(t),pair=store.pair(c.id,x.id);
+  const message=store.accept(pair,c,'任务','task');
+  store.updatePeer(x.id,{state:'busy'});
+  const peer=store.peer(x.id),reminder={firedAt:Date.now(),dueAt:Date.now()+60000};
+  const questions=t.mock.method(store,'questions'),seen=t.mock.method(store,'seenSinceLastSendFacts'),last=t.mock.method(store,'lastMessageFacts');
+  const check=()=>{
+    broker.pairAnomalies.observe(pair,peer,undefined,reminder);
+    return broker.pairAnomalies.issues(x.id).filter(issue=>issue.kind==='continuation_failed'||issue.kind==='pickup_exhausted');
+  };
+  check();
+  assert.equal(questions.mock.callCount(),0);
+  assert.equal(seen.mock.callCount(),0,'同步提示还未到期');
+  assert.equal(last.mock.callCount(),0);
+  store.saveQuestion({id:'待答',pairId:pair.id,from:c.id,to:x.id,format:'claude',actorKey:'问答',status:'pending',
+    createdAt:Date.now(),expiresAt:Date.now()+60000,messageId:message.id,items:[],original:[]});
+  store.setSetting('codexDirect:'+x.id,{scope:'direct',attempts:[],continuation:{anchor:message.id,attempts:3}});
+  broker.pairAnomalies.integration(peer,{pickup:{attempts:3,exhausted:true,anchor:message.id,scope:'wake'}});
+  assert.deepEqual(check().map(issue=>issue.terminal),[undefined,undefined]);
+  questions.mock.resetCalls();
+  check();
+  assert.equal(questions.mock.callCount(),1);
+  store.saveQuestion({...store.question('待答'),status:'answered'});
+  assert.deepEqual(check().map(issue=>issue.terminal),[true,true]);
+});
+
+test('原生 hooks 证据按成员和上下文计数，托管旧 Mod 等待期间不唤醒任一窗口',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);
-  f.store.updatePeer(f.c.id,{owner:'nxbridge'});
+  const managed=f.store.updatePeer(f.c.id,{owner:'nxbridge'});
   f.broker.pairAnomalies.integration(f.x,{turn:true});f.broker.pairAnomalies.integration(f.x,{turn:true});
   f.broker.pairAnomalies.observe(pair,f.x);assert.ok(f.broker.pairAnomalies.issues(f.x.id).some(issue=>issue.kind==='hooks_missing'));
   f.broker.pairAnomalies.observe(pair,f.x);assert.equal(f.store.events(0,1000).filter(event=>event.type==='health.pair.alert').length,0,'hooks 缺失只进状态栏');assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false);
   f.broker.pairAnomalies.integration(f.x,{hook:true});f.broker.pairAnomalies.observe(pair,f.x);assert.deepEqual(f.broker.pairAnomalies.issues(f.x.id),[]);assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false);
-  f.broker.pairAnomalies.evidence(f.c);f.store.saveEndpoint({...f.store.endpoint(f.c.id)!,questionSupport:true});t.mock.timers.tick(120001);
-  f.broker.pairAnomalies.integration(f.c,{mod:true,modVersion:'0.1.0'});f.broker.pairAnomalies.observe(pair,f.store.peer(f.c.id));assert.ok(f.broker.pairAnomalies.issues(f.c.id).some(issue=>issue.kind==='mod_stale'));
+  const {pairAnomalies}=f.broker;
+  pairAnomalies.evidence(managed);f.store.saveEndpoint({...f.store.endpoint(managed.id)!,questionSupport:true});t.mock.timers.tick(120001);
+  pairAnomalies.integration(managed,{mod:true,modVersion:'0.1.0'});pairAnomalies.observe(pair,managed);
+  assert.ok(pairAnomalies.issues(managed.id).some(issue=>issue.kind==='mod_stale'));
   assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false,'短暂版本变化先等待稳定，避免重载期间误报');
-  t.mock.timers.tick(MOD_STALE_NOTICE_MS);f.broker.pairAnomalies.integration(f.c,{mod:true});f.broker.pairAnomalies.observe(pair,f.store.peer(f.c.id));
-  assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),true,'旧 Mod 的原窗口也能通过 monitor 收到自身异常');
-  assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.x.id),false,'原窗口的 Mod 可用时只在该窗口处理，避免对端重复转述');
-  f.broker.pairAnomalies.observe(pair,f.store.peer(f.c.id));assert.equal(f.store.events(0,1000).filter(event=>event.type==='health.pair.alert'&&(event.data as any).kind==='mod_stale').length,1,'受影响窗口只通知一次');
-  const monitored:any=await f.broker.dispatch('health.monitor',{actor:{host:'claude',sessionId:'c',callId:'old-mod-monitor'}});
-
-  const ownNotice=monitored.notices.find((notice:any)=>/Claude Mod is outdated \(loaded 0\.1\.0[\s\S]*Call reload_plugins once now/.test(notice.message));assert.ok(ownNotice,'旧 Mod 已有的 monitor 入口实际返回自身异常');
-  f.broker.deliveryHealth.outcome(pair.id,f.c.id,ownNotice.id,'submitted');
-  f.broker.pairAnomalies.integration(f.c,{mod:true,modVersion:VERSION,modRevision:MOD_REVISION});f.broker.pairAnomalies.observe(pair,f.c);assert.deepEqual(f.broker.pairAnomalies.issues(f.c.id),[]);
+  for(let elapsed=0;elapsed<QUIET_MS;elapsed+=60_000){
+    t.mock.timers.tick(60_000);pairAnomalies.integration(managed,{mod:true});pairAnomalies.observe(pair,managed);
+  }
+  const status=pairAnomalies.modStatus(managed,true);
+  assert.equal(status?.code,'mod_stale');assert.equal(status?.quiet,true);
+  assert.equal(status?.status_text,undefined);assert.equal(status?.user_step,undefined);
+  assert.equal(f.store.events(0,1000).some(event=>event.type==='health.pair.alert'),false);
+  const monitored=await f.broker.dispatch('health.monitor',{actor:{host:'claude',sessionId:'c',callId:'old-mod-monitor'}}) as {notices:unknown[]};
+  assert.deepEqual(monitored.notices,[],'只有旧版心跳时，托管后台不应通过 monitor 领取重载提醒');
+  assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false);assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.x.id),false);
+  pairAnomalies.integration(managed,{mod:true,modVersion:VERSION,modRevision:MOD_REVISION});pairAnomalies.observe(pair,managed);assert.deepEqual(pairAnomalies.issues(managed.id),[]);
   assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false);assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.x.id),false);
   f.store.updatePeer(f.x.id,{sessionId:'new'});assert.equal(f.broker.pairAnomalies.evidence(f.store.peer(f.x.id)).turnsWithoutHook,0);
 });
@@ -160,13 +261,26 @@ test('服务拒绝请求本身（4xx，如模型要求更新版本的 Codex）�
   }
 });
 
-test('Claude Mod 无响应时本窗口的提醒包含可用的手动重载步骤',t=>{
+for(const manualReload of [undefined,false,true])test('Claude Mod 无响应时只按原窗口手动重载能力提醒：'+manualReload,t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),peer=f.store.peer(f.c.id);
+  f.store.saveEndpoint({...f.store.endpoint(peer.id)!,manualReload});
   f.broker.pairAnomalies.integration(peer,{mcp:true});
   f.broker.pairAnomalies.observe(pair,peer);
+  assert.equal(f.broker.deliveryHealth.hasPending(pair.id,peer.id),false,'短暂的纯 MCP 交互不要求用户处理');
+  t.mock.timers.tick(QUIET_MS);
+  f.broker.pairAnomalies.integration(peer,{mcp:true});f.broker.pairAnomalies.observe(pair,peer);
   const notice=f.broker.deliveryHealth.peek(pair.id,peer.id).find(item=>/Mod registration/.test(item.message));
-  assert.match(notice?.message??'',/Tell the user: type \/reload-plugins in this Claude window/);
+  assert.ok(notice);
+  const copy=f.broker.deliveryHealth.peek(pair.id,f.x.id).find(item=>/Mod registration/.test(item.message));
+  assert.ok(copy);assert.doesNotMatch(copy.message,/reload-plugins/,'只让原窗口给出操作，避免重复提示');
+  if(manualReload===false){
+    assert.match(notice.message,/Keep the current session/);
+    assert.doesNotMatch(notice.message,/reload-plugins|reopen/);
+  }else{
+    assert.equal(notice.message.match(/\/reload-plugins/g)?.length,1);
+    assert.equal(notice.message.includes('If that Claude window supports manual reload'),manualReload===undefined);
+  }
 });
 
 test('忙碌且持续有进展仍可能做错任务：明确要求回复的任务在同步提示后再过一个周期才向委托方报告',async t=>{
@@ -267,14 +381,24 @@ test('对方长时间没有进展：旧的沉默遇上新的等待不立即提�
   assert.equal(f.broker.deliveryHealth.hasPending(pair.id,f.c.id),false,'对方已回复，撤回未送出的提醒');
 });
 
-test('拿不到最新一步的进度证据时只说无法观测，不当作没有进展',t=>{
+test('进度只有摘要或无法观测时不判停滞，只有用户自开的窗口才提示去原窗口检查',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),now=2000000;
   const base:PairObservation={pair,peer:{...f.x,state:'busy',stateSince:now-700000,activityAt:now-700000},endpoint:{...f.store.endpoint(f.x.id)!,mode:'embedded'},now,messages:[],transitioning:false,questionPending:false,integration:{scope:'test',since:now-120001,turnsWithoutHook:0},version:VERSION};
   const health={turnId:'t',lastProgressAt:now-660000,lastEventAt:now,state:'running' as const,tools:[]};
-  const kinds=(value:any)=>pairIssues({...base,health:value}).map(issue=>issue.kind);
-  assert.ok(kinds(health).includes('turn_silent'),'有进度证据时照旧判定没有进展');
-  const unverified=kinds({...health,progressEvidence:false});
-  assert.ok(unverified.includes('progress_unverified'));assert.equal(unverified.includes('turn_silent'),false,'只读到摘要时不断言没有进展');
+  assert.ok(pairIssues({...base,health}).some(issue=>issue.kind==='turn_silent'),'有进度证据时照旧判定没有进展');
+  const endpoint=f.store.endpoint(f.x.id);
+  for(const observed of [{...health,progressEvidence:false},undefined])for(const owner of ['user','nxbridge'] as const){
+    const issues=pairIssues({...base,health:observed,peer:{...base.peer,owner},endpoint});
+    assert.equal(issues.some(issue=>issue.kind==='turn_silent'),false);
+    const warning=issues.find(issue=>issue.kind==='progress_unverified');
+    assert.ok(warning);
+    if(owner==='user')assert.match(warning.message,/window/i);
+    else{
+      assert.doesNotMatch(warning.message,/window/i);
+      assert.match(warning.message,/status/i);
+      assert.match(warning.message,/do(?: not|n't) resend/i);
+    }
+  }
 });
 
 test('搭档这一轮失败（原生重试用尽）：停下 30 秒后叫醒对方一次，不要求本方在等回复；短暂离线不撤回，同一轮不重复，新的失败轮次限频后再提醒',t=>{

@@ -16,7 +16,7 @@ const number=z.number().int().nonnegative();
 const archive=z.object({
   version:z.literal(1),home:z.string(),scope:scopeSchema,generation:z.uuid(),sessionId:z.string().min(1).optional(),
   lease:number,ack:number,issued:number,lastCommand:number,
-  prompts:z.array(z.object({id:number,producedOutput:z.boolean(),stopReason:z.string().optional(),rejected:z.boolean()})),
+  prompts:z.array(z.object({id:number,producedOutput:z.boolean(),modelResponse:z.literal(true).optional(),stopReason:z.string().optional(),rejected:z.boolean()})),
   replies:z.array(z.object({id:number,requestSeq:number,written:z.boolean()})),
 });
 type Archive=z.infer<typeof archive>;
@@ -42,7 +42,7 @@ export function archiveIfDisabled(d:AgyHolderDescriptor,native:AgyNativeHolder):
       if(command.kind==='prompt'&&event.kind!=='written'){
         const stopReason=event.kind==='result'?stopReasonOf(event.value.result):undefined;
         const rpc=event.kind==='result'?event.value.error?.rpc?.rpcCode:undefined;
-        row.prompts.push({id,producedOutput,stopReason,rejected:!command.activity&&(rpc===-32601||rpc===-32602)});
+        row.prompts.push({id,producedOutput,modelResponse:command.modelResponse,stopReason,rejected:!command.activity&&(rpc===-32601||rpc===-32602)});
       }
       if(command.kind==='reply')row.replies.push({id,requestSeq:command.requestSeq,written:event.kind==='written'});
     }
@@ -71,7 +71,7 @@ export function terminalResults(home:string,snapshot:AgyCustodySnapshot){
       if(missing(id))return{state:'not_submitted',code:'agy_not_received'};
       const result=row.prompts.find(prompt=>prompt.id===id);
       const stopReason=stopReasonOf(result);
-      if(stopReason)return{state:'observed',stopReason,producedOutput:result?.producedOutput};
+      if(stopReason)return{state:'observed',stopReason,producedOutput:result?.producedOutput,...(result?.modelResponse?{modelResponse:true as const}:{})};
       if(result?.rejected)return{state:'not_processed',code:'agy_not_processed'};
       return{state:'unknown',code:'agy_disconnected',producedOutput:result?.producedOutput};
     },

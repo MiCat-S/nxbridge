@@ -8,7 +8,7 @@ import {profileState,captureDaemonLaunch,captureUserLaunch,latestLaunchObservati
 import {managedSessionLaunchAffinity, runtimeFile, runtimeFor, saveManagedRuntime, type ManagedRuntime} from '../hosts/managed-runtimes.js';
 import {managedMarker} from '../install/installation.js';
 import { saveUserProfile } from './support/launch-profile.js';
-import {selectSessionLaunch,selectNewSessionLaunch} from '../hosts/session-launch.js';
+import {selectSessionLaunch,selectNewSessionLaunch,sessionLaunchEntry} from '../hosts/session-launch.js';
 import {setPreferredProfiles} from '../hosts/launch-profiles.js';
 
 test('新后台按当前实际版本比较同 home 入口，跨 home 不借环境，明确配对和固定配置保留',async t=>{
@@ -207,6 +207,29 @@ test('执行成功但版本不可解析的已知启动来源进入输入变化�
     assert.equal((error as BridgeError).code,'launch_version_unreadable');
     assert.equal(deterministicLaunchFailure(error),true);return true;
   });
+});
+
+test('表单静态检查优先原来源，只有确定失效时才尝试本会话的其他入口',t=>{
+  const home=temporary(t),original=record(home,'original','0.166.0','window'),alternate=record(home,'alternate','0.167.1','target');
+  const options={home,cwd:home,sessionId:'target',configHome:home,profileId:original.id,profileSource:launchProfileSource(original),baseline:{},current:{}};
+  assert.equal(sessionLaunchEntry('codex',DEFAULT_CONFIG,options,()=>{}),undefined);
+  saveUserProfile(home,original);saveUserProfile(home,alternate);
+  const inspect=(code:string,executable?:string)=>{
+    const checked:string[]=[];
+    const entry=sessionLaunchEntry('codex',DEFAULT_CONFIG,{...options,executable},launch=>{
+      checked.push(launch.executable.command);
+      if(launch.executable.command===original.exe)throw new BridgeError(code,'隔离入口检查失败');
+    });
+    return{checked,entry};
+  };
+  assert.deepEqual(inspect('EACCES'),{checked:[original.exe],entry:undefined});
+  assert.deepEqual(inspect('launch_profile_missing',original.exe),{checked:[original.exe],entry:undefined});
+  const {checked,entry}=inspect('launch_profile_missing');
+  assert.deepEqual(checked,[original.exe,alternate.exe]);
+  assert.ok(entry);assert.equal(entry.version,undefined);
+  assert.equal(launchEnvironmentProfile(entry)?.id,original.id);
+  const other=path.join(home,'other-home');mkdirSync(other);
+  assert.throws(()=>sessionLaunchEntry('codex',{...DEFAULT_CONFIG,codexHome:other},options,()=>{}),{code:'original_home_changed'});
 });
 
 test('原来源入口确实过旧时，兼容入口沿用原来的环境并保存实际程序',async t=>{

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { fixture,lifecycle } from './support/broker-fixture.js';
 import {activeRefreshEndpoint,attachRefreshBroker,harness} from './support/codex-refresh.js';
 import { registration } from './support/registration.js';
+import { windowRequest } from './support/takeover-controller.js';
 import { manualCodexRestart, restartArguments } from '../hosts/codex/codex-restart.js';
 import { assertNoPendingCodexWork,assertCodexWorkIdle } from '../hosts/codex/codex-runtime-work.js';
 import { RpcClient } from '../ipc/rpc.js';
@@ -167,7 +168,7 @@ test('重启隔离目标投递，其他方向照常，新来信仅在恢复后�
   };
   const restarting=broker.dispatch('codex.restart',{});await waiting;
   await assert.rejects(broker.dispatch('codex.restart',{}),{code:'restart_in_progress'});
-  await assert.rejects(broker.dispatch('open',{host:'codex'}),{code:'restart_in_progress'});
+  await assert.rejects(broker.dispatch('open',{host:'codex',...await windowRequest()}),{code:'restart_in_progress'});
   const incoming=store.accept(pair,c,'重启期间的新消息','during'),outgoing=store.accept(pair,x,'另一方向仍能投递','other-direction');
   await broker.pump();assert.equal(store.message(incoming.id).state,'accepted');assert.equal(codex.delivered.length,0);assert.equal(claude.delivered[0]?.id,outgoing.id);
   finish();assert.equal((await restarting as any).restarted,true);await broker.pump();
@@ -390,7 +391,7 @@ test('已卸载线程的终端表明确不存在时只读复核，重载、排�
   }finally{rpc.close();}
 });
 
-test('接受未确认消息只允许完整成员和本次令牌，两个入口均验证独立终端',async t=>{
+test('接受未确认消息只允许完整成员和本次令牌，两个入口均验证发起进程代次',async t=>{
   const {broker,c,x}=fixture(t),token='0123456789abcdef01234567',tail=['--accept-unconfirmed',token];
   assert.deepEqual(restartArguments(['codex','--member',x.id,...tail]),{peer_id:x.id,accept_unconfirmed:token});
   for(const selector of [['--partner'],['--current'],['--session',x.id],['--member',x.id.slice(0,8)],['--member',x.id,'--current'],[]])
@@ -398,8 +399,8 @@ test('接受未确认消息只允许完整成员和本次令牌，两个入口�
   for(const accept of ['','*'.repeat(24),token+'0'])assert.throws(()=>restartArguments(['codex','--member',x.id,tail[0]!,accept]),{code:'invalid_arguments'});
   for(const peer_id of [c.id,x.id]){
     const selector={peer_id,accept_unconfirmed:token,terminal_origin:{pid:1,procStart:'other',tty:false}};
-    await assert.rejects(broker.dispatch('codex.restart.accept.target',selector),{code:'user_terminal_required'});
-    await assert.rejects(broker.dispatch('codex.restart.accept',{...selector,request_id:randomUUID(),pair_id:'pair',session_id:'x'}),{code:'user_terminal_required'});
+    await assert.rejects(broker.dispatch('codex.restart.accept.target',selector),{code:'process_identity_unknown'});
+    await assert.rejects(broker.dispatch('codex.restart.accept',{...selector,request_id:randomUUID(),pair_id:'pair',session_id:'x'}),{code:'process_identity_unknown'});
     for(const op of ['codex.restart','codex.restart.target'])await assert.rejects(broker.dispatch(op,selector));
   }
 });

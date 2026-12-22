@@ -1,4 +1,4 @@
-import type {RoomDelivery,RoomMessage} from '../../shared/room-model.js';
+import type {RoomDelivery,RoomMember,RoomMessage,RoomReplyResolution} from '../../shared/room-model.js';
 import type {Store} from '../../storage/store.js';
 import type {RoomReceiptToken} from '../../hosts/host-contract.js';
 import {roomReplyHint} from '../../integration/room-copy.js';
@@ -8,7 +8,7 @@ import {hostLabel,type Peer} from '../../types.js';
 import {shortRoomMessageId} from './message-ids.js';
 
 export type RoomRouteMember=Pick<Peer,'host'>&Partial<Pick<Peer,'id'|'name'|'owner'>>;
-export interface RoomHeaderOptions {shortIds?:boolean;omitReplyHint?:boolean}
+export interface RoomHeaderOptions {shortIds?:boolean;omitReplyHint?:boolean;tip?:string}
 export interface ReceivedRoomMessageOptions {shortMessageId?:boolean;shortRefs?:boolean}
 
 export function roomMemberName(member:RoomRouteMember):string{
@@ -22,11 +22,32 @@ export function roomAddressRank(member:RoomRouteMember,alias:string):number{
 }
 
 
-export function roomAlias(store:Store,roomId:string,peerId:string):string{
-  const peer=store.peer(peerId),name=roomMemberName(peer),alias=name.toLowerCase(),rank=roomAddressRank(peer,alias);
+export function roomMemberAddress(peer:Peer,members:()=>readonly RoomMember[],lookup:(id:string)=>Peer):string{
+  const name=roomMemberName(peer),alias=name.toLowerCase(),rank=roomAddressRank(peer,alias);
   return /^[\p{L}\p{N}_-]+$/u.test(name)&&!['all','op'].includes(alias)&&
-    !store.rooms.members(roomId).some(member=>member.peerId!==peerId&&roomAddressRank(store.peer(member.peerId),alias)>=rank)?
+    !members().some(member=>member.peerId!==peer.id&&roomAddressRank(lookup(member.peerId),alias)>=rank)?
     name:peer.id;
+}
+
+export function roomAlias(store:Store,roomId:string,peerId:string):string{
+  return roomMemberAddress(store.peer(peerId),()=>store.rooms.members(roomId),id=>store.peer(id));
+}
+
+type HistoryMessage=RoomMessage&{deliveries:(RoomDelivery&{replyResolution?:RoomReplyResolution})[]};
+
+
+export function modelRoomHistory(history:{room_id:string;messages:HistoryMessage[]}){
+  return{...history,messages:history.messages.map(message=>{
+    const {roomId,callId,senderMembershipId,attachments,via,topicId,inReplyTo,deliveries,...facts}=message;
+    return{...facts,...(topicId?{topicId}:{}),...(inReplyTo?{inReplyTo}:{}),...(via?{via}:{}),
+      ...(attachments.length?{attachments}:{}),
+      deliveries:deliveries.map(({peerId,state,addressed,replyRequired,eligibility,replyResolution,replyMessageId,repliedAt,error})=>({
+        peerId,state,addressed,replyRequired,...(eligibility!=='ready'?{eligibility}:{}),
+        ...(replyResolution?{replyResolution}:{}),...(replyMessageId?{replyMessageId}:{}),
+        ...(repliedAt!==null?{repliedAt}:{}),...(error?{error}:{}),
+      })),
+    };
+  })};
 }
 
 export function roomHeader(store:Store,message:RoomMessage,delivery:RoomDelivery,receipt?:RoomReceiptToken,options:RoomHeaderOptions={}):string{
@@ -37,11 +58,12 @@ export function roomHeader(store:Store,message:RoomMessage,delivery:RoomDelivery
   const replyId=message.inReplyTo?(options.shortIds?shortRoomMessageId(store,message.roomId,message.inReplyTo):message.inReplyTo):undefined;
   const parent=replyId?' '+(store.rooms.room(message.roomId)!.kind==='room'?'re=':'in_reply_to=')+replyId:'';
   const topic=!message.inReplyTo&&message.topicId?' topic '+message.topicId.slice(0,8):'';
-  const reply=delivery.replyRequired&&!store.rooms.replyResolution(delivery)?
-    store.rooms.replyPolicy(message.id)==='any'?' reply_expected=any':' reply_expected':'';
+  const duty=store.rooms.replyPresentation(delivery);
+  const reply=duty?.open?duty.policy==='any'?' reply_expected=any':' reply_expected':'';
   const hint=options.omitReplyHint?'':'; '+roomReplyHint(store.peer(delivery.peerId).host,from,
     options.shortIds?id:shortRoomMessageId(store,message.roomId,message.id));
-  return`[nxbridge message_id=${id} from ${JSON.stringify(from)} to ${JSON.stringify(to)}${topic}${message.intent==='close'?' intent=close':''}${reply}${parent}${receipt?' room_receipt='+receipt.id+' room_anchor='+receipt.anchor:''}${hint}]`;
+  const tip=options.tip?'; tip='+JSON.stringify(options.tip):'';
+  return`[nxbridge message_id=${id} from ${JSON.stringify(from)} to ${JSON.stringify(to)}${topic}${message.intent==='close'?' intent=close':''}${reply}${parent}${receipt?' room_receipt='+receipt.id+' room_anchor='+receipt.anchor:''}${hint}${tip}]`;
 }
 
 
@@ -52,15 +74,14 @@ export function receivedRoomMessage(store:Store,message:RoomMessage,delivery:Roo
   const inReplyTo=message.inReplyTo?(options.shortRefs?shortRoomMessageId(store,message.roomId,message.inReplyTo):message.inReplyTo):undefined;
   const topicId=!message.inReplyTo&&message.topicId?(options.shortRefs?message.topicId.slice(0,8):message.topicId):undefined;
   const imageRefs=message.attachments.map(attachment=>attachment.ref);
-  const replyResolution=delivery.replyRequired?store.rooms.replyResolution(delivery):undefined;
-  const policy=delivery.replyRequired?store.rooms.replyPolicy(message.id):undefined;
+  const duty=store.rooms.replyPresentation(delivery);
   return{
     message_id:id,
     from:roomAlias(store,message.roomId,message.senderId),
     to,
     ...(delivery.addressed?{addressed:true as const}:{}),
-    ...(delivery.replyRequired&&!replyResolution?{reply_expected:true as const,...(policy?{reply_policy:policy}:{})}:{}),
-    ...(replyResolution?{reply_resolution:replyResolution}:{}),
+    ...(duty?.open?{reply_expected:true as const,...(duty.policy?{reply_policy:duty.policy}:{})}:{}),
+    ...(duty?.resolution?{reply_resolution:duty.resolution}:{}),
     ...(message.intent!=='message'?{intent:message.intent}:{}),
     ...(topicId?{topic_id:topicId}:{}),
     ...(inReplyTo?{in_reply_to:inReplyTo,...(message.replySource!=='explicit'?{reply_source:message.replySource}:{})}:{}),

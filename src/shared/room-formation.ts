@@ -65,6 +65,8 @@ export interface RoomFormationPlan {
   receipt?:RoomFormationReceipt;
   draft_pending?:true;
 
+  form_unavailable?:true;
+
   terminal_command?:string;
 }
 

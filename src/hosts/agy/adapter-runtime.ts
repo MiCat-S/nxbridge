@@ -7,6 +7,7 @@ import type {AgyRuntimeRecord} from './runtime-record.js';
 import type {AgyInbound} from './stdio.js';
 import type {AgyWire} from './holder-wire.js';
 import type {AgyAdapterCustody} from './adapter-custody.js';
+import type {AgyTools} from './background-tools.js';
 
 export interface PendingNative {
   request: AgyNativeRequest;
@@ -36,21 +37,30 @@ export interface Runtime {
   native: Map<string, PendingNative>;
   options: AgyOption[];
   profileOptionsKnown?:boolean;
+
+  profileStale?:boolean;
+
+  profileRecovery?:Set<number>;
+  reportProfileAfterReplay?:()=>void;
   modelUnverified?:boolean;
   enabled: boolean;
   closing: boolean;
-  configuring: boolean;
+  guardedClose?:boolean;
+
+  configuring: false | (()=>void);
   cancelling: boolean;
   attempt?: AgyTurnInput;
   promptSent: boolean;
   promptActivity?:boolean;
   turnProducedOutput?:boolean;
+  turnModelResponse?:true;
   turnProgress?:AgyTurnProgress;
   opening: boolean;
   activeRoute?:true;
   replaying: boolean;
   idleProof: boolean;
-  backgroundTools: Map<string,'pending'|'in_progress'>;
+  heldRevision?:number;
+  backgroundTools:AgyTools;
   completedTools: Set<string>;
   recoveryPending?:'terminal'|'config_unverified'|'compact';
   compactOffered?: boolean;

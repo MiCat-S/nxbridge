@@ -5,7 +5,7 @@ import path from 'node:path';
 import {homedir} from 'node:os';
 import { parse } from 'smol-toml';
 import { configurationStatus, ensureConfiguration, loadBridgeConfig, readConfiguration, writeConfiguration } from '../config/configuration.js';
-import { configurationCommand, requireConfigurationTerminal } from '../app/commands/config-command.js';
+import {configurationCommand} from '../app/commands/config-command.js';
 import {loadConfig} from '../config/load.js';
 import {assertLaunchArgs,expandHomePath} from '../config/launch-options.js';
 import {DEFAULT_CONFIG,DEFAULT_RETENTION} from '../config/defaults.js';
@@ -204,9 +204,12 @@ test('启动配置拒绝非法字符串、保留环境变量和会话控制冲�
       ['-cpermissions.nxbridge_bootstrap.network.enabled=秘密'],['--disable','plugins'],['--config','model_provider=秘密'],['--']],
     agy:[['acp'],['--add-dir=秘密'],['--conversation','秘密'],['--remote-agent'],['--dangerously-skip-permissions'],['--login'],['-r'],['--resume'],['--effort','秘密'],['-i'],['--prompt-interactive']],
   };
-  for(const host of ['claude','codex','agy'] as const)for(const args of conflicts[host]){
+  for(const host of ['claude','codex','agy'] as const)for(const args of [...conflicts[host],['秘密']]){
     invalid('hosts.'+host+'.args',args);
-    assert.throws(()=>assertLaunchArgs(host,args),{code:'launch_args_conflict'});
+    assert.throws(()=>assertLaunchArgs(host,args),error=>{
+      assert.doesNotMatch(String(error),/秘密/);
+      return (error as NodeJS.ErrnoException).code==='launch_args_conflict';
+    });
   }
   assert.equal(existsSync(path.join(home,'config.managed.toml')),false);
   writeFileSync(file,'[hosts.claude.env]\nOK="秘密"\nCODEX_HOME="秘密"\n','utf8');
@@ -248,31 +251,21 @@ test('非法值、未知键、批内无效项与版本修改在迁移前拒绝�
   writeFileSync(path.join(home,'config.toml'),'questions=2026-11-01\n','utf8');assert.throws(()=>loadBridgeConfig(home),/questions 必须是 TOML 表/);
 });
 
-test('配置写入口复用终端来源校验，允许自定义 shell，拒绝非交互、宿主父链和查询失败',async()=>{
-  const caller={pid:7,parentPid:6,name:'node.exe',startedAt:'10'},shell={pid:6,parentPid:0,name:'xonsh',startedAt:'1'};
-  const terminal={origin:{pid:caller.pid,procStart:caller.startedAt,tty:true as const},ancestry:async()=>({ancestors:[caller,shell],complete:true,reason:'root'})};
-  await requireConfigurationTerminal(terminal);
-  await assert.rejects(requireConfigurationTerminal({...terminal,origin:undefined}),{code:'config_terminal_required'});
-  await assert.rejects(requireConfigurationTerminal({...terminal,ancestry:async()=>({ancestors:[caller,{...shell,name:'codex.exe'}],complete:true,reason:'root'})}),{code:'config_terminal_required'});
-  await assert.rejects(requireConfigurationTerminal({...terminal,ancestry:async()=>{throw Error('进程查询失败');}}),{code:'config_terminal_required'});
-});
-
-test('CLI 读入口返回来源与隐藏值，非法语法或宿主写入不生成配置文件',async t=>{
+test('CLI 无需终端凭据即可读写，保留来源、脱敏和非法参数检查',async t=>{
   const home=temporary(t);
   assert.equal((await configurationCommand(home,['get','questions.timeout_ms']) as any).source,'default');
   assert.ok((await configurationCommand(home,['list']) as any).entries.length>10);
   for(const args of [[],['list','多余'],['set','questions.timeout_ms'],['get','typo'],['unset','schema_version','多余']])await assert.rejects(configurationCommand(home,args));
-  const terminal={origin:{pid:7,procStart:'10',tty:true as const},ancestry:async()=>({ancestors:[{pid:7,parentPid:0,name:'xonsh',startedAt:'10'}],complete:true,reason:'root'})};
-  await assert.rejects(configurationCommand(home,['set','questions.timeout_ms','30'],{...terminal,origin:undefined}),{code:'config_terminal_required'});assert.equal(existsSync(path.join(home,'config.managed.toml')),false);
-  const saved=await configurationCommand(home,['set','questions.timeout_ms','30'],terminal) as any;
+  assert.equal(existsSync(path.join(home,'config.managed.toml')),false);
+  const saved=await configurationCommand(home,['set','questions.timeout_ms','30']) as any;
   assert.equal(saved.entry.value,30);assert.equal(saved.applied,false);assert.equal(existsSync(path.join(home,'run')),false,'离线保存不依赖或另起协调器');
-  await configurationCommand(home,['set','collaboration.implicit','never'],terminal);assert.equal(loadConfig(home).implicit,'never');
-  const command=['包装器','参数 空格','','--token','CLI秘密'];await configurationCommand(home,['set','hosts.codex.command',JSON.stringify(command)],terminal);assert.deepEqual(loadConfig(home).codexCommand,command);assert.doesNotMatch(JSON.stringify(await configurationCommand(home,['get','hosts.codex.command'])),/CLI秘密/);
-  await configurationCommand(home,['unset','hosts.codex.command'],terminal);assert.equal(loadConfig(home).codexCommand,undefined);
+  await configurationCommand(home,['set','collaboration.implicit','never']);assert.equal(loadConfig(home).implicit,'never');
+  const command=['包装器','参数 空格','','--token','CLI秘密'];await configurationCommand(home,['set','hosts.codex.command',JSON.stringify(command)]);assert.deepEqual(loadConfig(home).codexCommand,command);assert.doesNotMatch(JSON.stringify(await configurationCommand(home,['get','hosts.codex.command'])),/CLI秘密/);
+  await configurationCommand(home,['unset','hosts.codex.command']);assert.equal(loadConfig(home).codexCommand,undefined);
   const env={LABEL:'CLI秘密',EMPTY:''},envKey='hosts.agy.env';
-  const changed=await configurationCommand(home,['set',envKey,JSON.stringify(env)],terminal);
+  const changed=await configurationCommand(home,['set',envKey,JSON.stringify(env)]);
   assert.deepEqual(loadConfig(home).agyEnv,env);
   assert.doesNotMatch(JSON.stringify([changed,await configurationCommand(home,['get',envKey])]),/CLI秘密/);
-  await configurationCommand(home,['unset',envKey],terminal);assert.equal(loadConfig(home).agyEnv,undefined);
-  await configurationCommand(home,['unset','questions.timeout_ms'],terminal);assert.equal(loadConfig(home).questionTimeoutMs,DEFAULT_CONFIG.questionTimeoutMs);
+  await configurationCommand(home,['unset',envKey]);assert.equal(loadConfig(home).agyEnv,undefined);
+  await configurationCommand(home,['unset','questions.timeout_ms']);assert.equal(loadConfig(home).questionTimeoutMs,DEFAULT_CONFIG.questionTimeoutMs);
 });

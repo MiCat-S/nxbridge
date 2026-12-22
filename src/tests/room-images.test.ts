@@ -18,7 +18,7 @@ import type {ImageAsset, ImageOrigin} from '../shared/room-model.js';
 import {BridgeError} from '../shared/errors.js';
 import {Store} from '../storage/store.js';
 import {registration} from './support/registration.js';
-import {temporary} from './support/temporary.js';
+import {temporary,temporaryDirectory} from './support/temporary.js';
 
 function png(compressed?: Buffer, width = 2): Buffer {
   const frame = (name: string, contents: Buffer) => {
@@ -523,6 +523,44 @@ test('同一端点重新登记模型或重入房间，撤销已准备的图片�
     assert.doesNotMatch(JSON.stringify(result.wire),/snapshots|base64/);
     assert.equal(result.imageCurrent,undefined);
   }
+});
+
+test('Codex 拒图暂停跨重启和取图入口保留，其他会话、模型和服务仍可收图',async t=>{
+  const scratch=temporaryDirectory(),home=scratch.directory,file=path.join(home,'images.db');
+  let store=new Store(file);
+  t.after(async()=>{store.close();await scratch.cleanup();});
+  const first=store.register(registration('codex','first',{state:'ready'})),second=store.register(registration('codex','second',{state:'ready'}));
+  const endpoint=store.endpoint(first.id)!;
+  const [asset]=await new ImageSnapshots(home,store.media).capture({
+    origin:{originPeerId:second.id,sourceSessionId:second.sessionId!,sourceEpoch:store.endpoint(second.id)!.epoch,sourceTurnId:'source'},
+    variant:'host_prepared',images:[{sourceImageId:'#1',label:'截图',mediaType:'image/png',data:png()}]});
+  assert.ok(asset);
+  let model='one',providerId='openai';
+  const open=()=>new RoomImages(home,store,{
+    receiverEvidence:(peer,route,format)=>route&&codexImageEvidence(peer,route,format,{sessionId:peer.sessionId!,model,providerId,
+      config:{model_providers:{other:{base_url:'https://other.test/v1'}}},inputModalities:['image']},true),
+    userOptIn:(providerScope,model)=>({providerScope,model}),
+  });
+  let media=open();
+  const render=(peer=first,format:'mcp'|'codex-function'='mcp')=>media.render(peer,store.endpoint(peer.id),format,'保留正文',[asset]);
+  const read=await render(),prepared=await render(first,'codex-function');
+  assert.ok(read.scopeRevision&&prepared.imageCurrent?.());
+  media.exposed(first,endpoint,'failed',[read.scopeRevision]);
+  assert.equal(media.rejectExposed(first,endpoint,'failed',{status:400}),true);
+  assert.equal(prepared.imageCurrent?.(),false,'同一线路已经准备好的直注也必须撤销');
+  store.close();store=new Store(file);media=open();
+  assert.deepEqual(media.codexExposure(first,endpoint,'failed')?.rejection,{status:400});
+  assert.equal(media.codexExposure(first,endpoint,'other'),undefined);
+  const recovered=await render(first,'codex-function');
+  assert.deepEqual(recovered.remainingRefs,[asset.id]);
+  assert.doesNotMatch(JSON.stringify(recovered.wire),/input_image|snapshots|base64/);
+  assert.deepEqual((await render(second)).renderedRefs,[asset.id]);
+  model='two';
+  assert.deepEqual((await render()).renderedRefs,[asset.id]);
+  model='one';providerId='other';
+  assert.deepEqual((await render()).renderedRefs,[asset.id]);
+  providerId='openai';
+  assert.deepEqual((await render()).remainingRefs,[asset.id]);
 });
 
 test('实际模型线路和渲染代次改变时停发像素；仅图片拒绝写入持续暂停状态', async t => {

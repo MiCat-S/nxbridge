@@ -1,5 +1,6 @@
-import { call, captureContext, OFF_TEXT } from './mod-control.js';
-import {sendFailure,invocation as newInvocation,observeInvocation} from './mod-outcome.js';
+import { call, captureContext, OFF_TEXT, sdkInputOnly } from './mod-control.js';
+import { withHumanWait } from './turn-receipts.js';
+import {sendFailure,invocation as newInvocation,observeInvocation,SLASH_ROOM} from './mod-outcome.js';
 import {helperOutcomeError} from './mod-helper.js';
 import { modelMessage, userMessage } from './errors.js';
 import { nativeForm } from './native-form.js';
@@ -62,10 +63,23 @@ const blockedPlanText=plan=>plan.reason_code?.startsWith('rules_')?
 export const formationPlanText=plan=>plan?.status==='queued'?
   `已排队：${plan.reason_code==='waiting_rules'?`等${reasonMember(plan)}换上新规则后自动完成，无需操作`:`${planReason(plan.reason_code)}。条件满足后自动完成，无需操作`}。${plan.draft_pending?'你的消息已保存，房间组好后自动发出。':''}`:
   plan?.status==='blocked'?blockedPlanText(plan):undefined;
-const planBlocked=plan=>plan.status==='pending'&&typeof plan.reason_code==='string'&&plan.reason_code?
-  {status:'blocked',plan_reason:plan.reason_code,slots:[],...(plan.reason_member?{reason_member:plan.reason_member}:{})}:undefined;
 
-const stopOf=plan=>{const slots=blockedSlots(plan);return slots.length?{status:'blocked',slots}:planBlocked(plan);};
+const formUnavailable=plan=>plan.status==='pending'&&plan.reason_code==='formation_form_unavailable'?
+  {status:'form_unavailable',...(plan.status_text?{text:plan.status_text}:{}),...(typeof plan.terminal_command==='string'&&plan.terminal_command?{terminal:plan.terminal_command}:{})}:undefined;
+
+
+export function roomContinuation(formation,planId){
+  if(formation?.text)return{model:formation.text.en+'; tell the user; only the user picks',user:formation.text.zh};
+  if(formation?.terminal)return{model:'user can continue the same plan in a terminal window they can see and type in with `'+formation.terminal+'`; only the user picks',user:'可在你能看到并输入的终端窗口里继续选择，运行 '+formation.terminal+'。'};
+
+  if(sdkInputOnly())return{model:'/nxbridge commands typed in this window are refused; reopen the plan with choose_partner'+(planId?' plan_id='+planId:'')+' and give the user its terminal command',
+    user:'要接着组队，可以让 AI 重新打开这份组队计划，它会给出在终端里继续的命令。'};
+  return SLASH_ROOM;
+}
+const planBlocked=plan=>formUnavailable(plan)??(plan.status==='pending'&&typeof plan.reason_code==='string'&&plan.reason_code?
+  {status:'blocked',plan_reason:plan.reason_code,slots:[],...(plan.reason_member?{reason_member:plan.reason_member}:{})}:undefined);
+
+const stopOf=plan=>{const unavailable=formUnavailable(plan);if(unavailable)return unavailable;const slots=blockedSlots(plan);return slots.length?{status:'blocked',slots}:planBlocked(plan);};
 const cwdTail=cwd=>typeof cwd==='string'?cwd.split(/[\\/]+/).filter(Boolean).at(-1):undefined;
 
 export function relativeTime(at,now=Date.now()){
@@ -159,7 +173,7 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
 
   const recover=(error,id,version)=>invocation?.earlierPlan||isCode(error,'expired')?refresh(id):call($,FORMATION.ops.refresh,{plan_id:id,version,...fields});
 
-  let current=plan,retried=false,waiting=false,lease,notReady;
+  let current=plan,retried=false,lease,notReady;
 
   const settle=async op=>{const held=lease;lease=undefined;if(held)return quietly(()=>call($,op,held));};
   const settleKnown=async op=>settledFormation(await settle(op));
@@ -172,18 +186,19 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
       if(!current||!Array.isArray(current.slots))return{status:'failed',error:{message:'后台没有给出组房间计划',model_message:'room plan missing from backend'},uncertain:false};
       if(current.status==='committed'&&current.receipt)return{status:'committed',receipt:current.receipt};
       if(current.status==='queued'||current.status==='blocked'){
-        if(!manage||!interactive)return{status:current.status,plan:current};
+
+
+        if(!manage||!interactive||current.form_unavailable===true)return{status:current.status,plan:current,...(manage&&typeof current.terminal_command==='string'&&current.terminal_command?{terminal:current.terminal_command}:{})};
         manage=false;
         let form;
         try{form=await call($,FORMATION.ops.form,{plan_id:current.plan_id,version:current.version,...fields});}
         catch(error){if(!isCode(error,'reshow'))throw error;current=await refresh(current.plan_id);continue;}
         lease={plan_id:form.plan_id,lease_id:form.lease_id,...fields};
-        if(inTurn&&!waiting){waiting=true;await call($,'state',{state:'needsHuman',context});}
         const header='组队计划',question=formationPlanText(form.plan),keep='保留计划',cancel='取消计划',repick='重新核对成员';
         const options=[{label:keep,description:'保留当前选择'},{label:cancel,description:'结束这次组队计划'},
           {label:repick,description:'重新查看可用成员'}];
-        const result=await quietly(()=>nativeForm($,[{header,question,multiSelect:false,options}],
-          {timeoutMs:Math.max(1000,form.expires_at-Date.now()-3000)}));
+        const result=await withHumanWait($,inTurn&&context,()=>quietly(()=>nativeForm($,[{header,question,multiSelect:false,options}],
+          {timeoutMs:Math.max(1000,form.expires_at-Date.now()-3000)})));
         const answer=result?.result?.answers?.[question];
         if(answer!==cancel&&answer!==repick){
           current=await settle(FORMATION.ops.release)??await refresh(current.plan_id);
@@ -227,8 +242,7 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
       if(invocation?.earlierPlan&&!questions.length)return await settleKnown(FORMATION.ops.release)??{status:'changed'};
       let answered={selections:{}};
       if(questions.length){
-        if(inTurn&&!waiting){waiting=true;await call($,'state',{state:'needsHuman',context});}
-        answered=await askSlots($,questions,form.expires_at??fresh.expires_at,(notReady?`刚才选的${notReady}，这次组不成房间，请换一个。`:'')+(prefix??''));
+        answered=await withHumanWait($,inTurn&&context,()=>askSlots($,questions,form.expires_at??fresh.expires_at,(notReady?`刚才选的${notReady}，这次组不成房间，请换一个。`:'')+(prefix??'')));
 
         const latest=await quietly(()=>refresh(form.plan_id));
         if(latest?.status==='committed'&&latest.receipt){lease=undefined;return{status:'committed',receipt:latest.receipt};}
@@ -286,7 +300,7 @@ export async function formRoom($,plan,{interactive=false,inTurn=false,agentId,pr
     const settled=await settleKnown(FORMATION.ops.release);if(settled)return settled;
     if(isCode(error,'unsupported'))return{status:'unsupported'};
     return{status:'failed',error,uncertain:error?.uncertain!==false};
-  }finally{if(waiting)try{await call($,'state',{state:'busy',context});}catch{}}
+  }
 }
 const MEMBER_KIND={self:'本窗口',retained:'已在房间里',attach:'已打开的窗口',restore:'接回之前的会话',new:'新建'};
 
@@ -342,22 +356,24 @@ export const currentModel=outcome=>`already in room ${outcome.room_id}: `+outcom
 const blockedText=slots=>slots.map(slot=>`${hostLabel(slot.host)} 暂时加不进来（${slot.status_text?.zh??slotReason(slot.reason_code,slot.host)}）`).join('；');
 
 export function formationText(outcome,{draft=false,pending=false}={}){
-  if(outcome.plan)return formationPlanText(outcome.plan)+(pending?'这次的新消息没有发出或排队。':'');
+  if(outcome.plan)return formationPlanText(outcome.plan)+(pending?'这次的新消息没有发出或排队。':'')+
+    (outcome.terminal?'如需保留、取消或重新核对这份计划，可在你能看到并输入的终端窗口里运行 '+outcome.terminal+'。':'');
   const clause=pending==='plan'?'，这次的新消息没有发出':PENDING_UNSENT,unsent=pending?clause:draft?'，消息没有发出':'';
   switch(outcome.status){
     case'committed':return receiptText(outcome.receipt,{draft,pending});
     case'cancelled':return pending==='plan'?'没有组房间，这次的新消息没有发出。':pending?'没有组房间，之前那条消息和这次的新消息都没有发出。':draft?'没有组房间，消息没有发出。':'没有组房间，什么都没有改。';
     case'released':return '没收到你的选择，组房间计划先留着（10 分钟内有效）。'+(pending?'这次的新消息未发送，也未排队。':'')+
-      (outcome.terminal?'可在独立终端继续选择，运行 '+outcome.terminal:'可在输入框输入 /nxbridge room 重新打开。');
+      (outcome.terminal?'可在你能看到并输入的终端窗口里继续选择，运行 '+outcome.terminal:'可在输入框输入 /nxbridge room 重新打开。');
     case'current':return currentText(outcome);
     case'blocked':return outcome.plan_reason?.startsWith('rules_')?blockedPlanText({reason_code:outcome.plan_reason,reason_member:outcome.reason_member})+(draft?'消息没有发出。':''):
       `组队暂缓。${outcome.plan_reason?planReason(outcome.plan_reason):blockedText(outcome.slots)}${unsent}。`;
-    case'changed':return`你选择的时候可选的成员有了变化，这次没有组成房间${draft&&pending!=='plan'?'，原来那条消息还保留着':''}。要接着组队，在输入框输入 /nxbridge room。`;
+    case'changed':return`你选择的时候可选的成员有了变化，这次没有组成房间${draft&&pending!=='plan'?'，原来那条消息还保留着':''}。`+roomContinuation().user;
     case'not_ready':return`组队暂缓。${outcome.user_text}${unsent}。`;
     case'replaced':return`这个组房间的选择框已经在别处重新打开，这里的选择没有生效${unsent}；请在最新打开的那个选择框里选。`;
     case'held':return`另一个窗口正开着这次组房间的选择框，请到那边选${pending?'；'+clause.slice(1):draft?'；消息先不发出':''}。`;
     case'closed':return`这次组房间已经结束（${outcome.plan_status==='expired'?'已过期':'已取消'}）${pending&&pending!=='plan'?'，之前那条消息和这次的新消息都没有发出':unsent}。`;
-    case'no_user':return'组房间需要你在选择框里选，但这里没有可交互的界面；请在 Claude 输入框里输入 /nxbridge room。'+(pending?clause.slice(1)+'。':'');
+    case'no_user':return'组房间需要你在选择框里选，但这里没有可交互的界面。'+roomContinuation().user+(pending?clause.slice(1)+'。':'');
+    case'form_unavailable':return(outcome.text?.zh??'当前窗口无法显示成员选择表单。'+(outcome.terminal?'请在你能看到并输入的终端窗口里运行 '+outcome.terminal+'，继续确认这份计划。':''))+(pending?clause.slice(1)+'。':draft?'消息先不发出。':'');
     case'subagent':return'只有主会话能打开组房间的选择框。'+(pending?clause.slice(1)+'。':'');
     case'off':return OFF_TEXT;
     case'unsupported':return`后台不支持组房间${unsent}。`;
@@ -367,7 +383,9 @@ export function formationText(outcome,{draft=false,pending=false}={}){
 
 export function formationModel(outcome,{draft=false,pending=false}={}){
   if(outcome.plan)return(outcome.status==='queued'?`room plan saved (${outcome.plan.reason_code}); formation continues automatically when ready; no user action needed${outcome.plan.draft_pending?'; original draft will be submitted after formation':''}`:
-    `room plan blocked (${outcome.plan.reason_code})`)+(pending?'; this latest message was not sent or queued':'');
+    `room plan blocked (${outcome.plan.reason_code})`)+(pending?'; this latest message was not sent or queued':'')+
+
+    (outcome.terminal?'; optional: the user can keep, cancel or re-check this plan in a terminal window they can see and type in with `'+outcome.terminal+'`':'');
   if(pending&&outcome.status!=='committed'){
 
 
@@ -382,14 +400,14 @@ export function formationModel(outcome,{draft=false,pending=false}={}){
     case'cancelled':return draft?'room not formed (user cancelled); message not sent':'room not formed (user cancelled); nothing changed';
 
     case'released':return outcome.terminal?
-      'Still no choice. Do not reopen automatically or resend. The user can continue in an independent terminal with '+outcome.terminal:
+      'Still no choice. Do not reopen automatically or resend. The user can continue in a terminal window they can see and type in with '+outcome.terminal:
       'No choice received. Ask in chat whether to reopen this plan once with choose_partner. Only the user may pick in the form. Do not resend.';
     case'current':return currentModel(outcome);
 
     case'blocked':return`room formation pending: ${outcome.plan_reason?outcome.plan_reason:outcome.slots.map(slot=>`${hostModel(slot.host)} unavailable (${slot.reason_code})`).join(', ')}${unsent}`+
       (transient(outcome.plan_reason)||outcome.slots.some(slot=>transient(slot.reason_code))?'; report the pending condition if relevant':'');
 
-    case'changed':return'room not formed: members changed while the form was open; user continues the original room plan via /nxbridge room; do not resend';
+    case'changed':return'room not formed: members changed while the form was open; '+roomContinuation().model+'; do not resend';
 
 
 
@@ -399,7 +417,9 @@ export function formationModel(outcome,{draft=false,pending=false}={}){
 
     case'closed':return`room not formed: plan ${outcome.plan_status}${unsent}`;
 
-    case'no_user':return`room not formed: needs user's pick in a native form, no interactive user here${unsent}; tell user to type /nxbridge room`;
+    case'no_user':return`room not formed: needs user's pick in a native form, no interactive user here${unsent}; `+(sdkInputOnly()?roomContinuation().model:'tell user to type /nxbridge room');
+
+    case'form_unavailable':return`room not formed: ${outcome.text?.en??'this window cannot show the member picker'+(outcome.terminal?'; the user can continue the same plan in a terminal window they can see and type in with `'+outcome.terminal+'`':'')}${unsent}; tell the user; only the user picks; do not resend`;
 
     case'subagent':return`room form: root session only${unsent}; ask main session to send`;
 
@@ -419,14 +439,14 @@ export async function formationSend($,response,{interactive=false,agentId,reques
   const suffix=requestId?'; request_id='+requestId:'';
   if(typeof response.plan?.plan_id!=='string'||!response.plan.plan_id.trim())
     return{success:false,message:'Send outcome unknown. No formation plan or committed message receipt was returned.'+suffix,display:'发送结果未确认'};
-  if(response.plan.status==='pending'&&!interactive&&!agentId){
+  if(response.plan.status==='pending'&&!interactive&&!agentId&&!formUnavailable(response.plan)){
     const command=response.member_id?`nxbridge room form --member ${response.member_id} --plan ${response.plan.plan_id}`:'/nxbridge room';
-    const step=response.member_id?'in an independent terminal':'in the Claude input box';
+    const step=response.member_id?'in a terminal window they can see and type in':'in the Claude input box';
     return{success:false,message:`Room plan_id=${response.plan.plan_id} pending. `+
       (pending?'Your latest message was neither sent nor queued. ':'The draft was saved with this plan. Do not resend. ')+
       `The user can review the plan ${step} with ${command}.`,
       display:(pending?'上次的组队计划还没完成，这条消息未发送，也未排队。':'消息已随组队计划保存，尚未发送。')+
-        (response.member_id?'请在独立终端运行 ':'请在 Claude 输入框输入 ')+command};
+        (response.member_id?'请在你能看到并输入的终端窗口里运行 ':'请在 Claude 输入框输入 ')+command};
   }
   const outcome=await formRoom($,response.plan,{interactive,inTurn:true,agentId,invocation,...(pending?{prefix:pending==='plan'?PLAN_SEND_PREFIX:PENDING_SEND_PREFIX}:{})});
   if(outcome.status==='released')return{success:false,message:formationModel(outcome,{draft:true,pending})+'; plan_id='+invocation.planId,
@@ -440,7 +460,8 @@ export async function formationSend($,response,{interactive=false,agentId,reques
     const message=formationModel(outcome,{draft:true,pending})+(deferredPlan?'; plan_id='+invocation.planId+instruction:'');
     return{success:!pending&&!!id,message:message+(outcome.uncertain?suffix:''),display:formationText(outcome,{draft:true,pending})};
   }
-  const retained=sendFailure(invocation,outcome.error??invocation.error);
+  if(outcome.status==='form_unavailable')invocation.formation={text:outcome.text,terminal:outcome.terminal};
+  const retained=sendFailure(invocation,outcome.error??invocation.error,false,roomContinuation(invocation.formation,invocation.planId));
   const detailed=['blocked','not_ready','replaced','held','no_user','off','unsupported'].includes(outcome.status);
   return{...retained,message:retained.message+(detailed?'; '+formationModel(outcome):outcome.status==='subagent'?'; room form: root session only':''),
     display:retained.display+(detailed?' '+formationText(outcome):'')};
@@ -469,21 +490,24 @@ export function requestedProfiles(profiles){
   return Object.keys(result).length?result:undefined;
 }
 
+
 export async function formationOpenCall($,e,next,interactive){
   if(e.agentId)return{deny:'choose_partner: root session only'};
-  if(!interactive||formationCap===false)return openPartnerCall($,e,next);
+  if(formationCap===false)return openPartnerCall($,e,next);
   let plan;
   const profiles=requestedProfiles(e.profiles);
   try{
     const fields={context:await captureContext($),...formationClientOptions()};
     if(e.plan_id){
       plan=await call($,FORMATION.ops.get,{plan_id:e.plan_id,...fields});
-      if(plan.status==='pending'&&(profiles||stopOf(plan)||!plan.slots.some(slot=>slot.mode==='choose')))
+
+      const stop=stopOf(plan);
+      if(plan.status==='pending'&&(profiles||stop&&stop.status!=='form_unavailable'||!plan.slots.some(slot=>slot.mode==='choose')))
         plan=await call($,FORMATION.ops.refresh,{plan_id:e.plan_id,version:plan.version,...fields,...(profiles?{requested_profiles:profiles}:{})});
     }else plan=await call($,FORMATION.ops.prepare,{...fields,...(e.mode?{mode:e.mode}:{}),...(profiles?{requested_profiles:profiles}:{})});
   }
 
-  catch(error){if(isCode(error,'unsupported'))return openPartnerCall($,e,next);return{result:error?.code==='stale_context'?modelMessage(error):'room form failed: '+modelMessage(error)+'; tell user to type /nxbridge room'};}
-  const outcome=await formRoom($,plan,{interactive:true,inTurn:true,manage:!!e.plan_id||plan.pending_plan===true,...openPrefix(plan)});
+  catch(error){if(isCode(error,'unsupported'))return openPartnerCall($,e,next);return{result:error?.code==='stale_context'?modelMessage(error):'room form failed: '+modelMessage(error)+(sdkInputOnly()?'; tell the user':'; tell user to type /nxbridge room')};}
+  const outcome=await formRoom($,plan,{interactive:!!interactive,inTurn:true,manage:!!e.plan_id||plan.pending_plan===true,...openPrefix(plan)});
   return outcome.status==='unsupported'?openPartnerCall($,e,next):{result:formationModel(outcome)+(['released','changed'].includes(outcome.status)?'; plan_id='+plan.plan_id:'')};
 }

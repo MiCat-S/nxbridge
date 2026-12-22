@@ -6,6 +6,7 @@ import { executeContainedCommand } from '../../process/contained-command.js';
 import { runCli } from '../../process/host-command.js';
 import { codexIsManagedDaemon, liveProcess, processIdentity } from '../../process/process.js';
 import { BridgeError, DeliveryError } from '../../shared/errors.js';
+import { preSubmitError } from '../../storage/storage-errors.js';
 import { readJson, sameDirectory } from '../../shared/files.js';
 import {readJsonAfterWrite} from '../../shared/file-observation.js';
 import { HEALTH_WAKE_NOTICE, OWN_CHILDREN_WAKE_NOTICE, roomWakeNotice, wakeNotice, type BridgeConfig, type Endpoint, type Peer } from '../../types.js';
@@ -79,8 +80,8 @@ const defaults={run:runCli,control:configClient,identity:processIdentity,dedicat
 
 export async function queueCodexWake(home:string,config:BridgeConfig,peer:Peer,endpoint:Endpoint,options:CodexQueueOptions,io=defaults):Promise<CodexQueueReceipt>{
   const {sessionId}=peer,{address,configHome,pid,procStart}=endpoint,{clientUserMessageId,message}=options;
-  const knownWake=message===HEALTH_WAKE_NOTICE||(options.completionNotice?
-    message===OWN_CHILDREN_WAKE_NOTICE:message===wakeNotice(endpoint)||message===roomWakeNotice(endpoint));
+  const knownWake=message===HEALTH_WAKE_NOTICE||message===wakeNotice(endpoint)||message===roomWakeNotice(endpoint)||
+    message===OWN_CHILDREN_WAKE_NOTICE&&!!options.completionNotice;
   if(peer.host!=='codex'||!['root','fork'].includes(peer.kind)||!sessionId||!uuid.test(sessionId)||!configHome||!path.isAbsolute(configHome)
     ||!pid||!procStart||endpoint.peerId!==peer.id||!endpoint.active||endpoint.pendingContext||!clientUserMessageId
     ||!knownWake)throw unavailable();
@@ -182,7 +183,7 @@ export async function queueCodexWake(home:string,config:BridgeConfig,peer:Peer,e
     if(typeof receipt?.id!=='string'||!receipt.id||receipt.clientUserMessageId!==clientUserMessageId)throw new BridgeError('queue_ack_unverified','Codex 队列回执未确认提交编号。');
     return{id:receipt.id,clientUserMessageId};
   }catch(error){
-    if(!attempted)throw Object.assign(error instanceof Error?error:new Error(String(error)),{uncertain:false,phase:'enqueue'});
+    if(!attempted)throw preSubmitError(error,'thread/queue/add','enqueue');
     if((error as {uncertain?:boolean})?.uncertain===false)throw error;
     throw Object.assign(new DeliveryError('queue_result_unknown','Codex 队列提交结果未知，保留原预约。',true),{cause:error});
   }finally{

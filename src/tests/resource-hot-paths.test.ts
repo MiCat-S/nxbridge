@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import { statement } from '../storage/sql-statements.js';
+import {storeWork} from '../shared/workload.js';
 import { fixture } from './support/broker-fixture.js';
 import { IdleNotices } from '../broker/health/idle-notices.js';
 import { PairAnomalies } from '../broker/pairing/pair-anomalies.js';
@@ -107,15 +108,62 @@ test('代表性长历史的空闲监控只读取元数据，保留未回复和�
   t.diagnostic(JSON.stringify({historyRows:1026,largeBodyBytes:Buffer.byteLength(large),sweeps:50,wallMs:performance.now()-began,cpuMs:(used.user+used.system)/1000,fullHistoryBodyReads:0,scope:'isolated repeated idle/anomaly observers; SQLite retains full bodies; no model or OS process query'}));
 });
 
+test('原生事件复制量不随停用端点增加，已登记但来源不明的线程不能当作新线程',t=>{
+  const {store,codex,broker,c,x}=fixture(t),sender=store.endpoint(x.id)!;
+  store.pair(c.id,x.id);
+  t.mock.method(broker.providerPauses,'codexAccountPeers',()=>[x.id]);
+  const accounts=t.mock.method(broker.providerPauses,'observeCodexAccount');
+  const emit=(threadId=x.sessionId!,address=sender.address)=>{
+    broker.health.forget(address);
+    codex.emit('native',{address,sender,message:{method:'hook/completed',params:{threadId,turnId:'本轮',run:{source:'user'}}}});
+    return broker.health.get(address,threadId)?.turnId;
+  };
+  const copies=()=>{
+    const before=storeWork.copyJson;
+    assert.equal(emit(),'本轮');
+    for(const method of ['account/updated','account/rateLimits/updated'])
+      codex.emit('native',{address:sender.address,message:{method,params:{authMode:'apikey'}}});
+    return storeWork.copyJson-before;
+  };
+  const baseline=copies();
+  for(let i=0;i<16;i++)store.saveEndpoint({...sender,epoch:'停用-'+i,active:false});
+  assert.equal(copies(),baseline);
+  assert.deepEqual(accounts.mock.calls.map(call=>call.arguments[2].map(row=>row.endpoint.epoch)),Array(4).fill([sender.epoch]));
+  const sessions=t.mock.method(store,'peersForSession');
+  assert.equal(emit('尚未登记'),'本轮');
+  assert.equal(emit(x.sessionId!,'unix://另一地址'),undefined);
+  assert.equal(sessions.mock.callCount(),2);
+
+  const db=(store as unknown as {db:DatabaseSync}).db;
+  db.prepare('INSERT INTO endpoints(peer_id,epoch,data) VALUES(?,?,?)').run(x.id,'旧记录',
+    JSON.stringify({...sender,epoch:'旧记录'}).replace('{','{"active":false,'));
+  assert.equal(emit(),undefined);
+});
+
+test('状态事件只选一次活动端点，异址歧义和旧代次不能改写现任状态',t=>{
+  const {store,codex,x}=fixture(t),sender=store.endpoint(x.id)!;
+  store.updatePeer(x.id,{state:'ready'});
+  const active=t.mock.method(store,'activeEndpoints');
+  const pause=(route=sender)=>codex.emit('state',x.sessionId,'paused',sender.address,route);
+  pause({...sender,epoch:'旧代次'});
+  assert.equal(active.mock.callCount(),1);
+  assert.equal(store.peer(x.id).state,'ready');
+  store.saveEndpoint({...sender,epoch:'另一端点',address:'unix://另一地址'});
+  pause();assert.equal(store.peer(x.id).state,'ready');
+  store.deactivate(x.id,'另一端点');
+  pause();assert.equal(store.peer(x.id).state,'paused');
+});
+
 test('连续原生文本增量不查询成员 SQL，轮次与 hook 完成仍更新集成证据',async t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),address=f.store.endpoint(f.x.id)!.address;
   const peerReads=t.mock.method(f.store,'peers',f.store.peers.bind(f.store)),endpointReads=t.mock.method(f.store,'endpoints',f.store.endpoints.bind(f.store));
+  const sessionReads=t.mock.method(f.store,'peersForSession',f.store.peersForSession.bind(f.store));
   const emit=(method:string,params:Record<string,unknown>={})=>f.codex.emit('native',{address,message:{method,params:{threadId:f.x.sessionId,turnId:'resource-turn',...params}}});
   const cpu=process.cpuUsage(),began=performance.now();
   for(let n=0;n<10000;n++)emit('item/agentMessage/delta',{delta:'继续'});
   const used=process.cpuUsage(cpu);
-  assert.equal(peerReads.mock.callCount(),0);assert.equal(endpointReads.mock.callCount(),0);
-  emit('turn/started',{turn:{id:'resource-turn'}});assert.ok(peerReads.mock.callCount()>0);
+  assert.equal(peerReads.mock.callCount(),0);assert.equal(endpointReads.mock.callCount(),0);assert.equal(sessionReads.mock.callCount(),0);
+  emit('turn/started',{turn:{id:'resource-turn'}});assert.ok(sessionReads.mock.callCount()>0);
   const key='integration:'+f.x.id;assert.equal(f.store.setting<any>(key).turnsWithoutHook,1);
   emit('hook/completed',{run:{source:'plugin',sourcePath:'nxbridge/hooks',status:'completed'}});
   assert.equal(f.store.setting<any>(key).turnsWithoutHook,0);assert.equal(f.store.currentPair()!.id,pair.id);
@@ -190,6 +238,32 @@ test('多种查询与维护交错后继续复用热语句',t=>{
   assert.equal(statement(db,sql),hot);
 });
 
+test('更换成员按状态和所属房间查双向积压，允许未领取时仍保留重试和欠答',t=>{
+  const {store,c,x}=fixture(t),ledger=store.rooms,room=ledger.create([c.id,x.id]),db=(store as any).db as DatabaseSync;
+  const peer=store.placeholder('codex',x.cwd),other=ledger.create([peer.id]);
+  const outsider=ledger.membership(other.id,peer.id)!.id;
+  const {message}=ledger.accept({roomId:room.id,expectedRevision:room.revision,senderId:c.id,callId:'任务',body:'请回复',
+    addressees:[{peerId:x.id,replyRequired:true}]});
+  const copy=ledger.deliveryFor(message.id,x.id)!;
+  const prepare=db.prepare.bind(db),queries:string[]=[];
+  t.mock.method(db,'prepare',(sql:string)=>{queries.push(sql);return prepare(sql);});
+  const work=(id:string)=>[ledger.hasReplacementWork(id),ledger.hasReplacementWork(id,true)];
+  assert.deepEqual(work(outsider),[false,false]);
+  assert.deepEqual(work(message.senderMembershipId),[true,false]);
+  assert.deepEqual(work(copy.membershipId),[true,false]);
+  const plan=queries.flatMap(sql=>prepare('EXPLAIN QUERY PLAN '+sql).all(...Array.from(sql.matchAll(/\?/g),()=>null)))
+    .map(row=>row.detail).join('\n');
+  assert.match(plan,/SEARCH .* USING (?:COVERING )?INDEX room_recipient_state \(state=\? AND room_id=\?/);
+  assert.doesNotMatch(plan,/room_recipient_state \(state=\?\)/);
+  assert.match(plan,/SEARCH .* USING (?:COVERING )?INDEX room_reply_duty\b/);
+  assert.ok(ledger.claim(copy,'本轮'));
+  assert.ok(ledger.transition(copy,'accepted'));
+  assert.deepEqual(work(copy.membershipId),[true,true]);
+  assert.ok(ledger.transition(copy,'contextObserved'));
+  assert.deepEqual(work(message.senderMembershipId),[true,true]);
+  assert.deepEqual(work(outsider),[false,false]);
+});
+
 test('欠答及发件状态按原文精确定位关闭记录，保留关闭人和话题边界',t=>{
   const {store,c,x}=fixture(t),ledger=store.rooms,room=ledger.create([c.id,x.id]),db=(store as any).db as DatabaseSync;
   const member=ledger.membership(room.id,c.id)!;
@@ -213,13 +287,22 @@ test('欠答及发件状态按原文精确定位关闭记录，保留关闭人�
   assert.deepEqual(outbound.totals.filter(entry=>entry.bucket==='awaiting_reply'),[{peerId:x.id,bucket:'awaiting_reply',count:1}]);
   const closureQueries=queries.filter(sql=>sql.includes('FROM room_messages closure'));
   assert.equal(closureQueries.length,4);
+  let classifiedPlan='';
   for(const sql of closureQueries){
     const bindings=Array.from(sql.matchAll(/\?/g),()=>null);
-    const plan=prepare('EXPLAIN QUERY PLAN '+sql).all(...bindings).map(row=>row.detail).join('\n');
+    const rows=prepare('EXPLAIN QUERY PLAN '+sql).all(...bindings);
+    const plan=rows.map(row=>row.detail).join('\n');
     assert.match(plan,/SEARCH closure USING COVERING INDEX room_reply_closure \(room_id=\? AND in_reply_to=\? AND sender_membership_id=\?\)/);
     if(sql.includes("AND r.kind='room' AND d.state='contextObserved'")&&!sql.includes('d.peer_id=?'))
       assert.match(plan,/SEARCH d USING (?:COVERING )?INDEX room_reply_duty/);
+
+    const classified=rows.find(row=>row.detail==='MATERIALIZE classified');
+    if(classified){
+      classifiedPlan=rows.filter(row=>row.parent===classified.id).map(row=>row.detail).join('\n');
+      assert.match(plan,/SEARCH reply USING (?:COVERING )?INDEX room_message_reply \(room_id=\? AND in_reply_to=\?/);
+    }
   }
+  assert.match(classifiedPlan,/(?:SEARCH|SCAN) d USING (?:COVERING )?INDEX room_outbound_candidate\b/);
 });
 
 for(const legacy of [false,true])test(`第 ${legacy?5:6} 版审批巡检先找键范围，再读对应消息`,t=>{

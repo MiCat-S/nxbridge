@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {chmodSync,copyFileSync,mkdirSync,readFileSync,realpathSync,unlinkSync} from 'node:fs';
+import fs,{chmodSync,copyFileSync,mkdirSync,readFileSync,realpathSync,unlinkSync} from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
 import path from 'node:path';
 import {compareGeneration,generationFormat,nativeDescendant,processAncestors,processIdentity,selectNativeHost,codexDedicatedEndpointArguments,codexStartupArguments,probeProcesses,processProbeStatus,codexArguments,readDarwinProcessArguments} from '../process/process.js';
 import {readDarwinArguments} from '../process/posix/darwin-native.js';
@@ -33,6 +34,44 @@ test('专用端点选择按原生角色与精确参数，支持程序别名且�
   assert.equal(codexDedicatedEndpointArguments(['codex','--color','app-server','--listen',address],address),false);
 });
 
+test('Linux 专用端点扫描只跳过读取命令行后确认退出的旁支',{skip:process.platform!=='linux'},async t=>{
+
+  const root=5_000_000,side=root+1,host=root+2,endpoint='unix:///tmp/专用.sock';
+  const command=['codex','app-server','--listen',endpoint,''].join('\0'),prefix='/proc/'+side+'/';
+  const stat=(pid:number,state='S',start=pid)=>pid+' (node) '+[state,pid===root?1:root,root,root,...Array(15).fill(0),start].join(' ');
+  const failure=(code:string)=>Object.assign(Error(code),{code});
+  const files=new Map<string,string|Error>([
+    ['/proc/'+root+'/stat',stat(root)],['/proc/'+root+'/cmdline','node\0wrapper.js\0'],
+    ['/proc/'+host+'/stat',stat(host)],['/proc/'+host+'/cmdline',command],
+  ]);
+  const read=fs.readFileSync,list=fs.readdirSync;
+  let after:string|Error;
+  t.mock.method(fs,'readdirSync',((dir:fs.PathLike,...args:any[])=>dir==='/proc'?[root,side,host].map(String):Reflect.apply(list,fs,[dir,...args])) as typeof list);
+  t.mock.method(fs,'readFileSync',((file:fs.PathOrFileDescriptor,...args:any[])=>{
+    const data=files.get(String(file));
+    if(file===prefix+'cmdline')files.set(prefix+'stat',after);
+    if(data instanceof Error)throw data;
+    return data??Reflect.apply(read,fs,[file,...args]);
+  }) as typeof read);syncBuiltinESMExports();
+  t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+  const scan=(cmdline:string|Error,current:string|Error)=>{
+    files.set(prefix+'stat',stat(side));files.set(prefix+'cmdline',cmdline);after=current;
+    return nativeDescendant(root,'codex',Date.now(),endpoint,{identity:{pid:root,parentPid:1,name:'node',startedAt:String(root)},posixGroup:true});
+  };
+  assert.equal((await scan('',stat(side,'Z'))).pid,host);
+  assert.equal((await scan(command,stat(side,'X'))).pid,host);
+  assert.equal((await scan(command,failure('ENOENT'))).pid,host);
+  for(const code of ['ENOENT','ESRCH']){
+    assert.equal((await scan(failure(code),failure(code))).pid,host);
+    await assert.rejects(scan(failure(code),stat(side)),{code:'process_identity_unknown'});
+  }
+  for(const empty of ['','\0'])await assert.rejects(scan(empty,stat(side)),{code:'process_identity_unknown'});
+  for(const state of ['S','Z'])await assert.rejects(scan(command,stat(side,state,side+1)),{code:'process_identity_unknown'});
+  await assert.rejects(scan(failure('EACCES'),failure('ENOENT')),{code:'EACCES'});
+  await assert.rejects(scan('',failure('EIO')),{code:'EIO'});
+  await assert.rejects(scan(command,stat(side)),{code:'launch_owner_unverified'});
+});
+
 test('Darwin 参数按内核边界读取，并区分退出、换代和查询失败',async()=>{
   const found={pid:123,parentPid:1,name:'codex',startedAt:'Wed Nov  4 03:24:30 2026',image:'/opt/Some Tools/codex'};
   const expected=[found.image,'app-server','--listen','unix:///tmp/会话 端口.sock','--config','key="a b"','C:\\文件',''];
@@ -54,7 +93,7 @@ test('Darwin 参数按内核边界读取，并区分退出、换代和查询失�
   });
 });
 
-test('Darwin 原生参数查询在子进程退出后报告缺失',{skip:process.platform!=='darwin'},async()=>{
+test('POSIX 原生参数查询在子进程退出后报告缺失',{skip:!['darwin','linux'].includes(process.platform)},async()=>{
   const child=spawn(process.execPath,['-e','process.send("ready");setInterval(()=>{},1000)'],{stdio:['ignore','ignore','ignore','ipc']}),closed=new Promise<void>(resolve=>child.once('close',()=>resolve()));
   try{
     await new Promise<void>((resolve,reject)=>{child.once('message',()=>resolve());child.once('error',reject);});
@@ -63,7 +102,7 @@ test('Darwin 原生参数查询在子进程退出后报告缺失',{skip:process.
   }finally{if(child.exitCode===null&&child.signalCode===null)child.kill();await closed;}
 });
 
-test('Darwin 实际子进程参数保留空格、引号、反斜杠和空参数',{skip:process.platform!=='darwin'},async()=>{
+test('POSIX 实际子进程参数保留空格、引号、反斜杠和空参数',{skip:!['darwin','linux'].includes(process.platform)},async()=>{
   const args=['-e','process.send("ready");setInterval(()=>{},1000)','--','unix:///tmp/原生 会话.sock','"保留"','a\\b',''];
   const child=spawn(process.execPath,args,{stdio:['ignore','ignore','ignore','ipc']}),closed=new Promise<void>(resolve=>child.once('close',()=>resolve()));
   try{
@@ -81,6 +120,16 @@ test('Linux 自更新删除旧二进制后仍能观察内核映像，代次保�
     assert.equal((await processIdentity(child.pid!)).image,identity.image+' (deleted)');
     assert.equal((await processIdentity(child.pid!)).startedAt,identity.startedAt);
   }finally{child.kill();await closed;}
+});
+
+test('进程存在性查询失败时只有明确缺席能判定退出',async t=>{
+  const errors=['ESRCH','EACCES','EIO','EINVAL'];
+  t.mock.method(process,'kill',(pid:number,signal?:number|string)=>{
+    assert.equal(signal,0);
+    throw Object.assign(new Error('查询进程'),{code:errors[pid-1]});
+  });
+  assert.deepEqual(await probeProcesses(errors.map((_,index)=>({pid:index+1,procStart:'1'}))),
+    ['dead','unknown','unknown','unknown']);
 });
 
 test('同一轮多组健康探测合并查询，分别保留正确和错误代次结果',async()=>{

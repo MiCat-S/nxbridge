@@ -3,14 +3,22 @@ import type {ChildProcess} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import type {Socket} from 'node:net';
 import path from 'node:path';
 import {PassThrough} from 'node:stream';
 import test,{type TestContext} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
+import {AgyAdapter} from '../hosts/agy/adapter.js';
+import type {AgyAdapterCustody} from '../hosts/agy/adapter-custody.js';
+import type {Runtime} from '../hosts/agy/adapter-runtime.js';
+import type {AgyCustodyPort,AgyCustodySnapshot,AgyRoute} from '../hosts/agy/contracts.js';
 import {serveAgyHolder} from '../hosts/agy/holder-transport.js';
 import {terminalResults} from '../hosts/agy/holder-archive.js';
 import {connectAgyHolder,type AgyHolderWire,type AgyWire,type AgyWireEvent} from '../hosts/agy/holder-wire.js';
+import {scopeKey} from '../hosts/agy/runtime-record.js';
 import {AGY_MAX_FRAME,AgyRpcError,AgyStdio,type AgyInbound} from '../hosts/agy/stdio.js';
+import {DeliveryError} from '../shared/errors.js';
+import type {Endpoint,Peer} from '../types.js';
 import {temporary} from './support/temporary.js';
 
 function signal<T=void>(){
@@ -53,6 +61,273 @@ function activate(wire:AgyHolderWire){
   return{events,detached};
 }
 
+for(const blocked of ['队首等待确认','管道等待排空','持有端尚未分配编号'] as const)
+test(blocked+'时撤权，旧模型设置不写入且普通命令可复用原编号',async t=>{
+  const f=await fixture(t),wire=await f.connect(),head=signal<number>();
+  wire.activate({onEvent:event=>event.kind==='inbound'?head.resolve(event.seq):wire.confirm(event.seq),onDetached:()=>{}});
+  await f.open(wire);
+  assert.equal((await wire.query(2)).state,'not_received');
+  let release:()=>Promise<unknown>;
+  if(blocked==='管道等待排空'){
+
+    const {socket}=wire as unknown as {socket:Socket};
+    socket.cork();
+    const probe=wire.verifyIdle('x'.repeat(socket.writableHighWaterMark));
+    assert.ok(socket.writableNeedDrain);
+    release=()=>{socket.uncork();return probe;};
+  }else{
+    f.send(update('usage_update'));
+
+    if(blocked==='队首等待确认')await head.promise;
+    release=async()=>wire.confirm(await head.promise);
+  }
+  let revoked=false;
+  const checks:boolean[]=[];
+  const call=wire.request('session/set_model',{sessionId,modelId:'old'},undefined,undefined,undefined,()=>{
+    checks.push(revoked);
+    if(revoked)throw new DeliveryError('session_changed','原成员资格已撤销。');
+  });
+  const drained=wire.accepted();
+  if(blocked==='持有端尚未分配编号'){
+    await head.promise;
+    assert.equal((await wire.query(2)).state,'unverified');
+  }
+  revoked=true;
+  await release();
+  const failure={code:'session_changed',uncertain:false};
+  await Promise.all([assert.rejects(call.written,failure),assert.rejects(call.response,failure),drained]);
+  assert.deepEqual(checks,blocked==='持有端尚未分配编号'?[false,true]:[true]);
+  assert.equal(wire.nextId,2);
+  assert.equal((await wire.query(2)).state,'not_received');
+  const ordinary=wire.request('session/prompt',{sessionId,prompt:[]});
+  await ordinary.written;
+  assert.deepEqual(f.writes.slice(1),[{jsonrpc:'2.0',id:2,method:'session/prompt',params:{sessionId,prompt:[]}}]);
+  f.send({id:2,result:{stopReason:'end_turn'}});
+  await ordinary.response;
+  await wire.close();
+});
+
+async function profileFixture(t:TestContext,save:AgyCustodyPort['save'],prior?:{
+  f:Awaited<ReturnType<typeof fixture>>;snapshot:AgyCustodySnapshot;access?:'evidence';
+}){
+  const f=prior?.f??await fixture(t),wire=await f.connect({access:prior?.access}),ready=signal(),snapshot=prior?.snapshot;
+  const {home,scope,generation}=f.descriptor;
+  const peer:Peer={id:scope.memberId,sessionId,host:'agy',cwd:home,name:'Gemini',kind:'root',parentId:null,
+    owner:'nxbridge',state:'ready',permission:'bypass',updatedAt:1};
+  const endpoint:Endpoint={peerId:peer.id,active:true,mode:'agy-acp',address:'agy:'+generation,
+    epoch:generation,runtimeId:generation,pid:null,procStart:null,seenAt:1};
+  const invalidated:AgyRoute[]=[],published:AgyRoute[]=[];
+  const adapter=new AgyAdapter(home,{profileObserved:route=>{published.push(route);ready.resolve();},providerInvalidated:route=>invalidated.push(route)},
+    async()=>assert.fail('不启动真实宿主'));
+  const runtime:Runtime={
+    record:{version:1,scope,generation,cwd:home,executable:process.execPath,sessionId,ownerMode:'acp',phase:'ready'},
+    wire,transcriptRoot:{rawRoot:home,realRoot:home},contextPreferences:{settingsFile:home,override:undefined},
+    state:'ready',native:new Map(),options:snapshot?[...snapshot.options]:[],profileStale:!!snapshot,
+    profileOptionsKnown:snapshot?.profileOptionsKnown,modelUnverified:snapshot?.modelUnverified,
+    enabled:wire.snapshot.access==='control',closing:false,configuring:false,cancelling:false,
+    promptSent:false,opening:false,activeRoute:true,replaying:false,idleProof:true,backgroundTools:new Map(),completedTools:new Set(),
+  };
+  const owner=adapter as unknown as {
+    runtimes:Map<string,Runtime>;bindWire(runtime:Runtime):void;
+    custody(runtime:Runtime,wire:AgyHolderWire,port:AgyCustodyPort,snapshot?:AgyCustodySnapshot):AgyAdapterCustody;
+  };
+  owner.runtimes.set(scopeKey(scope),runtime);owner.bindWire(runtime);
+  runtime.custody=owner.custody(runtime,wire,{current:()=>true,detached:()=>{},retired:()=>{},save},snapshot);
+  runtime.custody.activate();
+  t.after(()=>adapter.close());
+  if(!snapshot)await f.open(wire);
+  return {f,wire,adapter,peer,endpoint,ready,invalidated,published};
+}
+
+for(const [change,code,choice] of [['成员资格撤销','session_changed','b'],['同名选项换值','agy_profile_busy','c']] as const)
+test('持有端要求先确认新事件时'+change+'，适配器不能重发旧设置或误报写入不明',async t=>{
+  let injected=false,revoked=false;
+  const {f,adapter,peer,endpoint,ready,invalidated}=await profileFixture(t,()=>{if(injected&&code==='session_changed')revoked=true;});
+  const catalog=(value:string,currentValue='a')=>({configOptions:[{type:'select',category:'model',id:'model',currentValue,
+    options:[{value:'a',name:'Model A'},{value,name:'Model B'}]}]});
+  f.send(update('config_option_update',catalog('b')));
+  await ready.promise;
+  f.wire.child.stdin!.on('data',(chunk:Buffer)=>{
+    const {id,params}=JSON.parse(chunk.toString());
+    f.send({id,result:catalog(params.value,params.value)});
+  });
+
+  const attempts:string[]=[];
+  const set=(guard:()=>void)=>adapter.setProfile(peer,endpoint,{model:'Model B'},guard,{
+    beforeSubmit:()=>{attempts.push('申请');},unsubmitted:()=>{attempts.push('未占号');},
+  });
+  await assert.rejects(set(()=>{
+    if(revoked)throw new DeliveryError('session_changed','原成员资格已撤销。');
+    if(injected)return;
+    injected=true;
+    f.send(code==='session_changed'?update('usage_update'):update('config_option_update',catalog(choice)));
+  }),{code,uncertain:false});
+  assert.deepEqual(attempts,['申请','未占号']);
+  assert.deepEqual(f.writes.map(row=>row.method),['session/new']);
+  assert.equal(adapter.readProfile(peer,endpoint)?.model,'a');
+  assert.equal(invalidated.length,0);
+  assert.equal((await set(()=>{})).model,choice);
+  assert.equal(invalidated.length,1);
+  assert.deepEqual(attempts,['申请','未占号','申请']);
+  assert.deepEqual(f.writes.slice(1),[{jsonrpc:'2.0',id:2,method:'session/set_config_option',params:{sessionId,configId:'model',value:choice}}]);
+});
+
+test('持有端已受理的设置在回执前失联，接班者只接回原结果',async t=>{
+  const f=await fixture(t),first=await f.connect();
+  activate(first);await f.open(first);
+  let revoked=false;
+  const call=first.request('session/set_config_option',{sessionId,configId:'model',value:'b'},undefined,undefined,undefined,()=>{
+    if(revoked)throw new DeliveryError('session_changed','原成员资格已撤销。');
+  });
+  await call.written;
+  revoked=true;
+  first.detach();
+  await assert.rejects(call.response,{code:'agy_holder_detached',uncertain:true});
+  const next=await f.connect();
+  assert.equal(next.nextId,3);
+  assert.equal((await next.query(2)).state,'submitted');
+  const resumed=next.resume(2);
+  activate(next);
+  const result={configOptions:[]};
+  f.send({id:2,result});
+  assert.deepEqual(await resumed.response,result);
+  assert.deepEqual(f.writes.map(row=>row.method),['session/new','session/set_config_option']);
+  await next.close();
+});
+
+test('模型已经生效，强度申请未占号时撤权，保留模型写入凭据且不重发强度',async t=>{
+  let injected=false,revoked=false;
+  const {f,wire,adapter,peer,endpoint,ready}=await profileFixture(t,()=>{if(injected)revoked=true;});
+  const catalog=(model:string,effort:string)=>({configOptions:[
+    {type:'select',category:'model',id:'model',currentValue:model,options:[{value:'a',name:'Model A'},{value:'b',name:'Model B'}]},
+    {type:'select',category:'thought_level',id:'effort',currentValue:effort,options:[{value:'low',name:'Low'},{value:'high',name:'High'}]},
+  ]});
+  f.send(update('config_option_update',catalog('a','low')));
+  await ready.promise;
+  f.wire.child.stdin!.on('data',(chunk:Buffer)=>{
+    const {id,params}=JSON.parse(chunk.toString());
+    f.send({id,result:params.configId==='model'?catalog(params.value,'low'):catalog('b',params.value)});
+  });
+  const attempts:string[]=[];
+  await assert.rejects(adapter.setProfile(peer,endpoint,{model:'Model B',effort:'High'},()=>{
+    if(revoked)throw new DeliveryError('session_changed','原成员资格已撤销。');
+  },{
+    beforeSubmit:()=>{
+      attempts.push('申请');
+
+      if(attempts.length===2){injected=true;f.send(update('usage_update'));}
+    },
+    unsubmitted:()=>{attempts.push('未占号');},
+  }),{code:'session_changed',uncertain:true});
+  assert.deepEqual(attempts,['申请','申请']);
+  assert.equal(wire.nextId,3);
+  assert.equal((await wire.query(3)).state,'not_received');
+  assert.deepEqual(f.writes.slice(1),[{jsonrpc:'2.0',id:2,method:'session/set_config_option',params:{sessionId,configId:'model',value:'b'}}]);
+  assert.deepEqual(adapter.readProfile(peer,endpoint),{model:'b',effort:'low'});
+});
+
+const modelCatalog=(currentValue:string)=>({configOptions:[{type:'select',category:'model',id:'model',currentValue,
+  options:[{value:'a',name:'Model A'},{value:'b',name:'Model B'}]}]});
+
+test('空模型回执确认前保留不确定性，只读接管期间仍可撤销旧证明',async t=>{
+  let snapshot!:AgyCustodySnapshot;
+  const first=await profileFixture(t,value=>{snapshot=value;}),{f,peer,endpoint}=first;
+  f.send(update('config_option_update',modelCatalog('a')));
+  await first.ready.promise;
+  f.wire.child.stdin!.once('data',(chunk:Buffer)=>f.send({id:JSON.parse(chunk.toString()).id,result:{}}));
+  await assert.rejects(first.adapter.setProfile(peer,endpoint,{model:'b'},()=>{}),{code:'agy_profile_unverified'});
+  assert.equal((await first.wire.query(2)).state,'released');
+  assert.equal(first.invalidated.length,1);
+  assert.equal(snapshot.modelUnverified,true);
+  first.wire.detach();
+  const done=signal(),last=snapshot.ack+4;
+  const next=await profileFixture(t,value=>{if(value.ack===last)done.resolve();},{f,snapshot,access:'evidence'});
+  assert.equal(next.adapter.modelProfile(peer).model,'a');
+  assert.equal(next.adapter.modelProfile(peer,'provider').model,undefined);
+  f.send(...['a','b','b','a'].map(model=>update('config_option_update',modelCatalog(model))));
+  await done.promise;
+  const route={...f.descriptor.scope,generation:f.descriptor.generation,sessionId};
+  assert.deepEqual(next.invalidated,[route,route]);
+  assert.deepEqual(next.published,[]);
+  assert.equal(next.adapter.modelProfile(peer,'provider').model,'a');
+  assert.equal(next.adapter.readProfile(peer,endpoint),undefined);
+});
+
+for(const allocated of [false,true])
+test('原生退出发生在模型设置占号'+(allocated?'后':'前')+'，只有明确未受理时撤销一次提交凭据',async t=>{
+  const {f,adapter,peer,endpoint,ready}=await profileFixture(t,()=>{});
+  f.send(update('config_option_update',modelCatalog('a')));
+  await ready.promise;
+  const attempts:string[]=[];
+
+  if(allocated)f.wire.child.stdin!.once('data',()=>f.wire.disconnect());
+  await assert.rejects(adapter.setProfile(peer,endpoint,{model:'Model B'},()=>{},{
+    beforeSubmit:()=>{attempts.push('申请');if(!allocated)f.wire.disconnect();},
+    unsubmitted:()=>{attempts.push('未占号');},
+  }),allocated?{code:'agy_disconnected',uncertain:true}:{code:'agy_profile_busy',uncertain:false});
+  await f.closed.promise;
+  assert.deepEqual(attempts,allocated?['申请']:['申请','未占号']);
+  assert.deepEqual(f.writes.slice(1).map(row=>row.method),allocated?['session/set_config_option']:[]);
+});
+
+for(const replay of [false,true])for(const echoed of [false,true])
+test('接管时旧设置'+(replay?'仍在重放前缀':'仍在执行')+'，终态'+(echoed?'带':'不带')+'目录，终态前的通知不能确认设置',async t=>{
+  let snapshot!:AgyCustodySnapshot;
+  const first=await profileFixture(t,value=>{snapshot=value;}),{f}=first;
+  f.send(update('config_option_update',modelCatalog('a')));
+  await first.ready.promise;
+  const params={sessionId,configId:'model',value:'b'};
+  const old=first.wire.request('session/set_config_option',params);
+  await old.written;
+  assert.equal((await first.wire.query(2)).state,'submitted');
+  first.wire.detach();
+  await assert.rejects(old.response,{code:'agy_holder_detached',uncertain:true});
+
+  const interim=update('config_option_update',modelCatalog('a')),terminal={id:2,result:echoed?modelCatalog('b'):{}};
+  if(replay)f.send(interim,terminal);
+  const seen=signal(),finished=signal<AgyCustodySnapshot>(),fresh=signal();
+  const {adapter,wire,peer,endpoint,invalidated}=await profileFixture(t,value=>{
+    const {ack}=value;
+    if(ack===snapshot.ack+1)seen.resolve();
+    if(ack===snapshot.ack+2)finished.resolve(value);
+    if(ack===snapshot.ack+3)fresh.resolve();
+  },{f,snapshot});
+  assert.equal(wire.snapshot.inFlight.some(item=>item.kind==='request'&&item.id===2),!replay);
+
+  f.wire.child.stdin!.on('data',(chunk:Buffer)=>{
+    const {id,params}=JSON.parse(chunk.toString());
+    f.send({id,result:modelCatalog(params.value)});
+  });
+  const blocked=async()=>{
+    assert.equal(adapter.readProfile(peer,endpoint),undefined);
+    await assert.rejects(adapter.setProfile(peer,endpoint,{model:'Model B'},()=>{}),{code:'agy_profile_busy'});
+  };
+  if(!replay)f.send(interim);
+  await seen.promise;
+  await blocked();
+  if(!replay)assert.equal(adapter.modelProfile(peer,'provider').model,undefined);
+  if(!replay)f.send(terminal);
+  const saved=await finished.promise;
+  assert.equal((await wire.query(2)).state,'released');
+  assert.equal(invalidated.length,1);
+  if(!echoed){
+    assert.equal(saved.modelUnverified,true);
+    assert.equal(adapter.modelProfile(peer).model,'a');
+    assert.equal(adapter.modelProfile(peer,'provider').model,undefined);
+    await blocked();
+    f.send(update('config_option_update',modelCatalog('b')));
+    await fresh.promise;
+  }
+  assert.equal((await wire.query(3)).state,'not_received');
+  assert.equal(adapter.readProfile(peer,endpoint)?.model,'b');
+  assert.equal(adapter.modelProfile(peer,'provider').model,'b');
+  assert.equal((await adapter.setProfile(peer,endpoint,{model:'Model A'},()=>{})).model,'a');
+  assert.deepEqual(f.writes.slice(1),[
+    {jsonrpc:'2.0',id:2,method:'session/set_config_option',params},
+    {jsonrpc:'2.0',id:3,method:'session/set_config_option',params:{...params,value:'a'}},
+  ]);
+});
+
 test('仅原成员资格、进程代次和现任协调器可接管，旧连接不再有权确认',async t=>{
   const f=await fixture(t),first=await f.connect();
   assert.equal(first.child.pid,3);
@@ -80,6 +355,46 @@ test('仅原成员资格、进程代次和现任协调器可接管，旧连接�
   assert.deepEqual(events.map(item=>item.seq),[seq,seq+1]);
   assert.equal(f.writes.length,1);
   await next.close();
+});
+
+test('转交的关闭请求写后失联，持有端仅凭原会话肯定回执收尾一次',async t=>{
+  const f=await fixture(t),wire=await f.connect();
+  activate(wire);await f.open(wire);
+  const prompt=wire.request('session/prompt',{sessionId,prompt:[]});
+  await prompt.written;
+  const call=wire.request('session/close',{sessionId},undefined,undefined,true);
+  await call.written;
+  wire.detach();
+  await assert.rejects(call.response,{code:'agy_holder_detached'});
+  await assert.rejects(prompt.response,{code:'agy_holder_detached'});
+  const next=await f.connect({access:'evidence'});
+  assert.equal((await next.query(3)).state,'submitted');
+  const events:AgyWireEvent[]=[],ended=signal();
+  next.activate({onDetached:()=>{},onEvent:async event=>{
+    events.push(event);await next.confirm(event.seq);
+    if(event.kind==='exit')ended.resolve();
+  }});
+  f.send({id:3,result:{}},{id:2,result:{stopReason:'cancelled'}});
+  await Promise.all([f.stopped.promise,ended.promise]);
+  assert.deepEqual(events.slice(-3).map(event=>event.kind==='result'?event.command.id:event.kind),[3,2,'exit']);
+  assert.deepEqual(f.writes.slice(2),[{jsonrpc:'2.0',id:3,method:'session/close',params:{sessionId}}]);
+  next.detach();
+});
+
+test('普通关闭、其他会话的回执或拒绝都不触发持有端自行断流',async t=>{
+  const f=await fixture(t),wire=await f.connect();
+  activate(wire);await f.open(wire);
+  const ordinary=wire.request('session/close',{sessionId});
+  await ordinary.written;f.send({id:2,result:{}});
+  await ordinary.response;
+  const other=wire.request('session/close',{sessionId},undefined,undefined,true);
+  await other.written;f.send({id:3,result:{sessionId:'其他会话'}});
+  await other.response;
+  const failure=wire.request('session/close',{sessionId},undefined,undefined,true);
+  await failure.written;f.send({id:4,error:{code:-32602,message:'拒绝'}});
+  await assert.rejects(failure.response,AgyRpcError);
+  assert.equal(f.wire.closed,false);
+  await wire.close();
 });
 
 test('断联审批不拒绝，换租后以原始到达时间和序号答复且只写一次',async t=>{
@@ -125,8 +440,10 @@ test('模型活动合并为证据，同一批终态后的新工具阻止退役�
   await turn.response;
   assert.equal(await wire.retire(),false);
   const next=await f.connect();
-  assert.deepEqual(next.snapshot.tools,[{id:'live',state:'pending'}]);
-  assert.ok(events.some(row=>row.kind==='result'&&row.command.id===2&&row.command.producedOutput));
+  const at=next.snapshot.tools[0]?.at;
+  assert.ok(at&&at<=Date.now());
+  assert.deepEqual(next.snapshot.tools,[{id:'live',state:'pending',at}]);
+  assert.ok(events.some(row=>row.kind==='result'&&row.command.id===2&&row.command.producedOutput&&row.command.modelResponse));
   assert.doesNotMatch(JSON.stringify(events),/secret-text/);
   const finished=signal();
   next.onInbound=message=>{
@@ -146,6 +463,75 @@ test('模型活动合并为证据，同一批终态后的新工具阻止退役�
   });
   assert.doesNotMatch(JSON.stringify(current.events),/secret-upstream/);
   assert.equal(await next.retire(),true);
+});
+
+test('持有端不把上一轮的工具终态补丁计为本轮产出，保留单帧调用和实际工具进度',async t=>{
+  const f=await fixture(t),wire=await f.connect(),{events}=activate(wire);
+  await f.open(wire);
+  for(const [updates,produced] of [
+    [[update('agent_message_chunk',{content:{type:'text',text:'  \n'}})],true],
+    [[update('agent_message_chunk',{content:{type:'resource',resource:{text:'附件'}}})],true],
+    [[update('tool_call',{toolCallId:'first',status:'completed'})],true],
+    [[update('tool_call_update',{toolCallId:'first',status:'completed'})],false],
+    [[update('tool_call_update',{toolCallId:'next',status:'in_progress'}),
+      update('tool_call_update',{toolCallId:'next',status:'completed'})],true],
+  ] as const){
+    const turn=wire.request('session/prompt',{sessionId,prompt:[]});
+    await turn.written;
+    f.send(...updates,{id:f.writes.at(-1)!.id,result:{stopReason:'end_turn'}});
+    await turn.response;
+    const event=events.at(-1)!;
+    assert.ok(event.kind==='result');
+    assert.equal(event.command.activity,true);
+    assert.equal(event.command.producedOutput,produced);
+    assert.equal(event.command.modelResponse,undefined);
+  }
+  await wire.close();
+});
+
+test('持有端在同一租约和水位核对工具超时，新进度或审批先到时不能中断',async t=>{
+  const f=await fixture(t),wire=await f.connect(),{events}=activate(wire);
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  await f.open(wire);
+  const drained=async()=>{
+    const end=performance.now()+3000;
+    while(!wire.quiet&&performance.now()<end)await delay(1);
+    assert.ok(wire.quiet);
+  };
+  const advance=async()=>{
+    const count=events.length;
+    f.send(update('tool_call_update',{toolCallId:'long',status:'in_progress'}));
+    const end=performance.now()+3000;
+    while(events.length===count&&performance.now()<end)await delay(1);
+    assert.ok(events.length>count);
+    await drained();
+  };
+  await drained();
+  assert.equal(await wire.verifyIdle(sessionId),true);
+  assert.equal(await wire.verifyIdle('旧会话'),false);
+  await advance();
+  assert.equal(await wire.verifyIdle(sessionId),false);
+  now+=600000;
+  await advance();
+  await assert.rejects(wire.rearm(sessionId),{code:'agy_not_received'});
+  now+=600000;
+  const rearm=wire.rearm(sessionId);
+  f.send({id:'approval',method:'session/request_permission',params:{sessionId}});
+  await assert.rejects(rearm,{code:'agy_not_received'});
+  assert.equal(wire.closed,false);
+  assert.deepEqual(f.writes.map(item=>item.method),['session/new']);
+  const next=await f.connect();
+  activate(next);
+  assert.equal(next.snapshot.requests.length,1);
+  await assert.rejects(next.rearm(sessionId),{code:'agy_not_received'});
+  await next.respond('approval',{outcome:{outcome:'cancelled'}});
+  const end=performance.now()+3000;
+  while(!next.quiet&&performance.now()<end)await delay(1);
+  assert.ok(next.quiet);
+  await next.rearm(sessionId);
+  await f.closed.promise;
+  assert.equal(f.writes.filter(item=>item.method==='session/close').length,0);
 });
 
 test('按原生帧字节上限双向传递，超长出站消息在占号前同步拒绝',async t=>{
@@ -319,9 +705,13 @@ test('卸载检查前已完成的轮次按原资格、会话和命令号交存�
   assert.throws(()=>terminalResults(home,{...snapshot,sessionId:'other'}));
   assert.throws(()=>terminalResults(home,{...snapshot,scope:{...scope,membershipId:'other'}}));
   const saved=terminalResults(home,snapshot)!;
-  assert.deepEqual(saved.prompt(2),{state:'observed',stopReason:'end_turn',producedOutput:true});
+  assert.deepEqual(saved.prompt(2),{state:'observed',stopReason:'end_turn',producedOutput:true,modelResponse:true});
   assert.equal(saved.prompt(3).state,'not_submitted');
   assert.equal(saved.prompt(4).state,'unknown');
+  const old=JSON.parse(readFileSync(file,'utf8'));
+  delete old.prompts[0].modelResponse;
+  writeFileSync(file,JSON.stringify(old));
+  assert.deepEqual(terminalResults(home,snapshot)!.prompt(2),{state:'observed',stopReason:'end_turn',producedOutput:true});
   saved.remove();
   assert.equal(existsSync(file),false);
 });

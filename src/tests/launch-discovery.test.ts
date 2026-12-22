@@ -15,7 +15,7 @@ import {saveUserProfile} from './support/launch-profile.js';
 import {managedSessionLaunchAffinity,saveManagedRuntime} from '../hosts/managed-runtimes.js';
 import {managedMarker} from '../install/installation.js';
 import {HOST_METADATA,type PluginHost} from '../shared/host-metadata.js';
-import {commandDiagnostics} from '../shared/diagnostic-redaction.js';
+import {commandDiagnostics,redactDiagnosticView} from '../shared/diagnostic-redaction.js';
 import type {Peer} from '../types.js';
 import {temporary} from './support/temporary.js';
 
@@ -36,6 +36,15 @@ test('显式配置和诊断隐藏紧贴短参数的凭据与带分隔符的短�
   assert.doesNotMatch(result.command.join(' '),/秘密/);
   assert.equal(result.command.at(-1),'-cdisplay=true');
   assert.equal(result.text('x,y; "a b" v=*. 1 101'),'[已隐藏]; "[已隐藏]" v=[已隐藏] [已隐藏] 101');
+});
+
+test('诊断字段隐藏独立令牌、地址和配置值，消息正文和原始记录不变',()=>{
+  const input={body:'Bearer private-body',error:'bEaReR\tprivate-token',details:['正常消息','token=private-field','API key provided: private-key'],
+    command:['工具','--password','private-arg'],nested:{target:'https://example.org/?access_token=private-url',stderr:'Authorization: Basic private-header'}};
+  const {body,...diagnostics}=redactDiagnosticView(input);
+  assert.equal(body,input.body);assert.equal(diagnostics.details[0],'正常消息');
+  assert.doesNotMatch(JSON.stringify(diagnostics),/private-/);
+  assert.equal(input.details[1],'token=private-field');assert.equal(input.command[2],'private-arg');
 });
 
 test('前台 PATH 为空时从所选终端的用户目录找程序，并原样传递 PATH',t=>{

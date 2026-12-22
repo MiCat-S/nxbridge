@@ -1,0 +1,2460 @@
+{
+  "specHash": "53647c4ad9f7d4122020ba7b415ed8a6ca8aa819e913d0d760df6f2ef91b6757",
+  "runs": {
+    "combined": [
+      {
+        "event": "init",
+        "state": {
+          "attempts": 0,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 0,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 0,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "C",
+        "state": {
+          "attempts": 1,
+          "awaiting": 3,
+          "blocked": false,
+          "due": 7,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 1,
+          "awaiting": 3,
+          "blocked": true,
+          "due": 4,
+          "held": false,
+          "inflight": 3
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "attempts": 1,
+          "awaiting": 3,
+          "blocked": true,
+          "due": 4,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 3,
+          "blocked": true,
+          "due": 4,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "pickup",
+        "state": {
+          "attempts": 1,
+          "awaiting": 0,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 1,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 1,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      }
+    ],
+    "early": [
+      {
+        "event": "init",
+        "state": {
+          "attempts": 0,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 0,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "pickup",
+        "state": {
+          "attempts": 1,
+          "awaiting": 0,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 2
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      }
+    ],
+    "exhausted": [
+      {
+        "event": "init",
+        "state": {
+          "attempts": 0,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 0,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 3,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 3,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 3,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 3,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 2
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "pickup",
+        "state": {
+          "attempts": 4,
+          "awaiting": 0,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 4,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 4,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 4,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 4,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      }
+    ],
+    "gapGuard": [
+      {
+        "event": "init",
+        "state": {
+          "attempts": 0,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 0,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "gap",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 1,
+          "held": false,
+          "inflight": 2
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      }
+    ],
+    "gap": [
+      {
+        "event": "init",
+        "state": {
+          "attempts": 0,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 0,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "gap",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 2
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "returnMail",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 5,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 5,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 2
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 5,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 5,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 6,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 6,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 2
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 6,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 6,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 6,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 6,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "pickup",
+        "state": {
+          "attempts": 6,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      }
+    ],
+    "latePrepare": [
+      {
+        "event": "init",
+        "state": {
+          "attempts": 0,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 0,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "returnMail",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 2
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      }
+    ],
+    "lateRollback": [
+      {
+        "event": "init",
+        "state": {
+          "attempts": 0,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 0,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "C",
+        "state": {
+          "attempts": 3,
+          "awaiting": 3,
+          "blocked": true,
+          "due": 6,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 3,
+          "awaiting": 3,
+          "blocked": false,
+          "due": 7,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 3,
+          "awaiting": 3,
+          "blocked": false,
+          "due": 7,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 3,
+          "blocked": false,
+          "due": 6,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 4,
+          "awaiting": 3,
+          "blocked": false,
+          "due": 6,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 4,
+          "awaiting": 3,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 6
+        }
+      },
+      {
+        "event": "unknown",
+        "state": {
+          "attempts": 4,
+          "awaiting": 3,
+          "blocked": true,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 4,
+          "awaiting": 3,
+          "blocked": false,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 4,
+          "awaiting": 3,
+          "blocked": false,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 4,
+          "awaiting": 3,
+          "blocked": false,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      }
+    ],
+    "partial": [
+      {
+        "event": "init",
+        "state": {
+          "attempts": 0,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 0,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 0,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "gap",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 2
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "mail",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "returnMail",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "pickup",
+        "state": {
+          "attempts": 3,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      }
+    ],
+    "read": [
+      {
+        "event": "init",
+        "state": {
+          "attempts": 0,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 0,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "readA",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 2
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "pickup",
+        "state": {
+          "attempts": 2,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 2,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 2,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 2,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      }
+    ],
+    "receive": [
+      {
+        "event": "init",
+        "state": {
+          "attempts": 0,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 0,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "receive",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "receive",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "receive",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "reject",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 2
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "attempts": 4,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": true,
+          "inflight": 0
+        }
+      }
+    ],
+    "restart": [
+      {
+        "event": "init",
+        "state": {
+          "attempts": 0,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 0,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "attempts": 2,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 2
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "attempts": 3,
+          "awaiting": 2,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      }
+    ],
+    "stale": [
+      {
+        "event": "init",
+        "state": {
+          "attempts": 0,
+          "awaiting": 0,
+          "blocked": false,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "attempts": 0,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 1,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "attempts": 1,
+          "awaiting": 2,
+          "blocked": false,
+          "due": 3,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "readA",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 1,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": false,
+          "due": 2,
+          "held": false,
+          "inflight": 0
+        }
+      },
+      {
+        "event": "authorize",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 2
+        }
+      },
+      {
+        "event": "sent",
+        "state": {
+          "attempts": 2,
+          "awaiting": 1,
+          "blocked": true,
+          "due": 0,
+          "held": false,
+          "inflight": 0
+        }
+      }
+    ]
+  }
+}

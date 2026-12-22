@@ -67,8 +67,9 @@ test('Mod 辅助程序的读取诊断经过真实入口独立存储并展示，�
   const extended={...input,nativeHealth:{state:'from-future-version'},nativeProfile:{model:42},nativeBackground:{tasks:-1},
     actor:{host:'codex'},image_receiver:{provider_mode:'new-provider'}};
   broker.enableRooms();
-  await mod({...extended,operation:'register'},execution);
+  await mod({...extended,operation:'register',manual_reload:false},execution);
   await mod(extended,execution);await mod(input,execution);
+  assert.equal(store.endpoint(c.id)?.manualReload,false,'原生入口保留明确的否定观察，后续缺报不改变它');
   assert.equal(store.endpoint(c.id)?.nativeProfile,undefined);
   await assert.rejects(mod({...extended,nativePermission:{mode:'default',observedAt:-1}},execution),{name:'ZodError'});
   assert.deepEqual(store.setting<any>('modReadDiagnostic:'+c.id).diagnostic,diagnostic);assert.equal(store.setting('modReceiptDiagnostic:'+c.id),undefined);

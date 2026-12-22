@@ -10,24 +10,24 @@ import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {AgyRuntimeRecords} from '../hosts/agy/runtime-record.js';
 import type {AgyNativeRequest, AgyOpenInput, AgyPromptInput, AgyPromptReceipt, AgyRoute, AgyRuntimeEvents} from '../hosts/agy/contracts.js';
 import {AgyStdio,openAgyStdio} from '../hosts/agy/stdio.js';
-import {AGY_HOOK_ENTRY_ENV,AGY_HOOK_NODE_ENV,AGY_HOOK_TOKEN_ENV,createAgyLaunchHookBundle,createTranscriptCursor,findVerifiedAgyMidturnBatches,pinAgyTranscriptRoot,prependWindowsSystem32,removeAgyLaunchHookBundle,resolveSafeAgyTranscriptPath,scanAgyTranscriptBatches} from '../hosts/agy/hook-bundle.js';
+import {AGY_HOOK_CLAIM_RESERVE_MS,AGY_HOOK_ENTRY_ENV,AGY_HOOK_NODE_ENV,AGY_HOOK_TOKEN_ENV,createAgyLaunchHookBundle,createTranscriptCursor,findVerifiedAgyMidturnBatches,pinAgyTranscriptRoot,prependWindowsSystem32,removeAgyLaunchHookBundle,resolveSafeAgyTranscriptPath,scanAgyTranscriptBatches} from '../hosts/agy/hook-bundle.js';
 import {AgyUserRequests} from '../broker/rooms/agy-user-requests.js';
 import {ensureHome} from '../ipc/home.js';
 import {listenBroker} from '../ipc/ipc.js';
 import {runAgyHook} from '../integration/hooks/agy-hook.js';
 import {encodePeerMessage} from '../hosts/claude/claude-inbox.js';
 import {inboundAdmission} from '../hosts/claude/claude-inbound.js';
-import type {Endpoint, Message, Peer, PermissionClass} from '../types.js';
+import type {Endpoint, Message, ModelProfile, Peer, PermissionClass} from '../types.js';
 import {processIdentity} from '../process/process.js';
 import {processStartWallClock} from '../process/process-wall-time.js';
-import {hookBudget} from '../shared/time-budget.js';
+import {hookBudget,hookClockMs} from '../shared/time-budget.js';
 import {Store} from '../storage/store.js';
 import {memberStamp} from '../storage/effect-scope.js';
 import {deliveryHealthKey,roomNoticeScope,type RuntimeNotice} from '../broker/health/contracts.js';
 import {DeliveryHealth,STALE_DELIVERY_AGE_MS} from '../broker/health/delivery.js';
 import type {BrokerHealthCoordinator} from '../broker/health/coordinator.js';
 import {SILENCE_MS} from '../broker/health/turn-health.js';
-import {AgyRoomRuntime,type AgyRoomPorts} from '../broker/rooms/agy-runtime.js';
+import {AgyRoomRuntime,type AgyRoomPorts,type Live} from '../broker/rooms/agy-runtime.js';
 import {RoomRuntime,claimRoomBatch,saveRoomBatch,type BatchReceipt} from '../broker/rooms/runtime.js';
 import {RoomWakeAdmission} from '../broker/rooms/wake-admission.js';
 import {roomWakeWork} from '../broker/rooms/wake-policy.js';
@@ -41,7 +41,7 @@ import {PartnerProfiles} from '../broker/profiles/partner-profile.js';
 import {Broker,type Adapters} from '../broker/coordinator.js';
 import type {RoomDelivery,RoomMessage} from '../shared/room-model.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
-import {DeliveryError} from '../shared/errors.js';
+import {BridgeError,DeliveryError} from '../shared/errors.js';
 import {registration} from './support/registration.js';
 import {FakeAdapter} from './support/fake-adapter.js';
 import {fixture as brokerFixture} from './support/broker-fixture.js';
@@ -64,6 +64,11 @@ if(mode==='future-options')for(const option of configOptions)option.type='future
 if(mode==='current-only')configOptions[0].options=[];
 if(mode==='full-label')configOptions[0].options.push({value:'complete',name:'Gemini B (High)'});
 if(mode==='duplicate-label')configOptions[1].options.push({value:'another',name:'High'});
+if(mode==='unknown-effort')configOptions[1].options=[];
+if(mode==='display-labels')configOptions[0].options.push(...[
+  'Bearer private','sk-hidden','https://u:p@example.test','token=private','换\n行','反\u202e转','名称 '.repeat(32)+'长',
+  'Shared','SHARED','中文模型 (高)','Gemini 3.1 Pro (Preview)','C++','Flash Lite','Overflow',
+].map((name,index)=>({value:'internal-'+index,name})));
 if(mode==='empty-options')configOptions.length=0;
 if(mode==='partial-options')configOptions[0].options.push({futureValue:'gemini-c'});
 const profileReply=()=>mode==='snake-options'?{config_options:configOptions.map(({currentValue,...option})=>({...option,current_value:currentValue}))}:{configOptions};
@@ -350,6 +355,8 @@ createInterface({input:process.stdin}).on('close',cleanupAll).on('line', line =>
       if(mode==='reject-profile'){send({id:request.id,error:{code:-32602,message:'rejected'}});break;}
       configOptions.find(option=>option.id===request.params.configId).currentValue=request.params.value;
       if(mode==='recommended-dynamic-effort'&&request.params.configId==='model')configOptions.splice(1,1);
+      if(mode==='dynamic-unknown-effort'&&request.params.configId==='model')configOptions[1].options=[];
+      if(mode==='no-model-echo'&&request.params.value==='gemini-b'){reply({});break;}
       if(mode==='empty-profile-reply'){reply({configOptions:[]});break;}
       reply(profileReply());
       break;
@@ -863,8 +870,8 @@ test('同一轮独占发送，原生权限和表单保留原窗口与选项，�
   }), {code: 'agy_invalid_native_decision'});
   await a.answerNative(route, question.requestKey, {beforeSubmit, receipt,
     decision:{kind:'form',action:'accept',content:{choice:'b',count:2}}});
-  assert.deepEqual(await sending, {state:'observed',stopReason:'end_turn',producedOutput:true});
-  assert.deepEqual(receipts, [{state:'submitted'},{state:'observed',stopReason:'end_turn',producedOutput:true}]);
+  assert.deepEqual(await sending, {state:'observed',stopReason:'end_turn',producedOutput:true,modelResponse:true});
+  assert.deepEqual(receipts, [{state:'submitted'},{state:'observed',stopReason:'end_turn',producedOutput:true,modelResponse:true}]);
   assert.equal(f.count('session/prompt'), 1);
   assert.deepEqual(f.messages().find(message => message.method === 'session/prompt')?.params.prompt, [{type:'image',mimeType:'image/png',data:'AQ=='}]);
   await assert.rejects(a.answerNative(route, permission.requestKey, {beforeSubmit,receipt,decision:{kind:'permission',outcome:'cancelled'}}),
@@ -1292,6 +1299,89 @@ test('原生已确认当前模型时，目录没有可选列表也无需再次�
   assert.equal(f.count('session/set_config_option'),0);await adapter.closeOwned(route);
 });
 
+test('Gemini 选项只列可唯一选回的安全显示名，隐藏凭据、控制字符、超长项和内部编号',async t=>{
+  const f=fixture(t,['display-labels']),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  try{
+    assert.deepEqual(adapter.profileChoices(peer,endpoint,{model:'Missing'}),{
+      model:['Gemini A','Gemini B','中文模型 (高)','Gemini 3.1 Pro (Preview)','C++','Flash Lite'],effort:['Low','High'],issue:'missing',
+    });
+  }finally{await adapter.closeOwned(route);}
+});
+
+test('Gemini 未核实的旧读数不能免去下一次明确设置，完整回执到达后再确认',async t=>{
+  const invalidated:AgyRoute[]=[],f=fixture(t,['no-model-echo'],{providerInvalidated:route=>invalidated.push(route)});
+  const adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  try{
+    adapter.activateOwned(route);
+    await assert.rejects(adapter.setProfile(peer,endpoint,{model:'gemini-b'},()=>{}),{code:'agy_profile_unverified',uncertain:true});
+    assert.deepEqual(invalidated,[route]);
+    assert.deepEqual(adapter.modelProfile(peer),{model:'gemini-a',effort:'low'});
+    assert.deepEqual(adapter.modelProfile(peer,'provider'),{effort:'low'});
+    assert.equal(adapter.readProfile(peer,endpoint),undefined);
+    assert.equal(adapter.profileChoices(peer,endpoint,{}),undefined);
+    await adapter.setProfile(peer,endpoint,{model:'gemini-a'},()=>{});
+    assert.equal(f.count('session/set_config_option'),2);
+    assert.equal(adapter.readProfile(peer,endpoint)?.model,'gemini-a');
+    assert.equal(adapter.modelProfile(peer,'provider').model,'gemini-a');
+    assert.deepEqual(invalidated,[route]);
+  }finally{await adapter.closeOwned(route);}
+});
+
+for(const [mode,missing,request,canonical] of [
+  ['unknown-effort','effort',{model:'Gemini B'},{model:'gemini-b'}],
+  ['current-only','model',{effort:'High'},{effort:'high'}],
+] as const)test('Gemini 单项设置按可核实的显示名保存原生值，涉及未知目录时整次等待：'+missing,async t=>{
+  const {f,adapter,broker,store,agy,route,selector,sync}=await profileFixture(t,mode);
+  const peer=store.peer(agy.id),endpoint=store.endpoint(peer.id)!;
+  try{
+    const choice={model:'Gemini B',effort:'high'},previous={model:'gemini-a',effort:'low'};
+    for(const optionalRecommendations of [[],[missing]] as const){
+      assert.equal(adapter.profilePlan(peer,endpoint,choice,false,optionalRecommendations),undefined);
+      await assert.rejects(adapter.setProfile(peer,endpoint,choice,()=>{},{optionalRecommendations,
+        beforeSubmit:()=>assert.fail('预检尚未通过')}),{code:'agy_profile_unverified',uncertain:true,phase:'prepare',catalogMiss:true});
+    }
+    assert.equal(f.count('session/set_config_option'),0);
+    assert.deepEqual(adapter.readProfile(peer,endpoint),previous);
+    assert.deepEqual(adapter.profilePlan(peer,endpoint,request)?.resolved,canonical);
+    await broker.dispatch('partner.profile',{...selector,action:'set',...request});
+    await sync();
+    const intent=broker.profiles.intent(store.peer(agy.id))!;
+    assert.equal(intent.status,'applied');
+    assert.deepEqual(intent.requested,request);
+    assert.deepEqual(intent.resolved,canonical);
+    assert.equal(intent.warnings,undefined);
+    assert.deepEqual(adapter.readProfile(peer,endpoint),{...previous,...canonical});
+    assert.equal(f.count('session/set_config_option'),1);
+  }finally{await adapter.closeOwned(route);}
+});
+
+for(const mode of ['recommended-dynamic-effort','dynamic-unknown-effort'])test('Gemini 切换模型后强度目录才改变，保留部分生效证据且不再补交：'+mode,async t=>{
+  const f=fixture(t,[mode]),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  try{
+    const choice={model:'Gemini B (High)',effort:'low'},optionalRecommendations=['effort'] as const;
+    assert.deepEqual(adapter.profilePlan(peer,endpoint,choice,false,optionalRecommendations)?.combined,{model:'gemini-b',effort:'high'});
+    await assert.rejects(adapter.setProfile(peer,endpoint,choice,()=>{},{optionalRecommendations}),(error:unknown)=>{
+      assert.ok(error instanceof DeliveryError);
+      assert.ok('catalogMiss' in error&&error.catalogMiss===false);
+      assert.equal('phase' in error,false);
+      if(mode==='recommended-dynamic-effort'){
+        assert.equal(error.code,'agy_profile_unsupported');
+        assert.ok('effectiveProfile' in error);
+        assert.deepEqual(error.effectiveProfile,{model:'gemini-b',effort:undefined});
+      }else{
+        assert.equal(error.code,'agy_profile_unverified');
+        assert.ok('lastObservedProfile' in error);
+        assert.deepEqual(error.lastObservedProfile,{model:'gemini-b',effort:'low'});
+      }
+      return true;
+    });
+    assert.equal(f.count('session/set_config_option'),1);
+  }finally{await adapter.closeOwned(route);}
+});
+
 test('snake_case 模型目录及设置回执沿用同会话，成功核对实际模型',async t=>{
   const f=fixture(t,['snake-options']),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
   const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
@@ -1318,18 +1408,70 @@ test('运行时模型和思考级别取自原生选项与已生效回执', async
   const guard = () => {};
   assert.deepEqual(a.modelProfile(peer), {model:'gemini-a',effort:'low'});
   assert.deepEqual(a.roomProfile(peer,endpoint),{model:'gemini-a',effort:'low'});
+  assert.deepEqual(a.readProfile(peer,endpoint),{model:'gemini-a',effort:'low'});
+  assert.equal(a.readProfile(peer,{...endpoint,active:false}),undefined);
+  assert.equal(a.readProfile(peer,{...endpoint,runtimeId:'other-generation'}),undefined);
   assert.equal(a.roomProfile(peer,{...endpoint,runtimeId:'other-generation'}),undefined);
-  await assert.rejects(a.setProfile(peer, endpoint, {model:'gemini-a',effort:'missing'}, guard), {code:'agy_profile_unsupported'});
+  let writes=0;
+  const submit={beforeSubmit:()=>{writes++;}};
+  await assert.rejects(a.setProfile(peer, endpoint, {model:'gemini-a',effort:'missing'}, guard,submit), {code:'agy_profile_unsupported'});
   assert.equal(f.count('session/set_config_option'), 0);
-  assert.deepEqual(await a.setProfile(peer, endpoint, {model:'Gemini B',effort:'High'}, guard), {model:'gemini-b',effort:'high'});
+  assert.equal(writes,0);
+  const choice={model:'Gemini B',effort:'High'};
+  assert.deepEqual(a.profilePlan(peer,endpoint,choice)?.resolved,{model:'gemini-b',effort:'high'});
+  await assert.rejects(a.setProfile(peer,endpoint,choice,guard,{beforeSubmit:()=>{throw new BridgeError('session_changed','已换代');}}),
+    {code:'session_changed'});
+  assert.equal(f.count('session/set_config_option'),0);
+  assert.deepEqual(await a.setProfile(peer,endpoint,choice,guard,submit),{model:'gemini-b',effort:'high'});
+  await a.setProfile(peer,endpoint,choice,guard,submit);
+  assert.equal(writes,2);
   assert.equal(f.count('session/set_config_option'), 2);
   assert.deepEqual(a.modelProfile(peer), {model:'gemini-b',effort:'high'});
   assert.deepEqual(a.roomProfile(peer,endpoint),{model:'gemini-b',effort:'high'});
-  await assert.rejects(a.setProfile(peer, endpoint, {model:'gemini-a',effort:'missing'}, guard), {
-    code:'agy_profile_unsupported',effectiveProfile:{model:'gemini-a',effort:'high'},
+  await assert.rejects(a.setProfile(peer, endpoint, {model:'gemini-a',effort:'missing'}, guard,submit), {
+    code:'agy_profile_unsupported',catalogMiss:true,
   });
+  assert.equal(writes,2);
+  assert.equal(f.count('session/set_config_option'),2);
+  assert.deepEqual(a.readProfile(peer,endpoint),{model:'gemini-b',effort:'high'});
   await a.closeOwned(route);
   assert.equal(a.roomProfile(peer,endpoint),undefined);
+});
+
+test('Gemini 分步写入时逐项登记，第二步失去提交资格后只回读第一步的实际结果',async t=>{
+  const f=fixture(t,['normal']),adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  let steps=0;
+  try{
+    await assert.rejects(adapter.setProfile(peer,endpoint,{model:'gemini-b',effort:'high'},()=>{},{
+      beforeSubmit:()=>{if(++steps===2)throw new BridgeError('session_changed','原设置已失效');},
+    }),{code:'session_changed',uncertain:true});
+    assert.equal(steps,2);
+    assert.deepEqual(f.messages().filter(m=>m.method==='session/set_config_option').map(m=>m.params.configId),['model']);
+    assert.deepEqual(adapter.readProfile(peer,endpoint),{model:'gemini-b',effort:'low'});
+  }finally{await adapter.closeOwned(route);}
+});
+
+for(const mode of ['normal','reject-profile'])test('Gemini 提交后撤权，迟到的设置回执不能改写成员或继续写强度：'+mode,async t=>{
+  const observed:ModelProfile[]=[],invalidated:AgyRoute[]=[];
+  const f=fixture(t,[mode],{profileObserved:(_route,profile)=>observed.push(profile),providerInvalidated:route=>invalidated.push(route)});
+  const adapter=f.adapter(),{route}=await adapter.openOwned(f.input);
+  const peer={id:route.memberId,sessionId:route.sessionId} as Peer,endpoint={runtimeId:route.generation} as Endpoint;
+  const prior={model:'gemini-a',effort:'low'};
+  let current=true;
+  try{
+    adapter.activateOwned(route);
+    assert.deepEqual(observed,[prior]);
+    const pending=adapter.setProfile(peer,endpoint,{model:'gemini-b',effort:'high'},()=>{
+      if(!current)throw new BridgeError('session_changed','原成员已离房');
+    });
+    current=false;
+    await assert.rejects(pending,{code:'session_changed',uncertain:true});
+    assert.equal(f.count('session/set_config_option'),1);
+    assert.deepEqual(observed,[prior]);
+    assert.deepEqual(invalidated,mode==='normal'?[route]:[]);
+    assert.deepEqual(adapter.readProfile(peer,endpoint),mode==='normal'?{model:'gemini-b',effort:'low'}:prior);
+  }finally{await adapter.closeOwned(route);}
 });
 
 test('AGY 只在实际来信的 ACP 提示中携带当前成员事实',async t=>{
@@ -1507,13 +1649,19 @@ test('AGY 主提示和轮中两个取件回执共用一次完成唤醒，迟到�
   services.agy.poll();await until(()=>f.count('session/prompt')===1);
   const peer=store.peer(target.id),sessionId=peer.sessionId!;
   const pickup=(step:number)=>services.runtime.received({host:'agy',memberId:peer.id,sessionId,callId:'trajectory:'+step},peer);
-  const second=send('轮中'),early=pickup(4),third=send('迟到'),late=pickup(6);
-  assert.ok('room_receipt'in early&&early.room_receipt&&'room_receipt'in late&&late.room_receipt);
   const logs=path.join(f.input.cwd,'.gemini','antigravity-cli','brain',sessionId,'.system_generated','logs');
   mkdirSync(logs,{recursive:true});
-  const evidence=(step_index:number,packet:typeof early)=>appendFileSync(path.join(logs,'transcript.jsonl'),
+  const transcript=path.join(logs,'transcript.jsonl');
+  appendFileSync(transcript,JSON.stringify({step_index:2,content:'此前的记录'})+'\n');
+  const start=statSync(transcript).size,second=send('轮中'),early=pickup(4);
+  const cursor=(services.agy as unknown as {live:Map<string,Live>}).live.get(room.id)!.transcriptCursor;
+  assert.equal(cursor.offset,start,'首次工具取件不回扫历史');
+  const evidence=(step_index:number,packet:typeof early)=>appendFileSync(transcript,
     JSON.stringify({step_index,type:'GENERIC',source:'MODEL',status:'DONE',content:JSON.stringify(packet)})+'\n');
   evidence(4,early);
+  const third=send('迟到'),late=pickup(6);
+  assert.ok('room_receipt'in early&&early.room_receipt&&'room_receipt'in late&&late.room_receipt);
+  assert.equal(cursor.offset,start,'连续工具取件不可跳过尚未结算的首个回执');
   await f.wires[0]!.request('_fixture/progress',{phase:'complete'}).response;
   await until(()=>services.agy.handoffReady());
   assert.deepEqual([first,second,third].map(m=>store.rooms.deliveryFor(m.id,target.id)?.state),['contextObserved','contextObserved','unknown']);
@@ -1528,6 +1676,33 @@ test('AGY 主提示和轮中两个取件回执共用一次完成唤醒，迟到�
   assert.equal(notices().length,3);assert.equal(notices()[2]?.roomCompletionTurn,initial.roomCompletionTurn);
   assert.equal(admission.reserve(sender,[midturn!.id,notices()[2]!.id]),undefined);
   assert.equal(broker.turnEnds.roomBudget.status(room.id).used,1);
+});
+
+test('AGY 后台空终态不解锁房间通知，带原件的工作轮正常结束后下一轮才能附带提醒',async t=>{
+  const {f,store,broker,services,target,room,send}=agyReplyFixture(t),health=broker.deliveryHealth,notice='background-retry';
+  const work=async(name:string,phase='complete')=>{
+    const count=f.count('session/prompt'),original=send(name);
+    services.agy.poll();await until(()=>f.count('session/prompt')===count+1);
+    await f.wires[0]!.request('_fixture/progress',{phase}).response;
+    await until(()=>services.agy.handoffReady());
+    assert.equal(store.rooms.deliveryFor(original.id,target.id)?.state,phase==='empty_complete'?'unknown':'contextObserved');
+    return JSON.stringify(f.messages().filter(frame=>frame.method==='session/prompt')[count]!.params.prompt);
+  };
+  await work('建立会话');
+  const scope=broker['roomNoticeScope'](store.peer(target.id)),hold=()=>health.retryHold(room.id,target.id,notice);
+  health.enqueue(room.id,target.id,{id:notice,scope,kind:'room:delivery_terminal',message:'后台被动提醒',
+    state:'pending',tier:3,wake:false,consumesNoticeCredit:false});
+  for(let i=0;i<2;i++){
+    const offer=health.prepare(room.id,target.id,notice,scope)!;
+    health.acknowledge(room.id,target.id,notice,'pending',undefined,offer.attemptId);
+  }
+  assert.equal(hold(),'notice_retry_held');
+  await work('没有输出','empty_complete');
+  assert.equal(hold(),'notice_retry_held');
+  assert.doesNotMatch(await work('处理原件'),/后台被动提醒/);
+  assert.equal(hold(),undefined);
+  assert.match(await work('下一封来信'),/后台被动提醒/);
+  assert.equal(health.noticeState(room.id,target.id,notice),'submitted');
 });
 
 test('AGY 空轮次与达到令牌上限的终态不触发历史欠答通知',async t=>{
@@ -1624,6 +1799,7 @@ for(const mode of ['normal','duplicate-label','full-label'])test('组合设置�
     if(mode==='normal')await assert.rejects(apply('Gemini B (High)','low'),{code:'agy_profile_unsupported'});
     assert.equal(f.count('session/set_config_option'),0);
     if(mode==='duplicate-label'){
+      await assert.rejects(apply('Gemini B','High'),{code:'agy_profile_unsupported',catalogMiss:true});
       await assert.rejects(apply('Gemini B (High)'),{code:'agy_profile_unsupported'});
       assert.equal(f.count('session/set_config_option'),0);
     }else assert.deepEqual(await apply('Gemini B (High)'),mode==='normal'?{model:'gemini-b',effort:'high'}:{model:'complete',effort:'low'});
@@ -1654,9 +1830,9 @@ for(const mode of ['normal','future-options','reject-profile','empty-profile-rep
         error:{code:'agy_profile_unsupported',message:'AGY 当前会话未提供所请求的模型设置。'},blocked:false});
       await sync();
       const notice=broker.profiles.view(peer());
-      assert.match(notice.failure_text!.zh,/Gemini B .*XHigh.*没有对应的选项.*可选模型.*gemini-b.*推理强度 low \/ high/);
-      assert.match(notice.failure_text!.en,/No matching option.*gemini-b.*low \/ high/);
-      assert.ok(notice.failed_at!>2);await sync();assert.equal(intent().failedAt,notice.failed_at);
+      assert.match(notice.failure_text!.zh,/Gemini B .*XHigh.*没有对应的选项.*可选模型.*Gemini B.*推理强度 Low \/ High/);
+      assert.match(notice.failure_text!.en,/No matching option.*Gemini B.*Low \/ High/);
+      assert.equal(notice.failed_at,2);await sync();assert.equal(intent().failedAt,notice.failed_at);
     }else{
       await broker.dispatch('partner.profile',{...selector,action:'set',model:mode==='future-options'?'Gemini B (XHigh)':'gemini-b'});
       assert.equal(intent().status,mode==='reject-profile'?'failed':'unknown');
@@ -1690,7 +1866,9 @@ test('Codex 通过成员设置操作核验同一个 AGY 会话的生效设置',a
     const failed=await broker.dispatch('partner.profile',{...selector,action:'set',model:'gemini-a',effort:'没有此选项'}) as typeof result;
     assert.equal(failed.status,'failed');
     assert.equal(failed.delivery_held,false);
-    assert.deepEqual(failed.effective,{model:'gemini-a',effort:'high'});
+
+    assert.deepEqual(failed.effective,{model:'gemini-b',effort:'high'});
+    assert.equal(f.count('session/set_config_option'),2);
     const next=await broker.dispatch('partner.profile',{...selector,action:'set',model:'Gemini B (Low)'}) as typeof result;
     assert.deepEqual(next.effective,{model:'gemini-b',effort:'low'});
   }finally{await adapter.closeOwned(route);}
@@ -1940,7 +2118,13 @@ test('H5 --add-dir 专用 PreInvocation 钩子目录、条件 System32 置顶与
 
   let mcpToken:string|undefined,openedRoute:AgyRoute|undefined;
   const f=roomFixture(t,['passive-progress'],{
-    registered:open=>{openedRoute=open.route;},
+    registered:({route},peer)=>{
+      openedRoute=route;
+
+      const native=f.adapter.ownedProcess(route)!;
+      f.store.saveEndpoint({peerId:peer.id,mode:'agy-acp',address:'agy:'+route.generation,epoch:route.generation,
+        runtimeId:route.generation,pid:native.pid,procStart:native.startedAt,seenAt:Date.now(),active:true,roomCapability:1});
+    },
     hookConfig:()=>({entry:stubEntry,home:tmp.directory}),
     mcpServers:(_scope,secret)=>{mcpToken=secret;return[{name:'nxbridge',command:process.execPath,args:[],env:[]}];},
 
@@ -2036,7 +2220,7 @@ test('H5 --add-dir 专用 PreInvocation 钩子目录、条件 System32 置顶与
   const effect={
     subjectId:p.c.id,
     subject:memberStamp(p.c,f.store.cooperationFor(p.c.id),undefined,f.store.endpoint(p.c.id)),
-    recipient:memberStamp(f.store.peer(agy.peerId),f.store.cooperationFor(agy.peerId),undefined,undefined),
+    recipient:memberStamp(f.store.peer(agy.peerId),f.store.cooperationFor(agy.peerId),undefined,f.store.endpoint(agy.peerId)),
   };
   const preOut=await runAgyHook(JSON.stringify({
     hookEventName:'PreInvocation',conversationId:sessionId,invocationNum:1,initialNumSteps:3,transcriptPath,
@@ -2198,6 +2382,19 @@ test('F1 回归：超过 16 条待投递用户转达或大转达超预算截断�
   f2.runtime.poll();
   await until(()=>f2.store.rooms.deliveryFor(opB.id,agy2.peerId)?.state==='contextObserved');
   assert.deepEqual(batchesTrunc,[[opA.id],[opB.id]]);
+});
+
+test('AGY 子会话重连扣除已用预算，旧客户端的未来时刻不能延长等待，过期钩子不重连',async t=>{
+  const {runtime}=roomFixture(t,[]),waits:number[]=[];
+  t.mock.method(runtime as any,'reconnectChild',async(_kind:string,_token:string,timeout:number)=>{waits.push(timeout);});
+  const hook={token:'missing',event:'PreInvocation' as const,conversation_id:'root',hook_pid:1,invocation_num:1};
+  const now=Date.now(),limit=hookBudget('agy').request-AGY_HOOK_CLAIM_RESERVE_MS;
+  await assert.rejects(runtime.hookEvent({...hook,started_at:now+60000}),{code:'agy_room_changed'});
+  await assert.rejects(runtime.hookEvent({...hook,started_at:now-60000,monotonic_start_ms:hookClockMs()-500}),{code:'agy_room_changed'});
+  assert.ok(waits[0]!>0&&waits[0]!<=limit);
+  assert.ok(waits[1]!>0&&waits[1]!<=limit-500);
+  assert.deepEqual(await runtime.hookEvent({...hook,started_at:now+60000,monotonic_start_ms:hookClockMs()-limit}),{});
+  assert.equal(waits.length,2);
 });
 
 test('F2 回归：真实 IPC 慢钩子耗尽预算时不扣下消息；认领前窗口迟到钩子不抢占主通道原文',async t=>{
@@ -3598,7 +3795,15 @@ test('AGY 初始提示落盘证明与执行故障独立结算，取消不发假�
 });
 
 test('AGY 原生取件在 ACP 轮次内沿用来源隔离，记录确认前不得为提问新增授权',async t=>{
+  let packet='';
+  const completed:Parameters<NonNullable<AgyRoomPorts['completed']>>[]=[];
   const f=roomFixture(t,['passive-progress'],{
+    render:async(open,originals,_recovery,batchId)=>{
+      packet=JSON.stringify({prompt_batch:batchId,room_id:open.route.roomId,
+        messages:originals.map(({message})=>({message_id:message.id.slice(0,8),message:message.body}))});
+      return{content:[{type:'text',text:packet}],count:originals.length};
+    },
+    completed:(...args)=>{completed.push(args);},
     registered:({route},peer)=>f.store.saveEndpoint({peerId:peer.id,epoch:route.generation,runtimeId:route.generation,mode:'agy-acp',
       active:true,seenAt:Date.now(),address:'agy:'+route.generation,pid:null,procStart:null}),
     authorizeOrigin:(message,actor)=>({peerId:message.senderId,sessionId:actor.sessionId,endpointEpoch:actor.sessionId}),
@@ -3616,22 +3821,75 @@ test('AGY 原生取件在 ACP 轮次内沿用来源隔离，记录确认前不�
   await until(()=>f.count('session/prompt')===1);
   const peer=f.store.peer(agy.peerId),sessionId=peer.sessionId!;
   const extra=f.send(p.x,p.pair.id,'second');
+  f.runtime.noteRoomActivity(peer.id);
   assert.equal(f.runtime.activeTaskProvenance(peer.id)?.user.kind,'unique');
   const actor={host:'agy' as const,memberId:peer.id,sessionId,callId:'trajectory:4'};
   const result=runtime.received(actor,peer);
   assert.ok('room_receipt'in result&&result.room_receipt);
   assert.deepEqual(runtime.received(actor,peer),result);
+  const readHistory=(...originals:RoomMessage[])=>f.store.transaction(()=>{
+    const rows=originals.map(({id})=>({id,deliveries:f.store.rooms.deliveries(id)}));
+    for(const {id} of rows)f.store.rooms.transition({messageId:id,membershipId:agy.id},'contextObserved');
+    f.runtime.noteHistoryRead(peer,agy.id,rows);
+  });
+
+  readHistory(initial);
   assert.deepEqual(f.runtime.activeTaskProvenance(peer.id)?.messageIds,[initial.id]);
   assert.equal(f.runtime.activeTaskProvenance(peer.id)?.user.kind,'ambiguous');
   const logs=path.join(f.input.cwd,'.gemini','antigravity-cli','brain',sessionId,'.system_generated','logs');
   mkdirSync(logs,{recursive:true});
-  appendFileSync(path.join(logs,'transcript.jsonl'),JSON.stringify({step_index:4,type:'GENERIC',source:'MODEL',status:'DONE',
-    content:JSON.stringify(result)})+'\n');
+
+  const appendTurn=(offset:number,pickup?:unknown)=>appendFileSync(path.join(logs,'transcript.jsonl'),[
+    {type:'USER_INPUT',source:'USER_EXPLICIT',content:packet},
+    {type:'PLANNER_RESPONSE',tool_calls:[{name:'call_mcp_tool'},{name:'call_mcp_tool'},{name:'run_command'}]},
+    {type:'GENERIC'},
+    {type:'GENERIC',content:JSON.stringify(pickup)},
+    {type:'GENERIC'},
+    {type:'PLANNER_RESPONSE',tool_calls:[{name:'read_file'}]},
+    {type:'GENERIC'},
+    {type:'PLANNER_RESPONSE',tool_calls:[{name:'call_mcp_tool'}]},
+    {type:'GENERIC',content:'{"name":"run_command"}'},
+    {type:'PLANNER_RESPONSE',content:'最后说明'},
+  ].map((row,i)=>JSON.stringify({step_index:offset+i+1,source:'MODEL',status:'DONE',...row})).join('\n')+'\n');
+  appendTurn(0,result);
   await f.wires[0]!.request('_fixture/progress',{phase:'complete'}).response;
   await until(()=>f.runtime.handoffReady());
+  assert.equal(completed[0]?.[1],JSON.parse(packet).prompt_batch);
+  assert.deepEqual(completed[0]?.[2],{roomMessageIds:[initial.id,extra.id],promptStep:1,lastWorkStep:6,mcpSteps:[3,4,9]});
   assert.equal(f.store.rooms.deliveryFor(extra.id,peer.id)?.state,'contextObserved');
   assert.equal(f.store.rooms.deliveryFor(extra.id,peer.id)?.attempts,1);
   assert.equal(f.count('session/prompt'),1);
+
+  for(const [index,commit] of [true,false].entries()){
+    const task=f.send(p.c,p.pair.id,'history-'+index);
+    f.runtime.poll();await until(()=>f.count('session/prompt')===index+2);
+    f.runtime.noteRoomActivity(peer.id);
+    const before=f.runtime.activeTaskProvenance(peer.id);
+    assert.deepEqual(before?.messageIds,[task.id]);
+    if(commit)readHistory(task,f.send(p.x,p.pair.id,'other'));
+    else{
+      assert.throws(()=>f.store.transaction(()=>{readHistory(extra);throw Error('撤销实读');}),/撤销实读/);
+      readHistory(task);
+    }
+    assert.deepEqual(f.runtime.activeTaskProvenance(peer.id),before);
+    appendTurn(10*(index+1));
+    await f.wires[0]!.request('_fixture/progress',{phase:'complete'}).response;
+    await until(()=>f.runtime.handoffReady());
+    assert.equal(completed[index+1]?.[1],JSON.parse(packet).prompt_batch);
+    assert.deepEqual(completed[index+1]?.[2]?.roomMessageIds,commit?undefined:[task.id]);
+  }
+
+  f.send(p.c,p.pair.id,'next');f.runtime.poll();await until(()=>f.count('session/prompt')===4);
+  const missing=f.send(p.x,p.pair.id,'unconfirmed');
+  f.runtime.noteRoomActivity(peer.id);
+  const last=runtime.received({...actor,callId:'trajectory:34'},peer);
+  assert.ok('room_receipt'in last&&last.room_receipt);
+  appendTurn(30);
+  await f.wires[0]!.request('_fixture/progress',{phase:'complete'}).response;
+  await until(()=>f.runtime.handoffReady());
+  assert.equal(f.store.rooms.deliveryFor(missing.id,peer.id)?.state,'unknown');
+  assert.equal(completed[3]?.[1],JSON.parse(packet).prompt_batch);
+  assert.equal(completed[3]?.[2],undefined);
   await runtime.stop();
 });
 

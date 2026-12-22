@@ -67,6 +67,24 @@ function identityQueries(t:TestContext,pid:number){
   return count;
 }
 
+test('探测临时降级后只从原生管理器接回原 PID，绝不通过配置中的故障入口启动',async t=>{
+  const f=await fixture(t),peer={...f.peer,owner:'nxbridge' as const,sessionId:f.record.sessionId};
+  t.mock.method(f.adapter as any,'childMode',()=>true);
+  f.adapter.list=async()=>assert.fail('不得经过故障入口');
+  let inventory:unknown[]|undefined;
+  t.mock.method(f.adapter as any,'officialResumeInventory',async()=>inventory);
+  const wake=()=>f.adapter.wake(peer,undefined,undefined,()=>assert.fail('不能启动第二个后台'));
+  for(const value of [undefined,[],[{...f.agent,pid:undefined,state:'working'}]]){
+    inventory=value;
+    await assert.rejects(wake(),{code:'claude_mode_pending'});
+    assert.deepEqual(nativeOwnership(f.home,peer.id),f.proof);
+    assert.equal(existsSync(claudeChildFile(f.home,peer.id)),false);
+  }
+  inventory=[f.agent];await wake();
+  assert.equal((await f.adapter.discover(peer.sessionId,peer.id))?.endpoint.pid,f.identity.pid);
+  assert.equal(nativeOwnership(f.home,peer.id)?.id,f.proof.id);
+});
+
 test('Claude 暂未发布 PID 但原控制器仍存活时不重复恢复、不替换启动归属',async t=>{
   const f=await fixture(t),proof={...f.proof,native:{pid:2147483647,startedAt:'已退出的原生子进程'}};
   saveNativeOwnership(proof);saveClaudeBackground(f.home,(f.adapter as any).config,{available:true,checkedAt:Date.now()});
@@ -333,8 +351,9 @@ test('卡住的原生预约按清单进度撤销旧确认，提交后丢失回�
       throw Error('回执丢失');
     },
   });
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const mature=()=>{
-    (f.adapter as any).nativeRestartWaits.get(peer.id).at-=61000;
+    t.mock.timers.tick(61000);
     return f.adapter.restartStopOffer(peer.id)!.evidence_revision;
   };
   const stop=(revision:string)=>f.adapter.stopStalledReservation(peer,'incident',revision,()=>{commits++;});
@@ -746,7 +765,8 @@ for(const inventory of [true,false])test('离线卸载遇到已附加 Claude 时
   if(!inventory)fs.unlinkSync(path.join(f.home,'daemon.status.json'));
   try{
     const result=await releaseOwnedOfflineStatus(f.home,{...DEFAULT_CONFIG,claudeHome:f.home},{purge:true});
-    assert.equal(result.pending,true);assert.match(result.notes.join(' '),/尚未确认停止/);
+    assert.equal(result.pending,true);
+    assert.match(result.notes.join(' '),/还没确认后台 Claude 已经停止，原会话和窗口都保留着。/);
     assert.equal(reads,inventory?1:0);assert.equal(existsSync(sentinel),false);
     assert.equal(await ownedProcessState(f.identity),'alive');assert.equal(await ownedProcessState(launcher.identity),'alive');
     const proof=nativeOwnership(f.home,f.peer.id);

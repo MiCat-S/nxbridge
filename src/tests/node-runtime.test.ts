@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { temporary } from './support/temporary.js';
@@ -42,4 +42,33 @@ test('Windows 持久 PATH 回退不使用受污染的调用方 PATH，包装器�
   installShim(planShim(directory,{directories:[bin],pathValue:bin,entry,node:missing}));
   const command=path.join(bin,'nxbridge.cmd');
   const shim=await execute(windowsTool('cmd.exe'),['/d','/s','/c',`""${command}" "two words" tail"`],{env,windowsHide:true,windowsVerbatimArguments:true});assert.deepEqual(JSON.parse(shim.stdout.trim()),['two words','tail']);
+});
+
+for(const pinned of [true,false])
+test('Windows Git Bash 按名启动无扩展名入口并保留参数、标准输入和退出码，'+(pinned?'固定 Node':'持久 PATH 回退'),{skip:process.platform!=='win32'},async t=>{
+  const base=process.env.ProgramFiles;
+  if(!base||!/^[a-z]:[\\/]/i.test(base)){t.skip('没有本机 ProgramFiles 目录');return;}
+  const bash=path.join(base,'Git','bin','bash.exe');
+  if(!statSync(bash,{throwIfNoEntry:false})?.isFile()||path.relative(bash,realpathSync.native(bash))!==''){
+    t.skip('未在 ProgramFiles/Git/bin 找到本机 Git Bash');return;
+  }
+  const root=temporary(t),home=path.join(root,"私有 O'Neil"),bin=path.join(root,'bin'),entry=path.join(root,'隔离 入口.mjs');
+  const node=pinned?process.execPath:path.join(root,'已移除的 Node.exe');
+  if(!pinned){
+    try{resolveNodeRuntime(node,persistentEnvironment());}
+    catch(error){if((error as {code?:string}).code==='node_missing'){t.skip('持久 PATH 中没有兼容的 Node.js');return;}throw error;}
+  }
+  writeFileSync(entry,"import {readFileSync} from 'node:fs';console.log(JSON.stringify({args:process.argv.slice(2),input:readFileSync(0,'utf8')}));process.exitCode=23;",'utf8');
+  installShim(planShim(home,{directories:[bin],pathValue:bin,entry,node}));
+
+  writeFileSync(path.join(root,'probe.sh'),'export PATH="$PWD/bin"\n[ "$(command -v nxbridge)" = "$PWD/bin/nxbridge" ] || exit 90\nset -- "$ARG_TEXT" "" "$ARG_QUOTE" "$ARG_META"\nexec nxbridge "$@"\n','utf8');
+  const args=['中文 参数','',"a'b",'x"$&*'],input='中文 标准输入\n';
+  const env={SystemRoot:process.env.SystemRoot,HOME:root,USERPROFILE:root,TEMP:root,TMP:root,PATH:bin,LANG:'C.UTF-8',
+    ARG_TEXT:args[0],ARG_QUOTE:args[2],ARG_META:args[3]};
+  const running=execute(bash,['--noprofile','--norc','./probe.sh'],{cwd:root,env,windowsHide:true,timeout:10000});
+  running.child.stdin?.end(input,'utf8');
+  await assert.rejects(running,error=>{
+    const result=error as Error&{code:number;stdout:string;stderr:string};
+    assert.equal(result.code,23,result.stderr);assert.deepEqual(JSON.parse(result.stdout),{args,input});return true;
+  });
 });

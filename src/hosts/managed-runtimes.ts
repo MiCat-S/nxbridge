@@ -1,3 +1,4 @@
+import {fileWork} from '../shared/workload.js';
 import path from 'node:path';
 import { existsSync, readdirSync, unlinkSync,readFileSync,statSync,type BigIntStats } from 'node:fs';
 import {randomBytes} from 'node:crypto';
@@ -38,6 +39,17 @@ export interface ManagedRuntime extends LaunchProfileAffinity {
   threadUnloadDelaySecs?:number;bootId?:string;
 }
 export interface RuntimeRecord {file:string;value:ManagedRuntime}
+
+
+export function sameCreationRuntime(saved:ManagedRuntime,current?:ManagedRuntime):boolean{
+  return !!current&&current.id===saved.id&&current.kind===saved.kind&&current.peerId===saved.peerId&&
+    current.endpoint===saved.endpoint&&current.dedicated===saved.dedicated&&current.bootId===saved.bootId&&
+    current.pid===saved.pid&&current.procStart===saved.procStart&&current.generationFormat===saved.generationFormat&&
+    current.wrapperPid===saved.wrapperPid&&current.wrapperProcStart===saved.wrapperProcStart&&current.wrapperGenerationFormat===saved.wrapperGenerationFormat&&
+    current.posixLaunchOwner?.pid===saved.posixLaunchOwner?.pid&&current.posixLaunchOwner?.startedAt===saved.posixLaunchOwner?.startedAt&&
+    current.posixLaunchOwner?.generationFormat===saved.posixLaunchOwner?.generationFormat&&current.sessionId===saved.sessionId&&
+    current.unregisteredCreation?.attempt===saved.unregisteredCreation?.attempt&&current.unregisteredCreation?.cwd===saved.unregisteredCreation?.cwd;
+}
 type RuntimeSelector={peerId?:string;endpoint?:string;id?:string};
 
 
@@ -148,6 +160,7 @@ function readRuntime(file:string,owner:string,name?:string):ManagedRuntime{
 
 
 function runtimeSnapshot(home:string):RuntimeRecord[]{
+  fileWork.runtimeDirScans++;
   const observation=observations.get(home);
   if(observation)observation.records=undefined;
   const directory=runtimeDirectory(home),owner=managedMarker(home),result:RuntimeRecord[]=[],next=new Map<string,CachedRuntime>();
@@ -195,6 +208,22 @@ export function managedRuntimes(home:string):RuntimeRecord[]{
 
   if(observation)observation.records=records;
   return structuredClone(records);
+}
+
+export function observedRuntimeDuplicates(home:string,ids:readonly string[]){
+  const records=observedRuntimes(home);
+  if(records.length<2)return;
+  const byPeer=new Map<string,ManagedRuntime[]>();
+  for(const {value} of records){
+    if(!value.peerId||value.nativeExited)continue;
+    const pending=byPeer.get(value.peerId);
+    if(pending)pending.push(value);else byPeer.set(value.peerId,[value]);
+  }
+  const duplicates=ids.flatMap(id=>{
+    const pending=byPeer.get(id);
+    return pending&&pending.length>=2?[{id,pending}]:[];
+  });
+  if(duplicates.length)return structuredClone({records,duplicates});
 }
 
 export function managedLaunchRuntime(home:string,pid:number,procStart:string):Pick<ManagedRuntime,'id'|'executable'|'configHome'|'configHomeExplicit'>|undefined{

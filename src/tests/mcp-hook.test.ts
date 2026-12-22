@@ -9,6 +9,39 @@ import { overrideEnvironment } from './support/environment.js';
 import { temporary } from './support/temporary.js';
 import { DeliveryError } from '../shared/errors.js';
 import {codexToolOutputReceipts} from '../hosts/codex/codex-history.js';
+import {commandHookStart,hookClockMs,hookDeadline} from '../shared/time-budget.js';
+import {mcpHookClientSchema} from '../broker/requests/contracts.js';
+
+test('连接与重试时双向校时，MCP hook 保留事件时刻，共用单调截止并正常确认',async t=>{
+  const started=Date.now(),receipts=new Map<string|number,string>();
+  let wall=started,attempt=0,origin:number|undefined;
+  t.mock.method(Date,'now',()=>wall);
+  const hook=new McpHook({connect:async()=>{wall-=60000;},request:async(_method:string,raw:unknown)=>{
+    const params=mcpHookClientSchema.parse(raw);
+    assert.equal(params.started_at,started);
+    assert.ok(params.elapsed_ms!==null&&params.elapsed_ms>=0&&params.elapsed_ms<9000);
+    assert.ok(params.monotonic_start_ms!==undefined);
+    origin??=params.monotonic_start_ms;
+    assert.equal(params.monotonic_start_ms,origin);
+    const left=hookDeadline(params.started_at,9000,origin)-performance.now();
+    assert.ok(left>0&&left<=9000);
+    if(++attempt===1){wall=started+60000;throw new DeliveryError('starting','尚未提交',false);}
+    assert.ok(params.elapsed_ms>0&&left<9000);
+    return{output:{ok:true},receipt:'receipt'};
+  }} as any);
+  t.after(()=>hook.close());
+  assert.deepEqual(await hook.run({session_id:'root',hook_event_name:'PostToolUse'},{threadId:'root'},1,receipts),{ok:true});
+  assert.equal(attempt,2);assert.equal(receipts.get(1),'receipt');
+});
+
+test('命令 hook 扣除继承的启动开销，时钟回拨不会重置已耗尽预算，未来起点仍受原截止约束',t=>{
+  const start=performance.timeOrigin-2000,now=Date.now();
+  const clock=t.mock.method(Date,'now',()=>now-60000);
+  assert.ok(hookDeadline(start,1000,commandHookStart(start))<performance.now());
+  clock.mock.mockImplementation(()=>now+60000);
+  assert.ok(hookDeadline(now,1000,hookClockMs()+60000)<performance.now());
+  assert.ok(hookDeadline(now,1000)<performance.now());
+});
 
 test('取图 hook 仅扣自家图片数据，保留有序文字、身份和房间回执，完整 IPC 未超限才提交',async t=>{
   t.after(overrideEnvironment({T3CODE_THREAD_ID:''}));
@@ -112,31 +145,79 @@ test('MCP hook 截止覆盖连接，迟到连接不提交；故障后不重复�
   const connection={connect:()=>new Promise<void>(resolve=>{release=resolve;}),request:async()=>{calls++;return{output:{}};}};
   const hook=new McpHook(connection as any,25),receipts=new Map<string|number,string>(),input={session_id:'root',hook_event_name:'PostToolUse'};t.after(()=>hook.close());
   await assert.rejects(hook.run({...input,hook_event_name:'UserPromptSubmit'},{threadId:'root'},1,receipts),{code:'unverified_identity'});
-  await assert.rejects(hook.run(input,{threadId:'root'},1,receipts),{code:'timeout'});
+  assert.deepEqual(await hook.run(input,{threadId:'root'},1,receipts),{});
   release();await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,0);
-  await assert.rejects(hook.run(input,{threadId:'root'},2,receipts),{code:'hook_unavailable'});assert.equal(calls,0);
+  assert.deepEqual(await hook.run(input,{threadId:'root'},2,receipts),{});assert.equal(calls,0);
 });
 
 test('MCP hook 提交后断连不重放，正常响应的回执独立确认',async t=>{
   const calls:{method:string;params:any}[]=[];let broken=false;
-  const connection={connect:async()=>{},request:async(method:string,params:any)=>{calls.push({method,params});if(broken)throw Object.assign(Error('断连'),{code:'disconnected'});return{output:{ok:true},receipt:'receipt'};}};
+  const connection={connect:async()=>{},request:async(method:string,params:any,options:{beforeSend?:()=>void})=>{
+    options.beforeSend?.();calls.push({method,params});
+    if(broken)throw Object.assign(Error('断连'),{code:'disconnected'});
+    return{output:{ok:true},receipt:'receipt'};
+  }};
   const hook=new McpHook(connection as any),receipts=new Map<string|number,string>();t.after(()=>hook.close());
   assert.deepEqual(await hook.run({session_id:'root',hook_event_name:'PostToolUse'},{threadId:'root'},1,receipts,undefined,true),{ok:true});
   assert.equal(calls[0]!.params.mcp_form,true);
   assert.equal(receipts.get(1),'receipt');assert.equal(calls.length,1);assert.equal(calls[0]!.method,'hook.client.mcp');
   hook.acknowledge('receipt');await new Promise(resolve=>setImmediate(resolve));assert.equal(calls[1]!.method,'hook.client.ack');
   broken=true;await assert.rejects(hook.run({session_id:'root',hook_event_name:'PostToolUse'},{threadId:'root'},2,receipts),{code:'disconnected'});
-  await assert.rejects(hook.run({session_id:'root',hook_event_name:'PostToolUse'},{threadId:'root'},3,receipts),{code:'hook_unavailable'});assert.equal(calls.length,3);
+  assert.deepEqual(await hook.run({session_id:'root',hook_event_name:'PostToolUse'},{threadId:'root'},3,receipts),{});assert.equal(calls.length,3);
+});
+
+test('复用连接在提交前中断，内部重连超过截止也不发送过期事件',async t=>{
+  let beforeSend!:()=>void;
+  const hook=new McpHook({connect:async()=>{},request:async(_method:string,_params:unknown,options:{beforeSend:()=>void})=>{
+    beforeSend=options.beforeSend;return new Promise(()=>{});
+  }} as any,40);
+  t.after(()=>hook.close());
+  assert.deepEqual(await hook.run({session_id:'root',hook_event_name:'PostToolUse'},{threadId:'root'},1,new Map()),{});
+  assert.throws(beforeSend,{code:'timeout'});
+});
+
+test('内部重连时只跳过未提交的启动故障，写入后即使错误同名也不冒充成功',async t=>{
+  const input={session_id:'root',hook_event_name:'PostToolUse'},receipts=new Map<string|number,string>();
+  for(const [code,sent,uncertain] of [['broker_start_failed',false,false],['broker_start_pending',false,false],
+    ['broker_legacy_unverified',false,false],['broker_start_backoff',true,false],['broker_start_failed',false,true]] as const){
+    const hook=new McpHook({connect:async()=>{},request:async(_method:string,_params:unknown,options:{beforeSend:()=>void})=>{
+      if(sent)options.beforeSend();
+      throw new DeliveryError(code,'启动失败',uncertain);
+    }} as any);
+    t.after(()=>hook.close());
+    const result=hook.run(input,{threadId:'root'},1,receipts);
+    if(sent||uncertain)await assert.rejects(result,{code,uncertain});
+    else assert.deepEqual(await result,{});
+  }
+  assert.equal(receipts.size,0);
 });
 
 test('MCP hook 后台探测协调器恢复，只提交新的调用',async t=>{
   let online=false,submissions=0,pings=0;
-  const connection={connect:async()=>{if(!online)throw Object.assign(Error('协调器离线'),{code:'ECONNREFUSED'});},request:async(method:string)=>{if(method==='ping'){pings++;return{};}submissions++;return{output:{ok:true}};}};
+  const connection={connect:async()=>{if(!online)throw Object.assign(Error('协调器离线'),{code:'ECONNREFUSED'});},
+    request:async(method:string,_params:unknown,options:{timeout:number})=>{
+      if(method==='ping'){
+        pings++;assert.ok(options.timeout>500);
+        await new Promise(resolve=>setTimeout(resolve,650));return{};
+      }
+      submissions++;return{output:{ok:true}};
+    }};
   const hook=new McpHook(connection as any),receipts=new Map<string|number,string>(),input={session_id:'root',hook_event_name:'PostToolUse'};t.after(()=>hook.close());
-  await assert.rejects(hook.run(input,{threadId:'root'},1,receipts),{code:'ECONNREFUSED'});
+  assert.deepEqual(await hook.run(input,{threadId:'root'},1,receipts),{});
   online=true;
-  await assert.rejects(hook.run(input,{threadId:'root'},2,receipts),{code:'hook_unavailable'});
-  await new Promise(resolve=>setTimeout(resolve,5200));
+  assert.deepEqual(await hook.run(input,{threadId:'root'},2,receipts),{});
+  await new Promise(resolve=>setTimeout(resolve,6000));
   assert.equal(pings,1);assert.equal(submissions,0);
   assert.deepEqual(await hook.run(input,{threadId:'root'},3,receipts),{ok:true});assert.equal(submissions,1);
+});
+
+test('交接拒收可静默，权限或身份错误、提交后状态不明均不隐藏',async t=>{
+  for(const [code,uncertain,quiet] of [['handoff_retry',false,true],['stopping',false,true],['handoff_retry',true,false],
+    ['unverified_identity',false,false],['ipc_token_invalid',false,false],['timeout',true,false]] as const){
+    const hook=new McpHook({connect:async()=>{},request:async()=>{throw new DeliveryError(code,'故障',uncertain);}} as any);
+    t.after(()=>hook.close());
+    const result=hook.run({session_id:'root',hook_event_name:'PostToolUse'},{threadId:'root'},1,new Map());
+    if(quiet)assert.deepEqual(await result,{});
+    else await assert.rejects(result,{code,uncertain});
+  }
 });

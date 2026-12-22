@@ -5,11 +5,15 @@ import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import type {AgyForegroundContext} from '../broker/rooms/agy-foreground.js';
 import {AgyForegroundDelivery} from '../broker/rooms/agy-foreground-delivery.js';
+import {admitAgyHook} from '../broker/rooms/agy-foreground-turn.js';
+import {agyHookDeadlines} from '../broker/rooms/agy-midturn.js';
 import {RoomInstructions} from '../broker/rooms/instructions.js';
 import {claimRoomBatch,RoomRuntime,type BatchReceipt,type RoomRuntimePorts} from '../broker/rooms/runtime.js';
 import {roomWakeWork} from '../broker/rooms/wake-policy.js';
 import {createTranscriptCursor,pinAgyTranscriptRoot,scanAgyTranscriptBatches} from '../hosts/agy/hook-bundle.js';
+import {PatrolReads} from '../hosts/codex/codex-patrol-reads.js';
 import {neutralRuleCapability} from '../shared/member-rule-capability.js';
+import {hookClockMs} from '../shared/time-budget.js';
 import type {Actor} from '../types.js';
 import {fixture} from './support/broker-fixture.js';
 import {registration} from './support/registration.js';
@@ -33,9 +37,12 @@ function setup(t:TestContext){
     const rules=new RoomInstructions(store,composer,()=> 'gemini');
     const foreground=new AgyForegroundDelivery(store,rules,runtime,{...ports,wakeWork:work=>roomWakeWork(store,work),
       syncTip:current=>broker.communicationTips.syncTip(current,30)});
-    const hook=(event:AgyForegroundContext['input']['event'],fields:Partial<AgyForegroundContext['input']>={},connected?:()=>boolean)=>
-      foreground.hookEvent({peer,endpoint,actor,transcriptRoot,input:{event,conversation_id:sessionId,hook_pid:process.pid,
-        started_at:Date.now(),cwd,transcript_path:transcriptPath,...fields}},connected);
+    const hook=(event:AgyForegroundContext['input']['event'],fields:Partial<AgyForegroundContext['input']>={},connected?:()=>boolean)=>{
+      const input={event,conversation_id:sessionId,hook_pid:process.pid,started_at:Date.now(),cwd,transcript_path:transcriptPath,...fields};
+      const context={peer:store.peer(peer.id),endpoint,actor,transcriptRoot,input,claimDeadline:agyHookDeadlines(input).claim};
+      const ticket=connected?.()===false?undefined:admitAgyHook(store,context);
+      return ticket?foreground.hookEvent({...context,ticket},connected):Promise.resolve({} as {inject_text?:string;continue_reason?:string});
+    };
     const pre=(invocation_num:number,initial_num_steps=1)=>hook('PreInvocation',{invocation_num,initial_num_steps});
     const stop=()=>hook('Stop',{stop_reason:'NO_TOOL_CALL',continuation_active:false});
     const receive=(step:number)=>runtime.received({...actor,callId:'trajectory:'+step},peer);
@@ -117,6 +124,16 @@ test('AGY 首步只提示，后续调用按顺序领取原文，重放、禁用�
   assert.equal(late().attempts,0);
 });
 
+test('AGY 前台按已核验的单调截止点认领，墙钟回拨不复活过期钩子，前拨不吞掉本次原文',async t=>{
+  const f=setup(t);f.join();
+  const pending=f.send('校时期间的原文');
+  assert.deepEqual(await f.hook('PreInvocation',{invocation_num:1,started_at:Date.now()+60000,monotonic_start_ms:hookClockMs()-6000}),{});
+  assert.equal(pending().attempts,0);
+  const result=await f.hook('PreInvocation',{invocation_num:1,started_at:Date.now()-60000,monotonic_start_ms:hookClockMs()});
+  assert.match(result.inject_text!,/校时期间的原文/);
+  assert.equal(pending().attempts,1);
+});
+
 test('AGY 取件同一步重试复用原批次，跨步、乱序及失败记录不结算，排空重启后可补证',async t=>{
   const f=setup(t);f.join();
   const one=f.send('先'),two=f.send('后');
@@ -150,6 +167,51 @@ test('AGY 取件同一步重试复用原批次，跨步、乱序及失败记录�
   assert.equal(late().attempts,0);
 });
 
+test('AGY 巡检共用历史额度，跨轮续读 UTF-8 残行，前台钩子不被并发巡检挡住',async t=>{
+  const f=setup(t);f.join();
+  let now=0;t.mock.method(performance,'now',()=>now);
+  const reads=f.ports.patrolReads=new PatrolReads(),limit=6*1024*1024;
+  const one=f.send('深海🌊'),receipt=f.receive(5);
+  const row=JSON.stringify({step_index:5,type:'GENERIC',source:'MODEL',status:'DONE',content:JSON.stringify(receipt)})+'\n';
+  const bytes=Buffer.byteLength(row),cut=Buffer.byteLength(row.slice(0,row.indexOf('🌊')))+1;
+  const chunk=1024*1024;
+  assert.ok(cut>1&&cut<bytes);writeFileSync(f.transcriptPath,' '.repeat(chunk-1)+'\n'+row,'utf8');
+  const claims=t.mock.method(reads,'claim'),patrol=()=>f.runtime.reconcile(f.peer);
+  await patrol();assert.equal(one().state,'unknown');assert.equal(claims.mock.calls[0]?.result,chunk);
+  reads.claim(limit-chunk-cut,'other',true);
+  await patrol();assert.equal(one().state,'unknown');
+  await patrol();assert.equal(one().state,'unknown');
+  assert.deepEqual(claims.mock.calls.slice(-2).map(call=>[call.arguments[0],call.result]),[[bytes,cut],[bytes-cut,0]]);
+  now+=5000;
+  assert.equal(reads.claim(limit),limit-(bytes-cut),'同轮其他历史补读不能抢走已预约的尾部');
+  await patrol();assert.equal(one().state,'contextObserved');
+  const count=claims.mock.callCount();
+  await patrol();assert.equal(claims.mock.callCount(),count);
+  const two=f.send('迟到取件'),packet=JSON.stringify(f.receive(6));
+  f.append(6,packet,'GENERIC','MODEL');
+  f.runtime.poll({only:f.peer.id});await f.hook('PostInvocation');
+  assert.equal(claims.mock.calls.at(-1)!.result,0);
+  assert.equal(two().state,'contextObserved');assert.equal(two().attempts,1);
+});
+
+test('AGY 分批扫描遇到截断从头核对，标准文件追平后仍能发现新出现的完整转录',async t=>{
+  const f=setup(t);f.join();
+  const copy=f.send('等回执'),packet=JSON.stringify(f.receive(4));
+  let now=0;t.mock.method(performance,'now',()=>now);
+  const reads=f.ports.patrolReads=new PatrolReads(),patrol=()=>f.runtime.reconcile(f.peer);
+  f.append(1,'x'.repeat(8192));reads.claim(6*1024*1024-20);
+  await patrol();assert.equal(copy().state,'unknown');
+  now+=5000;
+  const row=JSON.stringify({step_index:4,type:'GENERIC',source:'MODEL',status:'DONE',content:packet})+'\n';
+  writeFileSync(f.transcriptPath,row,'utf8');
+  await patrol();assert.equal(copy().state,'contextObserved');
+  const late=f.send('迟到'),next=JSON.stringify(f.receive(6));await patrol();
+  assert.equal(late().state,'unknown');
+  writeFileSync(path.join(path.dirname(f.transcriptPath),'transcript_full.jsonl'),
+    JSON.stringify({step_index:6,type:'GENERIC',source:'MODEL',status:'DONE',content:next})+'\n','utf8');
+  await patrol();assert.equal(late().state,'contextObserved');
+});
+
 test('AGY 转录只为已知回执留下有限拒绝类别，忽略残行、正文编号和无关元数据，截断时清空',t=>{
   const f=setup(t),cursor=createTranscriptCursor();
   const cases=['invalid_json','invalid_step','invalid_content','unexpected_type','unexpected_source','unexpected_status',
@@ -164,7 +226,7 @@ test('AGY 转录只为已知回执留下有限拒绝类别，忽略残行、正�
   const line=(i:number,extra:object={})=>JSON.stringify({...base,content:raw(i),...extra});
   const last=ids.at(-1)!,trailing=line(cases.length);
   writeFileSync(f.transcriptPath,[
-    line(0).slice(0,-1),line(1,{step_index:Number.MAX_SAFE_INTEGER+1}),line(2,{content:[{type:'text',text:raw(2)}]}),
+    line(0).slice(0,-1),line(1,{step_index:Number.MAX_SAFE_INTEGER+1}),line(2,{content:[{type:'tool_input',text:raw(2)}]}),
     line(3,{type:'私密类型'}),line(4,{source:'私密来源'}),line(5,{status:'私密状态'}),line(6,{content:raw(6).slice(0,-1)}),
     line(7,{step_index:step+1}),line(8,{content:JSON.stringify({...packet(ids[8]!),messages:[]})}),
     line(9,{content:JSON.stringify(packet(ids[9]!,'私密锚点'))}),line(0,{content:JSON.stringify(packet(randomUUID()))}),
@@ -220,7 +282,7 @@ test('AGY 回执扫描结束前已替换的批次不能为新尝试留下诊断'
     if(++checked===2)f.store.setSetting(key,{[membershipId]:{...old,id:randomUUID()}});
     return undefined;
   };
-  assert.equal(await f.runtime.reconcile(f.peer),true);
+  assert.equal(await f.runtime.reconcile(f.peer),false);
   assert.equal(checked,2);
   assert.equal(copy().state,'unknown');
   assert.deepEqual(f.rejected(),[]);

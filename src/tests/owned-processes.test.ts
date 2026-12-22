@@ -38,6 +38,31 @@ async function scope(t:TestContext){
   return{home,child,identity,parent,closed};
 }
 
+test('Linux 停止后读取代次暂时失败时只复查退出，不重发信号或提前遗忘',{skip:process.platform!=='linux'},async t=>{
+  const {identity}=await scope(t),original=fs.readFileSync,kill=process.kill;
+  let signals=0,reads=0,persistent=false;
+
+  t.mock.method(process,'kill',(pid:number,signal:NodeJS.Signals|number)=>{
+    if(pid!==identity.pid||signal===0)return kill(pid,signal);
+    signals++;return true;
+  });
+  t.mock.method(fs,'readFileSync',(...args:any[])=>{
+    if(signals&&args[0]==='/proc/'+identity.pid+'/stat'){
+      reads++;
+      throw Object.assign(Error('退出中的进程快照'),{code:persistent||reads===1?'EIO':'ESRCH'});
+    }
+    return Reflect.apply(original,fs,args);
+  });
+  syncBuiltinESMExports();
+  try{
+    await stopOwnedProcess(identity);
+    assert.equal(signals,1);assert.equal(reads,2);
+    signals=0;persistent=true;
+    await assert.rejects(stopOwnedProcess(identity,{timeout:100}),{code:'process_identity_unknown'});
+    assert.equal(signals,1);
+  }finally{t.mock.restoreAll();syncBuiltinESMExports();}
+});
+
 test('Linux 停止在最后异步核验后才确认原进程代次和最终发送边界',{skip:process.platform!=='linux'},async t=>{
   const {child,identity,closed}=await scope(t);
   const beforeSignal=()=>assert.fail('末次核验拒绝或目标退出后不应再授权发信号');

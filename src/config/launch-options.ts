@@ -85,8 +85,8 @@ export function assertModelLaunchEnvironment(key:string,before:unknown,after:unk
     const previous=(original.at(-i)??{}) as Record<string,string>,next=(updated.at(-i)??{}) as Record<string,string>;
     for(const name of new Set([...Object.keys(previous),...Object.keys(next)]))if(isLoaderEnvironment(name)&&previous[name]!==next[name]){
       const field=key+(settings?' --settings.env':'');
-      throw Object.assign(new BridgeError('config_manual_required',field+' 中的 '+name+' 会改变程序的启动方式，只能由你本人修改：在独立终端运行 nxbridge config set，或直接编辑 config.toml。'),
-        {model_message:'Only the user can add, change or remove '+name+' in '+field+'. Ask them to use a separate terminal or edit config.toml.'});
+      throw Object.assign(new BridgeError('config_manual_required',field+' 中的 '+name+' 会改变程序的启动方式，这个入口不能改：请运行 nxbridge config set，或直接编辑 config.toml。'),
+        {model_message:name+' in '+field+' changes how the program launches; this tool cannot add, change or remove it. On explicit user request, run nxbridge config set or edit config.toml.'});
     }
   }
 }

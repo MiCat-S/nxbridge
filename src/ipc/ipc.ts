@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import {timingSafeEqual} from 'node:crypto';
 import path from 'node:path';
 import {BridgeError,DeliveryError,describeError} from '../shared/errors.js';
-import {atomicJson,readJson} from '../shared/files.js';
+import {atomicJson,readJson,sameDirectory} from '../shared/files.js';
 import {bridgeHome,checkPrivateSocketDirectory,ipcAddress,ownedSocketSelection} from '../shared/local-paths.js';
 import {delay} from '../shared/time.js';
 import {lineSplitter} from '../shared/line-splitter.js';
@@ -26,7 +26,7 @@ import { reserveBrokerStartup, startupHeldElsewhere, currentStartupToken, withWo
 import { remainingTime } from '../shared/time-budget.js';
 import {formCallError} from '../shared/native-submission.js';
 import {QUESTION_POLL_RPC_MS} from '../shared/question-poll-budget.js';
-import { CUSTODY_ENV, type CustodyDescriptor } from '../broker/custody-protocol.js';
+import { CUSTODY_ENV, CUSTODY_MANIFEST_ENTRY, sameGeneration, type SealedCustody } from '../broker/custody-protocol.js';
 import {readBrokerUpgradePending} from './broker-upgrade.js';
 import {scheduleBrokerUpgradeResume} from './broker-upgrade-trigger.js';
 import {withUpgradeStatus} from './broker-upgrade-status.js';
@@ -34,7 +34,7 @@ import {updateStep} from './broker-upgrade-retry.js';
 import {requireSocketAddressUnbound} from './unix-socket.js';
 import { parseCustodyPrepareReason } from '../shared/custody-rejection.js';
 import { CLI_PATH } from '../shared/package-location.js';
-import {probeBrokerOwner,brokerEndpointIdentity,sameBrokerEndpoint,type BrokerOwner,type BrokerEndpointIdentity} from './broker-owner.js';
+import {probeBrokerOwner,brokerEndpointIdentity,remountedBrokerEndpoint,requireRemountedEndpointUnused,sameBrokerEndpoint,type BrokerOwner,type BrokerEndpointIdentity} from './broker-owner.js';
 
 export type ServiceOrigin=Pick<ProcessIdentity,'pid'|'startedAt'|'name'>[];
 let originQuery:Promise<ServiceOrigin>|undefined;
@@ -92,7 +92,7 @@ async function pingBroker(home:string,timeout=500,deadline?:number):Promise<RpcC
   try{await rpc.request('ping',{}, {timeout:remainingTime(deadline,timeout)});return rpc;}catch(error){rpc.close();throw error;}
 }
 const brokerStarts=new Map<string,Promise<void>>();
-type BrokerStartOptions={bootstrap?:boolean;reserved?:boolean;deadline?:number;custody?:CustodyDescriptor};
+type BrokerStartOptions={bootstrap?:boolean;reserved?:boolean;deadline?:number;custody?:SealedCustody};
 export async function ensureBroker(home=bridgeHome(),options:BrokerStartOptions={}):Promise<RpcClient>{
   if(options.bootstrap||options.reserved)return ensureBrokerNow(home,options);
   if(!installationEnabled(home))throw new BridgeError('uninstalled','nxbridge 已卸载；运行 setup 后重新启用。');
@@ -124,11 +124,20 @@ async function ensureBrokerNow(home:string,options:BrokerStartOptions):Promise<R
   await ensureHome(home);
   const logfile=path.join(home,'run','broker.log');
 
+  let last:unknown;
+  const probeReady=async()=>{
+    try{return await pingBroker(home,500,options.deadline);}
+    catch(error){
+      if((error as NodeJS.ErrnoException).code==='ipc_token_invalid')throw error;
+      last=error;
+    }
+  };
+
   const awaitOwner=async()=>{
     for(let attempt=0;probeBrokerOwner(home).state==='held';attempt++){
       if(attempt===20)throw new DeliveryError('broker_busy','原协调器仍持有写入权，但当前没有完成响应；本次未重复启动。请运行 nxbridge repair 查看状态。');
       await delay(budget(BROKER_READY_POLL_MS));
-      try{return await pingBroker(home,500,options.deadline);}catch(error){if((error as {code?:string}).code==='ipc_token_invalid')throw error;}
+      const ready=await probeReady();if(ready)return ready;
     }
   };
   const responsive=await awaitOwner();if(responsive)return responsive;
@@ -143,7 +152,7 @@ async function ensureBrokerNow(home:string,options:BrokerStartOptions):Promise<R
       await delay(budget(BROKER_READY_POLL_MS));
       if(!installationEnabled(home))throw new BridgeError('uninstalled','nxbridge 已卸载；运行 setup 后重新启用。');
       requireBackgroundRetry(home);
-      try{return await pingBroker(home,500,options.deadline);}catch{}
+      const ready=await probeReady();if(ready)return ready;
 
       if(poll%7===0&&!await startupHeldElsewhere(home,budget(1500)))return;
     }
@@ -171,18 +180,26 @@ async function ensureBrokerNow(home:string,options:BrokerStartOptions):Promise<R
   }
   try{
 
-  try{return await pingBroker(home,500,options.deadline);}catch{}
+  const running=await probeReady();if(running)return running;
 
   const owner=probeBrokerOwner(home);
   if(owner.state==='held')throw new DeliveryError('broker_busy','另一协调器已取得写入权；本次未重复启动，请稍后重试。');
-  await requireNoOtherBroker(home,undefined,owner.owner);
+  const sealed=options.custody?.descriptor;
+  await requireNoOtherBroker(home,undefined,owner.owner,sealed?.expected);
   requireBrokerUpgradeComplete(home,options.deadline);
   budget(2000);
 
   loadConfig(home);
   const runtime=installedBrokerEntry(home);
-  const startupToken=await currentStartupToken(home);
-  const environment=neutralEnvironment({NXBRIDGE_HOME:home,NXBRIDGE_SERVICE_ORIGIN:JSON.stringify(origin),NXBRIDGE_BROKER_STARTUP_TOKEN:startupToken,[CUSTODY_ENV]:options.custody?JSON.stringify(options.custody):undefined},true);
+  const startupToken=await currentStartupToken(home,options.custody);
+  if(sealed){
+
+    const target=pendingBrokerRuntime(home,sealed.buildId);
+    if(!options.reserved||sealed.updater.pid!==process.pid||!origin.some(identity=>sameGeneration(identity,sealed.updater))||
+      !target?.manifest.files[CUSTODY_MANIFEST_ENTRY]||!sameDirectory(target.entry,runtime.entry))
+      throw new BridgeError('handoff_descriptor_invalid','协调器交接凭据或候选运行时已改变。');
+  }
+  const environment=neutralEnvironment({NXBRIDGE_HOME:home,NXBRIDGE_SERVICE_ORIGIN:JSON.stringify(origin),NXBRIDGE_BROKER_STARTUP_TOKEN:startupToken,[CUSTODY_ENV]:sealed?JSON.stringify(sealed):undefined},true);
   let launchError:unknown;
   if(process.platform==='win32'){
     requireBackgroundRetry(home,options.bootstrap);
@@ -200,13 +217,16 @@ async function ensureBrokerNow(home:string,options:BrokerStartOptions):Promise<R
   child.on('error',error=>{launchError=error;});
 
   }
-  let last:unknown;
   for(let attempt=0;attempt<BROKER_READY_ATTEMPTS;attempt++){
     await delay(budget(BROKER_READY_POLL_MS));
     if(launchError){last=launchError;break;}
     if(!installationEnabled(home))throw new BridgeError('uninstalled','nxbridge 已卸载；运行 setup 后重新启用。');
-    try{return await pingBroker(home,500,options.deadline);}catch(e){last=e;}
+    const ready=await probeReady();if(ready)return ready;
   }
+  const failedOwner=probeBrokerOwner(home);
+  if(failedOwner.state==='available'&&failedOwner.owner?.generation!==owner.owner?.generation&&
+    failedOwner.owner?.failure?.code==='broker_legacy_unverified'&&(last as NodeJS.ErrnoException)?.code==='ECONNREFUSED')
+    throw new BridgeError('broker_legacy_unverified','nxbridge 后台没能启动。上次运行留下的连接文件还在，暂时无法确认它已经没人在用，所以先没有删。会话和消息都保留着。运行 nxbridge repair，它会核对情况并告诉你下一步。');
   throw new BridgeError('broker_start_failed',`协调器未能启动：${describeError(last)}。请检查 ${logfile}`);
   }finally{await releaseStartup?.();}
 }
@@ -224,7 +244,7 @@ export async function detachService():Promise<void> {
 
 
 function brokerRequestTimeout(method:string,timeout?:number):number|undefined{return timeout??(method==='question.wait'?QUESTION_POLL_RPC_MS:['send','pair.selection.resolve','pair.selection.commit'].includes(method)?120000:undefined);}
-export async function brokerCall<T=any>(method:string,params:unknown={},options:{home?:string;start?:boolean;timeout?:number;mutation?:boolean;reserved?:boolean;deadline?:number;connectionDeadline?:number;custody?:CustodyDescriptor;writeAhead?:()=>void}={}):Promise<T>{
+export async function brokerCall<T=any>(method:string,params:unknown={},options:{home?:string;start?:boolean;timeout?:number;mutation?:boolean;reserved?:boolean;deadline?:number;connectionDeadline?:number;custody?:SealedCustody;writeAhead?:()=>void}={}):Promise<T>{
   const connectionDeadline=options.connectionDeadline===undefined?options.deadline:Math.min(options.connectionDeadline,options.deadline??Infinity);
   const home=options.home??bridgeHome(),connectionOptions={reserved:options.reserved,deadline:connectionDeadline,custody:options.custody};
   const connect=()=>connectBroker(home,remainingTime(connectionDeadline,Math.min(options.timeout??2000,2000)));
@@ -321,7 +341,7 @@ export function localRpcServer(secret:string,handler:(method:string,params:unkno
 
     if(previous&&sameUnixSocket(lstatSync(previous.address,{bigint:true,throwIfNoEntry:false}),previous.identity))unlinkSync(previous.address);
   };
-  const listen=async(address:string,replace?:UnixSocketIdentity):Promise<void>=>{
+  const listen=async(address:string,replace?:UnixSocketIdentity,beforeReplace?:()=>void):Promise<void>=>{
     if(process.platform==='win32'){await bind(address);return;}
 
     const nonce=randomUUID().replaceAll('-','').slice(0,20),directory=path.dirname(address);
@@ -332,6 +352,7 @@ export function localRpcServer(secret:string,handler:(method:string,params:unkno
       identity=lstatSync(actual,{bigint:true});
       if(replace){
         linkSync(actual,pending);
+        beforeReplace?.();
         if(!sameUnixSocket(lstatSync(address,{bigint:true,throwIfNoEntry:false}),replace))
           throw new BridgeError('socket_changed','发布前 Unix socket 已改变，保留当前入口。');
         renameSync(pending,address);
@@ -376,8 +397,8 @@ export async function listenServiceBroker(home:string,handler:(method:string,par
 
 
 export async function listenBroker(home:string,handler:(method:string,params:unknown,socket:net.Socket)=>Promise<unknown>,address=ipcAddress(home),owner?:BrokerOwner,reclaimVacantWorker=false):Promise<BrokerListener>{
-  const server=localRpcServer(ipcToken(home),handler),listen=(replace?:UnixSocketIdentity)=>server.listen(address,replace);
-  try{await listen();}catch(error){
+  const server=localRpcServer(ipcToken(home),handler);
+  try{await server.listen(address);}catch(error){
     if((error as NodeJS.ErrnoException).code!=='EADDRINUSE')throw error;
 
     const posix=process.platform!=='win32';
@@ -401,18 +422,26 @@ export async function listenBroker(home:string,handler:(method:string,params:unk
       if(!reclaimVacantWorker||process.platform!=='linux')throw error;
       await requireSocketAddressUnbound(address,performance.now()+1500);
     }
+    let beforeReplace=owner?.assertCurrent;
     if(owner){
       owner.assertCurrent();
+      const endpoint=current&&brokerEndpointIdentity(address);
+      if(current&&!sameBrokerEndpoint(endpoint,owner.previous?.endpoint)){
+        if(!refused||remountedBrokerEndpoint(owner.previous,endpoint)!=='previous')
+          throw new BridgeError('broker_legacy_unverified','旧连接文件仍在，暂时无法核实归属。请运行 nxbridge repair 查看状态。');
 
-      if(current&&!sameBrokerEndpoint(brokerEndpointIdentity(address),owner.previous?.endpoint))
-        throw new BridgeError('broker_legacy_unverified','旧协调器入口仍存在且归属无法核验；本次未替换，请使用显式 broker 修复命令。');
+        beforeReplace=()=>{
+          owner.assertCurrent();
+          requireRemountedEndpointUnused(home,address);
+        };
+      }
     }
     if(current){
       if(!refused||!observed)throw error;
       if(!current.isSocket()||current.uid!==observed.uid||current.dev!==observed.dev||current.ino!==observed.ino)
         throw new BridgeError('socket_changed','连接核验期间 Unix socket 已改变，保留当前入口。');
     }
-    await listen(current);
+    await server.listen(address,current,beforeReplace);
   }
   return {close:server.close,identity:server.endpointIdentity()};
 }

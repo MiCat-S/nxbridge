@@ -11,6 +11,7 @@ import {delay} from '../shared/time.js';
 import { temporary, temporaryDirectory } from './support/temporary.js';
 import { ensureHome } from '../ipc/home.js';
 import { connectBroker, listenBroker, listenWorkerSocket } from '../ipc/ipc.js';
+import {CUSTODY_PROTOCOL} from '../broker/custody-protocol.js';
 
 test('生命周期服务在预约期间同时需要令牌与来源，预约释放后允许原持锁者恢复',async t=>{
   const home=temporary(t),owner=await processIdentity(process.pid),release=await reserveBrokerStartup(home,owner);t.after(release);
@@ -18,7 +19,23 @@ test('生命周期服务在预约期间同时需要令牌与来源，预约释�
   assert.equal(await withBrokerStartup(home,[],async()=>true,release.token,true),undefined);
   assert.equal(await withBrokerStartup(home,[owner],async()=>true,release.token,true),true);
   await release();
+  assert.equal(await withBrokerStartup(home,[owner],async()=>true,release.token),undefined,'首次交接不能沿用已释放的预约');
   assert.equal(await withBrokerStartup(home,[owner],async()=>true,release.token,true),true);
+});
+
+test('封存后的启动凭据不能借用同一更新者的另一轮预约',async t=>{
+  const home=temporary(t),updater=await processIdentity(process.pid),first=await reserveBrokerStartup(home,updater);
+  t.after(first);
+  const descriptor={protocol:CUSTODY_PROTOCOL,updater,expected:{pid:1,startedAt:'old'},buildId:'0.1.2-123456789abc',
+    updateId:'a'.repeat(16),ticket:'b'.repeat(64),expiresAt:Date.now()+30000} as const;
+  const custody={descriptor,startupToken:first.token},lost={code:'broker_reservation_lost'};
+  assert.equal(await currentStartupToken(home,custody),first.token);
+  await assert.rejects(currentStartupToken(home,{...custody,descriptor:{...descriptor,expiresAt:Date.now()}}),lost);
+  await assert.rejects(currentStartupToken(home,{...custody,descriptor:{...descriptor,updater:{...updater,startedAt:'changed'}}}),lost);
+  await first();
+  const next=await reserveBrokerStartup(home,updater);t.after(next);
+  await assert.rejects(currentStartupToken(home,custody),lost);
+  assert.equal(await currentStartupToken(home),next.token);
 });
 
 test('提示只观察本安装未到期的预约，从缺失到释放都不改变预约',async t=>{

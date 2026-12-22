@@ -1,0 +1,2898 @@
+{
+  "specHash": "cd7d793460e537be53913afc169712cadb47032cd35f36374d14d10ba3512d2c",
+  "runs": {
+    "cli": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "cliFast",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "short",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 0,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 30000,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 60000,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 90000,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "notify",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "switched",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "switched",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "switched",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "exited",
+          "quiet": -1,
+          "request": "none"
+        }
+      }
+    ],
+    "durableResult": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "pending",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "settled",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "cliSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "notify",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "notify",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 0,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 30000,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 60000,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 90000,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "autoJoin",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "restorePair",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "joined",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "exited",
+          "quiet": -1,
+          "request": "none"
+        }
+      }
+    ],
+    "exactSet": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseFast",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "short",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "changedSet",
+        "state": {
+          "age": 0,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 0,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "age": 300000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseFast",
+        "state": {
+          "age": 300000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "short",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "stricter",
+        "state": {
+          "age": 300000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 300000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 0,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "writer",
+        "state": {
+          "age": 0,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "notify",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "acquire",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "unknownExit",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      }
+    ],
+    "gap": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseFast",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "short",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 0,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "gap",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 0,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "unreadable",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 0,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "moved",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 0,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 30000,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 60000,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 90000,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "notify",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "registered",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "acquire",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      }
+    ],
+    "oldLease": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "priorAssertion",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseFast",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseSlow",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "wrongToken",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 0,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 30000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 0,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 30000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 60000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 90000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "almost",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 119999,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "acquire",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 119999,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "retry"
+        }
+      },
+      {
+        "event": "notify",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "notify",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "autoJoin",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "acquire",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "joined",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "registered",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "conflict",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "conflict",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "exited",
+          "quiet": -1,
+          "request": "none"
+        }
+      }
+    ],
+    "overlap": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "pending",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "ownerChanged",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "identityLost",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "identityRestored",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "acquire",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "ownerChanged",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "identityLost",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "pending",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "identityLost",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "identityRestored",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "cliSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "settled",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "retirementQueued",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "cliSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 0,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 30000,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 60000,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 90000,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "restorePair",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "joined",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "switched",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "registered",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "oldConflict",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "foreignExit",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "switched",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "relinquish",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "relinquished",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "relinquished",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "exited",
+          "quiet": -1,
+          "request": "none"
+        }
+      }
+    ],
+    "pending": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "cliSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 0,
+          "request": "none"
+        }
+      },
+      {
+        "event": "pending",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "wrongSession",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": true,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "settled",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "cliSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "ownerChanged",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "identityLost",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "identityLost",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "identityLost",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "cliSlow",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "identityLost",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "identityRestored",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "exited",
+          "quiet": -1,
+          "request": "none"
+        }
+      }
+    ],
+    "permissions": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "missingToken",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "wrongLease",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "wrongSession",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "priorAssertion",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "aiConfirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 0,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 30000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 60000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 90000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "retry"
+        }
+      },
+      {
+        "event": "wrongActor",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "retry"
+        }
+      },
+      {
+        "event": "wrongOperation",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "retry"
+        }
+      },
+      {
+        "event": "moved",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "notify",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "switched",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "claimHandoff",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "switched",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "restoreBaseline",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "switched",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "resumePermit",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "switched",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "transfer",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "switched",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "closeHistory",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "switched",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "registered",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "oldConflict",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "oldConflict",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "oldConflict",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "exited",
+          "quiet": -1,
+          "request": "none"
+        }
+      }
+    ],
+    "refusal": [
+      {
+        "event": "inRoom",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "member",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "priorAssertion",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "member",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "candidate",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "provisional",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseFast",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "provisional",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "rollbackMember",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "member",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "member",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseSlow",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "member",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "oldToken",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "member",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "candidate",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "provisional",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "rollbackDetached",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "oldToken",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 0,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 30000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 60000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 90000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "retry"
+        }
+      },
+      {
+        "event": "restorePair",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "joined",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "resumePermit",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "joined",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "claimHandoff",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "joined",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "restoreBaseline",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "joined",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "joined",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "exited",
+          "quiet": -1,
+          "request": "none"
+        }
+      }
+    ],
+    "secondOffer": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "cliFast",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "short",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "stricter",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "cliSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "oldToken",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "fileChanged",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "acquire",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "exited",
+          "quiet": -1,
+          "request": "none"
+        }
+      }
+    ],
+    "staleRelease": [
+      {
+        "event": "init",
+        "state": {
+          "age": 0,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "five",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseFast",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "short",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 0,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 30000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 60000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 90000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "retry"
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "notify",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "acquire",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 0,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 30000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 60000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 90000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "retry"
+        }
+      },
+      {
+        "event": "staleSample",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "switch",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 0,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 30000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 60000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "checkingShort",
+          "quiet": 90000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 300000,
+          "failedNotice": false,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "retry"
+        }
+      },
+      {
+        "event": "stricter",
+        "state": {
+          "age": 300000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "acquire",
+        "state": {
+          "age": 300000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "hour",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "waiting",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "refuseSlow",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "long",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "confirm",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "checking",
+          "quiet": -1,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 0,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 30000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 60000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "checking",
+          "quiet": 90000,
+          "request": "watch"
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 3600000,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "clear",
+          "quiet": -1,
+          "request": "retry"
+        }
+      },
+      {
+        "event": "acquire",
+        "state": {
+          "age": 0,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "joined",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "registered",
+        "state": {
+          "age": 0,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "conflict",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "foreignExit",
+        "state": {
+          "age": 0,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "joined",
+          "quiet": -1,
+          "request": "none"
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "age": 0,
+          "failedNotice": true,
+          "pending": false,
+          "phase": "exited",
+          "quiet": -1,
+          "request": "none"
+        }
+      }
+    ]
+  }
+}

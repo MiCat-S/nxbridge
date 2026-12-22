@@ -99,13 +99,23 @@ test('实际封套含正文转义、回执、MCP 追加摘要和 Mod 缩进换�
       envelope:format==='codex-function'?injection:undefined};
     const sample=await renderImages(input,{file,read});
     const room=cap-Buffer.byteLength(pack(sample.wire))+4;
-    const text=original+'x'.repeat(room%4);
-    const a={...source,byteLength:3*Math.floor(room/4)};
+    const text=original+'x'.repeat(room%4+3);
+    const a={...source,byteLength:3*(Math.floor(room/4)-1)};
     assert.ok(a.byteLength<limit.raw_bytes);
-    const exact=await renderImages({...input,assets:[a,a],text},{file,read});
+    const exact=await renderImages({...input,assets:[a,a],text,textWithExtras:text+'x'},{file,read});
     assert.deepEqual(exact.renderedRefs,[a.id]);
+    assert.equal(exact.extrasOmitted,undefined);
     assert.equal(Buffer.byteLength(pack(exact.wire)),cap);
-    const over=await renderImages({...input,assets:[a],text:text+'x'},{file,read:async()=>assert.fail('超限不得读图')});
+
+    let reads=0;
+    const escaped=await renderImages({...input,assets:[a],text,textWithExtras:text+'\n'},{
+      file,read:asset=>{reads++;return read(asset);},preview:async()=>assert.fail('可选文本不得触发预览'),
+    });
+    assert.equal(reads,1);
+    assert.deepEqual(escaped.renderedRefs,[a.id]);
+    assert.equal(escaped.extrasOmitted,'image_budget');
+    assert.equal(Buffer.byteLength(pack(escaped.wire)),cap-1);
+    const over=await renderImages({...input,assets:[a],text:text+'xx'},{file,read:async()=>assert.fail('超限不得读图')});
     assert.deepEqual(over.remainingRefs,[a.id]);
   }
 });

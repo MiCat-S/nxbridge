@@ -34,25 +34,27 @@ export type AgyWireSnapshot=Omit<AgyHolderSnapshot<AgyTransportValue>,'events'> 
   sessionId?:string;
   nativeNextId:number;
   buildId:string;
-  tools:readonly {id:string;state:'pending'|'in_progress'}[];
+  tools:readonly {id:string;state:'pending'|'in_progress';at?:number}[];
   completedTools?:readonly string[];
   idleProof:boolean;
+  guardedRearm?:true;
   permission:PermissionClass;
   contained:boolean;
 };
 
 export type AgyWireCommand=
   |{kind:'withdraw';requestSeq:number}
-  |{kind:'request';method:string;params:unknown;timeout?:number}
+  |{kind:'request';method:string;params:unknown;timeout?:number;handoff?:true}
   |{kind:'notify';method:string;params:unknown}
   |{kind:'reply';nativeId:string|number;requestSeq:number;result?:unknown;error?:{code:number;message:string}};
 export type AgyHolderOperation=
   |{op:'submit';id:number;command:AgyWireCommand}
   |{op:'query';id:number}
+  |{op:'idle';sessionId:string;ack:number}
   |{op:'inbound';seq:number}
   |{op:'confirm';seq:number}
   |{op:'retire';ack:number;endedSession?:string}
-  |{op:'close'};
+  |{op:'close';rearm?:{sessionId:string;ack:number}};
 
 export function agyHolderAddress(home:string,generation:string):string{
   const id=createHash('sha256').update(JSON.stringify([process.platform==='win32'?home.toLowerCase():home,generation])).digest('hex');

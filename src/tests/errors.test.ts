@@ -154,7 +154,7 @@ test('W2c 错误映射覆盖 recovery_unsupported、agy 开关提示与 broker_u
   assert.match(rec.message,/action=preview.*Retry once only if offered.*incident_id and reason.*No recycle/);
   assert.doesNotMatch(rec.message,/unmapped nxbridge error/);
   const enable=modelError(new BridgeError('member_enable_human_required','需人工开启'));
-  assert.match(enable.message,/\[claude\|codex\|agy\|self\]/);
+  assert.match(enable.message,/user_requested=true.*nxbridge on <claude\|codex\|agy> --member/);
   const upgrade=modelError(new BridgeError('broker_upgrade_pending','升级尚未完成'));
   assert.doesNotMatch(upgrade.message,/AI may run nxbridge update|repair/);
   assert.match(upgrade.message,/ordinary terminal outside Claude\/Codex/);
@@ -209,7 +209,7 @@ test('AI-guidance part 1: 可达错误码映射、仅 BridgeError 保原文、�
   assert.match(modelError(new BridgeError('target_required','多个成员')).message,/target_member_id/);
   assert.match(modelError(new BridgeError('profile_change_unsupported','不支持')).message,/low\/medium\/high\/xhigh/);
   assert.doesNotMatch(modelError(new BridgeError('profile_change_unsupported','不支持')).message,/open claude/);
-  assert.match(modelError(new BridgeError('user_terminal_required','独立终端')).message,/independent terminal/);
+  assert.match(modelError(new BridgeError('user_terminal_required','交互终端')).message,/interactive terminal/);
 
   const osErr=Object.assign(new Error("ENOENT: no such file or directory, open 'C:\\Users\\example1\\file.txt'"),{code:'ENOENT'});
   assert.equal(modelError(osErr).message,MODEL_ERROR_FALLBACK);
@@ -237,7 +237,7 @@ test('AI-guidance part 1: 可达错误码映射、仅 BridgeError 保原文、�
 
   const disabled=modelError(new BridgeError('host_disabled','已关闭'));
   assert.match(disabled.message,/Claude\/Codex can propose.*\/nxbridge config pending.*confirm <code>/);
-  assert.match(disabled.message,/nxbridge config set hosts\.<host>\.enabled true.*outside Claude\/Codex/);
+  assert.match(disabled.message,/nxbridge config set hosts\.<host>\.enabled true/);
 
 
   for(const [key,val] of Object.entries(AI_GUIDANCE_TEXT_TABLE)){
@@ -279,7 +279,7 @@ test('AI-guidance part 1: 可达错误码映射、仅 BridgeError 保原文、�
     assert.equal((error as BridgeError).code,'room_select_partner');
     assert.match((error as {model_message?:string}).model_message??'',/select_partner is pair-only/);
     assert.ok(((error as {model_message?:string}).model_message??'').includes(room1.id));
-    assert.match((error as {user_text?:string}).user_text??'',/choose_partner.*独立终端/);
+    assert.match((error as {user_text?:string}).user_text??'',/choose_partner.*nxbridge room --help/);
     return true;
   });
 

@@ -1,0 +1,629 @@
+{
+  "specHash": "1da231d6def4eaa5dc566e1c765843999cbea93a62de1559b02d22fbbd9ef865",
+  "runs": {
+    "authors": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "unknownCopy",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "queuedCopy",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "owing",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addA",
+        "state": {
+          "a": true,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addB",
+        "state": {
+          "a": true,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "addC",
+        "state": {
+          "a": true,
+          "b": true,
+          "c": true
+        }
+      },
+      {
+        "event": "readA",
+        "state": {
+          "a": false,
+          "b": true,
+          "c": true
+        }
+      },
+      {
+        "event": "readB",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": true
+        }
+      },
+      {
+        "event": "leaveA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      }
+    ],
+    "blockers": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "a": true,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "settings",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "a": true,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "denied",
+        "state": {
+          "a": true,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "paused",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "a": true,
+          "b": false,
+          "c": false
+        }
+      }
+    ],
+    "credit": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addA",
+        "state": {
+          "a": true,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "unsentA",
+        "state": {
+          "a": true,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addC",
+        "state": {
+          "a": true,
+          "b": false,
+          "c": true
+        }
+      },
+      {
+        "event": "submittedA",
+        "state": {
+          "a": true,
+          "b": false,
+          "c": true
+        }
+      },
+      {
+        "event": "claimA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "uncertainA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "unsentA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "readA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "clear",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      }
+    ],
+    "daemon": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "daemon",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      }
+    ],
+    "managed": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addB",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "active",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "busy",
+        "state": {
+          "a": true,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "open",
+        "state": {
+          "a": true,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "a": true,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "otherIncident",
+        "state": {
+          "a": true,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "a": false,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "reported",
+        "state": {
+          "a": false,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "a": false,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "newRecovery",
+        "state": {
+          "a": true,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "queuedB",
+        "state": {
+          "a": true,
+          "b": false,
+          "c": false
+        }
+      }
+    ],
+    "origin": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "a": true,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "leaveA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addC",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": true
+        }
+      },
+      {
+        "event": "changed",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": true
+        }
+      }
+    ],
+    "receipt": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addA",
+        "state": {
+          "a": true,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "queueA",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addB",
+        "state": {
+          "a": false,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "submitB",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addC",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": true
+        }
+      }
+    ],
+    "route": [
+      {
+        "event": "init",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "addB",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "a": false,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "live",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "direct",
+        "state": {
+          "a": false,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "recovering",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      },
+      {
+        "event": "missing",
+        "state": {
+          "a": false,
+          "b": true,
+          "c": false
+        }
+      },
+      {
+        "event": "changed",
+        "state": {
+          "a": false,
+          "b": false,
+          "c": false
+        }
+      }
+    ]
+  }
+}

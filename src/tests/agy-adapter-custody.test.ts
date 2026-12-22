@@ -145,7 +145,7 @@ test('接管中审批保持原编号和来源，未受理才重试答复，已�
     stateChanged:(_,state)=>{if(state==='ready')ready.resolve();}});
   await last.reattachOwned(f.latest(),{...resume,replies});
   last.activateOwned(route);
-  assert.deepEqual(await prompt.promise,{state:'observed',stopReason:'end_turn',producedOutput:true});
+  assert.deepEqual(await prompt.promise,{state:'observed',stopReason:'end_turn',producedOutput:true,modelResponse:true});
   await ready.promise;
   assert.deepEqual(receipts.map(value=>value.state),['not_submitted','submitted']);
   assert.deepEqual(f.methods(),['initialize','session/new','session/prompt','reply']);

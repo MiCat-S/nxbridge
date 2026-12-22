@@ -157,6 +157,13 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       if(target)process.exitCode=await openPartner(openHost,{...target,interrupt});
       break;
     }
+    case 'confirm-closed':{
+      const {confirmClosedCommand,confirmClosedText}=await import('./commands/open-command.js');
+      const result=await confirmClosedCommand(args);
+      if(humanTty(false))process.stdout.write(confirmClosedText(result)+'\n');
+      else print(result);
+      break;
+    }
     case 'adopt':
     case 'release':{
       const {hostingCommand}=await import('./commands/hosting-command.js');
@@ -174,18 +181,17 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       const {formatGlobalStatus}=await import('../integration/mcp/presentation.js');
       const {bridgeHome}=await import('../shared/local-paths.js');
       const {inspectCodexRegistration}=await import('../hosts/codex/codex-registration.js');
-      const status={...await brokerCall('status'),codexRegistration:await inspectCodexRegistration(bridgeHome())};
+      const status={...await brokerCall('status',{inspect_agy_plugin:true}),codexRegistration:await inspectCodexRegistration(bridgeHome())};
       if(args.includes('--json'))print(status);else process.stdout.write(formatGlobalStatus(status));
       break;
     }
     case 'on':
     case 'off':{
       const {brokerCall}=await import('../ipc/ipc.js');
-      const {externalTerminalOrigin}=await import('../hosts/user-origin.js');
       const {administrativeTarget}=await import('../broker/pairing/admin-target.js');
       const target=parseCliHost(args[0],{allowAgy:true,usage:`用法：nxbridge ${command} claude|codex|agy [--member <成员 ID> | --pair <配对 ID> | --session <会话 ID>]`});
       const selector=args.length>1?await administrativeTarget(args.slice(1)):{};
-      print(await brokerCall('member.switch.terminal',{...selector,host:target,enabled:command==='on',terminal_origin:await externalTerminalOrigin(undefined,command==='off')},{mutation:true}));
+      print(await brokerCall('member.switch.terminal',{...selector,host:target,enabled:command==='on'},{mutation:true}));
       break;
     }
     case 'doctor':{
@@ -267,8 +273,12 @@ export async function dispatchCommand(command:string|undefined,args:string[]):Pr
       break;
     }
     case 'retry':{
+      if(args.length!==1)throw new BridgeError('invalid_arguments','用法：nxbridge retry <完整消息 ID>');
       const {brokerCall}=await import('../ipc/ipc.js');
-      print(await brokerCall('retry',{message_id:args[0]},{mutation:true}));
+      const result=await brokerCall('retry',{message_id:args[0]},{mutation:true});
+      if(!result.recipients)print(result);
+      else process.stdout.write((result.recipients.map((item:{message:string})=>item.message).join('\n')||
+        '这条消息没有点名的收件人，请在原房间核对。')+'\n');
       break;
     }
     case 'connect':{

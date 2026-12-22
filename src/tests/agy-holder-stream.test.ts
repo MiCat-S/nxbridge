@@ -236,6 +236,9 @@ test('同批进度只推送最新显示，活动与产出随终态保留，读�
   const next=connect(stream,owner);
   assert.deepEqual(next.inFlight[0]?.progress,{kind:'thinking',at:999});
   assert.ok(next.inFlight[0]?.producedOutput);
+
+  assert.equal(next.inFlight[0]?.modelResponse,undefined);
+  stream.progress(1,true,undefined,true);
   stream.detach(next);
   stream.inbound('工具');
   stream.complete(1,'-32602','before_processing');
@@ -248,6 +251,7 @@ test('同批进度只推送最新显示，活动与产出随终态保留，读�
   assert.equal(event.kind,'unknown');
   assert.equal(event.command.activity,true);
   assert.equal(event.command.producedOutput,true);
+  assert.equal(event.command.modelResponse,true);
   assert.equal(stream.progress(1,false),false);
   commit(stream,current,1);
   commit(stream,current,2);

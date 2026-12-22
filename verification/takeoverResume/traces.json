@@ -1,0 +1,1889 @@
+{
+  "specHash": "22f1f3c59a854c06a85280c8894ed87f2d00b24576378d6b6ae1fbf6c44dad3a",
+  "runs": {
+    "conflict": [
+      {
+        "event": "init",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "open",
+          "successor": false
+        }
+      },
+      {
+        "event": "declare",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 15000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 30000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 45000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 60000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 75000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 90000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 105000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "own",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "wrongSession",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A"
+            ]
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A"
+            ]
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A"
+            ]
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "B",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "staleExit",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A",
+              "B"
+            ]
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "exitA",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "B"
+            ]
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "B"
+            ]
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "exitB",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "submitted",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "submitted",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      }
+    ],
+    "early": [
+      {
+        "event": "init",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "open",
+          "successor": false
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A"
+            ]
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "open",
+          "successor": false
+        }
+      },
+      {
+        "event": "declare",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A"
+            ]
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "open",
+          "successor": false
+        }
+      },
+      {
+        "event": "exitA",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "open",
+          "successor": false
+        }
+      },
+      {
+        "event": "declare",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "pending",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "cleared",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      }
+    ],
+    "fail": [
+      {
+        "event": "init",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "open",
+          "successor": false
+        }
+      },
+      {
+        "event": "declare",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 15000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 30000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 45000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 60000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 75000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 90000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 105000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      }
+    ],
+    "file": [
+      {
+        "event": "init",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "open",
+          "successor": false
+        }
+      },
+      {
+        "event": "declare",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 15000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "changed",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "replaced",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "readError",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "gap",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "live",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "otherWindow",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "reboot",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "settled",
+          "successor": false
+        }
+      }
+    ],
+    "identity": [
+      {
+        "event": "init",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "open",
+          "successor": false
+        }
+      },
+      {
+        "event": "declare",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 15000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "pending",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": true,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "cleared",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "staleRead",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "declare",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "settled",
+          "successor": false
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "init",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "open",
+          "successor": false
+        }
+      },
+      {
+        "event": "declare",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A"
+            ]
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A"
+            ]
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A"
+            ]
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "staleExit",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A"
+            ]
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "exitA",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "notStarted",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "settled",
+          "successor": false
+        }
+      }
+    ],
+    "quiet": [
+      {
+        "event": "init",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "open",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "open",
+          "successor": false
+        }
+      },
+      {
+        "event": "declare",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "reusedToken",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "reopen",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "clockJump",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "age": 0,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 15000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 30000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "repeat",
+        "state": {
+          "age": 30000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 45000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 60000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 75000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 90000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": 105000,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "almost",
+        "state": {
+          "age": 119999,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "age": 119999,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "tick",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "submitted",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "submitted",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "submitted",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      },
+      {
+        "event": "reboot",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "submitted",
+          "pending": false,
+          "phase": "resumed",
+          "successor": false
+        }
+      }
+    ],
+    "successor": [
+      {
+        "event": "init",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "open",
+          "successor": false
+        }
+      },
+      {
+        "event": "declare",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "A",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A"
+            ]
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": false
+        }
+      },
+      {
+        "event": "successor",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": [
+              "A"
+            ]
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "exitA",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "poll",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "empty",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "queue",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "age": -1,
+          "foreign": {
+            "#set": []
+          },
+          "mail": "queued",
+          "pending": false,
+          "phase": "asserted",
+          "successor": true
+        }
+      }
+    ]
+  }
+}

@@ -6,10 +6,15 @@ import {differentGeneration} from './support/process-generation.js';
 import {fixture} from './support/broker-fixture.js';
 
 test('遗留 MCP 诊断只核对记录的进程代次，退出后清除，存活或不同会话不触碰',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const f=fixture(t),identity=await processIdentity(process.pid),live={generationFormat,pid:identity.pid,procStart:identity.startedAt,image:identity.image};
+  const onset=Date.now();
   recordMcpCleanup(f.store,f.x,[live,{...live,procStart:differentGeneration(identity.startedAt)}]);
+  t.mock.timers.tick(60000);
   assert.equal(await refreshMcpCleanup(f.store,f.x),true);assert.deepEqual(readMcpCleanup(f.store,f.x)?.survivors,[live]);
+  assert.equal(readMcpCleanup(f.store,f.x)?.since,onset);
   recordMcpCleanup(f.store,f.x,[]);assert.deepEqual(readMcpCleanup(f.store,f.x)?.survivors,[live]);
+  assert.equal(readMcpCleanup(f.store,f.x)?.since,onset);
   const before=readMcpCleanup(f.store,f.x);assert.equal(await refreshMcpCleanup(f.store,f.x),false);assert.deepEqual(readMcpCleanup(f.store,f.x),before);
   assert.equal(readMcpCleanup(f.store,{...f.x,sessionId:'别的会话'}),undefined);
   const g=fixture(t);recordMcpCleanup(g.store,g.x,[{...live,procStart:differentGeneration(identity.startedAt)}]);await refreshMcpCleanup(g.store,g.x);assert.equal(readMcpCleanup(g.store,g.x),undefined);

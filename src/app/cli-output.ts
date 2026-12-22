@@ -24,6 +24,7 @@ export function formatBrokerProgressLine(raw:string):string|undefined{
     const value=JSON.parse(raw.slice(prefix.length)) as {phase?:string;failedAt?:string};
 
     if(value.phase==='failed'){
+      if(value.failedAt==='wait_ready')return '正在核对当前运行的协调器…';
       const at=value.failedAt?BROKER_PHASE_ZH[value.failedAt]:undefined;
       return `协调器切换没有完成${at?`（停在“${at}”这一步）`:''}`;
     }
@@ -125,7 +126,8 @@ export function formatSetupOutput(result:any,command:'setup'|'update'):string{
 
     const reason=String(result.brokerUpdateFailure.message??'');
     const told=typeof result.notice==='string'&&reason.length>0&&result.notice.includes(reason.replace(/[。.]+$/,''));
-    lines.push(told?`nxbridge 新版文件已写入${buildId}。`:`nxbridge 文件已写入${buildId}，但协调器尚未切换：${reason}`);
+    const serving=buildId&&result.servingGeneration?.buildId===result.runtime.buildId;
+    lines.push(told||serving?`nxbridge 新版文件已写入${buildId}。`:`nxbridge 文件已写入${buildId}，但协调器尚未切换：${reason}`);
   }else{
     lines.push(`nxbridge 已${verb}${buildId}${result?.brokerRestarted?' · 协调器已切换':''}。`);
   }

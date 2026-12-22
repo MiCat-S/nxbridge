@@ -261,6 +261,38 @@ for(const loaded of [false,true])test('启动接回已加载的原会话，已�
   assert.equal(f.store.message(message_id).state,'contextObserved');assert.equal(host.delivered.length,1);
 });
 
+for(const state of ['仍在运行','已卸载','已换代'] as const)test('启动订阅核验暂时失败，无新信也按原路由的退避复查：'+state,async t=>{
+  const loaded=state!=='已卸载';
+  const f=await fixture(t,loaded?'warm':'cold',loaded?'busy':'none',false,true);
+  const route=f.broker as any,member=lifecycle(f.broker!),id=f.peer.id;
+  saveManagedRuntime(f.home,{...f.runtime,dedicated:true});
+  const request=f.rpc.request.bind(f.rpc);let probes=0;
+  t.mock.method(f.rpc,'request',(method:string,params?:unknown,options?:Parameters<typeof request>[2])=>{
+    if(method==='thread/loaded/list'&&++probes===1)return Promise.reject(Error('首次探测超时'));
+    return request(method,params,options);
+  });
+  await route.restoreOwnedCodexRoutes(undefined,'startup');
+  assert.equal(member.retryPending(id),true);
+  const pending=()=>route.status().capabilities.startupRoutes.find((row:any)=>row.memberId===id&&row.phase==='subscription_pending');
+  assert.equal(pending()?.quiet,true);
+  await route.restoreOwnedCodexRoutes();
+  assert.equal(probes,1);assert.equal(f.resumes.length,0);
+  if(state==='已换代'){
+    f.store.saveEndpoint({...f.endpoint,procStart:'next-native'});
+    saveManagedRuntime(f.home,{...f.runtime,dedicated:true,procStart:'next-native'});
+    assert.equal(pending(),undefined,'状态查询立即排除旧代次，无需等待巡检');
+  }
+  member.clearRetryDelay(id);
+  await route.restoreOwnedCodexRoutes();
+  assert.equal(probes>1,state!=='已换代');
+  assert.equal(f.adapter.hasSubscription(f.store.peer(id),f.store.endpoint(id)!),state==='仍在运行');
+  assert.equal(pending(),undefined);
+  const settled=probes;
+  await route.restoreOwnedCodexRoutes();
+  assert.equal(probes,settled);assert.equal(f.resumes.length,Number(state==='仍在运行'));
+  assert.equal(f.calls.some(method=>method.startsWith('turn/')||method==='thread/settings/update'),false);
+});
+
 test('启动时来信在冷恢复提交前已被领取，不提交、不占用额度、不登记核验失败',async t=>{
   const f=await fixture(t,'cold','none',false,true),broker=f.broker!,id=f.peer.id;
   const pair=f.store.pairFor(id)!,message=f.store.accept(pair,f.store.peer(pair.claude),'已由其他入口领取','claimed');

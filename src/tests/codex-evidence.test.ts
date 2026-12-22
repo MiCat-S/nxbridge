@@ -232,7 +232,9 @@ test('慢读取的原请求迟到成功仅解除自己的等待，不新增队�
   const original=f.rpc.request('thread/read',{threadId:'root'},{timeout:750});
   const failed=assert.rejects(original,{code:'native_thread_unconfirmed'});
   t.mock.timers.tick(750);await failed;await new Promise<void>(resolve=>setImmediate(resolve));
-  await assert.rejects(f.rpc.request('thread/read',{threadId:'root'}),{code:'native_thread_wedged'});
+  await assert.rejects(f.rpc.request('thread/read',{threadId:'root'}),{code:'native_thread_wedged',message:/Codex 还没回应/});
+  f.rpc.dedicatedOwner=id=>id==='root';
+  await assert.rejects(f.rpc.request('thread/read',{threadId:'root'}),{code:'native_thread_wedged',message:/后台 Codex/});
   const before=f.sent.length;
   f.rpc.receive({id:f.sent[0]!.id,result:{thread:{id:'root'}}});
   assert.equal(f.sent.length,before,'迟到回执不能主动查询原线程');

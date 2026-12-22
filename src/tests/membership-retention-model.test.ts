@@ -1,3 +1,4 @@
+import {claimDirectWindow} from './support/takeover-direct.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
@@ -10,6 +11,7 @@ import {detachedFormationLaunch,finishDetachedFormationLaunch,formationActivatio
 import {Store} from '../storage/store.js';
 import {modelTraces} from './support/model-traces.js';
 import {registration} from './support/registration.js';
+import {historicalMembership} from './support/takeover-membership.js';
 import {temporaryDirectory} from './support/temporary.js';
 
 interface History {
@@ -74,7 +76,7 @@ for(const [name,frames] of modelTraces<History>('membershipRetention'))test('成
       case 'restore':restoreId=store.pairFor(peer.id)!.id;break;
       case 'takeover':{
         const lease=takeovers().begin(peer);
-        takeovers().claim(peer.id,lease.id,{pid:31001,procStart:'initial'});
+        claimDirectWindow(store,takeovers(),lease,{pid:31001,procStart:'initial'});
         break;
       }
       case 'missingFile':case 'exit':{
@@ -110,13 +112,13 @@ for(const [name,frames] of modelTraces<History>('membershipRetention'))test('成
         }
         break;
       case 'newMembership':
-        if(restoreId)store.rooms.create([peer.id]);
+        if(restoreId)historicalMembership(store,peer.id,()=>store.rooms.create([peer.id]));
         else store.rooms.join(room.id,peer.id);
         break;
       case 'free':store.rooms.archive(store.cooperationFor(peer.id)!.id);break;
       case 'restorePair':
         if(restoreId&&!store.cooperationFor(peer.id)){
-          assert.equal(store.restorePair(restoreId).id,room.id);
+          assert.equal(historicalMembership(store,peer.id,()=>store.restorePair(restoreId!)).id,room.id);
           assert.equal(store.cooperationFor(peer.id)?.membershipId,member.id);restoreId=undefined;
         }else assert.throws(()=>store.restorePair(room.id),{code:restoreId?'pair_exists':'pair_restore_unavailable'});
         break;

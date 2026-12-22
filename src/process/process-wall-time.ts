@@ -21,6 +21,31 @@ export function processStartTimeUpperBound(procStart:string,platform:NodeJS.Plat
 
 let linuxTicksPerSecond:Promise<number|undefined>|undefined;
 
+async function linuxClockTicks(){
+  linuxTicksPerSecond??=(async()=>{
+    try{
+      const {stdout}=await promisify(execFile)('getconf',['CLK_TCK'],{timeout:1500});
+      const parsed=Number(stdout.trim());
+      if(Number.isSafeInteger(parsed)&&parsed>0)return parsed;
+    }catch{                }
+  })();
+  const ticks=await linuxTicksPerSecond;
+  if(ticks===undefined)linuxTicksPerSecond=undefined;
+  return ticks;
+}
+
+
+export async function linuxProcessAgeMs(procStart:string):Promise<number|undefined>{
+  if(process.platform!=='linux'||!/^\d+$/.test(procStart))return;
+  const ticks=await linuxClockTicks();
+  if(!ticks)return;
+  try{
+    const uptime=Number(readFileSync('/proc/uptime','utf8').split(' ')[0]);
+    const age=uptime-(Number(procStart)+1)/ticks;
+    if(Number.isFinite(age)&&age>=0)return age*1000;
+  }catch{               }
+}
+
 export function readLinuxBootMs(readStat:()=>string=()=>readFileSync('/proc/stat','utf8')):number|undefined{
   try{
     const boot=Number(/^btime (\d+)$/m.exec(readStat())?.[1]);
@@ -36,18 +61,7 @@ export async function processStartWallClock(
   if(platform!=='linux')return procStart=>processStartTimeUpperBound(procStart,platform);
   const bootMs=readLinuxBootMs(options.readStat);
   if(bootMs===undefined)return()=>undefined;
-  let ticksPerSecond=options.ticksPerSecond;
-  if(ticksPerSecond===undefined){
-    linuxTicksPerSecond??=(async()=>{
-      try{
-        const {stdout}=await promisify(execFile)('getconf',['CLK_TCK'],{timeout:1500});
-        const parsed=Number(stdout.trim());
-        if(Number.isSafeInteger(parsed)&&parsed>0)return parsed;
-      }catch{                        }
-    })();
-    ticksPerSecond=await linuxTicksPerSecond;
-    if(ticksPerSecond===undefined)linuxTicksPerSecond=undefined;
-  }
+  const ticksPerSecond=options.ticksPerSecond??await linuxClockTicks();
   if(ticksPerSecond===undefined||!Number.isSafeInteger(ticksPerSecond)||ticksPerSecond<=0)return()=>undefined;
   const clock:LinuxClock={bootMs,ticksPerSecond};
   return procStart=>processStartTimeUpperBound(procStart,platform,clock);

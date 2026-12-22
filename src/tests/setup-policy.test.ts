@@ -7,6 +7,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {promisify} from 'node:util';
 import { parse, stringify } from 'smol-toml';
 import { preparePlugins, setup, uninstall, type SetupServices } from '../install/setup.js';
+import {BridgeError} from '../shared/errors.js';
+import {controlCommandStarts} from '../process/contained-command.js';
 import { installWrapper } from '../hosts/shell.js';
 import { planShim } from '../install/installation.js';
 import { RpcClient } from '../ipc/rpc.js';
@@ -23,6 +25,8 @@ import {ROOM_SCHEMA_VERSION} from '../shared/room-schema-version.js';
 
 import {ensureAgyHookDir} from '../hosts/agy/hook-bundle.js';
 import { fixture } from './setup-fixture.js';
+import {overrideEnvironment} from './support/environment.js';
+import {readOnlyNodeFixture} from './support/temporary.js';
 import {activeRuntime} from '../install/runtime-install.js';
 import {upgradeFixture} from './support/broker-upgrade-fixture.js';
 
@@ -80,7 +84,7 @@ test('卸载命令保留无法读取的记录库和独立入口，恢复记录�
   assert.equal(result.cleanupPending,true);
   assert.equal(result.purged,false);
   assert.ok(result.notice.includes(ledger));
-  assert.match(result.notice,/备份.*再在/);
+  assert.match(result.notice,/备份.*再运行/);
   assert.match(result.notice,/没有备份.*维护者协助恢复/);
   assert.ok(result.retryCommand.includes(f.entry));
   assert.ok(result.notice.includes(result.retryCommand));
@@ -91,7 +95,7 @@ test('卸载命令保留无法读取的记录库和独立入口，恢复记录�
   const tty='data:text/javascript,Object.defineProperty(process.stdout,"isTTY",{value:true})';
   const {stdout}=await run(['--purge'],['--import',tty]);
   assert.match(stdout,/卸载未完全完成/);
-  assert.match(stdout,/备份.*再在/);
+  assert.match(stdout,/备份.*再运行/);
   assert.match(stdout,/没有备份.*维护者协助恢复/);
   assert.ok(stdout.includes(f.entry));
   assert.deepEqual(readFileSync(ledger),damaged);
@@ -352,6 +356,26 @@ test('普通更新控制原安装目录，不把已记录的安装目录写成�
   assert.equal(checked,true);const saved=loadConfig(f.home);assert.equal(saved.codexHome,undefined);assert.equal(saved.claudeHome,undefined);
 });
 
+test('Windows 正式安装只有 Gemini 时，版本和清单探测不在安装目标留下原生助手',{skip:process.platform!=='win32'},async t=>{
+  const f=fixture(t),binary=path.join(f.bin,'agy.exe');
+
+  t.mock.method(process,'cwd',()=>f.directory);
+  t.after(overrideEnvironment({USERPROFILE:f.directory}));
+  readOnlyNodeFixture(binary);
+  writeFileSync(path.join(f.directory,'plugin'),`
+    if(process.argv.slice(2).join(' ')==='list --json')
+      process.stdout.write(JSON.stringify([{name:'nxbridge',enabled:false}]));
+  `,'utf8');
+  mkdirSync(f.home);
+  writeFileSync(path.join(f.home,'config.toml'),stringify({hosts:{agy:{binary}}}),'utf8');
+  f.services.run=async host=>{throw new BridgeError('cli_missing','找不到 '+host);};
+  delete f.services.agy;
+  const before=controlCommandStarts().version??0;
+  await assert.rejects(setup({home:f.home},f.services),{code:'setup_hosts_required',message:/插件已停用/});
+  assert.equal(controlCommandStarts().version,before+1);
+  assert.deepEqual(readdirSync(f.home),['config.toml']);
+});
+
 test('dry-run 清理新建的空归属目录，既有目录与异常诊断保留',async t=>{
   const f=fixture(t),control=f.services.control!,directory=processRegistryDirectory(f.home);
   f.services.control=async config=>{await prepareProcessRegistry(f.home);return control(config);};
@@ -386,6 +410,31 @@ test('自定义命令版本输出无法识别时按必需能力预检判断',asy
   const failed=fixture(t);failed.fail('codex plugin list');
   await assert.rejects(setup({home:failed.home,commands},{...failed.services,run:async(host,args)=>args[0]==='--version'?'wrapper':failed.services.run!(host,args)}),{code:'preflight_failed'});
   assert.equal(existsSync(failed.home),false);
+});
+
+test('市场清单支持宿主包装格式，不把未知内容当作空清单',async t=>{
+  const f=fixture(t);
+  const probe=(content:string)=>setup({home:f.home,dryRun:true},{...f.services,run:async(host,args)=>{
+    if(args[0]==='plugin')return args[1]==='marketplace'?'{"marketplaces":[]}':content;
+    return f.services.run!(host,args);
+  }});
+  await probe('{"plugins":[]}');
+  await assert.rejects(probe('{}'),{code:'preflight_failed'});
+  assert.equal(existsSync(f.home),false);
+});
+
+test('一个市场的清单读取失败时，等另一端退出后才结束预检',async t=>{
+  const f=fixture(t);
+  let done=false;
+  const run:SetupServices['run']=async(host,args)=>{
+    if(args[0]==='plugin'){
+      if(host==='codex')throw Error('清单失败');
+      if(args[1]==='list'){await new Promise<void>(resolve=>setImmediate(resolve));done=true;}
+    }
+    return f.services.run!(host,args);
+  };
+  await assert.rejects(setup({home:f.home,dryRun:true},{...f.services,run}),{code:'preflight_failed'});
+  assert.ok(done);assert.equal(existsSync(f.home),false);
 });
 
 test('dry-run 与实际安装都拒绝空清单输出和无效发布来源，失败有版本及输出诊断',async t=>{

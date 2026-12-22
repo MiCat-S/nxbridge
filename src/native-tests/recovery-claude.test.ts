@@ -60,7 +60,7 @@ test('实际 Claude Mod：已安装压缩恢复事实，记录自动压缩及预
   await terminal.prompt('/compact CALLER_KEEP_NATIVE_MARKER');eventsDeadline=performance.now()+35000;await terminal.wait(async()=>(await events()).some(e=>e.stage==='end'&&e.trigger==='manual'),'原生手动压缩未完成',Math.max(0,eventsDeadline-performance.now()));
   phase='after_manual';await turn('继续处理原有任务');
   const manual=(await events()).find(e=>e.stage==='end'&&e.trigger==='manual');assert.equal(manual.recovery?.length,1);assert.ok(manual.recovery[0].includes('checkpoint '+JSON.stringify(path.resolve(checkpoint))));
-  assert.ok(manual.recovery[0].startsWith('〔nxbridge 压缩后自动附上的恢复信息，供 AI 接续工作，你无需处理〕\n'));
+  assert.ok(manual.recovery[0].startsWith('〔nxbridge 压缩后自动附上的恢复信息，供 AI 接续工作，用户无需处理〕\n'));
   assert.match(manual.recovery[0],/partner msgs since your last send \(<=3, newest first\): none;/);assert.doesNotMatch(manual.recovery[0],/w\/o your linked reply|your msgs w\/o partner reply/);
   const after=requests.filter(r=>r.phase==='after_manual'&&r.body.tools?.some((v:any)=>v.name==='ListAgents'));assert.ok(after.some(r=>JSON.stringify(r.body.messages).includes('nxbridge recovery facts rev ')),'已安装恢复事实未进入实际模型请求');
   assert.ok(requests.some(r=>JSON.stringify(r.body.messages).includes('CALLER_KEEP_NATIVE_MARKER')&&JSON.stringify(r.body.messages).includes('keep codex partner tasks/decisions')),'压缩请求未同时保留调用方说明与已批准引导');

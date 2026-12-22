@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {mkdirSync,readFileSync,realpathSync,symlinkSync,writeFileSync} from 'node:fs';
+import {mkdirSync,readFileSync,realpathSync,renameSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {claudeBackground,probeClaudeBackground,saveClaudeBackground} from '../hosts/claude/claude-capability.js';
 import {claudeChildLogin} from '../hosts/claude/claude-child.js';
-import {claudeLaunchAffinity,claudeLaunchExecutable,claudeRestoreAffinity} from '../hosts/claude/launch-affinity.js';
+import {claudeLaunchAffinity,claudeLaunchExecutable,claudeRestoreAffinity,requireClaudeLogin} from '../hosts/claude/launch-affinity.js';
 import {claudeRegistration} from '../hosts/claude/identity.js';
 import {selectHostLaunch} from '../hosts/host-launch.js';
 import {claudeNpmEntry,claudeProcessEntry} from '../process/claude-entry.js';
-import {atomicJson} from '../shared/files.js';
-import {temporary} from './support/temporary.js';
+import {atomicJson,directoryKey} from '../shared/files.js';
+import {temporary,temporaryAlias} from './support/temporary.js';
 
 test('Claude 能力记录按会话参数和环境区分，探测回显与缓存均隐藏配置值',async t=>{
   const home=temporary(t),base={...DEFAULT_CONFIG,claudeHome:home};
@@ -50,6 +50,23 @@ test('Claude 恢复保留原登录目录的写法和显式性，核验包装器�
     const result=claudeRegistration(identity,'inbox',undefined,login);
     assert.equal(result.endpoint.configHome,login.configHome);assert.equal(result.endpoint.configHomeExplicit,login.configHomeExplicit);
   }
+});
+
+test('Claude 恢复沿用已保存的目录标识，拒绝登录冲突和保存后改指的链接',t=>{
+  const alias=temporaryAlias(t),next=path.join(path.dirname(alias),'新目录');
+  const legacy={configHome:alias,configHomeExplicit:true},saved={...legacy,configHomeKey:directoryKey(alias)};
+  const original=claudeRestoreAffinity(legacy,saved),changed={code:'original_home_changed'};
+  assert.equal(original.configHomeKey,saved.configHomeKey);
+  requireClaudeLogin(original,legacy);
+  assert.throws(()=>claudeRestoreAffinity({...legacy,configHome:realpathSync.native(alias)},saved),changed);
+  assert.throws(()=>claudeRestoreAffinity({...legacy,configHomeExplicit:false},saved),changed);
+  mkdirSync(next);unlinkSync(alias);symlinkSync(next,alias,process.platform==='win32'?'junction':'dir');
+  assert.throws(()=>claudeRestoreAffinity(legacy,saved),changed);
+  assert.throws(()=>requireClaudeLogin(original,legacy),changed);
+  assert.equal(claudeRestoreAffinity(legacy).configHome,alias);
+  const plain={configHome:next,configHomeKey:directoryKey(next)};
+  renameSync(next,next+'-moved');
+  assert.throws(()=>requireClaudeLogin(plain,plain),changed);
 });
 
 test('Claude 重启凭据保留脚本和来源窗口，不把解释器或私密参数写成启动模板',t=>{

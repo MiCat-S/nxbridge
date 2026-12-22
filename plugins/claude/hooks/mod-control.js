@@ -6,18 +6,43 @@ import { runHelper, helperValue, resetHelperHome } from './mod-helper.js';
 import {observeInvocation,failInvocation} from './mod-outcome.js';
 import { checkIdleMemberRules, disposeMemberRules, observeMemberRulesModel } from './member-rule-adoption.js';
 import { restoreRateLimits } from './progress.js';
-import { bindRootProgress, endRootProgress, observedTurnFloor, observeTurnFloor, turnStarted } from './turn-state.js';
+import { beginScopeRead, bindRootProgress, disableTurnReceipts, endRootProgress, firstTurnBinding, observedTurnFloor, observeTurnFloor, observeTurnScope, turnInput, turnScope, turnStarted } from './turn-state.js';
 
 export const modelTime = value => { const ms = typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN, date = new Date(ms); return Number.isNaN(date.getTime()) ? value : date.toISOString().replace(/\.\d{3}Z$/, 'Z'); };
-let active,activeReady,ending,modVersion,modRevision,diagnostics,carried,sessionFacts,windowInteractive,windowUserSurface,generation=0;
-const readDiagnostics=new WeakMap();
+let active,activeReady,ending,modVersion,modRevision,retire,carried,sessionFacts,windowInteractive,windowUserSurface,generation=0;
+const diagnostics=new WeakMap(),readDiagnostics=new WeakMap();
 
-export function noteReceiptFailure(op,error,consecutive){diagnostics={consecutive,last_error:{op,code:typeof error?.code==='string'?error.code:'unknown',at:Date.now()}};}
+export function noteReceiptFailure(op,error,consecutive,context){if(isCurrentContext(context))diagnostics.set(context,{consecutive,last_error:{op,code:typeof error?.code==='string'?error.code:'unknown',at:Date.now()}});}
 
-export function noteReadFailure(op,error,context){readDiagnostics.set(context,{last_error:{op,code:typeof error?.code==='string'?error.code:'unknown',at:Date.now()}});}
+export function noteReadFailure(op,error,context){if(isCurrentContext(context))readDiagnostics.set(context,{last_error:{op,code:typeof error?.code==='string'?error.code:'unknown',at:Date.now()}});}
 
-export function setModVersion(version,revision){disposeMemberRules(active);resetHelperHome();setOff(false);imageReceiver=undefined;receiverSent=undefined;modVersion=typeof version==='string'&&version?version:undefined;modRevision=revision;generation++;active=activeReady=ending=undefined;}
-export const isCurrentContext=context=>active===context;
+export function setModVersion(version,revision,onRetire){
+  if(isCurrentContext(active))retireLocal(active);
+  resetHelperHome();markOff(false);imageReceiver=undefined;receiverSent=undefined;
+  modVersion=typeof version==='string'&&version?version:undefined;modRevision=revision;
+  generation++;active=activeReady=ending=undefined;retire=onRetire;
+}
+export const currentContext=()=>active;
+export const currentLoad=()=>generation;
+export const isCurrentContext=context=>!!context&&active===context&&ending?.context!==context;
+function retireLocal(context,switched,reload){
+  diagnostics.delete(context);readDiagnostics.delete(context);
+  disposeMemberRules(context);closeRead(context);
+  return retire?.(context,switched,reload);
+}
+
+function retireContext($,context,switched=false,reload=false){
+  const held=retireLocal(context,switched,reload)??[];
+  const closing=!reload&&endRootProgress($,context);
+  for(const notice of held)call($,'monitor-ack',{context,notice_id:notice.id,state:'denied',error:'对话已切换，提醒未附上',
+    ...(notice.attemptId?{attempt_id:notice.attemptId}:{})}).catch(()=>{});
+  return closing;
+}
+export function retireLoad($){
+  if(!isCurrentContext(active))return;
+  ending={context:active};
+  retireContext($,active,false,true);
+}
 export const rootTurnFloor=()=>observedTurnFloor(active);
 export const isModAgentBlocker=blocker=>blocker==='subagent'||blocker==='teammate';
 export async function modAgentBlocker($){
@@ -32,15 +57,23 @@ export async function modAgentBlocker($){
     if(taskStatus!=='paused')return 'unknown';
   }
 }
-export async function captureContext($){
+export async function captureContext($,event=false){
+  const owner=active;
   const sessionId=await $.session.id();
-  if(!active||active.sessionId!==sessionId){
-    const loadGeneration=generation,boundaryAt=Date.now(),cwd=await $.session.cwd(),inbox=await $.env.get('CLAUDE_CODE_MESSAGING_SOCKET');
-    if(await $.session.id()!==sessionId||loadGeneration!==generation)return captureContext($);
-    if(active?.sessionId!==sessionId){
+  if(event&&owner&&owner!==active)return;
+
+
+  const reopened=event==='start'&&owner&&owner===ending?.context;
+  if(!active||active.sessionId!==sessionId||reopened){
+
+    const loadGeneration=generation,boundaryAt=reopened&&sessionId===owner.sessionId?contextOrigins.get(owner):Date.now();
+    const cwd=await $.session.cwd(),inbox=await $.env.get('CLAUDE_CODE_MESSAGING_SOCKET');
+    if(await $.session.id()!==sessionId||loadGeneration!==generation)return event?undefined:captureContext($);
+    if(event&&owner&&owner!==active)return;
+    if(active?.sessionId!==sessionId||reopened&&active===owner){
       const contextReason=ending&&ending.context===active?ending.reason:undefined;
-      const clearing=active&&endRootProgress($,active);
-      disposeMemberRules(active);
+      const clearing=active&&!contextReason&&retireContext($,active,true);
+      if(active)carried=sessionFacts=undefined;
       active=newContext(sessionId,cwd,inbox,boundaryAt,contextReason);
       ending=undefined;
       activeReady=Promise.all([clearing,observeContextMemberRules($,active)]);
@@ -48,6 +81,7 @@ export async function captureContext($){
   }
   const context=active;
   await activeReady;
+  if(event&&!isCurrentContext(context))return;
   return active===context?protocolContext(context):captureContext($);
 }
 
@@ -70,7 +104,7 @@ const recoveryHolds=new WeakMap();
 export async function recoverContextRegistration($,original,completedAt,idle,stopBlocker){
 
   const began=Date.now(),loadGeneration=generation;
-  const sameSession=async()=>active===original&&await $.session.id()===original.sessionId;
+  const sameSession=async()=>isCurrentContext(original)&&await $.session.id()===original.sessionId;
   const current=()=>active===original&&generation===loadGeneration&&idle();
   if(!await sameSession()||!current())return;
   const blocker=!stopBlocker||isModAgentBlocker(stopBlocker)?await modAgentBlocker($):stopBlocker;
@@ -93,7 +127,7 @@ export async function recoverContextRegistration($,original,completedAt,idle,sto
   const value=await callOnce($,'context-start',{context,recovery_boundary:proof.boundary},undefined,false,current);
   if(value?.registered!==true||context.contextStart!==false||context.binding?.key!==proof.binding.key||context.binding?.epoch!==proof.binding.epoch||
     !await sameSession()||await modAgentBlocker($)||!current()){disposeMemberRules(context);return;}
-  disposeMemberRules(original);
+  retireContext($,original);
   active=context;activeReady=ready;ending=undefined;
   return{context,value,refusedCalls:hadModelRefusal(original)};
 }
@@ -121,6 +155,28 @@ export function observeInteractive($,value){
 }
 export function observeSdkUserPrompt(context,enabled){
   if(active===context)noteSessionFacts(context.sessionId,{sdkUserPrompt:enabled});
+}
+
+let windowManualReload;
+export function observeManualReload(value){if(typeof value==='boolean')windowManualReload=value;}
+
+
+
+let formEverShown=false,formFailed=false,sdkOnlyInput=false;
+export function observeFormOutcome(shown){if(shown===true){formEverShown=true;formFailed=false;}else formFailed=true;}
+export function observeUserTurn(){formFailed=false;}
+
+export const formsShown=()=>formEverShown&&!formFailed;
+export function observeSdkInput(){sdkOnlyInput=true;}
+
+export const sdkInputOnly=()=>sdkOnlyInput;
+const formationForm=()=>formFailed?false:formEverShown?true:windowInteractive===true?true:sdkOnlyInput?false:undefined;
+export function resetWindowCapabilities(){windowManualReload=undefined;formEverShown=formFailed=sdkOnlyInput=false;}
+
+const CAPABILITY_OPERATIONS=new Set(['register','context-start','status','state','prompt','send','formation-prepare','formation-get','formation-refresh','formation-form','reload-attempt']);
+export function windowCapabilities(){
+  const form=formationForm();
+  return{...(windowManualReload!==undefined?{manual_reload:windowManualReload}:{}),...(form!==undefined?{formation_form:form}:{})};
 }
 export function observeUserSurface(surface){
 
@@ -314,19 +370,25 @@ export function predictedHold(context,fromMode){
   if(policy!=='default'||!mode||mode==='unknown')return undefined;
   return bypassClass(mode)!==bypassClass(fromMode);
 }
-export function markContextEnd(context,reason){
-  if(active!==context)return false;
+export function markContextEnd($,context,reason){
+  if(!isCurrentContext(context))return;
   ending={context,at:Date.now(),nativeReason:reason,reason:reason==='clear'?'reset':reason==='resume'?'switch':'unknown'};
-  return ending.reason;
+  return {...ending,closing:retireContext($,context)};
 }
-export function unpackContext(value,context){
+export function unpackContext(value,context,order,onTurnScope){
   if(value?.context&&Object.hasOwn(value,'value')){
     const binding=value.context.binding;
 
     if(value.context.sessionId!==context.sessionId||context.binding&&
       (binding?.key!==context.binding.key||binding?.epoch!==context.binding.epoch))return value.value;
+    const first=!context.binding&&binding;
     Object.assign(context,value.context,{contextStart:false});
+    const admission=onTurnScope&&value.value?.inputAdmission;
     observeTurnFloor(context,value.turnFloor);
+    if(admission)observeTurnFloor(context,admission.floor);
+    if(onTurnScope)onTurnScope(admission,value.turnScope);
+    else observeTurnScope(context,value.turnScope,order);
+    if(first)firstTurnBinding(context);
     return value.value;
   }
   return value;
@@ -342,7 +404,7 @@ async function processCall($,operation,context,input,deadline,current){
   const data=JSON.stringify({operation,...protocolContext(context),...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),
     ...(boundary_started_at!==undefined?{boundary_started_at}:{}),...input});
 
-  const timeoutMs=deadline?deadline.check():LONG_OPERATIONS.has(operation)?135_000:operation==='context-end'?4_000:operation==='turn-stop-check'||operation==='turn-completed'||operation==='context-recovery-check'?6_000:operation==='image-capture'?5_000:operation==='room-status'?6_000:undefined;
+  const timeoutMs=deadline?deadline.check():LONG_OPERATIONS.has(operation)?135_000:operation==='context-end'||operation==='compact'?4_000:operation==='turn-stop-check'||operation==='turn-completed'||operation==='context-recovery-check'?6_000:operation==='image-capture'?5_000:operation==='room-status'?6_000:undefined;
 
   const result=await runHelper($,['node','--no-warnings',$.plugin.root+'/bridge.cjs','mod','-'],{...(timeoutMs!==undefined?{timeoutMs}:{}),stdin:data},deadline,current);
   if(!result&&current)return;
@@ -354,6 +416,10 @@ async function processCall($,operation,context,input,deadline,current){
   return helperValue(result.stdout);
 }
 
+function returningOperation(operation,input){
+  return operation==='compact'&&input.phase==='finish'||operation==='reload-attempt'&&
+    !!input.update?.lease_id&&input.update.kind!=='invoke';
+}
 let selfOff=false;
 
 const lifecycleCalls=new WeakMap();
@@ -366,46 +432,61 @@ const MEMBER_OFF_TEXT='本窗口的 nxbridge 已关闭（输入 /nxbridge on 打
 const HOST_OFF_TEXT='nxbridge 已在配置里对 Claude 关闭（hosts.claude.enabled=false）；改回 true 后恢复。';
 
 export let OFF_TEXT=MEMBER_OFF_TEXT;
-function setOff(value,host=false){
-  if(value!==selfOff&&active){
+export function markOff(value,$,host=false){
+  const changed=value!==selfOff&&active;
+  if(changed){
     const state=publication(active);
     publishing.set(active,{...state,pending:false});
   }
   selfOff=value;OFF_RESULT=value&&host?HOST_OFF:MEMBER_OFF;OFF_TEXT=value&&host?HOST_OFF_TEXT:MEMBER_OFF_TEXT;
+  if(changed&&value)return disableTurnReceipts($,active);
 }
 export const isOff=()=>selfOff;
-export const markOff=value=>{setOff(value);};
 
 const hostOff=value=>value?.code==='host_disabled'&&value.host==='claude';
 
-function noteOff(operation,value){if(value?.disabled===true&&value.code==='member_disabled')setOff(true);else if(value?.disabled===true&&hostOff(value))setOff(true,true);else if(operation==='status'&&value&&typeof value==='object')setOff(false);}
+function noteOff($,operation,value){
+  if(value?.disabled===true&&(value.code==='member_disabled'||hostOff(value)))return markOff(true,$,hostOff(value));
+  if(operation==='status'&&value&&typeof value==='object')markOff(false);
+}
 export async function call($,operation,payload={}){
   if(payload.invocation)payload.invocation.phase=operation;
-  try{const value=await callChecked($,operation,payload);observeInvocation(payload.invocation,operation,value);return value;}
-  catch(error){failInvocation(payload.invocation,operation,error);if(hostOff(error))setOff(true,true);throw error;}
+  try{
+
+    if(!payload.context&&(!selfOff||OFF_ALLOWED.has(operation)))payload={...payload,context:await captureContext($)};
+    const value=await callChecked($,operation,payload);
+    if(isCurrentContext(payload.context))await noteOff($,operation,value);
+    observeInvocation(payload.invocation,operation,value);return value;
+  }catch(error){failInvocation(payload.invocation,operation,error);if(hostOff(error)&&isCurrentContext(payload.context))await markOff(true,$,true);throw error;}
 }
 async function callChecked($,operation,payload){
-  if(selfOff&&!OFF_ALLOWED.has(operation))return operation==='monitor-prepare'?{...OFF_RESULT,notices:[]}:OFF_RESULT;
+  if(selfOff&&!OFF_ALLOWED.has(operation)&&!returningOperation(operation,payload))return operation==='monitor-prepare'?{...OFF_RESULT,notices:[]}:OFF_RESULT;
   let pending;
   if(operation==='state'||operation==='prompt'){
-    const context=payload.context??await captureContext($),previous=lifecycleCalls.get(context)??Promise.resolve();
+    const context=payload.context,previous=lifecycleCalls.get(context)??Promise.resolve();
 
     const health=context.nativeHealth,epoch=context.binding?.epoch,started=turnStarted(health);
+    const unbound=operation==='prompt'&&!epoch&&turnInput(context);
     pending=previous.catch(()=>{}).then(async()=>{
       if(started){
         if(!await started||context.nativeHealth!==health||ending?.context===context)return;
 
-        if(!epoch&&!context.binding&&!publishing.get(context)?.started)await callInner($,'register',{context,nativeHealth:undefined,nativeBackground:undefined});
+        if(!epoch&&!context.binding&&!publishing.get(context)?.started)
+          await callInner($,'register',{context,nativeHealth:undefined,nativeBackground:undefined,onFirstBinding:payload.onFirstBinding});
 
         const bound=bindRootProgress($,context)??turnStarted(health);
         if(bound!==started&&!await bound)return;
       }
       if(context.nativeHealth!==health||ending?.context===context||epoch&&epoch!==context.binding?.epoch)return;
-      const turn=health?.turnSeq===undefined?{}:{turnId:health.turnId,turnSeq:health.turnSeq,nativeHealth:health,nativeBackground:context.nativeBackground};
+      if(unbound&&(!unbound.current()||unbound.floor!==undefined&&unbound.floor!==health?.turnFloor))return;
+      if(payload.waitRevision!==undefined&&(health?.terminal||health?.waitRevision!==payload.waitRevision))return;
+
+      const turn=health?.turnSeq===undefined?{}:{turnId:health.turnId,turnSeq:health.turnSeq,nativeHealth:{...health},nativeBackground:context.nativeBackground};
+      if(turn.turnSeq&&(operation==='prompt'||payload.waitRevision))turn.turnScope=payload.turnScope??turnScope(context);
       return callInner($,operation,{...payload,context,...turn});
     });
     lifecycleCalls.set(context,pending);
-    try{const value=await pending;noteOff(operation,value);return value;}
+    try{return await pending;}
     finally{if(lifecycleCalls.get(context)===pending)lifecycleCalls.delete(context);}
   }
   const deadline=stopDeadline(operation,payload);
@@ -415,7 +496,7 @@ async function callChecked($,operation,payload){
     try{value=await Promise.race([callInner($,operation,payload,deadline),$.clock.sleep(remaining,{signal:stop.signal}).then(()=>{deadline.cancel();deadline.check();})]);}
     finally{deadline.cancel();stop.abort();}
   }else value=await callInner($,operation,payload);
-  noteOff(operation,value);return value;
+  return value;
 }
 
 
@@ -470,17 +551,18 @@ const COMPOSER_OPERATIONS=new Set(['config','switch','pair-code-commit']);
 
 
 const NATIVE_USER_OPERATIONS=new Set(['formation-form','formation-commit','formation-cancel','native-user-status','native-user-claim','native-user-answer','native-user-release']);
-const needsComposer=(operation,input)=>operation==='prompt'?!!input.human_turn_id:NATIVE_USER_OPERATIONS.has(operation)||COMPOSER_OPERATIONS.has(operation)&&input.origin==='composer';
+
+const needsComposer=(operation,input)=>operation==='prompt'?!!input.human_turn_id&&input.sdk_user_prompt!==true:NATIVE_USER_OPERATIONS.has(operation)||COMPOSER_OPERATIONS.has(operation)&&input.origin==='composer';
 
 async function callInner($,operation,payload,deadline){
   try{return await callOnce($,operation,payload,deadline);}
   catch(error){
-    if(error?.code!=='composer_unverified'||deadline)throw error;
+    if(error?.code!=='composer_unverified'||deadline&&!payload.onTurnScope)throw error;
     return callOnce($,operation,payload,deadline,true);
   }
 }
 async function callOnce($,operation,payload,deadline,renewComposer=false,registrationCurrent){
-  const {context:provided,invocation,...input}=payload,context=provided??await captureContext($);
+  const {context,invocation,onFirstBinding,onTurnScope,...input}=payload;
   const registration=operation==='register'||operation==='context-start';
   const lease=registration||operation==='status'?publication(context):undefined;
   const pending=registration&&lease.pending;
@@ -491,30 +573,36 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
   if(operation==='context-end'){
     const boundary=ending?.context===context?ending:undefined;
     const reason=boundary?.reason==='unknown'?boundary.nativeReason??input.reason:input.reason;
-    try{return unpackContext(await processCall($,operation,context,{...input,reason,boundary_started_at:boundary?.at},deadline),context);}
+    try{return unpackContext(await processCall($,operation,context,{...input,reason,boundary_started_at:input.boundary_started_at??boundary?.at},deadline),context);}
     finally{closeRead(context);}
   }
+
+
+  if(returningOperation(operation,input))return unpackContext(await processCall($,operation,context,operation==='reload-attempt'&&windowManualReload!==undefined?{...input,manual_reload:windowManualReload}:input,deadline),context);
   const open=()=>processCall($,'control-open',context,{},deadline);
 
   let state=registrationCurrent?{}:await prepareRead($,context,open,{retry:!deadline});
-  const composer=!deadline&&needsComposer(operation,input);
+  const composer=needsComposer(operation,input);
 
   if(composer&&(renewComposer||!state.composer||state.composerEpoch!==undefined&&state.composerEpoch!==context.binding?.epoch))state=await prepareRead($,context,open,{renew:true,force:renewComposer});
   if(composer&&state.composer&&state.composerEpoch===undefined)state.composerEpoch=context.binding?.epoch;
   if(operation==='send'&&(await captureContext($))!==context)throw Object.assign(new Error('origin context changed; message not sent'),{code:'session_changed',uncertain:false,operation:'send.preflight'});
 
   const credential=state.credential;
-  const sent=diagnostics;
+  const sent=diagnostics.get(context);
   const readSent=READ_DIAGNOSTIC_OPERATIONS.has(operation)?readDiagnostics.get(context):undefined;
   if(stale())return;
   const {room_credential:roomObserveCredential,...cleanInput}=input;
-  const extra={...cleanInput,...(registration?{...ROOM_REGISTRATION,...(imageReceiver?{image_receiver:imageReceiver}:{})}:{}),...(sent?{mod_diagnostics:sent}:{}),...(readSent?{mod_read_diagnostics:readSent}:{}),...(credential&&(operation==='monitor'||operation==='context-recovery-check'||operation==='image-capture'||operation==='observe'&&(cleanInput.room_receipt||cleanInput.item_id||cleanInput.receipt_token||roomObserveCredential)||NATIVE_USER_OPERATIONS.has(operation)||!state.transport&&['register','context-start','status'].includes(operation))?{read_credential:credential}:{}),...(context.contextStart===true&&state.composer&&credential?{context_recovery_credential:credential}:{}),...(composer&&state.composer&&credential?{composer_credential:credential}:{})};
+  const extra={...cleanInput,...(CAPABILITY_OPERATIONS.has(operation)?windowCapabilities():{}),...(registration?{...ROOM_REGISTRATION,...(imageReceiver?{image_receiver:imageReceiver}:{})}:{}),...(sent?{mod_diagnostics:sent}:{}),...(readSent?{mod_read_diagnostics:readSent}:{}),...(credential&&(operation==='monitor'||operation==='context-recovery-check'||operation==='image-capture'||operation==='observe'&&(cleanInput.room_receipt||cleanInput.item_id||cleanInput.receipt_token||roomObserveCredential)||NATIVE_USER_OPERATIONS.has(operation)||!state.transport&&['register','context-start','status'].includes(operation))?{read_credential:credential}:{}),...(context.contextStart===true&&state.composer&&credential?{context_recovery_credential:credential}:{}),...(composer&&state.composer&&credential?{composer_credential:credential}:{})};
   let sentRulesRevision=ruleReport(context);
+  if(onTurnScope||['register','context-start','status','state','prompt'].includes(operation))extra.latchProtocol=1;
+  const order=beginScopeRead();
   const fast=await smallWrite($,context,{operation,...protocolContext(context),...(modVersion?{mod_version:modVersion}:{}),...(modRevision?{mod_revision:modRevision}:{}),...extra},deadline,current);
   if(registrationCurrent&&(await $.session.id()!==context.sessionId||await modAgentBlocker($)||!registrationCurrent()))return;
   if(stale())return;
   if(!fast.handled)sentRulesRevision=ruleReport(context);
   const value=fast.handled?fast.value:await processCall($,operation,context,extra,deadline,current);
+  if(onTurnScope)deadline.check();
   if(lease){
 
     if(await $.session.id()!==context.sessionId||stale()||ending?.context===context)return;
@@ -522,9 +610,11 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
     if(receipt&&(receipt.sessionId!==context.sessionId||lease.epoch&&
       (receipt.binding?.key!==lease.key||receipt.binding?.epoch!==lease.epoch)))return;
   }
-  if(sent&&diagnostics===sent)diagnostics=undefined;
+  if(sent&&diagnostics.get(context)===sent)diagnostics.delete(context);
   if(extra.image_receiver)receiverSent=extra.image_receiver;
-  const result=unpackContext(value,context);
+  const result=unpackContext(value,context,order,onTurnScope);
+
+  if(lease&&!lease.epoch&&context.binding?.key&&context.binding.epoch)onFirstBinding?.(context);
   const binding=bindRootProgress($,context);
   if(binding)await binding;
   if(readSent&&result?.disabled!==true&&readDiagnostics.get(context)===readSent)readDiagnostics.delete(context);
@@ -535,11 +625,11 @@ async function callOnce($,operation,payload,deadline,renewComposer=false,registr
   if(active===context&&value?.readTransport)attachRead(context,value.readTransport);
   return result;
 }
-export async function read($,operation){
+export async function read($,operation,onFirstBinding){
   const context=await captureContext($),state=operation==='status'?publication(context):undefined;
   const result=await smallRead($,context,operation,async()=>active===context&&await $.session.id()===context.sessionId);
   if(state&&(active!==context||publication(context)!==state))return;
-  if(result.handled){noteOff(operation,result.value);return result.value??(operation==='monitor'?{notices:[]}:undefined);}
-  const value=await call($,operation,{context,...(operation==='status'?{heartbeat:true}:{})});
-  return active===context&&await $.session.id()===context.sessionId?value:operation==='monitor'?{notices:[]}:undefined;
+  if(result.handled){if(isCurrentContext(context))await noteOff($,operation,result.value);return result.value;}
+  const value=await call($,operation,{context,...(operation==='status'?{heartbeat:true,onFirstBinding}:{})});
+  return active===context&&await $.session.id()===context.sessionId?value:undefined;
 }

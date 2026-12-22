@@ -1,46 +1,47 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type {Peer} from '../types.js';
 import { statement } from './sql-statements.js';
 
 export const STORAGE_SCHEMA_MARKER='schema:storage-20261205';
 
 export const startupRecoveryFamilies=[
   'hosting','managedRuntimeConflict','managedSessionConflict','managedRecovery','managedAdopted',
-  'managedLaunchProof','legacyTakeoverNeedsUser','takeover','takeoverPermission','codexIdentity',
-  'pairLoss','sessionHistory','sessionDeleted','deletedReplacement','implicitPartner','nativeContinuation','continuationRepair',
+  'managedLaunchProof','legacyTakeoverNeedsUser','takeover','takeoverAsserted','takeoverPermission','codexIdentity',
+  'pairLoss','sessionHistory','sessionDeleted','deletedReplacement','roomDeletion','roomDeletionStage','roomDeletionCustody',
+  'implicitPartner','nativeContinuation','continuationRepair',
 ] as const;
 export const memberMapKeys=['windowRecoveryPending','processRetirements','legacyTakeoverMigration:v2'] as const;
 const peerFamilies=[
-  'nativeFeedback','formerMember','partnerProfileEvidence',
+  'nativeFeedback','formerMember','partnerProfileEvidence','takeoverResumed','agyForegroundResume','memberHookBoundary','agyForegroundTurn',
   ...startupRecoveryFamilies,
-  'claudeReplacement','claudeReplacementStage','claudeReplacementRetire','claudeReplacementReceipt',
-  'claudeContextHold','modReloadRestart','roomImageExposure','roomImageRejections',
-  'agyRoomStatus','agyTypedPrompts','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','codexDirect','codexFailedRecovery',
-  'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence','codexIdentityConsent',
-  'codexRecycleAt','codexRecycleCandidate','codexRecycleDeliveredTurn','codexRecycleUserLine','codexTranscript',
-  'codexWake','communicationTips','communicationTurn','completionWakeBudget','cooperation','cooperationUnpaired',
-  'daemonContinuity','deliveryOnset','embeddedWake','functionalDelivery','functionalDeliveryScope','healthNoticeAdmission','hookCallFailure','idleNotice',
+  'claudeReplacement','claudeReplacementStage','claudeReplacementRetire','claudeReplacementReceipt','claudeReplacementCustody','claudeReplacementFailure',
+  'claudeContextHold','claudeContextResume','claudeResumeCustody','claudeCopiedSessions','modCompact','modMarkerUntil','modReloadRestart','modDetached','roomImageExposure','roomImageRejections','roomImageLog',
+  'agyRoomStatus','agyTypedPrompts','checkpoint','claudeAutoFallback','claudeHealth','claudeReceiptFloor','claudeTurnStart','claudeTurnObservation','codexDirect','codexFailedRecovery',
+  'codexHistoryCompatibility','codexHistoryRepair','codexMcpCleanup','codexRecoveryFence','codexTurnRun','codexIdentityConsent','codexInput','codexResumeMismatch',
+  'codexRecycleAt','codexRecycleCandidate','codexRecycleDeliveredTurn','codexRecycleUserLine','codexRecycleFeedback','codexTranscript',
+  'codexWake','codexWakeScan','codexChildScan','codexPatrolProfile','codexHealthProfile','communicationTips','communicationTurn','completionWakeBudget','cooperation','cooperationUnpaired',
+  'conditionOnset','conditionWork','daemonContinuity','deliveryOnset','embeddedWake','functionalDelivery','functionalDeliveryScope','healthNoticeAdmission','hookCallFailure','idleNotice',
   'integration','legacyTakeoverReturned','managedLaunchSourceReported','memberRuleDelivery','memberRulesAdoption','modReceiptDiagnostic','modReadDiagnostic','modReload','ownedClaudePolicy','pairChange','pairIssues',
-  'partnerProfile','pendingHintTurn','providerRecovery','providerPause','providerPauseProof','providerPauseBypass','providerPauseFailure','groupHealthFacts',
-  'questionHumanTurn','recoveryRevision','replyContract','roomFormationActivation','roomReplyCompletion','roomReplyIdle','runtimeIncident',
+  'partnerProfile','pendingHintTurn','providerRecovery','roomProvider','providerPause','providerPauseProof','providerPauseBypass','providerPauseFailure','groupHealthFacts',
+  'questionHumanTurn','recoveryRevision','replyContract','roomBusy','roomFormationActivation','roomNoticeTurn','roomReplyCompletion','roomReplyIdle','runtimeIncident',
   'subagentCompletions','transportMigration','turnEndFact','turnEndForeground','turnEndIntervention',
   'turnEndOrigins','turnEndStop','roomDeliveryStatus','roomCodexWake','roomBatchHookBoundary','roomPassiveWake',
 ] as const;
-const cachedPeerFamilies=['receive','ref:agent','subagentCompletionSeen','agyOpeningReceipt','agyRecreation'] as const;
+const cachedPeerFamilies=['receive','ref:agent','ref:agent-local','subagentCompletionSeen','agyOpeningReceipt','agyRecreation',
+  'detachedArchive','detachedResult'] as const;
 const pairFamilies=['brokerDegraded','daemonWakeConsent','turnHealthIncident','explicitPairChoice','roomCompletionBudget','roomLeftHosts'] as const;
 export const explicitPairChoiceKey=(pairId:string)=>'explicitPairChoice:'+pairId;
 const pairMemberFamilies=['turnHealthDelivery'] as const;
-const messageFamilies=['agyOrigin','claudeApproval','communicationTip:message','syncTip:message','ref:message','pairDelivery','pairEnvelope','roomBatch','roomLegacyDelivery','roomPastDelivery','roomReply'] as const;
+const messageFamilies=['agyOrigin','claudeApproval','communicationTip:message','syncTip:message','ref:message','pairDelivery','pairEnvelope','roomBatch','roomClaudeApproval','roomApprovalAttempt','roomLegacyDelivery','roomPastDelivery','roomReply','roomDirectClosure','roomRetry','deliveryCredit'] as const;
 const legacyMessageAliases=['communicationTip:message','syncTip:message'] as const;
-const agedFamilies=['codexRecovery','roomReplyCall','roomReplyTurn'] as const;
+const agedFamilies=['codexRecovery','roomReplyCall','roomReplyTurn','roomFollowup'] as const;
 const hookAttemptsKey='codexHookRestarts',hookArchiveFamily=hookAttemptsKey+'.invalid';
-const processFamilies=['codexForegroundEnd','daemonNativeContext','providerRetries'] as const;
+const processFamilies=['codexForegroundEnd','daemonNativeContext','modInboxUntil','providerRetries','roomProviderEpoch'] as const;
 const retiredForwardingFamilies=['claudeQuota','codexFinalForward','codexFinalForwardStreak'] as const;
 export const AGY_PROMPT_BATCH_CUTOFF_KEY='agyPromptBatchCutoff';
 const globalKeys=[
   ...memberMapKeys,STORAGE_SCHEMA_MARKER,'codexForegroundWindows',hookAttemptsKey,'lastHook',
   'ownedProcessMigrationComplete','ownedProcessMigrationSnapshot','questionContinuity','turnEndUpgrade:1',
-  AGY_PROMPT_BATCH_CUTOFF_KEY,
+  AGY_PROMPT_BATCH_CUTOFF_KEY,'conditionTime',
 ] as const;
 
 const nullIsAbsent=new Set<string>(globalKeys);
@@ -51,7 +52,6 @@ const ownedPrefixes=[
 const isTombstone=(key:string)=>nullIsAbsent.has(key)||ownedPrefixes.some(prefix=>key.startsWith(prefix));
 
 export const familyRange=(family:string):[string,string]=>[family+':',family+';'];
-export const agentReferenceFamily=(peer:Peer)=>'ref:agent:'+JSON.stringify([peer.host,peer.sessionId]);
 
 export interface ImplicitPartnerReservation {peerId:string;sessionId:string|null;callId?:string;creationPending?:boolean;creationRuntimeId?:string}
 const implicitPartnerFamily='implicitPartner';
@@ -158,9 +158,13 @@ export function pruneSettings(db:DatabaseSync,owners:SettingOwners,rooms=false):
   statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND updated_at<? AND key<>?').run(...familyRange(hookArchiveFamily),owners.cutoff,typeof archive==='string'?archive:'');
 
   statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND updated_at<?').run(...familyRange('recoveryLaunches'),owners.now-3600000);
+  statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND updated_at<?').run(...familyRange('detachedResult'),owners.now-600_000);
+  statement(db,'DELETE FROM settings WHERE key>=? AND key<? AND updated_at<=?').run(...familyRange('codexResumeMismatch'),owners.now-86_400_000);
   for(const [family,live,since] of [
     ['codexForegroundEnd',owners.foregroundEnds,owners.now],
+    ['modInboxUntil',owners.nativeGenerations,owners.idleCutoff],
     ['providerRetries',owners.endpointAddresses,owners.idleCutoff],
+    ['roomProviderEpoch',owners.endpointAddresses,owners.idleCutoff],
   ] as const)for(const {key} of statement(db,'SELECT key FROM settings WHERE key>=? AND key<? AND updated_at<=?').all(...familyRange(family),since)){
     const name=String(key);if(!live.has(name.slice(family.length+1)))deleteSetting(db,name);
   }

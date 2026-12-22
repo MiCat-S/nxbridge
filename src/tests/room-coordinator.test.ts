@@ -232,6 +232,59 @@ test('旧配对编号已有多个不同话题时，须引用要结案话题中�
   assert.equal(store.rooms.topic(two.topicId!)?.closedAt,null);
 });
 
+test('名册投影只读一次名单，停用成员仍占用地址，缺少记录时只给出编号',t=>{
+  const {broker,store,c}=fixture(t),rooms=broker.enableRooms();
+  const create=(name:string)=>store.placeholder('codex',c.cwd,name);
+  const first=create('审阅_A'),disabled=create('审阅_a'),all=create('ALL'),operator=create('oP'),named=create('Codex');
+  const outside=create('CODEX'),ids=[first.id,disabled.id,all.id,operator.id,named.id],room=store.rooms.create(ids);
+  store.updatePeer(disabled.id,{enabled:false});
+  const global=new Map(store.peers().map(peer=>[peer.id,peer]));
+  const rosters=t.mock.method(store.rooms,'members'),peers=t.mock.method(store,'peer');
+  const read=(snapshot?:ReadonlyMap<string,Peer>)=>rooms.memberViews(room.id,'claude',()=>({}),snapshot);
+  const local=read();
+  assert.deepEqual(local.map(row=>row.address),[first.id,disabled.id,all.id,operator.id,'Codex']);
+  assert.equal(local[1]?.enabled,false);
+  assert.equal(local.at(-1)?.reply_syntax,'nxbridge:Codex#<id8>');
+  assert.equal(rosters.mock.callCount(),1);
+  assert.deepEqual(peers.mock.calls.map(call=>call.arguments[0]),ids);
+
+  assert.deepEqual(read(global),local,'房间外的同名成员不参与地址判定');
+  global.delete(disabled.id);
+  assert.deepEqual(read(global).map(row=>row.address),[first.id,all.id,operator.id,named.id]);
+  assert.equal(rosters.mock.callCount(),3);
+  assert.equal(peers.mock.callCount(),ids.length,'全局名册直接复用本次已读记录，不重读缺失成员');
+
+  store.rooms.leave(room.id,disabled.id);
+  const joined=store.rooms.join(room.id,outside.id),next=read();
+  assert.deepEqual(next.map(row=>row.address),['审阅_A',all.id,operator.id,named.id,outside.id]);
+  assert.equal(next.at(-1)?.membership_id,joined.id);
+});
+
+test('房间状态与全局名册在单次读取中复用窗口和刷新结果，端点更换后重新核验',t=>{
+  const {broker,store,c,x}=fixture(t);
+  broker.enableRooms();
+  const room=store.rooms.create([c.id,x.id]);
+  const endpoint={...store.endpoint(x.id)!,runtimeId:'first',managedSessionId:x.sessionId!};
+  store.saveEndpoint({...endpoint,modelObservation:{sessionId:x.sessionId!,model:'gpt-6'}});
+  const settings=t.mock.method(store,'setting'),refresh=t.mock.method(lifecycle(broker),'modRefreshStatus');
+  type Roster={id:string;members:{member_id:string;model:string|null;user_window:string}[]};
+  const read=(global:boolean,active:boolean)=>{
+    settings.mock.resetCalls();refresh.mock.resetCalls();
+    const roster=global?(broker.status() as {rooms:Roster[]}).rooms.find(row=>row.id===room.id)!:
+      broker.status(memberActor(store,c,'status')) as Roster;
+    const member=roster.members.find(row=>row.member_id===x.id)!;
+    assert.equal(settings.mock.calls.filter(call=>call.arguments[0]==='codexForegroundWindows').length,active?1:0);
+    assert.equal(refresh.mock.calls.filter(call=>call.arguments[0].id===c.id).length,1);
+    assert.equal(Object.hasOwn(member,'endpoint')||Object.hasOwn(member,'observed'),false);
+    return [member.model,member.user_window];
+  };
+  assert.deepEqual(read(false,true),['gpt-6','background']);
+  store.deactivate(x.id);
+  assert.deepEqual(read(false,false),[null,'unknown']);
+  store.saveEndpoint({...endpoint,runtimeId:'second',modelObservation:{sessionId:x.sessionId!,model:'gpt-6.2-sol'}});
+  assert.deepEqual(read(true,true),['gpt-6.2-sol','background']);
+});
+
 test('相同宿主的两个自动默认名都回退到稳定地址，旧成员编号始终可解析',t=>{
   const {broker,store,c}=fixture(t),rooms=broker.enableRooms();
   const first=store.placeholder('agy',c.cwd),second=store.placeholder('agy',c.cwd);
@@ -537,7 +590,7 @@ test('活动房间成员受回收保护，配对升级旧视图只保留最初�
     assert.equal((err as {code?:string}).code,'runtime_in_use');
 
     const room=store.cooperationFor(x.id)!;assert.equal(room.kind,'room');
-    assert.equal((err as {user_text?:string}).user_text,`这个成员还在房间里，nxbridge 不会回收它。要回收的话，先在独立终端运行 nxbridge room leave --room ${room.id} --member ${x.id} 让它离开，再运行 nxbridge retire --member ${x.id}。`);
+    assert.equal((err as {user_text?:string}).user_text,`这个成员还在房间里，nxbridge 不会回收它。要回收的话，先运行 nxbridge room leave --room ${room.id} --member ${x.id} 让它离开，再运行 nxbridge retire --member ${x.id}。`);
     return true;
   });
   assert.equal(codex.runtimeReleased,false);

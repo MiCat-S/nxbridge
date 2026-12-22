@@ -94,6 +94,8 @@ test('等待原连接期间的代次、端点及授权变化均阻止入队',asy
   saveManagedRuntime(f.home,f.runtime);
   const submit=async(_params:CodexQueueParams,authorize:()=>Promise<void>)=>{await authorize();assert.fail('授权更新后不得写入');};
   await assert.rejects(f.request(submit,()=>{throw denied;}),error=>error===denied&&(error as BridgeError&{uncertain?:boolean}).uncertain===false);
+  const unknown=new DeliveryError('timeout','上游未确认提交',true);
+  await assert.rejects(f.request(submit,()=>{throw unknown;}),error=>error===unknown&&unknown.uncertain);
   await assert.rejects(f.request(submit,()=>{saveManagedRuntime(f.home,{...f.runtime,pid:f.native.pid+1});}),{code:'queue_route_unverified'});
 });
 
@@ -169,10 +171,10 @@ test('嵌入式入队仅调用原生队列接口，复用原启动记录并回�
     return rpc;
   };
   const receipt=await queueCodexWake(f.home,{...DEFAULT_CONFIG,codexHome:path.join(f.home,'other'),codexCommand:['错误入口'],codexArgs:['--add-dir','会话参数'],codexEnv:{QUEUE_CUSTOM:'自定义环境'}},peer,endpoint,
-    {...options,message:WAKE_NOTICE,beforeSubmit:()=>{order.push('当前授权');}},f.io);
+    {...options,message:WAKE_NOTICE,beforeSubmit:()=>{order.push('当前授权');},writeAhead:()=>{order.push('写前登记');}},f.io);
   assert.equal(receipt.clientUserMessageId,clientUserMessageId);
   assert.deepEqual(wire.map(({method,params})=>({method,params})),[{method:'thread/queue/add',params:{threadId:peer.sessionId,input:[{type:'text',text:WAKE_NOTICE}],clientUserMessageId}}]);
-  assert.deepEqual(order,['无冲突','隔离控制','无冲突','当前授权','入队','关闭']);
+  assert.deepEqual(order,['无冲突','隔离控制','无冲突','当前授权','写前登记','入队','关闭']);
 });
 
 test('嵌入式入队在启动及提交前排除共享 daemon，碰撞后回收控制进程',async t=>{

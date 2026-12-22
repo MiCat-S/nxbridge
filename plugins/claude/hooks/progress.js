@@ -57,7 +57,10 @@ export function progress(context,turnId,kind,toolId,work=true){
   else if(kind==='human')value.state='needsHuman';
   else if(work){
     if(turnId&&!value.completion&&(!['tool_start','tool_end'].includes(kind)||toolId))value.deliveryTurn={kind:'working',at:now};
-    value.lastProgressAt=now;value.observedProgressAt=now;value.state='running';delete value.retry;
+    value.lastProgressAt=now;value.observedProgressAt=now;
+
+    if(kind==='resume'||!value.waitRevision||value.state!=='needsHuman')value.state='running';
+    delete value.retry;
   }
 }
 export function streamProgress(context,turnId,chunk){
@@ -67,7 +70,9 @@ export function streamProgress(context,turnId,chunk){
   if(chunk?.type==='system'&&chunk.subtype==='api_retry'){
     if(!context.nativeHealth)startProgress(context,turnId,false);
     const value=context.nativeHealth;if(value.terminal||turnId&&value.turnId!==turnId)return;
-    value.lastEventAt=Date.now();value.state='networkRetrying';value.retry={message:'Claude 原生 API 重试',since:value.retry?.since??Date.now()};return;
+    value.lastEventAt=Date.now();
+    if(!value.waitRevision||value.state!=='needsHuman')value.state='networkRetrying';
+    value.retry={message:'Claude 原生 API 重试',since:value.retry?.since??Date.now()};return;
   }
   if(['content_block_start','content_block_delta','assistant'].includes(event?.type))progress(context,turnId,'progress');
 }

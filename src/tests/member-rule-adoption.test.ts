@@ -53,7 +53,16 @@ test('无启动回执的 Codex 从状态首项取规则，整份结果经同轮�
   assert.match(context,/call claude.status \+ read member_rules in full/);
   assert.ok(Buffer.byteLength(context)<=2500);
   const status=()=>f.broker.dispatch('status',{actor,model_view:true}) as Promise<{member_rules?:MemberRulesPull;room_id?:string}>;
+  const delivery=()=>f.store.rawSetting('memberRuleDelivery:'+f.x.id),initial=delivery();
+  for(const input of [{actor},{actor:{...actor,memberId:undefined},model_view:true}]){
+    const result=await f.broker.dispatch('status',input) as {member_rules?:unknown};
+    assert.equal(result.member_rules,undefined);
+    assert.equal(delivery(),initial,'诊断和代查不能登记规则取件');
+  }
+  await assert.rejects(f.broker.dispatch('status',{actor:{...actor,via:'child'},model_view:true}),{code:'subagent_denied'});
+  assert.equal(delivery(),initial);
   const first=await status(),packet=first.member_rules!;
+  assert.notEqual(delivery(),initial);
   assert.equal(Object.keys(first)[0],'member_rules');
   assert.equal(first.room_id,f.pair.id);
   assert.equal(packet.model_family,'gpt');
@@ -87,6 +96,10 @@ test('无启动回执的 Codex 从状态首项取规则，整份结果经同轮�
   assert.equal(changed.model_family,'claude');
   assert.notEqual(changed.receipt_id,packet.receipt_id);
   assert.equal(readFileSync(changed.path,'utf8'),changed.text);
+  f.store.updatePeer(f.x.id,{enabled:false});
+  const disabled=delivery();
+  assert.equal((await status()).member_rules,undefined);
+  assert.equal(delivery(),disabled);
 });
 
 test('同一会话换代后，旧未结束轮次和旧规则取件不能阻止新代次首次取全文',async t=>{

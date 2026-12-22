@@ -40,7 +40,7 @@ const locales={name:'nxbridge-zod-locales',setup(context){context.onLoad({filter
 const vendorOptions={...wrapped,platform:'node',format:'esm',splitting:true,chunkNames:'vendor-shared-[hash]',entryPoints:{'vendor-core':path.join(root,'tools/vendor-core.mjs'),'vendor-mcp':path.join(root,'tools/vendor-mcp.mjs')},outdir:output,outExtension:{'.js':'.mjs'},external,plugins:[locales],metafile:true,banner:{js:"import {createRequire as __nxCreateRequire} from 'node:module';const require=__nxCreateRequire(import.meta.url);"}};
 
 const vendorBuild=await build(vendorOptions);
-const vendorImports=new Map([['zod','./vendor-core.mjs'],['ws','./vendor-core.mjs'],['smol-toml','./vendor-core.mjs'],...['server/index.js','server/stdio.js','types.js'].map(name=>['@modelcontextprotocol/sdk/'+name,'./vendor-mcp.mjs'])]);
+const vendorImports=new Map([['zod','./vendor-core.mjs'],['ws','./vendor-core.mjs'],['smol-toml','./vendor-core.mjs'],...['server/index.js','types.js'].map(name=>['@modelcontextprotocol/sdk/'+name,'./vendor-mcp.mjs'])]);
 const vendorResolve={name:'nxbridge-vendor-imports',setup(context){context.onResolve({filter:/^(?:zod|ws|smol-toml|@modelcontextprotocol\/sdk\/)/},args=>{
   if(!args.importer.startsWith(path.join(root,'src')+path.sep)||!vendorImports.has(args.path))return;
   return{path:vendorImports.get(args.path),external:true};
@@ -156,6 +156,8 @@ const notices=thirdPartyNotices(metafiles,root);writeFileSync(path.join(output,'
 writeFileSync(path.join(output,'broker-custody-v1'),'1\n','utf8');
 
 writeFileSync(path.join(output,'runtime-setup.mjs'),"export {planPluginSetupV1} from './runtime-dispatch.mjs';\n",'utf8');
+
+writeFileSync(path.join(output,'runtime-setup-hosts.mjs'),"export {planPluginSetupV1} from './runtime-setup.mjs';\n",'utf8');
 writeFileSync(path.join(output,ROOM_SCHEMA_MANIFEST_ENTRY),ROOM_SCHEMA_VERSION+'\n','utf8');
 const review=notices.packages.filter(item=>item.review);
 if(review.length)throw Error('第三方许可证需要人工审阅，未生成发布清单：\n'+review.map(item=>item.name+'@'+item.version+' '+item.license).join('\n'));

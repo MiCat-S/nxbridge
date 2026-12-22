@@ -30,7 +30,7 @@ function resultOutcome(message:{subtype?:unknown;is_error?:unknown;terminal_reas
   const reason=terminalFailures.get(terminal_reason)??(apiFailure?`Claude API 请求失败${status===undefined?'':`（HTTP ${status}）`}`:resultFailures.get(subtype));
   if(is_error===true||reason||typeof subtype==='string'&&subtype.startsWith('error_')){
 
-    const loginRejection=status===401?401:api_error_status==null&&
+    const loginRejection=status===401||status===403?status:api_error_status==null&&
       (api_error_type==='authentication_error'||api_error_code==='authentication_failed')?'authentication_failed':undefined;
     return{state:'failed',completion:'failed',error:reason??unknownFailure,...(loginRejection?{loginRejection}:{})};
   }
@@ -45,6 +45,7 @@ export function normalizeClaudeTurnHealth(value:TurnHealth):TurnHealth{
   if(value.state!=='failed')return value;
 
   if(value.error==='Claude API 请求失败（HTTP 401）'&&!value.loginRejection)value={...value,loginRejection:401};
+  if(value.error==='Claude API 请求失败（HTTP 403）'&&!value.loginRejection)value={...value,loginRejection:403};
   const legacyError=value.error==='Claude 原生 turn 失败（success）'||value.error==='Claude 原生 turn 失败（unknown）';
   if(!legacyError&&value.completion!=='success')return value;
   return{...value,completion:'failed',error:legacyError?unknownFailure:value.error??unknownFailure};

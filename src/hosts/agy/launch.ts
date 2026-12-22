@@ -10,7 +10,7 @@ import {commandDiagnostics} from '../../shared/diagnostic-redaction.js';
 import {launchEnvironment,launchOptionsKey} from '../launch-env.js';
 import type {AgyWindow} from './contracts.js';
 import {matchesExecutableImage,prependWindowsSystem32} from './hook-bundle.js';
-import {installedAgy,nativeAgyImage,preferredAgyImage} from './native-installation.js';
+import {installedAgy,nativeAgyEntries,nativeAgyImage,preferredAgyImage} from './native-installation.js';
 import {agyCommandKey} from './runtime-record.js';
 
 export interface AgyLaunch {
@@ -20,6 +20,7 @@ export interface AgyLaunch {
   launchKey:string;
   customLaunch:boolean;
   expectedNativeImage?:string;
+  matchesLegacyKey?:(saved:string)=>boolean;
 }
 type AgyEntrySource='command'|'binary'|'path';
 
@@ -33,7 +34,7 @@ function discoveryEnvironment(config:BridgeConfig,base:NodeJS.ProcessEnv):NodeJS
 }
 
 
-function selectAgy(config:BridgeConfig,env:NodeJS.ProcessEnv,home?:string,preferred?:string):AgyLaunch{
+export function selectAgy(config:BridgeConfig,env:NodeJS.ProcessEnv,home?:string,preferred?:string):AgyLaunch{
   const args=config.agyArgs??[];
   assertLaunchArgs('agy',args);
   const command=config.agyCommand&&configuredEntry('agy',config,home,env,'command');
@@ -43,11 +44,25 @@ function selectAgy(config:BridgeConfig,env:NodeJS.ProcessEnv,home?:string,prefer
     installedAgy(env,preferred??(home?preferredAgyImage(home,env):undefined)));
   const entry=command??binary;
   const executable=entry?.command??expectedNativeImage;
-  if(!executable)throw new BridgeError('agy_unavailable','找不到 Gemini（agy）程序。装在非默认位置的话，请在独立终端运行 nxbridge config set hosts.agy.binary <agy 的完整路径>。');
+  if(!executable)throw new BridgeError('agy_unavailable','找不到 Gemini（agy）程序。装在非默认位置的话，请运行 nxbridge config set hosts.agy.binary <agy 的完整路径>。');
 
   const customLaunch=!!command||!!binary?.prefix.length;
   const selected={executable,prefix:entry?.prefix??[],args,customLaunch,expectedNativeImage};
-  return {...selected,launchKey:agyCommandKey(selected,launchOptionsKey('agy',config))};
+  const options=launchOptionsKey('agy',config);
+  const launchKey=agyCommandKey(selected,options);
+  if(options||args.length||!expectedNativeImage)return{...selected,launchKey};
+
+  const matchesLegacyKey=(saved:string)=>{
+    if(agyCommandKey({executable,prefix:selected.prefix})===saved)return true;
+    if(!entry)for(const {file,image} of nativeAgyEntries(env))
+      if(image===expectedNativeImage&&agyCommandKey({executable:file,prefix:selected.prefix})===saved)return true;
+    return false;
+  };
+  return Object.defineProperty({...selected,launchKey},'matchesLegacyKey',{value:matchesLegacyKey});
+}
+
+export function sameAgyLaunch(saved:string|undefined,launch:AgyLaunch|undefined):boolean{
+  return !!saved&&!!launch&&(saved===launch.launchKey||!!launch.matchesLegacyKey?.(saved));
 }
 
 export function agyLaunch(config:BridgeConfig,home?:string,preferred?:string):AgyLaunch{
@@ -78,7 +93,7 @@ export type AgyHostDiagnostic=
 
 
 export async function inspectAgyHost(config:BridgeConfig,home:string,cwd:string,
-  execute:typeof executeContainedCommand=executeContainedCommand,purpose:'host'|'plugin'='host'):Promise<AgyHostDiagnostic>{
+  execute:typeof executeContainedCommand=executeContainedCommand,purpose:'host'|'plugin'='host',timeout=5000):Promise<AgyHostDiagnostic>{
   let launch:AgyLaunch,env:NodeJS.ProcessEnv;
   try{
     env=discoveryEnvironment(config,process.env);
@@ -96,7 +111,7 @@ export async function inspectAgyHost(config:BridgeConfig,home:string,cwd:string,
     if(!executable||purpose==='host'&&(launch.prefix.length||!matchesExecutableImage(launch.executable,executable)))
       return {state:'unverified',reason:'custom_command',executable:launch.executable};
     const {stdout,stderr}=await execute(executable,['--version'],{
-      role:'version',cwd,home,env:prependWindowsSystem32(env),timeout:5000,maxBuffer:16*1024,
+      role:'version',cwd,home,env:prependWindowsSystem32(env),timeout,maxBuffer:16*1024,
     });
     const diagnostics=commandDiagnostics([...launch.prefix,...launch.args],env,Object.keys(config.agyEnv??{}));
     const version=diagnostics.text((stdout.trim()||stderr.trim()).split(/\r?\n/,1)[0]??'').slice(0,160);

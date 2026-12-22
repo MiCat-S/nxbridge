@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {mkdirSync,symlinkSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {WindowRecovery} from '../broker/recovery/window-recovery.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {ClaudeLineage,claudeForkParent} from '../hosts/claude/claude-lineage.js';
 import {normalizedHome} from '../integration/hooks/session-bindings.js';
+import {selectHostLaunch} from '../hosts/host-launch.js';
 import {type Actor,type RegisterInput} from '../types.js';
 import type {Store} from '../storage/store.js';
 import {fixture} from './support/broker-fixture.js';
@@ -222,8 +223,13 @@ for(const link of ['根会话','已分叉','多条父链'])test('已组队的同
   const earlier=recovery.register({...input,name:'旧回调',boundaryStartedAt:Date.now()});
   assert.equal(f.store.peer(current.id).name,input.name,'读取原生父链时登记仍未提交');
   const updated=f.store.register({...input,kind:link==='已分叉'?'fork':'root',name:'新回调',cwd:next,permission:'bypass'});
-  assert.deepEqual(await earlier,updated);
-  assert.deepEqual(f.store.peer(current.id),updated);
+
+  const saved=f.store.peer(current.id);
+  assert.equal(updated.id,current.id);
+  assert.deepEqual(saved,JSON.parse(JSON.stringify(updated)));
+  assert.deepEqual([saved.cwd,saved.name,saved.permission,saved.activityAt],[next,'新回调','bypass',updated.activityAt]);
+  assert.deepEqual(await earlier,saved);
+  assert.deepEqual(f.store.peer(current.id),saved);
   assert.equal(f.store.bindings.current(current.id)?.epoch,binding.epoch);
   assert.equal(f.store.cooperationFor(current.id)?.id,pair.id);
   assert.equal(f.store.setting<Record<string,unknown>>('windowRecoveryPending')?.[current.id],undefined);
@@ -293,6 +299,22 @@ for(const reason of ['后来出现同目录成员','显式分叉','已有父链'
   assert.deepEqual(f.store.setting('nativeContinuation:'+peer.id),{sessionId:second,home,parents:reason==='已有父链'?[third,first]:[first]});
   assert.equal(f.store.bindings.current(peer.id)!.configHome,f.home,'沿袭索引按物理目录比较，启动仍保留原目录拼写');
   if(reason!=='已有父链'){assert.equal(peer.kind,'fork');assert.equal(peer.parentId,first);}
+});
+
+test('升级后从同目录的链接接续旧 Codex 父链，重新启动时保留窗口传入的登录路径',async t=>{
+  const f=setup(t),input=codexFork(f),home=normalizedHome(f.home),alias=path.join(temporary(t),'原登录');
+  symlinkSync(f.home,alias,process.platform==='win32'?'junction':'dir');
+
+  const old=f.store.register({...input,endpoint:{...input.endpoint,configHome:home}});
+  f.store.pair(f.c.id,old.id);
+  f.store.setSetting('nativeContinuation:'+old.id,{sessionId:second,home,parents:[third]});
+  const peer=await f.recover().register({...input,endpoint:{...input.endpoint,configHome:alias,configHomeExplicit:true}});
+  assert.equal(peer.id,old.id);
+  assert.deepEqual(f.store.setting('nativeContinuation:'+peer.id),{sessionId:second,home,parents:[third,first]});
+  const {configHome,configHomeExplicit}=f.store.bindings.current(peer.id)!;
+  const launch=selectHostLaunch('codex',{...DEFAULT_CONFIG,codexBinary:process.execPath},
+    {home:f.home,baseline:{PATH:''},sessionId:second,configHome,configHomeExplicit});
+  assert.equal(launch.env.CODEX_HOME,alias);
 });
 
 test('非 daemon Codex 只使用当前 rollout 根元数据的 forked_from_id',async t=>{

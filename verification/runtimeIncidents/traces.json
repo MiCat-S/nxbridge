@@ -1,0 +1,3107 @@
+{
+  "specHash": "5cee1cc0b25410dd46405f65163a3707c85a7b511e8cdc124925c042281998b7",
+  "runs": {
+    "codexPath": [
+      {
+        "event": "initPair",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "socketGone",
+        "state": {
+          "attempts": 1,
+          "code": "codex_socket_target_missing",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempts": 1,
+          "code": "codex_socket_target_missing",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "codex_socket_target_missing",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "threadOnly",
+        "state": {
+          "attempts": 1,
+          "code": "codex_socket_target_missing",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "clockBack",
+        "state": {
+          "attempts": 1,
+          "code": "codex_socket_target_missing",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 9400000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "attempts": 1,
+          "code": "codex_socket_target_missing",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 9400000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 1,
+          "code": "codex_socket_target_missing",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 9400000,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 9400000,
+          "stored": true
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "attempts": 1,
+          "code": "codex_socket_target_missing",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 9429999,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 9400000,
+          "stored": true
+        }
+      },
+      {
+        "event": "clockBack",
+        "state": {
+          "attempts": 1,
+          "code": "codex_socket_target_missing",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 8829999,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 9400000,
+          "stored": true
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "attempts": 1,
+          "code": "codex_socket_target_missing",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 8829999,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 8829999,
+          "stored": true
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "attempts": 1,
+          "code": "codex_socket_target_missing",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 8859998,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 8829999,
+          "stored": true
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 8859999,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 8859999,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "event": "initPair",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "handshake",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "drain",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "authentication_failed",
+        "state": {
+          "attempts": 2,
+          "code": "authentication_failed",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 2,
+          "code": "authentication_failed",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 2,
+          "code": "authentication_failed",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempts": 2,
+          "code": "authentication_failed",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 2,
+          "code": "authentication_failed",
+          "contact": 10000000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000000,
+          "stored": true
+        }
+      }
+    ],
+    "inactive": [
+      {
+        "event": "initRoom",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "inactive",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "endpoint",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "binding",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "inboxGone",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      }
+    ],
+    "membership": [
+      {
+        "event": "initPair",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "unrelated",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "rejoin",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 3,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 3,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "leave",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      }
+    ],
+    "pairClock": [
+      {
+        "event": "initPair",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "pauseSender",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "clockBack",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 9400000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "rollback",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 9400000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 9400000,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 9400000,
+          "stored": true
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 9429999,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 9400000,
+          "stored": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 9429999,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 9400000,
+          "stored": true
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 9430000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 9430000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 9430000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      }
+    ],
+    "pairRecipient": [
+      {
+        "event": "initPair",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "endpoint",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "rotateSender",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000000,
+          "stored": true
+        }
+      }
+    ],
+    "probeRace": [
+      {
+        "event": "initRoom",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "oldReachable",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "oldMissing",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "stable",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10030000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10030000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      }
+    ],
+    "queued": [
+      {
+        "event": "initPair",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": 10000000,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": 10000000,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000001,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000001,
+          "phase": "observing",
+          "retryAt": 10001001,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000001,
+          "phase": "observing",
+          "retryAt": 10001001,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000001,
+          "phase": "observing",
+          "retryAt": 10001001,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "clockBack",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 9400001,
+          "phase": "observing",
+          "retryAt": 10001001,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "autoClaim",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 9400001,
+          "phase": "observing",
+          "retryAt": 10001001,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 9400001,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 9400001,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 9400001,
+          "stored": true
+        }
+      }
+    ],
+    "reactivate": [
+      {
+        "event": "initPair",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "inactive",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "reactivate",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 2,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "address",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "inboxGone",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      }
+    ],
+    "roomIdle": [
+      {
+        "event": "initRoom",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "inboxGone",
+        "state": {
+          "attempts": 1,
+          "code": "claude_inbox_missing",
+          "contact": -1,
+          "group": "claude_inbox_missing",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "attempts": 1,
+          "code": "claude_inbox_missing",
+          "contact": -1,
+          "group": "claude_inbox_missing",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "inboxGone",
+        "state": {
+          "attempts": 1,
+          "code": "claude_inbox_missing",
+          "contact": -1,
+          "group": "claude_inbox_missing",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "attempts": 1,
+          "code": "claude_inbox_missing",
+          "contact": -1,
+          "group": "claude_inbox_missing",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "unverified",
+        "state": {
+          "attempts": 1,
+          "code": "claude_inbox_missing",
+          "contact": -1,
+          "group": "claude_inbox_missing",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "attempts": 1,
+          "code": "claude_inbox_missing",
+          "contact": -1,
+          "group": "claude_inbox_missing",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10900000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 1,
+          "code": "claude_inbox_missing",
+          "contact": -1,
+          "group": "claude_inbox_missing",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "attempts": 1,
+          "code": "claude_inbox_missing",
+          "contact": -1,
+          "group": "claude_inbox_missing",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10029999,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "current",
+        "state": {
+          "attempts": 1,
+          "code": "claude_inbox_missing",
+          "contact": -1,
+          "group": "claude_inbox_missing",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10029999,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10030000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "withObservation",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10030000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10030000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      }
+    ],
+    "roomNotice": [
+      {
+        "event": "initRoom",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "reply_socket_conflict",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000001,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000001,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "inboxGone",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000001,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000001,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000001,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000001,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "stable",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10030001,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "doctor",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10030001,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10030001,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 1,
+          "code": "reply_socket_conflict",
+          "contact": -1,
+          "group": "reply_socket_conflict",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10030001,
+          "phase": "blocked",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      }
+    ],
+    "roomSender": [
+      {
+        "event": "initRoom",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "rejoinSender",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10010000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000001,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000001,
+          "phase": "observing",
+          "retryAt": 10010001,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000001,
+          "phase": "observing",
+          "retryAt": 10010001,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000001,
+          "phase": "observing",
+          "retryAt": 10010001,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "unrelated",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": -1,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000001,
+          "phase": "observing",
+          "retryAt": 10010001,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": 10000001,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000001,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "stable",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": 10000001,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10030001,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": 10000001,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10030001,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      }
+    ],
+    "stability": [
+      {
+        "event": "initPair",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": -1,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "observing",
+          "retryAt": 10001000,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10000000,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10000000,
+          "now": 10029999,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10029999,
+          "now": 10029999,
+          "phase": "observing",
+          "retryAt": 10031999,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10029999,
+          "now": 10030000,
+          "phase": "observing",
+          "retryAt": 10031999,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10029999,
+          "now": 10030000,
+          "phase": "observing",
+          "retryAt": 10031999,
+          "since": 10000000,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": 10030000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10029999,
+          "now": 10030000,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10030000,
+          "stored": true
+        }
+      },
+      {
+        "event": "before",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": 10030000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10029999,
+          "now": 10059999,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10030000,
+          "stored": true
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": 10030000,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10029999,
+          "now": 10059999,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10030000,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 2,
+          "code": "timeout",
+          "contact": 10059999,
+          "group": "",
+          "id": 1,
+          "lastFailureAt": 10029999,
+          "now": 10059999,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 10030000,
+          "stored": true
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": 10059999,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10060000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10059999,
+          "group": "",
+          "id": 2,
+          "lastFailureAt": 10060000,
+          "now": 10060000,
+          "phase": "observing",
+          "retryAt": 10061000,
+          "since": 10060000,
+          "stored": true
+        }
+      }
+    ],
+    "twoCopies": [
+      {
+        "event": "initRoom",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "enqueue",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "claim",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "queued",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": 10000000,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": 10000000,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000001,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "timeout",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000001,
+          "phase": "observing",
+          "retryAt": 10010001,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "ms",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000002,
+          "phase": "observing",
+          "retryAt": 10010001,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000002,
+          "phase": "observing",
+          "retryAt": 10010001,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000002,
+          "phase": "observing",
+          "retryAt": 10010001,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "reachable",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 10000002,
+          "phase": "observing",
+          "retryAt": 10010001,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "clockBack",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 9400002,
+          "phase": "observing",
+          "retryAt": 10010001,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "autoClaim",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 10000000,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 9400002,
+          "phase": "observing",
+          "retryAt": 10010001,
+          "since": 10000001,
+          "stored": true
+        }
+      },
+      {
+        "event": "observed",
+        "state": {
+          "attempts": 1,
+          "code": "timeout",
+          "contact": 9400002,
+          "group": "timeout",
+          "id": 1,
+          "lastFailureAt": 10000001,
+          "now": 9400002,
+          "phase": "recovering",
+          "retryAt": -1,
+          "since": 9400002,
+          "stored": true
+        }
+      }
+    ],
+    "upgrade": [
+      {
+        "event": "initRoom",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "legacy",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "status",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "withObservation",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      },
+      {
+        "event": "legacyClosed",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "current",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": true
+        }
+      },
+      {
+        "event": "repair",
+        "state": {
+          "attempts": 0,
+          "code": "",
+          "contact": -1,
+          "group": "",
+          "id": 0,
+          "lastFailureAt": -1,
+          "now": 10000000,
+          "phase": "closed",
+          "retryAt": -1,
+          "since": -1,
+          "stored": false
+        }
+      }
+    ]
+  }
+}

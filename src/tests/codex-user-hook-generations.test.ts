@@ -16,6 +16,7 @@ import {processStartTimeUpperBound} from '../process/process-wall-time.js';
 import {readJson} from '../shared/files.js';
 import {Store} from '../storage/store.js';
 import type {Endpoint,Peer,SessionBinding} from '../types.js';
+import {modelTraces} from './support/model-traces.js';
 import {temporary} from './support/temporary.js';
 
 const base=Date.UTC(2025,0,5);
@@ -216,6 +217,99 @@ test('已观察到待批准时，以有证据的审批写入时间排除之后�
   service.observeTrust(f.configHome,pending.cwd,'trusted',[fresh,late]);
   await service.refresh([late,fresh]);
   assert.deepEqual(service.windows().map(({pid,cause})=>[pid,cause]),[[id+1,'trust_change'],[id+2,'trust_change']]);
+});
+
+interface ApprovalFrame {required:boolean;pending:number;marked:number}
+
+for(const [scenario,steps] of modelTraces<ApprovalFrame>('hookApproval'))
+test('用户窗口审批对照 Quint 轨迹 '+scenario,async t=>{
+  const f=fixture(t),first=f.window(id+1,base+20_000),second=f.window(id+2,base+30_000);
+  const original=[first,second],all=[...original,f.window(first.pid,base+40_000)];
+  const mask=(windows:readonly CodexUserHookCandidate[])=>windows.reduce((bits,window)=>{
+    const index=all.findIndex(w=>w.pid===window.pid&&w.procStart===window.procStart);
+    assert.notEqual(index,-1);
+    return bits|(1<<index);
+  },0);
+  let service=new CodexUserHookGenerations(f.home,f.io);
+  const observe=(trust:'required'|'trusted',candidates=original)=>service.observeTrust(f.configHome,f.root,trust,candidates);
+  function snapshot():ApprovalFrame{
+    let entry:{required:boolean;pending?:Record<string,{window:CodexUserHookCandidate}>}|undefined;
+    if(existsSync(service.ledgerPath)){
+      const db=new DatabaseSync(service.ledgerPath,{readOnly:true});
+      try{
+        const row=db.prepare('SELECT data FROM config_provenance WHERE config_home=?').get(f.configHome);
+        if(row)entry=Object.values<typeof entry>(JSON.parse(String(row.data)).trust)[0];
+      }finally{db.close();}
+    }
+    return{required:!!entry?.required,pending:mask(Object.values(entry?.pending??{}).map(item=>item.window)),marked:mask(service.windows())};
+  }
+  for(const {event,state} of steps){
+    switch(event){
+      case'init':break;
+      case'required':case'trusted':observe(event);break;
+      case'onlyExited':observe('required',[first]);break;
+      case'reuse':observe('required',all);break;
+      case'approveAll':observe('trusted',all);break;
+      case'withoutCandidates':observe('trusted',[]);break;
+      case'concurrent':new CodexUserHookGenerations(f.home,f.io).observeTrust(f.configHome,f.root,'required',original);break;
+      case'restart':service=new CodexUserHookGenerations(f.home,f.io);break;
+      case'alive':case'exit':case'processUnknown':
+        f.dead.clear();f.unknown.clear();
+        if(event==='exit')f.dead.add(first.procStart);
+        if(event==='processUnknown')f.unknown.add(first.procStart);
+        await service.refresh(original);
+        break;
+      case'cancel':await service.refresh(original,()=>false);break;
+      case'failure':{
+        const probe=t.mock.method(f.io,'probes',async()=>{throw Error('探测失败');});
+        try{await assert.rejects(service.refresh(original),/探测失败/);}
+        finally{probe.mock.restore();}
+        break;
+      }
+      case'lateCancel':{
+        f.dead.add(first.procStart);
+        let current=true;
+        const mode=t.mock.method(f.io,'serverMode',async()=>{current=false;return 'embedded';});
+        try{await service.refresh(original,()=>current);}
+        finally{mode.mock.restore();}
+        assert.equal(current,false);
+        break;
+      }
+      case'lateFailure':{
+
+        f.dead.add(first.procStart);
+        const db=new DatabaseSync(service.ledgerPath);
+        try{
+          db.prepare('INSERT INTO config_provenance VALUES (?,?)').run('其他配置','{');
+          await assert.rejects(service.refresh(original),/其他配置.*通知记录/);
+          db.prepare('DELETE FROM config_provenance WHERE config_home=?').run('其他配置');
+        }finally{db.close();}
+        break;
+      }
+      default:assert.fail(event);
+    }
+    assert.deepEqual(snapshot(),state,event);
+  }
+});
+
+test('待批准时已退出的历史窗口不应在原项目反复写回，也不要求恢复该代次',async t=>{
+  const f=fixture(t),service=new CodexUserHookGenerations(f.home,f.io);
+  const exited=f.window(id+1,base+20_000),active=f.window(id+2,base+30_000);
+  const windows=[exited,active];
+  const requireTrust=()=>service.observeTrust(f.configHome,active.cwd,'required',windows);
+  await service.refresh(windows);
+  requireTrust();
+  f.dead.add(exited.procStart);
+  await service.refresh(windows);
+  requireTrust();
+  const locked=new DatabaseSync(service.ledgerPath);
+  try{
+    locked.exec('BEGIN IMMEDIATE');
+    await service.refresh(windows);
+    requireTrust();
+  }finally{locked.close();}
+  service.observeTrust(f.configHome,active.cwd,'trusted',windows);
+  assert.deepEqual(service.windows().map(w=>w.pid),[active.pid]);
 });
 
 test('未变化的审批和窗口巡检不需要数据库写锁，外部更新在探测之后仍可合并',async t=>{

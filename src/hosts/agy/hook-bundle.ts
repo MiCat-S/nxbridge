@@ -1,3 +1,4 @@
+import {readBytesByFamily} from '../../shared/workload.js';
 import {randomUUID} from 'node:crypto';
 import {closeSync,constants,existsSync,fstatSync,lstatSync,mkdirSync,openSync,readdirSync,readFileSync,readSync,realpathSync,rmdirSync,statSync,unlinkSync,writeFileSync,type BigIntStats} from 'node:fs';
 import path from 'node:path';
@@ -306,10 +307,23 @@ export interface AgyLegacyPromptFilter {
   matchesId:(shortOrFullId:string)=>string|undefined;
 }
 
+interface AgyWorkSteps {
+  promptStep:number;
+  through:number;
+  groupStep:number;
+  pending:('work'|'mcp'|'other')[];
+  mcpSteps:number[];
+  lastWorkStep?:number;
+}
+
 export interface AgyTranscriptCursor {
   file?:string;
   dev?:bigint;
   ino?:bigint;
+  size?:number;
+  modified?:string;
+
+  boundary?:Buffer;
   offset:number;
   remainder:string;
   decoder?:StringDecoder;
@@ -317,10 +331,13 @@ export interface AgyTranscriptCursor {
   pickupSteps?:ReadonlyMap<string,AgyPickup>;
   rule?:{id:string;text:string;observed?:true};
   trackTurnSteps?:boolean;
+
+  workPromptId?:string;
   turnSteps?:{
     firstSuccessStep?:number;
     lastSuccessStep?:number;
     lastError?:{stepIndex:number;error:string};
+    work?:AgyWorkSteps|null;
   };
 
   retainBatchIds?:ReadonlySet<string>;
@@ -335,30 +352,16 @@ export function createTranscriptCursor(options:{trackTurnSteps?:boolean}={}):Agy
   return{offset:0,remainder:'',batches:new Map(),...(options.trackTurnSteps?{trackTurnSteps:true}:{})};
 }
 
+const modified=(stat:BigIntStats)=>stat.mtimeNs+':'+stat.ctimeNs;
+
 
 export function isAgyTranscriptCursorUnchanged(
-  cursor:Pick<AgyTranscriptCursor,'file'|'dev'|'ino'|'offset'|'remainder'>,
-  missingPaths?:readonly string[],
+  cursor:AgyTranscriptCursor,source:{file:string;root?:AgyTranscriptRoot},sessionId:string,
 ):boolean{
-  if(cursor.file){
-    if(cursor.remainder||cursor.dev===undefined||cursor.ino===undefined)return false;
-    try{
-      const stat=lstatSync(cursor.file,{bigint:true});
-      return stat.isFile()&&!stat.isSymbolicLink()&&stat.dev===cursor.dev&&stat.ino===cursor.ino&&Number(stat.size)===cursor.offset;
-    }catch{
-      return false;
-    }
-  }
-  if(!missingPaths?.length)return false;
-  for(const candidate of missingPaths){
-    try{
-      lstatSync(candidate);
-      return false;
-    }catch(error){
-      if((error as NodeJS.ErrnoException).code!=='ENOENT')return false;
-    }
-  }
-  return true;
+  if(!cursor.file||resolveSafeAgyTranscriptPath(source.file,sessionId,source.root)!==cursor.file)return false;
+  const stat=lstatSync(cursor.file,{bigint:true,throwIfNoEntry:false});
+  return !!stat&&stat.isFile()&&!stat.isSymbolicLink()&&stat.dev===cursor.dev&&stat.ino===cursor.ino&&
+    Number(stat.size)===cursor.size&&modified(stat)===cursor.modified;
 }
 
 const MIDTURN_BATCH_RE=/"midturn_batch"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i;
@@ -521,7 +524,43 @@ function recordRejection(cursor:AgyTranscriptCursor,batchId:string,rejection:Agy
   rejected.set(batchId,rejection);
 }
 
-type AgyTranscriptRow={step_index?:unknown;type?:unknown;source?:unknown;content?:unknown;status?:unknown;error?:unknown};
+type AgyTranscriptRow={step_index?:unknown;type?:unknown;source?:unknown;content?:unknown;status?:unknown;error?:unknown;tool_calls?:unknown};
+
+const nativeWork=new Set(['run_command','read_file','edit_file','write_file','invoke_subagent','search_web']);
+function advanceWork(work:AgyWorkSteps,row:AgyTranscriptRow):AgyWorkSteps|null{
+  if(row.step_index!==work.through+1)return null;
+  if(work.pending.length){
+
+    if(row.type!=='GENERIC'||row.source!=='MODEL')return null;
+
+    if(row.status==='RUNNING'&&row.error===undefined)return work;
+    work.through++;
+    const kind=work.pending.pop();
+    if(row.status==='ERROR')return work;
+    if(row.status!=='DONE'||row.error!==undefined)return null;
+    if(kind==='work')work.lastWorkStep=work.groupStep;
+    if(kind==='mcp'){
+      work.mcpSteps.push(work.through);
+      if(work.mcpSteps.length>16)work.mcpSteps.shift();
+    }
+    return work;
+  }
+  work.through++;
+  if(row.error!==undefined)return null;
+  if(row.type==='SYSTEM_MESSAGE'&&(row.source==='SYSTEM'||row.source==='SYSTEM_SDK')&&
+    (row.status===undefined||row.status==='DONE'))return work;
+  if(row.type!=='PLANNER_RESPONSE'||row.source!=='MODEL'||row.status!=='DONE')return null;
+  const calls=row.tool_calls===undefined?[]:row.tool_calls;
+  if(!Array.isArray(calls))return null;
+  work.groupStep=work.through;
+
+  for(let i=calls.length-1;i>=0;i--){
+    const name=calls[i]?.name;
+    if(typeof name!=='string'||!name)return null;
+    work.pending.push(name==='call_mcp_tool'?'mcp':nativeWork.has(name)?'work':'other');
+  }
+  return work;
+}
 
 
 const rejectedMarker=/(?<!\\)"(?:(midturn_batch|prompt_batch)"|room_receipt"\s*:\s*\{\s*"id")\s*:\s*"([0-9a-f-]{36})"/g;
@@ -579,19 +618,22 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
   const hasRule=cursor.rule&&line.includes('member_rules_receipt=');
   const hasLegacy=!!cursor.legacyFilter&&line.includes('"USER_INPUT"')&&line.includes(cursor.legacyFilter.roomId);
   const hasTurn=cursor.trackTurnSteps&&(line.includes('"ERROR_MESSAGE"')||line.includes('"PLANNER_RESPONSE"'));
-  if(!hasMidturn&&!hasPrompt&&!hasLegacy&&!hasTurn&&!hasPickup&&!hasRule){
+  if(!hasMidturn&&!hasPrompt&&!hasLegacy&&!hasTurn&&!hasPickup&&!hasRule&&!cursor.turnSteps?.work){
     if(!checkCompleteJson)return true;
     try{JSON.parse(line);return true;}catch{return false;}
   }
   let row:AgyTranscriptRow;
   try{row=JSON.parse(line);}catch{
+    if(!checkCompleteJson&&cursor.turnSteps?.work)cursor.turnSteps.work=null;
     if(!checkCompleteJson)rejectTranscriptLine(cursor,line);
     return false;
   }
-  if(!row||typeof row!=='object')return true;
-  if(typeof row.step_index!=='number'||!Number.isSafeInteger(row.step_index)||row.step_index<0){
-    rejectTranscriptLine(cursor,line,row);return true;
+  if(!row||typeof row.step_index!=='number'||!Number.isSafeInteger(row.step_index)||row.step_index<0){
+    if(cursor.turnSteps?.work)cursor.turnSteps.work=null;
+    if(row&&typeof row==='object')rejectTranscriptLine(cursor,line,row);
+    return true;
   }
+  if(cursor.turnSteps?.work)cursor.turnSteps.work=advanceWork(cursor.turnSteps.work,row);
   if(cursor.trackTurnSteps){
     const steps=cursor.turnSteps??={};
     if(row.type==='ERROR_MESSAGE'&&row.source==='SYSTEM'&&typeof row.error==='string'||
@@ -602,7 +644,6 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
       steps.lastSuccessStep=Math.max(steps.lastSuccessStep??row.step_index,row.step_index);
     }
   }
-  if(typeof row.content!=='string'){rejectTranscriptLine(cursor,line,row);return true;}
   if(hasPickup&&cursor.pickupSteps&&row.status==='DONE'&&row.source==='MODEL'&&
     (row.type==='GENERIC'||row.type==='MCP_TOOL'||row.type==='CALL_MCP_TOOL')){
     const stepIndex=row.step_index;
@@ -613,6 +654,7 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
     else if(!rejected)rejectTranscriptLine(cursor,line,row);
     return true;
   }
+  if(typeof row.content!=='string'){rejectTranscriptLine(cursor,line,row);return true;}
 
   if(row.type==='SYSTEM_MESSAGE'&&(row.source==='SYSTEM_SDK'||row.source==='SYSTEM')){
     if(row.status!==undefined&&row.status!=='DONE'){rejectTranscriptLine(cursor,line,row);return true;}
@@ -625,6 +667,12 @@ function parseTranscriptLine(line:string,cursor:AgyTranscriptCursor,checkComplet
   if(row.type==='USER_INPUT'&&row.source==='USER_EXPLICIT'){
     const packet=extractPromptPacket(row.content);
     if(packet){
+      const steps=cursor.turnSteps;
+      if(steps&&cursor.workPromptId===packet.batchId){
+
+        steps.work=steps.work===undefined&&row.status==='DONE'&&row.error===undefined?
+          {promptStep:row.step_index,through:row.step_index,groupStep:row.step_index,pending:[],mcpSteps:[]}:null;
+      }
       recordVerifiedBatch(cursor,{batchId:packet.batchId,stepIndex:row.step_index,shortIds:packet.shortIds,kind:'prompt'});
       return true;
     }
@@ -696,7 +744,9 @@ export function initTranscriptCursorAtEnd(
     cursor.file=file;
     cursor.dev=opened.stat.dev;
     cursor.ino=opened.stat.ino;
-    cursor.offset=Number(opened.stat.size);
+    cursor.size=cursor.offset=Number(opened.stat.size);
+    cursor.modified=modified(opened.stat);
+    cursor.boundary=undefined;
     cursor.remainder='';
     cursor.decoder=undefined;
     if(cursor.rule)delete cursor.rule.observed;
@@ -711,7 +761,9 @@ export function initTranscriptCursorAtEnd(
 
 function syncCursorIdentity(cursor:AgyTranscriptCursor,file:string,stat:BigIntStats):number{
   const size=Number(stat.size);
-  if(cursor.file!==file||cursor.dev!==stat.dev||cursor.ino!==stat.ino||size<cursor.offset){
+
+  if(cursor.file!==file||cursor.dev!==stat.dev||cursor.ino!==stat.ino||size<(cursor.size??cursor.offset)||
+    size===cursor.size&&cursor.modified!==undefined&&modified(stat)!==cursor.modified){
     cursor.batches.clear();
     cursor.rejections?.clear();
     cursor.turnSteps=undefined;
@@ -720,10 +772,13 @@ function syncCursorIdentity(cursor:AgyTranscriptCursor,file:string,stat:BigIntSt
     cursor.dev=stat.dev;
     cursor.ino=stat.ino;
     cursor.offset=0;
+    cursor.boundary=undefined;
     cursor.remainder='';
     cursor.decoder=undefined;
     if(cursor.rule)delete cursor.rule.observed;
   }
+  cursor.size=size;
+  cursor.modified=modified(stat);
   return size;
 }
 
@@ -731,7 +786,9 @@ function consumeTranscriptChunk(fd:number,cursor:AgyTranscriptCursor,toRead:numb
   const buffer=Buffer.allocUnsafe(toRead);
   const bytesRead=readSync(fd,buffer,0,toRead,cursor.offset);
   if(bytesRead<=0)return 0;
+  readBytesByFamily.agyTranscript+=bytesRead;
   cursor.offset+=bytesRead;
+  if(cursor.retainBatchIds)cursor.boundary=Buffer.from(buffer.subarray(Math.max(0,bytesRead-128),bytesRead));
 
   const text=cursor.remainder+(cursor.decoder??=new StringDecoder('utf8')).write(buffer.subarray(0,bytesRead));
   const lines=text.split('\n');
@@ -789,32 +846,52 @@ export async function scanAgyTranscriptBatchesAsync(
   conversationId:string|undefined,
   cursor:AgyTranscriptCursor=createTranscriptCursor(),
   allowedRoot?:string|AgyTranscriptRoot,
+  claim?:(bytes:number)=>number,
 ):Promise<Map<string,VerifiedAgyMidturnBatch>>{
+  await readAgyTranscriptChunk(transcriptPath,conversationId,cursor,allowedRoot,claim);
+  return cursor.batches;
+}
+
+
+export async function readAgyTranscriptChunk(
+  transcriptPath:string,conversationId:string|undefined,cursor:AgyTranscriptCursor,
+  allowedRoot?:string|AgyTranscriptRoot,claim?:(bytes:number)=>number,
+):Promise<boolean|'limited'|undefined>{
   const file=resolveSafeAgyTranscriptPath(transcriptPath,conversationId,allowedRoot);
-  if(!file)return cursor.batches;
+  if(!file)return;
   const opened=openVerifiedTranscriptFd(file);
-  if(!opened)return cursor.batches;
+  if(!opened)return false;
   const {fd,stat}=opened;
   try{
+    const boundary=cursor.boundary;
+    if(boundary&&cursor.size!==undefined&&stat.size>cursor.size&&cursor.file===file&&cursor.dev===stat.dev&&cursor.ino===stat.ino){
+
+      if(claim&&claim(boundary.length)<boundary.length)return'limited';
+      const overlap=Buffer.allocUnsafe(boundary.length);
+      const read=readSync(fd,overlap,0,overlap.length,cursor.offset-boundary.length);
+      readBytesByFamily.agyTranscript+=read;
+      if(read!==overlap.length)return false;
+      if(!boundary.equals(overlap))cursor.file=undefined;
+    }
     const size=syncCursorIdentity(cursor,file,stat);
-    if(cursor.offset===size&&!cursor.remainder)return cursor.batches;
-    let totalRead=0;
-    while(cursor.offset<size&&totalRead<MAX_TURN_END_SCAN_BYTES){
-      const toRead=Math.min(size-cursor.offset,TURN_END_CHUNK_BYTES,MAX_TURN_END_SCAN_BYTES-totalRead);
+    if(cursor.offset===size&&!cursor.remainder)return true;
+    const bytes=Math.min(size-cursor.offset,claim?TURN_END_CHUNK_BYTES:MAX_TURN_END_SCAN_BYTES);
+    const end=cursor.offset+(claim?.(bytes)??bytes);
+    while(cursor.offset<end){
+      const toRead=Math.min(end-cursor.offset,TURN_END_CHUNK_BYTES);
       const bytesRead=consumeTranscriptChunk(fd,cursor,toRead);
-      if(bytesRead<=0)break;
-      totalRead+=bytesRead;
-      if(cursor.offset<size&&totalRead<MAX_TURN_END_SCAN_BYTES){
+      if(bytesRead<=0)return false;
+      if(cursor.offset<end){
         await new Promise<void>(resolve=>setImmediate(resolve));
       }
     }
     flushTrailingRemainder(cursor,size);
+    return true;
   }catch{
-
+    return false;
   }finally{
     try{closeSync(fd);}catch{}
   }
-  return cursor.batches;
 }
 
 export function findVerifiedAgyMidturnBatches(transcriptPath:string,conversationId?:string,allowedRoot?:string|AgyTranscriptRoot):VerifiedAgyMidturnBatch[]{
@@ -822,6 +899,76 @@ export function findVerifiedAgyMidturnBatches(transcriptPath:string,conversation
 }
 
 export interface AgyExplicitInput {step:number;text:string;markers:string[]}
+
+export interface AgyInvocationAnchor {file:string;dev:string;ino:string;offset:number;floor?:number}
+const invocationVersion=(stat:BigIntStats)=>stat.size+':'+modified(stat);
+
+
+export function agyInvocationStamp(anchor:AgyInvocationAnchor,file:string){
+  if(file!==anchor.file)return;
+  try{
+    const stat=lstatSync(file,{bigint:true});
+    if(stat.isFile()&&String(stat.dev)===anchor.dev&&String(stat.ino)===anchor.ino&&stat.size>=anchor.offset)
+      return invocationVersion(stat);
+  }catch{                                }
+}
+
+
+export function anchorAgyInvocation(transcript:string,sessionId:string,root:AgyTranscriptRoot,floor?:number):AgyInvocationAnchor|undefined{
+  const cursor=createTranscriptCursor();
+  initTranscriptCursorAtEnd(transcript,sessionId,cursor,root);
+  if(cursor.file&&cursor.dev!==undefined&&cursor.ino!==undefined)
+    return{file:cursor.file,dev:String(cursor.dev),ino:String(cursor.ino),offset:cursor.offset,floor};
+}
+
+
+
+export function agyInvocationEnded(anchor:AgyInvocationAnchor,sessionId:string,root:AgyTranscriptRoot,
+  admitted:(stamp:string,bytes:number)=>boolean):boolean|'invalid'|undefined{
+  const file=resolveSafeAgyTranscriptPath(anchor.file,sessionId,root);
+
+  if(!file){
+    const stat=lstatSync(root.realRoot,{bigint:true,throwIfNoEntry:false});
+    if(stat&&(stat.isSymbolicLink()||root.dev!==undefined&&stat.dev!==root.dev||root.ino!==undefined&&stat.ino!==root.ino))return'invalid';
+    return;
+  }
+  if(file!==anchor.file)return'invalid';
+  const opened=openVerifiedTranscriptFd(file);
+  if(!opened)return;
+  const {fd,stat}=opened;
+  try{
+
+    const prefix=anchor.offset>0?1:0,length=Number(stat.size)-anchor.offset+prefix;
+    if(String(stat.dev)!==anchor.dev||String(stat.ino)!==anchor.ino||length<prefix)return'invalid';
+    if(length===prefix||length>TURN_END_CHUNK_BYTES||!admitted(invocationVersion(stat),length))return;
+    const tail=Buffer.allocUnsafe(length);
+    const bytes=readSync(fd,tail,0,length,anchor.offset-prefix);
+    readBytesByFamily.agyTranscript+=bytes;
+    if(bytes!==length)return;
+    if(prefix&&tail[0]!==10&&tail[1]!==10)return false;
+    const lines=tail.toString('utf8',prefix).trim().split('\n');
+    const row=JSON.parse(lines.pop()!);
+    if(row?.type!=='PLANNER_RESPONSE'||row.source!=='MODEL'||row.status!=='DONE'||row.error!==undefined||
+      typeof row.content!=='string'||!row.content.trim()||!Number.isSafeInteger(row.step_index)||row.step_index<(anchor.floor??0)||
+      row.tool_calls!==undefined&&(!Array.isArray(row.tool_calls)||row.tool_calls.length)||row.toolCalls!==undefined)return false;
+
+    let next=row.step_index;
+    for(const line of lines.reverse()){
+      const prior=JSON.parse(line);
+      if(prior?.type!=='SYSTEM_MESSAGE'||prior.source!=='SYSTEM'&&prior.source!=='SYSTEM_SDK'||
+        prior.status!==undefined&&prior.status!=='DONE'||prior.step_index!==--next||next<(anchor.floor??0))return false;
+    }
+    const end=fstatSync(fd,{bigint:true});
+    if(resolveSafeAgyTranscriptPath(file,sessionId,root)!==file)return'invalid';
+    const current=lstatSync(file,{bigint:true});
+    if(current.dev!==stat.dev||current.ino!==stat.ino||current.size<stat.size)return'invalid';
+    if(end.size===stat.size&&current.size===stat.size&&modified(end)===modified(stat)&&modified(current)===modified(stat))return true;
+  }catch(error){
+
+    if(error instanceof SyntaxError)return false;
+  }
+  finally{closeSync(fd);}
+}
 
 
 function explicitInputText(content:string):string|undefined{
@@ -843,7 +990,10 @@ export function readExplicitAgyInput(transcript:string,sessionId:string,root:Agy
   const {fd,stat}=opened;
   try{
     const size=Number(stat.size),length=Math.min(size,TURN_END_CHUNK_BYTES),tail=Buffer.allocUnsafe(length);
-    if(!length||readSync(fd,tail,0,length,size-length)!==length)return;
+    if(!length)return;
+    const bytes=readSync(fd,tail,0,length,size-length);
+    readBytesByFamily.agyTranscript+=bytes;
+    if(bytes!==length)return;
     const lines=tail.toString('utf8').trimEnd().split('\n');
 
     const start=length<size?1:0,step=initialNumSteps-1;

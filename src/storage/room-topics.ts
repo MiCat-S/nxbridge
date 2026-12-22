@@ -3,7 +3,9 @@ import {BridgeError} from '../shared/errors.js';
 import {TOPIC_RELEASE_TIMING} from '../shared/room-model.js';
 import type {RoomDeliveryKey,RoomTopic,RoomTopicPlan,RoomTopicRelease} from '../shared/room-model.js';
 import {statement} from './sql-statements.js';
+import {familyRange} from './settings.js';
 import {openRoomReply,unsettledRoomReply} from './room-reply-facts.js';
+import type {RoomFollowups} from './room-followup.js';
 
 type Row=Record<string,unknown>;
 const topicFrom=(r:Row):RoomTopic=>({id:r.id as string,roomId:r.room_id as string,createdAt:r.created_at as number,
@@ -12,16 +14,18 @@ type Transaction=<T>(fn:()=>T)=>T;
 const changed=()=>new BridgeError('topic_changed','话题已发生变化，请按最新状态继续。');
 
 export class RoomTopics {
-  constructor(private db:DatabaseSync,private transaction:Transaction,private onRelease?:(peerId:string)=>void){}
+  constructor(private db:DatabaseSync,private transaction:Transaction,private onRelease:(peerId:string)=>void,private followups:RoomFollowups){}
 
   topic(id:string):RoomTopic|undefined{
     const row=statement(this.db,'SELECT * FROM work_topics WHERE id=?').get(id);
     return row?topicFrom(row):undefined;
   }
   replyTopics(roomId:string,originalId:string):string[]{
-    return statement(this.db,`SELECT DISTINCT topic_id FROM room_messages
-      WHERE room_id=? AND in_reply_to=? AND topic_id IS NOT NULL LIMIT 2`)
-      .all(roomId,originalId).map(row=>String(row.topic_id));
+    return statement(this.db,`SELECT topic_id FROM room_messages
+      WHERE room_id=? AND in_reply_to=? AND topic_id IS NOT NULL
+      UNION SELECT t.id FROM settings s JOIN work_topics t ON t.id=CASE WHEN json_valid(s.value) THEN json_extract(s.value,'$') END
+        WHERE s.key=? AND t.room_id=? LIMIT 2`)
+      .all(roomId,originalId,'roomDirectClosure:'+originalId,roomId).map(row=>String(row.topic_id));
   }
   deadlines():RoomTopic[]{
     return statement(this.db,`SELECT t.* FROM work_topics t JOIN rooms r ON r.id=t.room_id
@@ -85,18 +89,26 @@ export class RoomTopics {
         VALUES(?,?,?,?,?,?)`).run(plan.id,roomId,now,now,plan.close?now:null,plan.nextReleaseAt??null);
     }
     if(plan.close){
+      this.followups.closed(roomId,plan.id,directClosure);
+
+      const originals=`FROM room_messages m WHERE m.id IN (
+          SELECT id FROM room_messages WHERE topic_id=?
+          UNION SELECT original.id FROM room_messages c JOIN room_messages original ON original.id=c.in_reply_to
+            WHERE c.topic_id=? AND c.intent='close' AND original.topic_id IS NULL
+              AND c.sender_membership_id=original.sender_membership_id
+          UNION SELECT ? UNION SELECT substr(key,?) FROM settings WHERE key>=? AND key<? AND value=json_quote(?))`;
+      const args=[plan.id,plan.id,directClosure??null,'roomDirectClosure:'.length+1,...familyRange('roomDirectClosure'),
+        plan.id];
+
+      statement(this.db,`UPDATE settings SET value=(SELECT json_group_object(key,iif(value='answered',value,'revoked')) FROM json_each(settings.value))
+        WHERE key IN (SELECT 'roomRetry:'||m.id ${originals})`).run(...args);
 
       statement(this.db,`INSERT INTO settings(key,value,updated_at)
-        SELECT 'roomReply:'||m.id,'{"closure":1}',? FROM room_messages m
-        WHERE m.id IN (SELECT id FROM room_messages WHERE topic_id=?
-          UNION SELECT in_reply_to FROM room_messages WHERE topic_id=? AND intent='close' AND in_reply_to IS NOT NULL
-          UNION SELECT ?)
-        AND (m.topic_id IS NOT NULL OR m.id=? OR EXISTS (SELECT 1 FROM room_messages c WHERE c.topic_id=? AND c.intent='close'
-          AND c.in_reply_to=m.id AND c.sender_membership_id=m.sender_membership_id))
+        SELECT 'roomReply:'||m.id,'{"closure":1}',? ${originals}
         AND EXISTS(SELECT 1 FROM message_recipients d WHERE d.message_id=m.id AND ${unsettledRoomReply})
         ON CONFLICT(key) DO UPDATE SET updated_at=excluded.updated_at,
           value=json_set(settings.value,'$.closure',coalesce(json_extract(settings.value,'$.closure'),0)+1)`)
-        .run(now,plan.id,plan.id,directClosure??null,directClosure??null,plan.id);
+        .run(now,...args);
     }
     for(const membershipId of plan.participantMembershipIds??[])this.addParticipant(plan.id,roomId,membershipId,now);
   }

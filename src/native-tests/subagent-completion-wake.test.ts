@@ -25,7 +25,7 @@ import { releaseNativeTestLaunches } from '../tests/support/native-launch.js';
 import { registration } from '../tests/support/registration.js';
 import { temporaryDirectory } from '../tests/support/temporary.js';
 import {readCompleteJsonl} from '../tests/support/jsonl.js';
-import { HEALTH_WAKE_NOTICE } from '../types.js';
+import { ownChildrenWakeId } from '../types.js';
 import { readModelBody } from './model-http-fixture.js';
 
 function scenario(name:string,holdFinal=false){
@@ -131,7 +131,7 @@ test('官方 Codex 原生专用后台按原会话续跑，父轮次最后一次�
   listener=await listenBroker(home,async(method,input)=>{
     if(method==='hook'){
       const hook=input as {hook_event_name?:string;prompt?:unknown;turn_id?:string;session_id?:string;agent_id?:string;transcript_path?:string;agent_transcript_path?:string};
-      if(hook.prompt===HEALTH_WAKE_NOTICE&&hook.turn_id)syntheticTurns.add(hook.turn_id);
+      if(ownChildrenWakeId(hook.prompt)&&hook.session_id===sessionId&&hook.turn_id)syntheticTurns.add(hook.turn_id);
       if(hook.hook_event_name==='SubagentStop'&&hook.turn_id){
         const current=phase;
         current.childTurnId=hook.turn_id;current.agentId=hook.agent_id??'';
@@ -169,7 +169,7 @@ test('官方 Codex 原生专用后台按原会话续跑，父轮次最后一次�
   });
   const nativeRequest=rpc.request.bind(rpc);let primarySends=0,forcedFallback=0,queueAccepted=0;
   t.mock.method(rpc,'request',async(method:string,params:any,options:any)=>{
-    if(method==='turn/start'&&params?.threadId===sessionId&&params.input?.[0]?.text===HEALTH_WAKE_NOTICE){
+    if(method==='turn/start'&&params?.threadId===sessionId&&ownChildrenWakeId(params.input?.[0]?.text)){
       if(phase===fallback&&forcedFallback===0){forcedFallback++;throw new DeliveryError('-32601','隔离验收：原生 turn/start 明确拒绝');}
       primarySends++;
     }

@@ -58,11 +58,16 @@ test('共享 daemon 的发送、状态和选择回执明确等待目标窗口原
   const committed=await broker.dispatch('pair.selection.commit',{actor,selection_id:selection.selection_id,key:selection.candidates[0].key}) as any;
   assert.equal(committed.status,'paired');assert.equal(committed.delivery_wait.state,'waiting_native_input');assert.equal(committed.delivery_wait.session_id,'x');assert.match(committed.message,/尚未确认进入 Codex 上下文/);
   const sent=await broker.dispatch('send',{actor:{...actor,callId:'second'},message:'追加任务'}) as any;
-  assert.equal(sent.status,'waiting_native_input');assert.equal(sent.delivery_state,'accepted');assert.equal(sent.read_confirmed,false);assert.equal(sent.delivery_wait.pending,2);assert.match(sent.message,/Codex 窗口「x」.*会话 x/);assert.match(sent.message,/nxbridge pickup/);assert.match(sent.message,/codex resume x/);assert.doesNotMatch(sent.message,/--no-daemon/);
+  assert.equal(sent.status,'waiting_native_input');assert.equal(sent.delivery_state,'accepted');assert.equal(sent.read_confirmed,false);assert.equal(sent.delivery_wait.pending,2);assert.match(sent.message,/在 Codex 窗口「x」输入 nxbridge pickup/);assert.doesNotMatch(sent.message,/会话 x/);assert.match(sent.message,/nxbridge pickup/);assert.match(sent.message,/codex resume x/);assert.doesNotMatch(sent.message,/--no-daemon/);
   store.setPaused(true,committed.pair_id);
   const paused=await broker.dispatch('send',{actor:{...actor,callId:'while-paused'},message:'配对暂停时保存的任务'}) as any;
   assert.ok(paused.delivery_wait,JSON.stringify(paused));assert.equal(paused.delivery_wait.state,'paused');assert.match(paused.delivery_wait.message,/配对已暂停.*恢复配对/);
   store.setPaused(false,committed.pair_id);
+  const unverified=formatStatus(broker.status(actor));
+  assert.match(unverified,/在等取件.*核对.*原会话/);assert.doesNotMatch(unverified,/nxbridge pickup/);
+  const original=store.endpoint(x.id)!;
+  const active=store.bindings.activate({host:'codex',configHome:original.configHome!,pid:original.pid!,procStart:original.procStart!},x.id,'x','test');
+  store.saveEndpoint({...original,bindingEpoch:active.epoch,processKind:'foreground'});
   const full=await broker.dispatch('status',{actor}) as any,small=await broker.dispatch('status',{actor,model_view:true}) as any;
   const endpoint=store.endpoint(c.id)!,binding=store.bindings.activate({host:'claude',configHome:path.resolve('/isolated-claude'),pid:endpoint.pid!,procStart:endpoint.procStart!},c.id,'c','test');
   store.saveEndpoint({...endpoint,bindingEpoch:binding.epoch,modRevision:MOD_REVISION});
@@ -79,7 +84,7 @@ test('共享 daemon 的发送、状态和选择回执明确等待目标窗口原
   assert.ok(store.setting<{modSeenAt:number}>('integration:'+c.id)!.modSeenAt>=start);
   exec.mock.restore();
   for(const value of [full,small,mod]){assert.equal(value.partner.delivery_mode,'daemon-pull');assert.equal(value.partner.delivery_wait.state,'waiting_native_input');assert.equal(value.partner.delivery_wait.pending,3);}
-  assert.match(formatStatus(full),/在Codex 窗口.*nxbridge pickup/);
+  assert.match(formatStatus(full),/Codex「x」的消息在等取件.*原窗口输入 nxbridge pickup/);
   const received=broker.receive({host:'codex',sessionId:'x',callId:'pickup'}) as any;assert.equal(received.messages.length,3);
   for(const message of received.messages)store.transition(message.message_id,'contextObserved','测试原生上下文回执');
   assert.equal((broker.status(actor) as any).partner.delivery_wait,undefined);
@@ -90,7 +95,7 @@ test('daemon 取件提示区分忙碌、暂停、人工等待、上下文切换�
   const endpoint={...store.endpoint(x.id)!,mode:'embedded' as const,daemon:{address:'unix://test-daemon'}};store.saveEndpoint(endpoint);
   const actor={host:'claude',sessionId:'c',callId:'busy'};store.updatePeer(x.id,{state:'busy'});
   const sent=await broker.dispatch('send',{actor,message:'忙碌线程的任务'}) as any;
-  assert.equal(sent.status,'waiting_native_interaction');assert.match(sent.message,/工具调用后取件/);
+  assert.equal(sent.status,'waiting_native_interaction');assert.match(sent.message,/下次调用工具或这一轮结束时会取走，不需要你操作/);
   for(const [state,expected] of [['ready','waiting_native_input'],['busy','waiting_native_interaction'],['paused','paused'],['needsHuman','needs_human'],['offline','offline']] as const){
     const guidance=daemonDelivery({...x,state},endpoint,1);assert.equal(guidance.delivery_wait?.state,expected);
     assert.match(guidance.delivery_wait!.message,/如原窗口已关闭.*codex resume x.*同一会话.*nxbridge pickup/);
@@ -144,6 +149,10 @@ test('status 文本：子代理已做完但没法确认主线程接着处理时�
   const partner=(childCompletions?:any)=>({id:'x',host:'codex',name:'Codex',state:'ready',...(childCompletions?{childCompletions}:{})});
   const text=formatStatus({paired:true,self:{id:'c',host:'claude',name:'Claude',state:'ready'},partner:partner({unconfirmed:1,needsWake:1,awaitingContext:1,batchId:'b',hold:{batchId:'b',reason:'唤醒次数已用完，自动尝试已停止'}}),pending:0,questions:0});
   assert.match(text,/子代理已做完，尚未确认主线程接着处理：唤醒次数已用完，自动尝试已停止/);assert.doesNotMatch(text,/未读|没人/);
+
+  const background=formatStatus({paired:true,self:{id:'c',host:'claude',name:'Claude',state:'ready'},partner:{...partner({unconfirmed:1,needsWake:0,awaitingContext:0,batchId:'b',hold:{batchId:'b',reason:'唤醒结果不明'}}),owner:'nxbridge'},pending:0,questions:0});
+  assert.match(background,/不用重跑子代理；暂停、审批或重新连接这类原因按各自那一项处理，其余情况由搭档决定要不要发消息让 Codex 接着做/);assert.doesNotMatch(background,/说一句继续|窗口看一眼/);
+  assert.match(text,/其余情况到你开的那个 Codex 窗口看一眼，没动就说一句继续/);
   assert.doesNotMatch(formatStatus({paired:true,self:{id:'c',host:'claude',name:'Claude',state:'ready'},partner:partner({unconfirmed:1,needsWake:0,awaitingContext:1,hold:null}),pending:0,questions:0}),/子代理/);
 
   const observing=formatStatus({paired:true,self:{id:'c',host:'claude',name:'Claude',state:'ready'},partner:partner({unconfirmed:2,needsWake:1,awaitingContext:1,batchId:'b',hold:{batchId:'b',reason:'当前原生会话不可达或尚未核验',observing:true}}),pending:0,questions:0});
@@ -170,7 +179,7 @@ test('status 文本：后台 Codex 重启没完成时写明原因，服务档位
   assert.match(text({pause_detail:{code:'service_tier_unverified'}}),/没能确认服务档位和原来一致/);
   assert.match(text({}),/后台 Codex 的重启没有完整完成，已暂停投递，消息已保留/);
   const command='nxbridge open codex --member x',blocked=restartPauseStatus({code:'service_tier_mismatch',saved:'standard',live:'fast'},command);
-  assert.match(blocked.zh,/原来 standard，现在 fast.*在独立终端运行 nxbridge open codex --member x/);
+  assert.match(blocked.zh,/原来 standard，现在 fast.*在你能看到并输入的终端窗口里运行 nxbridge open codex --member x/);
   assert.match(blocked.en,/was standard, now fast.*nxbridge open codex --member x/);
   assert.doesNotMatch(restartPauseStatus().en,/automatically|nxbridge (?:restart|open)/);
   assert.doesNotMatch(formatStatus({paired:true,self:{id:'c',host:'claude',name:'Claude',state:'ready'},partner:{id:'x',host:'codex',name:'Codex',state:'ready'},pending:0,questions:0}),/重启/);
@@ -189,5 +198,15 @@ test('子代理完成在核对中（observing）时不产生配对异常提醒�
   const base:any={pair:{id:'p',claude:'c',codex:'x',paused:false,archived:false,createdAt:1},peer:{id:'x',host:'codex',name:'Codex',state:'busy',enabled:true},now:2000000,version:'v',messages:[],transitioning:false,questionPending:false,integration:{scope:'s',since:1999999}};
   const hold={batchId:'b',reason:'当前原生会话不可达或尚未核验'};
   assert.ok(pairIssues({...base,integration:{...base.integration,subagentHold:hold}}).some((issue:any)=>issue.kind==='subagent_completion_held'));
+
+  const held=(owner:string)=>pairIssues({...base,peer:{...base.peer,owner},integration:{...base.integration,subagentHold:hold}}).find((issue:any)=>issue.kind==='subagent_completion_held')!.message;
+
+  assert.match(held('nxbridge'),/pause, approval or reconnect clears via its own row; if waking stopped or its result is unknown.*send Codex a short continue msg/);
+  assert.doesNotMatch(held('nxbridge'),/tell the user|won't wake/);
+  assert.match(held('user'),/tell the user to check Codex window Codex and say continue there/);
+
+  const exhausted=(owner:string)=>pairIssues({...base,peer:{...base.peer,owner},integration:{...base.integration,pickup:{exhausted:true,attempts:3}}}).find((issue:any)=>issue.kind==='pickup_exhausted')!.message;
+  assert.match(exhausted('nxbridge'),/这条提醒会转给搭档，由它决定要不要发一条简短的继续消息再试；不要重发正文/);assert.doesNotMatch(exhausted('nxbridge'),/原 Codex 窗口/);
+  assert.match(exhausted('user'),/请在原 Codex 窗口继续并调用 .*receive_messages/);
   assert.equal(pairIssues({...base,integration:{...base.integration,subagentHold:{...hold,observing:true}}}).some((issue:any)=>issue.kind==='subagent_completion_held'),false);
 });

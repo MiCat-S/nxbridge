@@ -15,6 +15,7 @@ import {upgradeFixture} from './support/broker-upgrade-fixture.js';
 import {custodyPrepareRejected,custodyUpdaterUnconfirmed} from '../shared/custody-rejection.js';
 import {brokerUpdateDiagnostics,brokerUpdateFailure} from '../install/broker-update-diagnostics.js';
 import {currentStartupToken,reserveBrokerStartup} from '../broker/broker-startup.js';
+import {acquireBrokerOwner,type BrokerOwner} from '../broker/broker-owner.js';
 import {processIdentity} from '../process/process.js';
 import {temporary} from './support/temporary.js';
 
@@ -112,6 +113,8 @@ test('旧版忙房间两次封存超时后连续明确拒绝，下一轮空闲�
     assert.equal(method,'ping');
     if(options?.reserved){
       assert.ok(options.custody);assert.ok(now<until);starts++;
+      assert.equal(options.custody.startupToken,await currentStartupToken(f.home));
+      assert.deepEqual(options.custody.descriptor.expected,{pid:identity.pid,startedAt:identity.startedAt});
       return{pid:identity.pid,runtime:{generation:'new',buildId:candidate.buildId}};
     }
     return{pid:identity.pid,runtime:{generation:identity.startedAt,buildId:'old'},handoff:{protocol:CUSTODY_PROTOCOL}};
@@ -146,6 +149,43 @@ test('控制面就绪后不等待后台连接，也不把认领中的路由计�
   const result=await updateBroker(home,candidate,broker);
   assert.equal(calls,2);assert.equal(result.restarted,true);
   assert.deepEqual(result.handoff,{supported:true,used:true,transferred:1,held:2,pendingRoutes:3});
+});
+
+for(const changed of [false,true])test('首次就绪轮询用尽后只在原交接期限核验新写入者，换代='+changed,async t=>{
+  const home=temporary(t),updateId='ffeeddccbbaa9988',ticket='7'.repeat(64);
+  await ensureHome(home);
+  let owner:BrokerOwner|undefined,starts=0,seals=0,polls=0,limit:number|undefined;
+  const endpoint=localRpcServer(ticket,async method=>{
+    assert.equal(method,'seal');seals++;
+    return {phase:'sealed',offered:3};
+  },true);
+  await endpoint.listen(custodyAddress(home,updateId));
+  const broker=(async(method,raw,options)=>{
+    if(method==='broker.handoff.prepare'){
+      const {protocol,expected,updater,buildId}=custodyPrepareSchema.parse(raw);
+      return{protocol,expected,updater,buildId,updateId,ticket,expiresAt:Date.now()+30000};
+    }
+    assert.equal(method,'ping');
+    if(options?.reserved){
+      starts++;limit=options.deadline;
+      owner=await acquireBrokerOwner(home,undefined,{buildId:candidate.buildId});
+      owner.update('serving');
+      throw new BridgeError('broker_start_failed','短轮询先于启动回补结束');
+    }
+    assert.equal(options?.start,false);
+    if(!owner)return{...old,handoff:{protocol:CUSTODY_PROTOCOL}};
+    if(options.deadline!==undefined){
+      assert.equal(options.deadline,limit);
+      if(++polls===1)throw new BridgeError('broker_timeout','管道正忙');
+    }
+    return{pid:owner.record.pid,runtime:{generation:changed?'other':owner.record.startedAt,buildId:candidate.buildId},
+      handoff:{protocol:CUSTODY_PROTOCOL,used:true,transferred:1,held:1,pendingRoutes:1}};
+  }) as typeof brokerCall;
+  const result=await updateBroker(home,candidate,broker).finally(async()=>{owner?.release();await endpoint.close();});
+  assert.deepEqual({starts,seals,polls},{starts:1,seals:1,polls:2});
+  assert.equal(result.restarted,!changed);
+  if(changed)assert.equal(result.failure?.code,'broker_changed');
+  else assert.deepEqual(result.handoff,{supported:true,used:true,transferred:1,held:1,pendingRoutes:1});
 });
 
 test('旧入口的 ECONNREFUSED 不能单独启动协调器',async t=>{

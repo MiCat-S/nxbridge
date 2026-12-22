@@ -13,6 +13,7 @@ import {deliveryHealthKey,type RuntimeNotice} from '../broker/health/contracts.j
 import {AgyAdapter} from '../hosts/agy/adapter.js';
 import {CodexAdapter,codexContextReceipts,type ConfirmCodexTailTurn} from '../hosts/codex/adapter.js';
 import {CodexDirectDelivery} from '../hosts/codex/codex-direct.js';
+import {CODEX_WAKE_RETRY_MS} from '../hosts/codex/codex-wake.js';
 import {ROLLOUT_SCAN_BYTES} from '../hosts/codex/codex-rollout.js';
 import {codexToolOutputReceipts,readCodexHistory,type HistoryReceipt} from '../hosts/codex/codex-history.js';
 import type {CodexFunctionOutput,DeliveryMessage} from '../hosts/host-contract.js';
@@ -222,6 +223,118 @@ test('房间 Codex 沿用生命周期投递保护，冲突解除后原文只投�
   assert.equal(f.delivery(read.id).attempts,0);assert.equal(f.delivery(read.id).state,'contextObserved');
   assert.doesNotMatch(JSON.stringify(f.wires),/already-read/);
   assert.equal(f.delivery(message.id).state,'contextObserved');
+});
+
+function heldCodexNotice(t:TestContext,f:ReturnType<typeof setup>,kind:'room:delivery_terminal'|'room:question_result'){
+  const runtime=brokerRuntime(f),{broker,room,x,codex}=f,threadId=x.sessionId!;
+  const adapter=new CodexAdapter(broker.config,broker.home);
+  t.after(()=>adapter.close());
+  for(const event of ['native','turnStarted'])adapter.on(event,(...args)=>codex.emit(event,...args));
+  const health=broker.deliveryHealth,id='codex-retry',scope=broker['roomNoticeScope'](x);
+  health.enqueue(room.id,x.id,{id,scope,kind,message:'待重试的提醒',
+    state:'pending',tier:3,wake:false,consumesNoticeCredit:false});
+  for(let i=0;i<2;i++){
+    const offer=health.prepare(room.id,x.id,id,scope)!;
+    health.acknowledge(room.id,x.id,id,'pending',undefined,offer.attemptId);
+  }
+  const assertHeld=()=>assert.equal(health.retryHold(room.id,x.id,id),'notice_retry_held');
+  assertHeld();
+  return{adapter,threadId,assertHeld,assertPickup(){
+    const pickup=runtime.received({host:'codex',sessionId:threadId,callId:'pickup'},f.store.peer(x.id));
+    assert.ok('room_receipt'in pickup&&pickup.notices?.some(n=>n.notice_id===id&&n.message.includes('待重试的提醒')));
+  }};
+}
+
+test('房间 Codex 同秒开新轮时忽略旧轮开始事件的重放，当前轮完成后才恢复通知取件',t=>{
+  const f=setup(t),sender=f.endpoint(f.x.id),{address}=sender;
+  const {adapter,threadId,assertHeld,assertPickup}=heldCodexNotice(t,f,'room:delivery_terminal');
+  const startedAt=Math.floor(Date.now()/1000);
+  const notify=(turnId:string,status:'inProgress'|'completed',at=startedAt)=>{
+    const method=status==='inProgress'?'turn/started':'turn/completed';
+    adapter['notify'](address,{method,params:{threadId,turn:{id:turnId,status,startedAt:at}}},undefined,sender);
+  };
+  notify('old','inProgress');notify('new','inProgress');notify('old','inProgress');
+  notify('late','inProgress',startedAt-1);
+  assert.equal(adapter['nativeStates'].get(address+'|'+threadId)?.turnId,'new');
+  notify('old','completed');
+  assertHeld();
+  notify('new','completed');
+  assertPickup();
+});
+
+test('房间 Codex 开轮后首次由 MCP 补齐进程身份，同一订阅收到本轮完成才恢复通知取件',async t=>{
+  const f=setup(t),{broker,codex,store,x}=f;
+  store.saveEndpoint({...f.endpoint(x.id),pid:null,procStart:null});
+  const {adapter,threadId,assertHeld,assertPickup}=heldCodexNotice(t,f,'room:question_result');
+  const endpoint=f.endpoint(x.id),{address}=endpoint;
+  Object.assign(codex,{observeUserEndpoint:adapter.observeUserEndpoint.bind(adapter),
+    deliveryTurnSubscription:adapter.deliveryTurnSubscription.bind(adapter)});
+  const rpc=new RpcClient(({method,id})=>{
+    assert.ok(method==='thread/resume'||method==='thread/read',method);
+    const thread={id:threadId,cwd:x.cwd,status:{type:method==='thread/resume'?'idle':'active'}};
+    queueMicrotask(()=>rpc.receive({id,result:{thread}}));
+  },()=>{},address);
+  adapter['installPool'](address,rpc);
+  await adapter.attach(store.peer(x.id),endpoint);
+  const subscription=adapter.deliveryTurnSubscription(x,endpoint);
+  assert.ok(subscription);
+  const turn={id:'learn-pid',startedAt:Math.floor(Date.now()/1000)};
+  rpc.receive({method:'turn/started',params:{threadId,turn:{...turn,status:'inProgress'}}});
+  assert.equal(broker.health.deliveryTurn(address,threadId,subscription)?.kind,'working');
+  const native={pid:4101,procStart:'native'};
+  await broker.dispatch('mcp.register',registration('codex',threadId,{cwd:x.cwd,endpoint:{
+    mode:'embedded',processKind:'app-server',address:'',epoch:'embedded:'+threadId,configHome:broker.home,...native}}));
+  assert.deepEqual(f.endpoint(x.id).native,native);
+  assertHeld();
+  rpc.receive({method:'turn/completed',params:{threadId,turn:{...turn,status:'completed'}}});
+  assert.equal(broker.health.deliveryTurn(address,threadId,subscription)?.kind,'completed');
+  assertPickup();
+});
+
+test('房间 Codex 用户窗口漏收开轮时仍可主动取件，空闲后补齐终态才自动领取新原文',async t=>{
+  const f=setup(t),runtime=brokerRuntime(f),{broker,codex,x}=f;
+  const endpoint=f.endpoint(x.id),{address}=endpoint,threadId=x.sessionId!,peer=()=>f.store.peer(x.id);
+  const turns=[{id:'previous',status:'completed'}];
+  broker.health.read(address,{id:threadId,status:{type:'idle'},turns:[...turns]});
+  const injectionState:CodexAdapter['injectionState']=async(member,route,options)=>{
+    const state=await f.transport.injectionState(member,route);
+    return options?.observeTurn?{...state,thread:{...state.thread,turns:[...turns]},confirmTurn:()=>true}:state;
+  };
+  Object.assign(codex,{...f.transport,injectionState});
+
+  const status=(type:'active'|'idle')=>{
+    codex.emit('native',{address,sender:endpoint,message:{method:'thread/status/changed',params:{threadId,status:{type}}}});
+    codex.emit('state',threadId,type==='active'?'busy':'ready',address,endpoint);
+  };
+  status('active');
+  assert.equal(peer().state,'busy');
+  const first=f.send(f.c,'manual');
+  assert.equal(runtime.acceptsWake(peer()),false);
+  const pickup=runtime.received({host:'codex',sessionId:threadId,callId:'pickup'},peer());
+  assert.equal(f.delivery(first.id).state,'sending');
+
+  for(const receipt of codexToolOutputReceipts(pickup))
+    f.receipts.push({...receipt,callId:'pickup',turnId:'missed',itemId:'pickup-output'});
+
+  const queued=f.send(f.c,'after-pickup');
+  status('idle');await Promise.all(broker['codexObservationChecks'].values());
+  assert.equal(peer().state,'ready');
+  assert.equal(f.delivery(first.id).state,'contextObserved');
+  assert.equal(broker['codexInput'].status(peer())?.kind,'observation');
+  runtime.poll({only:x.id});await settle(runtime);
+  assert.equal(f.delivery(queued.id).state,'accepted');
+  assert.equal(f.delivery(queued.id).attempts,0);
+  assert.equal(f.wires.length,0);assert.equal(f.continuations(),0);
+
+  turns.push({id:'missed',status:'completed'});
+  status('idle');await Promise.all(broker['codexObservationChecks'].values());
+  assert.equal(broker.health.get(address,threadId)?.turnId,'missed');
+  runtime.poll({only:x.id});await settle(runtime);
+  assert.equal(f.wires.length,1);
+  assert.deepEqual(f.receipts.map(receipt=>receipt.messageId),[first.id,queued.id]);
+  assert.equal(f.delivery(queued.id).state,'contextObserved');
+  assert.equal(f.delivery(queued.id).attempts,1);
+  assert.equal(f.continuations(),1);
 });
 
 test('Claude 可证周额度暂停保留新原文与旧回执，到期前也接受同会话真实成功',async t=>{
@@ -574,7 +687,8 @@ for(const {label,address,owner,third} of [
   assert.ok(messages.every(({id})=>f.delivery(id).attempts===0));
 
   const pump=t.mock.method(f.broker,'pump',async()=>runtime.poll());
-  const ready=()=>f.codex.emit('state',f.x.sessionId,'ready',address);
+  const sender=f.endpoint(f.x.id);
+  const ready=()=>f.codex.emit('state',f.x.sessionId,'ready',address,sender);
 
   ready();ready();await Promise.resolve();await settle(runtime);
   assert.equal(pump.mock.callCount(),1);
@@ -680,6 +794,53 @@ test('嵌入式 Codex 消费已入队的唤醒只承接原预约 '+trigger,async
   if(trigger==='passive')assert.equal(pickup.messages.length,7);
   else assert.match(pickup.notices![0]!.message,/reply still owed/);
   assert.equal(runtime.acceptsWake(x),false);
+});
+
+test('嵌入式 Codex 合并取件指针和欠答提醒，明确未发时一并退回，结果未知后只允许取件',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=setup(t),{broker,store,x,c,room}=f;
+  t.mock.method(broker,'pump',async()=>{});
+  const endpoint={...f.endpoint(x.id),mode:'embedded' as const,configHome:broker.home};
+  store.saveEndpoint(endpoint);
+  const runtime=brokerRuntime(f),poll=async()=>{runtime.poll({only:x.id});await settle(runtime);};
+  const request=f.send(x,'please-reply',c,true);
+  store.rooms.transition(f.delivery(request.id,c),'contextObserved');
+  broker['roomServices']!.replyDuties.ended(c,'end');
+  const original=f.send(c,'pickup'),copy=f.delivery(original.id);
+  assert.ok(store.rooms.claim(copy,endpoint.epoch));
+  const before=store.rooms.transition(copy,'unknown');
+  assert.ok(before);
+  await broker.dispatch('retry',{message_id:original.id});
+
+
+  const anchors=()=>runtime['wakeAnchors'](store.peer(x.id),endpoint);
+  const initial=anchors();
+  assert.ok(initial.some(id=>id.startsWith('reply-owed:')));
+  assert.ok(initial.some(id=>id.startsWith('retry-pickup:')));
+  let attempts=0;
+  broker.adapters.codex.queueWake=async(_peer,_endpoint,authorize,spawn)=>{
+    await authorize();
+    if(++attempts===1)throw new DeliveryError('queue_daemon_collision','授权后明确未写入',false);
+    spawn();
+    throw new DeliveryError('queue_result_unknown','队列提交回执丢失',true);
+  };
+  await poll();
+  assert.equal(attempts,1);
+  assert.deepEqual(anchors(),initial);
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS+1);
+  await poll();
+  assert.equal(attempts,2);
+  t.mock.timers.tick(CODEX_WAKE_RETRY_MS+1);
+  await poll();
+  assert.equal(attempts,2);
+  assert.equal(broker.turnEnds.roomBudget.status(room.id).used,0);
+  assert.deepEqual(anchors(),[]);
+  assert.equal(runtime.acceptsWake(x),true);
+  const pickup=runtime.received({host:'codex',sessionId:x.sessionId!,callId:'late-pickup'},store.peer(x.id));
+  assert.ok('room_receipt'in pickup&&pickup.room_receipt);
+  assert.deepEqual(pickup.messages,[]);
+  assert.ok(pickup.notices?.some(n=>n.message.includes(original.id)&&n.message.includes(request.id)));
+  assert.deepEqual(f.delivery(original.id),before);
 });
 
 test('只有旁听积压且当前端点缺失时不恢复原生进程',async t=>{
@@ -1088,6 +1249,26 @@ test('真实 Codex 注入等待连接时撤销授权，未出线的原文可以�
   assert.equal(wireCalls,0);
 });
 
+test('房间 Claude 的原生设置进行时暂缓收件箱写入，主动取件仍可用，回执缺报也会恢复投递',async t=>{
+  const f=setup(t),runtime=brokerRuntime(f),peer=f.store.updatePeer(f.c.id,{owner:'nxbridge'});
+  const release=deferred<void>(),entered=deferred<void>();
+  f.broker.profiles.set(peer,{model:'new',effort:'high'});
+  f.broker.adapters.claude.setProfile=async(_peer,_ep,_profile,_guard,options)=>{
+    options?.beforeSubmit?.();entered.resolve();await release.promise;return {model:'new'};
+  };
+  const change=f.broker['profileCoordination'].synchronize(peer.id);
+  await entered.promise;
+  const original=f.send(f.x,'settings',peer);
+  try{
+    runtime.poll({only:peer.id});await settle(runtime);
+    assert.equal(f.delivery(original.id,peer).attempts,0);
+    assert.equal(runtime.hasPickup(peer),true);assert.equal(f.claude.delivered.length,0);
+  }finally{release.resolve();await change;}
+  await settle(runtime);
+  assert.equal(f.broker.profiles.intent(peer)?.submitting,true);
+  assert.equal(f.delivery(original.id,peer).attempts,1);assert.equal(f.claude.delivered.length,1);
+});
+
 test('Claude 回执地址冲突发生在领取前，只向本次发件人说明原编号和位置，送达后撤销',async t=>{
   const f=setup(t),message=f.send(f.x,'socket',f.c),other=f.send(f.y,'other',f.c);
   f.claude.fail=new DeliveryError('reply_socket_conflict','Claude 回执套接字地址已被其他文件占用：/isolated/test.sock');
@@ -1099,9 +1280,44 @@ test('Claude 回执地址冲突发生在领取前，只向本次发件人说明�
   assert.ok(own.message.includes(message.id));assert.match(own.message,/\/isolated\/test.sock/);
   assert.ok(!own.message.includes(other.id));assert.equal(own.wake,false);
   assert.equal(notice(f.y),undefined);
+  const [publicView]=f.broker['runtimeHealth'].incidentViews([f.c.id]);
+  assert.equal(publicView?.code,'reply_socket_conflict');
+  assert.ok(!JSON.stringify(publicView).includes(message.id));assert.doesNotMatch(JSON.stringify(publicView),/isolated/);
   const copy=f.delivery(message.id,f.c);assert.equal(copy.attempts,0);
   f.store.rooms.transition(copy,'contextObserved');health.refreshRoomNotices();
   assert.equal(notice(f.x),undefined);
+});
+
+test('Claude 房间原生回执先到时，迟到的超时不能复活投递故障或推迟下一份原文',async t=>{
+  const f=setup(t),message=f.send(f.x,'先到的回执',f.c),ep=f.endpoint(f.c.id);
+  f.broker.incidents.failed(f.c,ep,new DeliveryError('timeout','先前故障'));
+  f.claude.deliver=async(_peer,_endpoint,wire:DeliveryMessage)=>{
+    if(await wire.beforeSubmit!()){
+      const receipt=roomInboxReceipt(wire.roomHeader!)!;
+      f.runtime.observed(f.c,{...receipt,turnId:'本轮',itemId:'原文'},{sessionId:f.c.sessionId!,epoch:ep.epoch});
+    }
+    throw new DeliveryError('timeout','传输迟到',true);
+  };
+  f.runtime.poll({only:f.c.id});await settle(f.runtime);
+  assert.equal(f.delivery(message.id,f.c).state,'contextObserved');
+  assert.equal(f.broker.incidents.current(f.c,ep)?.state,'recovering');
+  assert.equal(f.store.setting('roomDeliveryStatus:'+f.c.id),undefined);
+});
+
+test('离线恢复任务失败时不能给刚登记的房间线路设置故障和重试时间',async t=>{
+  let recoveries=0;
+  const f=setup(t,{recover:async()=>{
+    recoveries++;
+    f.store.saveEndpoint(ep);
+    throw new DeliveryError('timeout','离线期间的恢复请求失败');
+  }});
+  const ep=f.endpoint(f.c.id);
+  f.store.updatePeer(f.c.id,{owner:'nxbridge',state:'offline'});f.store.deactivate(f.c.id);
+  f.send(f.x,'离线恢复',f.c);
+  f.runtime.poll({only:f.c.id});await settle(f.runtime);
+  assert.equal(recoveries,1);
+  assert.equal(f.store.setting('roomDeliveryStatus:'+f.c.id),undefined);
+  assert.equal(f.store.setting('runtimeIncident:'+f.c.id),undefined);
 });
 
 test('Claude 写前整批领取冲突只重算一次，已领取且写入未确认时不重送',async t=>{
@@ -1420,7 +1636,7 @@ for(const loss of ['before-submit','before-retry'] as const)test('Codex 续跑�
   assert.equal(CodexDirectDelivery.pending(f.store,f.receiver.id),false);
 });
 
-test('点名工作、全员和管理信立即唤醒，话题首条、发布历史和结案不会单独唤醒旁观者',t=>{
+test('点名工作、全员和管理信立即唤醒，话题首条、发布历史和未点名结案不会单独唤醒旁观者',t=>{
   const f=fixture(t),other=f.store.register(registration('codex','other')),rooms=f.broker.enableRooms();
   const room=f.store.rooms.create([f.c.id,f.x.id,other.id]),actor={host:'codex' as const,sessionId:'x',callId:'first'};
   const root=rooms.send({actor,to:'other',message:'话题开始'}).message;
@@ -1710,6 +1926,78 @@ test('Codex 旁观续跑已过提交点且结果未知，不重启同批；后�
   restarted.poll();await settle(restarted);
   assert.equal(starts,2);
   assert.equal(f.broker.turnEnds.roomBudget.status(f.room.id).used,0);
+});
+
+test('其他人先满足任一答复，Codex 仍能注入已发布的原件但不凭已结清的任务续跑',async t=>{
+  const f=setup(t),{store,c,x,y,room}=f;
+  const base={roomId:room.id,expectedRevision:room.revision};
+  const task=store.rooms.accept({...base,senderId:c.id,callId:'any',body:'任一人回答',replyPolicy:'any',
+    addressees:[x,y].map(peer=>({peerId:peer.id,replyRequired:true}))}).message;
+  assert.ok(store.rooms.transition(f.delivery(task.id,y),'contextObserved'));
+  store.rooms.accept({...base,senderId:y.id,callId:'answer',body:'已答',inReplyTo:task.id,
+    addressees:[{peerId:c.id,replyRequired:false}]});
+  assert.equal(store.rooms.replyResolution(f.delivery(task.id)),'satisfied_by_peer');
+  f.runtime.poll({only:x.id});await settle(f.runtime);
+  assert.equal(f.delivery(task.id).state,'contextObserved');
+  assert.equal(f.continuations(),0);
+});
+
+for(const active of [false,true])for(const passive of [false,true])
+test('Codex 直投取件提示后续跑结果未知，重复 retry 不重开轮且新点名仍可直投，含点名='+active+'，含旁观='+passive,async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const f=setup(t),runtime=brokerRuntime(f),{broker,store,c,x,room}=f;
+  t.mock.method(broker,'pump',async()=>{});
+  const poll=async()=>{runtime.poll({only:x.id});await settle(runtime);};
+  const starts:string[]=[];
+  Object.assign(f.codex,f.transport,{
+    continueInjected:async(...[_peer,_endpoint,cause,authorize]:Parameters<typeof f.transport.continueInjected>)=>{
+      authorize?.();
+      starts.push(cause??'partner');
+      if(starts.length===1)throw new DeliveryError('turn_result_unknown','原生续跑结果未知',true);
+      return 'fresh-turn';
+    }
+  });
+  const original=f.send(c,'私有任务正文',x,true),copy=f.delivery(original.id);
+  assert.ok(store.rooms.claim(copy,f.endpoint(x.id).epoch));
+  const before=store.rooms.transition(copy,'unknown',{error:'私有投递诊断'});
+  assert.ok(before);
+
+  const work=Array.from({length:passive?7:0},(_,i)=>f.send(c,'旁观-'+i,f.y));
+  if(active)work.unshift(f.send(c,'点名',x,true));
+  assert.equal(runtime.hasPendingWork(x.id),!!work.length);
+  const firstCause=work.length?'partner':'notice';
+  const retry=()=>broker.dispatch('retry',{message_id:original.id});
+  await retry();
+  const [notice]=broker.deliveryHealth.peek(room.id,x.id,false,n=>n.kind==='room:retry_pickup');
+  assert.ok(notice);
+  await poll();
+  assert.deepEqual(starts,[firstCause]);
+  assert.equal(broker.deliveryHealth.noticeState(room.id,x.id,notice.id),'submitted');
+  assert.equal(f.wires.length,1);
+  for(const message of work)assert.equal(f.delivery(message.id).state,'contextObserved');
+
+  if(active){
+    const ledger=store.setting<{notices:RuntimeNotice[]}>(deliveryHealthKey(room.id,x.id))!;
+    assert.ok(ledger.notices.find(n=>n.id===notice.id)?.retryWake);
+    store.rooms.accept({roomId:room.id,expectedRevision:room.revision,senderId:x.id,body:'已处理',callId:'answered',
+      inReplyTo:work[0]!.id,addressees:[{peerId:c.id,replyRequired:false}]});
+    assert.equal(store.rooms.replyResolution(f.delivery(work[0]!.id)),'answered');
+  }
+  const output=JSON.stringify(f.wires[0]!.output);
+  assert.ok(output.includes(original.id));
+  assert.match(output,/read_messages/);
+  assert.doesNotMatch(output,/私有/);
+  await retry();
+  t.mock.timers.tick(31_000);
+  await poll();
+  assert.deepEqual(starts,[firstCause]);
+  assert.equal(f.wires.length,1);
+  const fresh=f.send(c,'新的点名任务',x,true);
+  await poll();
+  assert.deepEqual(starts,[firstCause,'partner']);
+  assert.equal(f.wires.length,2);
+  assert.equal(f.delivery(fresh.id).state,'contextObserved');
+  assert.deepEqual(f.delivery(original.id),before);
 });
 
 for(const busy of [true,false])test('Codex 未答通知在实际续跑时才扣共享额度，等待者结束时忙碌='+busy,async t=>{

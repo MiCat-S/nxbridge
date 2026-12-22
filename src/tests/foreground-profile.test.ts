@@ -7,6 +7,7 @@ import {Broker,type Adapters} from '../broker/coordinator.js';
 import type {PartnerProfileCoordination} from '../broker/profiles/coordination.js';
 import {PartnerProfiles} from '../broker/profiles/partner-profile.js';
 import {Takeovers} from '../broker/recovery/takeover.js';
+import type {PermissionState} from '../broker/recovery/takeover-permission-state.js';
 import {CodexAdapter} from '../hosts/codex/adapter.js';
 import {saveManagedRuntime} from '../hosts/managed-runtimes.js';
 import {managedMarker} from '../install/installation.js';
@@ -19,6 +20,7 @@ import {FakeAdapter} from './support/fake-adapter.js';
 import {registration} from './support/registration.js';
 import {temporary} from './support/temporary.js';
 import {lifecycle} from './support/broker-fixture.js';
+import {claimDirectWindow} from './support/takeover-direct.js';
 import {readSessionProfile,resumeSession} from '../hosts/codex/codex-session-profile.js';
 import {nativeServiceTier} from '../hosts/codex/codex-service-tier.js';
 
@@ -53,7 +55,10 @@ async function codex(t:TestContext,room=false){
   broker.profiles.set(store.peer(target.id),selected);broker.profiles.applied(store.peer(target.id),selected);
   t.mock.timers.enable({apis:['Date'],now:Date.now()});t.mock.timers.tick(10);
   const peer=()=>store.peer(target.id),takeovers=(broker as unknown as {takeovers:Takeovers}).takeovers;
-  const open=()=>{const lease=takeovers.begin(peer(),store.endpoint(target.id));takeovers.claim(target.id,lease.id,{pid:2147483647,procStart:'1'});return lease;};
+  const open=()=>{
+    const lease=takeovers.begin(peer(),store.endpoint(target.id));
+    claimDirectWindow(store,takeovers,lease,{pid:2147483647,procStart:'1'});return lease;
+  };
   const change=(profile:ModelProfile)=>{live={...live,...profile};appendFileSync(file,row('event_msg',{type:'thread_settings_applied',thread_id:id,thread_settings:{...settings,model:live.model,reasoning_effort:live.effort,service_tier:live.serviceTier}}),'utf8');};
   const observe=async()=>{internal.notify(endpoint.address,{method:'turn/started',params:{threadId:id}},runtime);await Promise.all([...internal.observing]);};
   const restart=async()=>{
@@ -73,7 +78,7 @@ test('已核验前台改动取代原选择并用于后续后台，普通消息�
   const f=await codex(t,scope==='room'),lease=f.open();t.mock.timers.tick(10);
   const changed={...(field!=='effort'?{model:'gpt-6.2-astra'}:{}),...(field!=='model'?{effort:'high'}:{}),...(field==='all'?{serviceTier:'fast'}:{})};
   f.change(changed);await f.observe();
-  assert.deepEqual(f.broker.profiles.requested(f.peer()),{...selected,...changed,serviceTier:'standard'});
+  assert.deepEqual(f.broker.profiles.requested(f.peer()),selected);
   assert.equal(f.broker.profiles.view(f.peer()).status,'applied');
   assert.equal(await lifecycle(f.broker).returnTakeover(f.peer().id,lease.id),true);
   await coordination(f.broker).reconcile(f.peer());
@@ -112,17 +117,21 @@ for(const sameMillisecond of [false,true])test('较早发出的原生读取不�
   assert.equal(f.broker.profiles.requested(f.peer()).model,'explicit-newer');assert.equal(f.broker.profiles.intent(f.peer())?.status,'pending');
 });
 
-test('同一毫秒未排序的前台变更，下一次明确较新的原生观察仍能采用',async t=>{
-  const f=await codex(t);f.open();f.broker.profiles.set(f.peer(),{model:'queued-model'});
+test('同一毫秒未排序的前台变更，由下一次明确较新的原生观察和原窗口归还共同确认',async t=>{
+  const f=await codex(t),lease=f.open();f.broker.profiles.set(f.peer(),{model:'queued-model'});
   f.change({effort:'high'});await f.observe();
   assert.equal(f.broker.profiles.requested(f.peer()).effort,'xhigh');
   t.mock.timers.tick(10);await f.observe();
+  assert.equal(f.broker.profiles.requested(f.peer()).effort,'xhigh');
+  assert.equal(await lifecycle(f.broker).returnTakeover(f.peer().id,lease.id),true);
   assert.deepEqual(f.broker.profiles.requested(f.peer()),{...selected,model:'queued-model',effort:'high'});
 });
 
 test('明确选择之后只改前台强度时，保留尚待生效的模型选择',async t=>{
-  const f=await codex(t);f.open();f.broker.profiles.set(f.peer(),{model:'queued-model'});t.mock.timers.tick(10);
+  const f=await codex(t),lease=f.open();f.broker.profiles.set(f.peer(),{model:'queued-model'});t.mock.timers.tick(10);
   f.change({effort:'high'});await f.observe();
+  assert.equal(f.broker.profiles.requested(f.peer()).effort,'xhigh');
+  assert.equal(await lifecycle(f.broker).returnTakeover(f.peer().id,lease.id),true);
   assert.deepEqual(f.broker.profiles.requested(f.peer()),{...selected,model:'queued-model',effort:'high'});
   assert.equal(f.broker.profiles.intent(f.peer())?.status,'pending');
 });
@@ -134,13 +143,62 @@ test('普通或历史端点遥测不成为用户前台选择',async t=>{
   assert.deepEqual(f.broker.profiles.requested(f.peer()),selected);
 });
 
-test('升级后没有新接管标记的旧偏离记录由真实回读自动采用',async t=>{
+test('入口身份暂时无法核实时不采纳前台遥测，确认退出后按原后台回读',async t=>{
+  const f=await codex(t),lease=f.open(),id=f.peer().id;
+  const probe=t.mock.method(f.takeovers as any,'probe',async(rows:{pid:number}[])=>rows.map(row=>row.pid===f.endpoint.pid?'alive':'unknown'));
+  assert.equal(await lifecycle(f.broker).returnTakeover(id,lease.id,'ended'),false);
+  probe.mock.restore();
+  assert.equal(f.takeovers.get(id)?.verifiedNative,undefined);
+  t.mock.timers.tick(10);f.change({model:'foreground-next'});await f.observe();
+  assert.equal(f.peer().model,'foreground-next');
+  assert.deepEqual(f.broker.profiles.requested(f.peer()),selected);
+  assert.equal(await lifecycle(f.broker).returnTakeover(id,lease.id),true);
+  assert.equal(f.broker.profiles.requested(f.peer()).model,'foreground-next');
+});
+
+for(const edge of ['运行时编号','进程代次'] as const)test('接管中后台地址和连接编号复用，不能把新后台遥测算作前台选择：'+edge,async t=>{
+  const f=await codex(t);f.open();t.mock.timers.tick(10);
+  f.store.saveEndpoint({...f.endpoint,...(edge==='运行时编号'?{runtimeId:randomUUID()}:{procStart:'later-generation'})});
+  f.adapter.emit('profile',f.peer().sessionId,{model:'replacement-model'},f.endpoint.address,{startedAt:Date.now()});
+  assert.equal(f.peer().model,'replacement-model');
+  assert.deepEqual(f.broker.profiles.requested(f.peer()),selected);
+});
+
+test('关窗回读与后台换代交错，旧读数不能覆盖同地址新运行时的选择',async t=>{
+  const f=await codex(t),lease=f.open(),read=f.adapter.readProfile.bind(f.adapter);
+  t.mock.timers.tick(10);f.change({model:'previous-runtime'});
+  const replacement=randomUUID();
+  t.mock.method(f.adapter,'readProfile',async(...args:Parameters<typeof read>)=>{
+    const result=await read(...args);
+    f.store.saveEndpoint({...f.endpoint,runtimeId:replacement});
+    return result;
+  });
+  assert.equal(await lifecycle(f.broker).returnTakeover(f.peer().id,lease.id),true);
+  assert.equal(f.store.endpoint(f.peer().id)?.runtimeId,replacement);
+  assert.deepEqual(f.broker.profiles.requested(f.peer()),selected);
+});
+
+test('接管期间原权限写入仍未核实，归还不触发模型回读或改写用户选择',async t=>{
+  const f=await codex(t),id=f.peer().id,sessionId=f.peer().sessionId!,key='takeoverPermission:'+id;
+  const before={sessionId,file:f.endpoint.nativeSession.transcriptPath,cwd:f.broker.home,roots:[f.broker.home],offset:20,
+    policy:{approval:'never',reviewer:'user',sandbox:{type:'disabled'},active:null}};
+  const original={...before,offset:10,policy:{...before.policy,approval:'on-request'}};
+  f.store.setSetting(key,{sessionId,inFlight:{choice:{id:randomUUID(),state:'restoring',original,final:before},
+    intent:{before,at:Date.now()}}} satisfies PermissionState);
+  const lease=f.open();t.mock.timers.tick(10);f.change({model:'not-attributed'});
+  assert.equal(await lifecycle(f.broker).returnTakeover(id,lease.id),true);
+  assert.equal(f.store.setting<PermissionState>(key)?.inFlight?.openedDuringCheck,true);
+  assert.deepEqual(f.calls,[]);assert.deepEqual(f.broker.profiles.requested(f.peer()),selected);
+});
+
+test('升级后没有接管凭据的旧偏离记录保留明确选择，普通回读只能更新实际值',async t=>{
   const f=await codex(t);f.change({model:'gpt-6.2-astra',effort:'high',serviceTier:'fast'});
   f.broker.profiles.observed(f.store.updatePeer(f.peer().id,{model:'gpt-6.2-astra',effort:'high'}),{model:'gpt-6.2-astra',effort:'high'});
   f.store.setSetting('partnerProfile:'+f.peer().id,{...f.broker.profiles.intent(f.peer())!,status:'failed',blocked:true,error:{code:'profile_verification_failed',message:'升级前的模型差异记录'}});
   assert.equal(f.broker.profiles.view(f.peer()).status,'applied');assert.equal(f.broker.profiles.view(f.peer()).verification_pending,false);
   await coordination(f.broker).reconcile(f.peer());
-  assert.deepEqual(f.broker.profiles.requested(f.peer()),{model:'gpt-6.2-astra',effort:'high',serviceTier:'fast'});
+  assert.deepEqual(f.broker.profiles.requested(f.peer()),selected);
+  assert.equal(f.broker.profiles.intent(f.peer())?.warnings?.length,1);
   assert.equal(f.broker.profiles.view(f.peer()).status,'applied');assert.equal(f.broker.profiles.verificationPending(f.peer()),false);
 });
 
@@ -154,13 +212,16 @@ for(const stale of [false,true])test('Claude 前台登记只采用本次已确�
   const endpoint=f.store.endpoint(f.c.id)!;
   f.broker.profiles.set(f.store.peer(f.c.id),old);f.broker.profiles.applied(f.store.peer(f.c.id),old);
   t.mock.timers.enable({apis:['Date'],now:Date.now()});t.mock.timers.tick(10);
-  const takeovers=new Takeovers(f.store),lease=takeovers.begin(f.store.peer(f.c.id),endpoint);takeovers.claim(f.c.id,lease.id,{pid:identity.pid,procStart:identity.startedAt});
+  const takeovers=new Takeovers(f.store),lease=takeovers.begin(f.store.peer(f.c.id),endpoint);
+  claimDirectWindow(f.store,takeovers,lease,{pid:identity.pid,procStart:identity.startedAt});
   t.mock.timers.tick(10);
   const nativeProfile={model:'claude-opus-next',effective:{model:'claude-opus-next',effort:'medium'},runtimeEffort:'medium',observedAt:stale?lease.startedAt-1:Date.now()};
   const input:RegisterInput=registration('claude',f.c.sessionId!,{cwd:f.c.cwd,endpoint:{...endpoint,nativeProfile}});
   const registered=await f.broker.dispatch('register',input) as {id:string;owner:string};
   assert.equal(registered.id,f.c.id);assert.equal(registered.owner,'nxbridge');
   assert.deepEqual(f.store.endpoint(f.c.id)?.nativeProfile,nativeProfile);
-  assert.deepEqual(f.broker.profiles.requested(f.store.peer(f.c.id)),stale?old:{model:'claude-opus-next',effort:'medium'});
-  assert.deepEqual(f.broker.profiles.view(f.store.peer(f.c.id)).effective,stale?old:nativeProfile.effective);
+  assert.deepEqual(f.broker.profiles.requested(f.store.peer(f.c.id)),old);
+  assert.equal(!!f.broker.profiles.intent(f.store.peer(f.c.id))?.foreground?.change,!stale);
+  assert.deepEqual(f.broker.profiles.view(f.store.peer(f.c.id)).effective,old);
+  assert.deepEqual(f.broker.profiles.intent(f.store.peer(f.c.id))?.foreground?.change,stale?undefined:nativeProfile.effective);
 });

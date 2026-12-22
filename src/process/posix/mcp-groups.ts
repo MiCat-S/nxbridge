@@ -3,6 +3,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {BridgeError,describeError} from '../../shared/errors.js';
 import {delay} from '../../shared/time.js';
+import {remainingTime} from '../../shared/time-budget.js';
 import type {OwnedIdentity} from '../process-stop.js';
 import type {ProcessIdentity} from '../process.js';
 import {normalizePsStart,parsePsProcess,PS_IDENTITY_FIELDS,psEnvironment,readLinuxProcess,selectLinuxProcesses} from './posix-process.js';
@@ -10,6 +11,9 @@ import {normalizePsStart,parsePsProcess,PS_IDENTITY_FIELDS,psEnvironment,readLin
 const execute=promisify(execFile),ended=(identity:ProcessIdentity)=>['Z','X'].includes(identity.state??'');
 export interface GroupProcess extends ProcessIdentity {group:number;session:number}
 type ProcessQuery=(command:string,args:string[],options:{encoding:'utf8';env?:NodeJS.ProcessEnv;timeout:number;maxBuffer:number})=>Promise<{stdout:string}>;
+const snapshotIo:{platform:NodeJS.Platform;query:ProcessQuery;select:typeof selectLinuxProcesses}={
+  platform:process.platform,query:execute,select:selectLinuxProcesses,
+};
 export interface McpGroupProof {native:ProcessIdentity;root:ProcessIdentity;group:number;session:number;members:ProcessIdentity[]}
 export interface McpCleanupReceipt {
   root:{pid:number;procStart:string};group:number;session:number;signals:('SIGTERM'|'SIGKILL')[];
@@ -26,13 +30,21 @@ const unavailable=(root:ProcessIdentity)=>blocked(root,'无法核验 MCP 独立�
 const ordered=(parent:ProcessIdentity,child:ProcessIdentity)=>/^\d+$/.test(parent.startedAt)&&/^\d+$/.test(child.startedAt)?
   BigInt(child.startedAt)>=BigInt(parent.startedAt):Date.parse(child.startedAt+' UTC')>=Date.parse(parent.startedAt+' UTC');
 
+async function processList(query:ProcessQuery,command:string,args:string[],platform:NodeJS.Platform,maxBuffer:number):Promise<string>{
+  try{return(await query(command,args,{encoding:'utf8',env:psEnvironment(platform),timeout:3000,maxBuffer})).stdout;}
+  catch(error){
+    const result=error as {code?:number;killed?:boolean;signal?:string;stdout?:string};
+
+    if(result.code===1&&!result.killed&&!result.signal&&!result.stdout?.trim())return '';
+    throw error;
+  }
+}
+
 export async function readMcpIdentities(pids:readonly number[],query:ProcessQuery=execute,platform=process.platform):Promise<ProcessIdentity[]>{
   if(!pids.length)return[];
   if(platform==='linux')return pids.flatMap(pid=>{const row=readLinuxProcess(pid);return row&&!ended(row)?[row]:[];});
   if(platform!=='darwin')return[];
-  let stdout:string;
-  try{({stdout}=await query('/bin/ps',['-ww','-p',[...new Set(pids)].join(','),'-o',PS_IDENTITY_FIELDS],{encoding:'utf8',env:psEnvironment('darwin'),timeout:3000,maxBuffer:1024*1024}));}
-  catch(error){if((error as {code?:number;stdout?:string}).code===1&&!(error as {stdout?:string}).stdout?.trim())return[];throw error;}
+  const stdout=await processList(query,'/bin/ps',['-ww','-p',[...new Set(pids)].join(','),'-o',PS_IDENTITY_FIELDS],platform,1024*1024);
   return stdout.split('\n').filter(line=>line.trim()).flatMap(line=>{
     const identity=parsePsProcess(line);if(!identity)throw Error('无法解析 MCP 进程身份');
     return ended(identity)?[]:[identity];
@@ -64,18 +76,24 @@ export async function readMcpProcesses(pids:readonly number[],query:ProcessQuery
     return[{...current,group:value!.group!,session:value!.session!}];
   });
 }
-async function groupSnapshot(groups:readonly number[],pinned:readonly number[]=[]):Promise<GroupProcess[]>{
-  if(!groups.length)return readMcpProcesses(pinned);
-  if(process.platform==='linux'){
+export async function groupSnapshot(groups:readonly number[],pinned:readonly number[]=[],deadline?:number,io=snapshotIo):Promise<GroupProcess[]>{
+  let rows:GroupProcess[];
+  if(io.platform==='linux'){
     const wanted=new Set(groups),pids=new Set(pinned);
-    return selectLinuxProcesses(row=>wanted.has(row.group)||pids.has(row.pid),performance.now()+3000);
+    const until=Math.min(deadline??Infinity,performance.now()+3000);
+    remainingTime(deadline,3000);
+    rows=groups.length?await io.select(row=>wanted.has(row.group)||pids.has(row.pid),until):await readMcpProcesses(pinned,io.query,io.platform);
+  }else{
+
+    const query:ProcessQuery=(command,args,options)=>io.query(command,args,{...options,timeout:remainingTime(deadline,options.timeout)});
+    const output=groups.length?await processList(query,'/usr/bin/pgrep',['-g',[...new Set(groups)].join(',')],io.platform,65536):'';
+    const pids=output.trim().split(/\s+/).filter(Boolean).map(Number);
+    if(pids.some(pid=>!Number.isSafeInteger(pid)||pid<=0))throw Error('MCP 进程组清单无效');
+    rows=await readMcpProcesses([...pids,...pinned],query,io.platform);
   }
-  let output:string;
-  try{output=(await execute('/usr/bin/pgrep',['-g',[...new Set(groups)].join(',')],{encoding:'utf8',env:psEnvironment(),timeout:3000,maxBuffer:65536})).stdout;}
-  catch(error){if((error as {code?:number;stdout?:string}).code===1&&!(error as {stdout?:string}).stdout?.trim())output='';else throw error;}
-  const pids=output.trim().split(/\s+/).filter(Boolean).map(Number);
-  if(pids.some(pid=>!Number.isSafeInteger(pid)||pid<=0))throw Error('MCP 进程组清单无效');
-  return readMcpProcesses([...pids,...pinned]);
+
+  remainingTime(deadline,3000);
+  return rows;
 }
 
 
@@ -111,9 +129,9 @@ export async function captureMcpGroups(native:ProcessIdentity,roots:readonly Pro
     return current;
   });
 }
-export async function recheckMcpGroups(proofs:readonly McpGroupProof[]):Promise<McpGroupProof[]>{
+export async function recheckMcpGroups(proofs:readonly McpGroupProof[],snapshot=groupSnapshot):Promise<McpGroupProof[]>{
   if(!proofs.length)return[];
-  return captureMcpGroups(proofs[0]!.native,proofs.map(proof=>proof.root),proofs);
+  return captureMcpGroups(proofs[0]!.native,proofs.map(proof=>proof.root),proofs,snapshot);
 }
 function surviving(proof:McpGroupProof,current:readonly ProcessIdentity[]):McpCleanupReceipt['survivors']{
   const captured=new Set(proof.members.map(key));

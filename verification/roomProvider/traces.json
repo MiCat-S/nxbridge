@@ -1,0 +1,785 @@
+{
+  "specHash": "a5fad119c4e6ca42fa773af62f30d7042ef7ebfd43ed4389c55596a7b9823296",
+  "runs": {
+    "boundary": [
+      {
+        "event": "init",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "disableEnable",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusB",
+        "state": {
+          "shown": false
+        }
+      }
+    ],
+    "duplicate": [
+      {
+        "event": "init",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "duplicateStart",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "wrongTurnFailed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "wrongSubscriptionFailed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "wrongSubscription",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": true
+        }
+      },
+      {
+        "event": "statusB",
+        "state": {
+          "shown": true
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "event": "init",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "oldText",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "oldStart",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "probe",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "empty",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "tool",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "oldText",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "wrongTurn",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "wrongSubscription",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusB",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusB",
+        "state": {
+          "shown": true
+        }
+      }
+    ],
+    "failure": [
+      {
+        "event": "init",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": true
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusB",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": true
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusB",
+        "state": {
+          "shown": false
+        }
+      }
+    ],
+    "leave": [
+      {
+        "event": "init",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "subjectRejoin",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": false
+        }
+      }
+    ],
+    "member": [
+      {
+        "event": "init",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "rejoinA",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusB",
+        "state": {
+          "shown": true
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": true
+        }
+      }
+    ],
+    "provider": [
+      {
+        "event": "init",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "provider",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": false
+        }
+      }
+    ],
+    "readers": [
+      {
+        "event": "init",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "end",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "self",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "other",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "preview",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "heartbeat",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "shortened",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "noSpace",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusB",
+        "state": {
+          "shown": true
+        }
+      },
+      {
+        "event": "statusB",
+        "state": {
+          "shown": false
+        }
+      }
+    ],
+    "route": [
+      {
+        "event": "init",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "failed",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "rebind",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "start",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "text",
+        "state": {
+          "shown": false
+        }
+      },
+      {
+        "event": "statusA",
+        "state": {
+          "shown": false
+        }
+      }
+    ]
+  }
+}

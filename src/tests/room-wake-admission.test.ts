@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
 import test,{type TestContext} from 'node:test';
 import {RoomCompletionBudget} from '../broker/rooms/completion-budget.js';
-import {RoomReplyDuties} from '../broker/rooms/reply-duties.js';
+import {replyNoticeId,RoomReplyDuties} from '../broker/rooms/reply-duties.js';
 import {RoomWakeAdmission,type RoomWakeGrant} from '../broker/rooms/wake-admission.js';
 import {roomNoticeScope,type RuntimeNotice} from '../broker/health/contracts.js';
 import {fixture} from './support/broker-fixture.js';
 import {modelTraces} from './support/model-traces.js';
 
-function setup(t:TestContext){
+function setup(t:TestContext,waitingHost:'claude'|'codex'='claude'){
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const {store,broker,c,x}=fixture(t),room=store.rooms.create([c.id,x.id]).id;
-  const endpoint=store.endpoint(c.id)!;
+  const waiting=waitingHost==='codex'?x:c,owing=waitingHost==='codex'?c:x;
+  const endpoint=store.endpoint(waiting.id)!;
   store.saveEndpoint({...endpoint,nativeSession:{interactive:true}});
-  const scope=roomNoticeScope(room,store.cooperationFor(c.id)!.membershipId,c,endpoint.epoch,endpoint.bindingEpoch);
+  const scope=roomNoticeScope(room,store.cooperationFor(waiting.id)!.membershipId,waiting,endpoint.epoch,endpoint.bindingEpoch);
   const health=broker.deliveryHealth;
   let limit=4;
   const open=()=>{
@@ -26,20 +27,21 @@ function setup(t:TestContext){
   };
   const send=(callId:string,late=false)=>{
     const row=store.rooms.accept({roomId:room,expectedRevision:store.rooms.room(room)!.revision,
-      senderId:c.id,body:'请答复',callId,addressees:[{peerId:x.id,replyRequired:true}]}).deliveries[0]!;
-    store.rooms.claim(row,store.endpoint(x.id)!.epoch);
+      senderId:waiting.id,body:'请答复',callId,addressees:[{peerId:owing.id,replyRequired:true}]}).deliveries[0]!;
+    store.rooms.claim(row,store.endpoint(owing.id)!.epoch);
     store.rooms.transition(row,late?'unknown':'contextObserved');
     return row;
   };
   const request=send('first',true);
   const observed=()=>store.rooms.transition(request,'contextObserved');
-  const offer=()=>health.peek(room,c.id)[0];
+  const offer=()=>health.peek(room,waiting.id)[0];
   return{store,c,x,room,scope,open,send,request,observed,offer,health,limit:(n:number)=>{limit=n;}};
 }
 
 interface Phase {phase:string;b:{used:number;cap:number}}
 for(const [scenario,steps] of modelTraces<Phase>('roomCompletion'))
 test('等待者资格和共享预约联合回放 Quint '+scenario,t=>{
+  if(scenario==='combined')return replayCombined(t,steps);
   const f=setup(t),{store,c,x,room,scope,request,health}=f;
   let runtime=f.open(),grant:RoomWakeGrant|undefined,prepared:RuntimeNotice|undefined;
   const before=Date.now();let other=0;
@@ -125,6 +127,75 @@ test('一轮多项回复只能唤醒一次，迟到的另一项只能附带',t=>
   assert.equal(admission.present(c,f.offer()!).wake,false);
   assert.equal(budget.status(room).used,1);
 });
+
+function replayCombined(t:TestContext,steps:ReturnType<typeof modelTraces<Phase>>[number][1]){
+  const f=setup(t,'codex'),{store,x,c,room,scope,health}=f;
+  const inject=(count:number,label:string)=>{
+    const pending=f.offer();assert.ok(pending,label);
+    const batch=health.prepare(room,x.id,pending.id,scope,false,false,true);
+    assert.ok(batch?.attemptId,label);
+
+    const notices=health.acknowledge(room,x.id,batch.id,'submitted',undefined,batch.attemptId);
+    assert.equal(notices.length,count,label);
+    assert.ok(notices.every(n=>n.state==='submitted'&&n.batchId===batch.id&&n.roomCompletionTurn),label);
+    assert.equal(new Set(notices.map(n=>n.roomCompletionTurn)).size,count,label);
+    return{id:batch.id,attempt:batch.attemptId,ids:notices.map(n=>n.id)};
+  };
+  let runtime=f.open(),batch!:ReturnType<typeof inject>,grant:RoomWakeGrant|undefined;
+  for(const [index,{event,state}] of steps.entries()){
+    t.mock.timers.tick(10);
+    const label='combined '+index+' '+event;
+    const {admission,duties,budget}=runtime;
+    switch(event){
+      case'combined':
+        f.observed();duties.ended(c,'first-end');
+        f.send('second');duties.ended(c,'second-end');
+        batch=inject(2,label);
+        assert.deepEqual(new Set(batch.ids),duties.currentNoticeIds(x.id),label);
+        break;
+      case'reserve':case'trySibling':{
+        if(event==='trySibling'){
+          const active=duties.currentNoticeIds(x.id);
+          assert.ok(health.submissionCurrent(room,x.id,batch.id,batch.attempt,'continue',n=>active.has(n.id)),label);
+        }
+        const next=admission.reserve(x,[batch.id],true);
+        assert.equal(!!next,state.phase==='held',label);
+        if(next)grant=next;
+        break;
+      }
+      case'knownUnsent':assert.ok(grant?.unsent,label);grant.unsent();break;
+      case'newAdmission':grant=undefined;break;
+      case'uncertain':assert.ok(grant?.sent,label);grant.sent();break;
+      case'settleFirst':{
+
+        const charged=budget.acceptedId(room,batch.ids,scope);
+        const duty=store.rooms.replyDuties({waitingMemberId:x.id}).find(d=>replyNoticeId(d)===charged);
+        assert.ok(duty,label);
+        const reply=store.rooms.accept({roomId:room,expectedRevision:store.rooms.room(room)!.revision,senderId:c.id,
+          callId:'answer',body:'已完成',inReplyTo:duty.messageId,addressees:[{peerId:x.id,replyRequired:false}]});
+        store.rooms.transition(reply.deliveries[0]!,'contextObserved');
+        const active=duties.currentNoticeIds(x.id);
+        assert.deepEqual(active,new Set(batch.ids.filter(id=>id!==charged)),label);
+        health.resolveRetainedWhere(room,x.id,n=>!active.has(n.id));
+        break;
+      }
+      case'restart':runtime=f.open();break;
+      case'other':{
+        f.send('independent');duties.ended(c,'independent-end');
+        const other=inject(1,label);
+        assert.notEqual(other.id,batch.id,label);
+        assert.ok(admission.reserve(x,[other.id],true)?.valid?.(),label);
+        break;
+      }
+      default:assert.fail(label);
+    }
+    const {used,limit}=runtime.budget.status(room);
+    const held=!!grant?.valid?.(),available=runtime.admission.canContinue(x,batch.id);
+    assert.ok(!held||!available,label);
+    const phase=held?'held':!available?'spent':grant?'retry':'due';
+    assert.deepEqual([phase,used,limit],[state.phase,state.b.used,state.b.cap],label);
+  }
+}
 
 test('结束后先忙后闲、或期间已有真人输入，都不能沿用旧空闲资格',t=>{
   const f=setup(t),{store,c,x}=f,{duties,admission,budget}=f.open();

@@ -51,15 +51,20 @@ export function parseDarwinArguments(bytes:Buffer):string[]|undefined{
   return args;
 }
 
-export async function readDarwinArguments(pid:number,timeout:number,run:Run=execute):Promise<string[]>{
+
+export async function readDarwinApplication(pid:number,timeout:number,run:Run=execute):Promise<{image:string;args:string[]}>{
   const mib=Buffer.alloc(12);mib.writeInt32LE(1,0);mib.writeInt32LE(49,4);mib.writeInt32LE(pid,8);
   let phase:'query'|'decode'='query';
   try{
     const {stdout}=await run('/usr/bin/osascript',['-l','JavaScript','-e',argumentQuery,'--',mib.toString('base64')],{encoding:'utf8',timeout,maxBuffer:6*1024*1024});
     phase='decode';
-    const args=parseDarwinArguments(Buffer.from(stdout.trim(),'base64'));if(args)return args;
+    const bytes=Buffer.from(stdout.trim(),'base64'),args=parseDarwinArguments(bytes);
+    if(args)return{image:bytes.toString('utf8',4,bytes.indexOf(0,4)),args};
   }catch{                                                  }
   throw Object.assign(unverified(),{phase});
+}
+export async function readDarwinArguments(pid:number,timeout:number,run:Run=execute):Promise<string[]>{
+  return(await readDarwinApplication(pid,timeout,run)).args;
 }
 
 

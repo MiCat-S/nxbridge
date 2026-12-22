@@ -6,17 +6,19 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {parse} from 'smol-toml';
-import { preparePlugins, setup, uninstall, updateGuidance } from '../install/setup.js';
+import { preparePlugins, setup, uninstall, updateGuidance, type SetupServices } from '../install/setup.js';
 import { installedCacheDirectories } from '../install/installation.js';
 import {atomicJson,readJson} from '../shared/files.js';
+import {BridgeError} from '../shared/errors.js';
 import {CLI_PATH} from '../shared/package-location.js';
-import { activeRuntime,fileHashes } from '../install/runtime-install.js';
+import { activeRuntime,fileHashes,inspectRuntime } from '../install/runtime-install.js';
 import { processIdentity } from '../process/process.js';
+import {windowsHelperStatus} from '../process/windows/windows-hook-identity.js';
 import { ownedProcessState } from '../process/process-stop.js';
 import {forgetNativeOwnership,saveNativeOwnership,type NativeOwnership} from '../process/owned-native.js';
 import {forgetOwnedProcess,ownedProcesses,recordOwnedProcess} from '../process/owned-processes.js';
 import {unresolvedShutdownNotes} from '../storage/process-retirements.js';
-import { fixture, autonomousNext } from './setup-fixture.js';
+import { fixture, autonomousNext, publishRevision } from './setup-fixture.js';
 
 test('卸载只撤下同一成员和原生预约已结算的关闭提示',()=>{
   const notes=['房间收尾','两个成员的同样提示','两个成员的同样提示','其他协作者'];
@@ -81,6 +83,100 @@ test('普通卸载保留已交给用户的窗口和归属说明，并清理运�
     assert.equal(existsSync(runtime.entry),false);assert.equal(await ownedProcessState(identity),'alive');
     assert.ok(ownedProcesses(f.home).records.some(value=>value.id===record.id&&value.releasedToUser));
   }finally{forgetNativeOwnership(proof);forgetOwnedProcess(record);}
+});
+
+function withoutMarketplace(f:ReturnType<typeof fixture>,missing:'claude'|'codex'):Partial<SetupServices>{
+  return {...f.services,run:async(host,args)=>{
+    if(host===missing&&args[0]==='--version')throw new BridgeError('cli_missing','找不到 '+host);
+    return f.services.run!(host,args);
+  },agy:async()=>({directory:path.join(f.directory,'gemini','nxbridge'),version:'仅后台 ACP',run:async args=>{
+    if(args[0]==='list')throw Error('不支持插件清单');
+    return assert.fail('意外的 Gemini 命令 '+args.join(' '));
+  }})};
+}
+
+test('普通卸载后只装 Codex 和 Gemini，不继承旧 Claude 目录或卸载用户另装的同名插件',async t=>{
+  const f=fixture(t);await setup({home:f.home},f.services);
+  assert.equal((await uninstall(f.home,{},f.services) as {removed:boolean}).removed,true);
+  await setup({home:f.home},withoutMarketplace(f,'claude'));
+  const state=readJson<{hostHomes:unknown}>(path.join(f.home,'setup-state.json'));
+  assert.deepEqual(state.hostHomes,{codex:f.codex});
+  f.registry.claude.installed=true;f.calls.length=0;
+  assert.equal((await uninstall(f.home,{},f.services) as {removed:boolean}).removed,true);
+  assert.equal(f.registry.claude.installed,true);
+  assert.ok(!f.calls.some(call=>call.host==='claude'));
+});
+
+test('跨版本更新沿用缺席端原收据，恢复后补齐市场清单和缓存',async t=>{
+  const f=fixture(t);await setup({home:f.home},f.services);
+  const cache=f.cache('codex'),skill=path.join(cache,'skills','partner','SKILL.md');
+  const manifest=path.join(f.home,'marketplace','plugins','codex','.codex-plugin','plugin.json');
+  const original=readFileSync(skill);
+
+  const file=path.join(f.home,'install-manifest.json'),receipt=readJson<any>(file);
+  for(const root of receipt.roots)root.directory+=path.sep+'.';
+  atomicJson(file,receipt);
+  rmSync(manifest);
+  writeFileSync(skill,'外部改动','utf8');
+  const from=await publishRevision(f.directory,'新版');
+  await setup({home:f.home,from,repairLegacy:true},withoutMarketplace(f,'codex'));
+  const drift=inspectRuntime(f.home).drift as string[];
+  assert.equal(existsSync(manifest),false);
+  assert.ok(drift.includes(manifest));
+  assert.ok(drift.includes(skill));
+  assert.ok(!drift.includes(path.join(cache,'hooks','hooks.json')),'未同步的旧钩子仍应以原收据为准');
+  await setup({home:f.home,from,repairLegacy:true},f.services);
+  assert.equal(readJson<{version:string}>(manifest).version,f.registry.codex.version);
+  assert.deepEqual(readFileSync(skill),original);
+  assert.deepEqual(inspectRuntime(f.home).drift,[]);
+});
+
+test('Windows 正式安装只隔离预检，市场写入、命名空间和协调器交接使用安装目录的身份助手',{skip:process.platform!=='win32'},async t=>{
+  const f=fixture(t),{run,control,broker}=f.services;
+  mkdirSync(f.home);writeFileSync(path.join(f.home,'config.toml'),'[hosts.agy]\nenabled=false\n','utf8');
+  delete f.services.agy;
+  const expected=windowsHelperStatus(f.home).binary,seen=new Set<string>();
+  const record=(phase:string)=>{
+    assert.equal(windowsHelperStatus().binary,expected,phase);
+    seen.add(phase);
+  };
+  f.services.run=async(host,args)=>{
+    if(args[0]==='--version'){
+      assert.notEqual(windowsHelperStatus().binary,expected);
+      seen.add('预检');
+    }else if(args[1]==='install'||args[1]==='add')record(host);
+    return run!(host,args);
+  };
+  f.services.control=async(...args)=>{
+    const client=await control!(...args);
+    const request=client.request.bind(client);
+    client.request=(method,...rest)=>{
+      if(method==='config/batchWrite')record('命名空间');
+      return request(method,...rest);
+    };
+    return client;
+  };
+  f.services.broker=async(method,params,options)=>{
+    if(method==='ping'&&options?.reserved)record('交接');
+    return broker!(method,params,options);
+  };
+  await setup({home:f.home},f.services);
+  assert.deepEqual(seen,new Set(['预检','claude','codex','命名空间','交接']));
+});
+
+for(const missing of ['claude','codex'] as const)test('同一构建中缺席的 '+missing+' 只在回归同步时恢复重载提示',async t=>{
+  const f=fixture(t);await setup({home:f.home},f.services);
+  const file=path.join(f.home,'setup-state.json'),state=readJson<any>(file);
+  const reloadRequired={claude:missing==='claude',codex:missing==='codex'};
+  state.pendingReloadGuidance={buildId:activeRuntime(f.home)!.buildId,reloadRequired,codexPluginChanged:reloadRequired.codex};
+  atomicJson(file,state);
+  const partial=await setup({home:f.home},withoutMarketplace(f,missing)) as {reloadRequired:unknown;next:string[];notice:string};
+  assert.deepEqual(partial.reloadRequired,{claude:false,codex:false});
+  assert.doesNotMatch([partial.notice,...partial.next].join('\n'),missing==='claude'?/Claude|\/reload-plugins/:/Codex|\/hooks/);
+  assert.deepEqual(readJson<any>(file).pendingReloadGuidance,state.pendingReloadGuidance);
+  const full=await setup({home:f.home},f.services) as {reloadRequired:unknown};
+  assert.deepEqual(full.reloadRequired,reloadRequired);
+  assert.equal(readJson<any>(file).pendingReloadGuidance,undefined);
 });
 
 test('其他发布目标的加载待办不会污染这次未改变的插件',async t=>{
@@ -200,7 +296,7 @@ test('跨版本已登记宿主仍存活或代次未知时只同步现有路径�
 test('插件文件未变仍提示原生待信任状态，已信任和元数据不可读时分别给出准确操作',async t=>{
   const f=fixture(t);await setup({home:f.home},f.services);f.trust('modified');
   const pending=await setup({home:f.home},f.services) as any;
-  assert.deepEqual(pending.reloadRequired,{claude:false,codex:false});assert.equal(pending.next.length,1+autonomousNext.length);assert.match(pending.next[0],/\/hooks.*确认/);assert.deepEqual(pending.next.slice(1),autonomousNext);assert.match(pending.notice,/还没有重新信任/);
+  assert.deepEqual(pending.reloadRequired,{claude:false,codex:false});assert.equal(pending.next.length,1+autonomousNext.length);assert.match(pending.next[0],/新开一个 Codex 窗口.*\/hooks.*信任/);assert.deepEqual(pending.next.slice(1),autonomousNext);assert.match(pending.notice,/还没有重新信任/);
   const config=readFileSync(path.join(f.codex,'config.toml'),'utf8');f.trust('trusted');
   const trusted=await setup({home:f.home},f.services) as any;assert.deepEqual(trusted.next,autonomousNext);assert.match(trusted.notice,/这次更新不需要已打开的 Claude 和 Codex 窗口额外操作；以前就有的 Codex hook 报错.*仍按 nxbridge status 里的清单处理/);assert.equal(readFileSync(path.join(f.codex,'config.toml'),'utf8'),config);
   f.trust(undefined);writeFileSync(path.join(f.cache('codex'),'bridge.cjs'),'隔离旧内容','utf8');
@@ -266,22 +362,26 @@ test('只是程序入口变了时，不要求信任也不承诺不报错；已�
 test('后台服务切换未确认时按正在运行的版本说明结果、原因和下一步',()=>{
   const partial=updateGuidance({claude:false,codex:false},false,undefined,false,{reason:'原协调器拒绝了交接准备。',log:'/h/run/broker-update.log',serving:'old'});
   const unknown=updateGuidance({claude:false,codex:false},false,undefined,false,{reason:'等待新服务就绪超时',serving:'unknown'}).notice;
-  const next=updateGuidance({claude:false,codex:false},false,undefined,false,{reason:'交接结果未结算',serving:'new'}).notice;
+  const next=updateGuidance({claude:false,codex:false},false,undefined,false,{reason:'交接结果未结算',serving:'new'});
   const prefix='更新没有全部完成：新版运行文件和插件已经装好，但协调器的切换还没确认。';
   assert.equal(partial.notice,prefix+'原协调器拒绝了交接准备。旧版协调器仍在工作，会话和消息不受影响。');
-  assert.equal(next,prefix+'交接结果未结算。新版协调器已经在运行，会话和消息记录都保留着。');
+  assert.equal(next.notice,'新版协调器已经在运行，会话和消息记录都保留着。');
+  assert.deepEqual(next.next,[]);
   assert.equal(unknown,prefix+'等待新服务就绪超时。现在运行的是哪个版本的协调器、能否连上，暂时确认不了；会话和消息记录都保留着。');
   assert.deepEqual(partial.next,['协调器切换结果还没确认，请重新运行 nxbridge update 完成切换；会话和消息记录都保留着。']);
   assert.match(updateGuidance({claude:false,codex:false},false,undefined,false).notice,/^更新完成/);
   assert.equal(JSON.stringify(updateGuidance({claude:false,codex:false},false,undefined,false)),JSON.stringify({next:[],notice:'更新完成，运行文件已复制到 nxbridge 私有目录，原工程目录可以移走或删除。插件内容没有变化，这次更新不需要已打开的 Claude 和 Codex 窗口额外操作；以前就有的 Codex hook 报错（如“plugin contents changed”）仍按 nxbridge status 里的清单处理。'}));
 });
 
-test('正常更新且插件有变化时，操作说明保持原字节',()=>{
+test('更新说明区分自动加载和需要手动确认的信任变更',()=>{
   const view=updateGuidance({claude:true,codex:true},false,{owned:[{id:'owned',name:'后台'}],user:[],autoRestartAvailable:true},true);
   assert.equal(JSON.stringify(view),JSON.stringify({next:[
-    '已打开的 Claude 窗口会在确认空闲后尝试自动加载新版插件。想马上换，可在空闲时输入 /reload-plugins。如在用 codex MCP 备用入口，再到 /mcp 重新连接。',
+    '支持自动重载的 Claude 窗口会在空闲时尝试加载新版插件。若窗口提供 /reload-plugins 命令，也可在空闲时手动执行。请以宿主实际加载的版本为准。如在用 codex MCP 备用入口，再到 /mcp 重新连接。',
     'nxbridge 后台的 Codex：nxbridge 会在它们空闲时自动按原会话重启，不用操作（忙着的等这一轮做完）。',
-  ],notice:'更新完成，运行文件已复制到 nxbridge 私有目录，原工程目录可以移走或删除。插件内容有变化，已打开的窗口按下面的步骤操作后才会用上新版本。'}));
+  ],notice:'更新完成，运行文件已复制到 nxbridge 私有目录，原工程目录可以移走或删除。插件内容有变化。支持自动重载的 Claude 窗口会在空闲时尝试加载新版，Codex 会在下次启动时加载新版。想马上更新或遇到问题时，可查看下面的提示。'}));
+  const trust=updateGuidance({claude:true,codex:true},true);
+  assert.match(trust.notice,/重新信任一次.*支持自动重载的 Claude 窗口会在空闲时尝试加载新版/);
+  assert.doesNotMatch(updateGuidance({claude:false,codex:true},false).notice,/Claude|空闲时自动/);
 });
 
 test('安装预检拒绝 Node、命名空间、市场和命令冲突，检查失败不写安装目录',async t=>{

@@ -48,9 +48,12 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
     bindings.set('codex-runtime:'+peerId,runtimeGeneration(home,runtimeFor(home,{peerId},managed)?.value));
   }catch(error){if((error as BridgeError).code!=='runtime_ambiguous')throw error;}
   const childRoles=new Set(['claude-child','claude-worker','host-control']);
+  const pendingWorkers=new Set<string>();
   for(const peerId of new Set(snapshot.records.filter(record=>childRoles.has(record.role)).flatMap(record=>record.peerId?[record.peerId]:[]))){
     try{
-      const generation=childGeneration(home,claudeChild(home,peerId));
+      const child=claudeChild(home,peerId),generation=childGeneration(home,child);
+
+      if(child?.phase==='starting'&&child.launchId&&(child.workerStart||!child.worker))pendingWorkers.add(child.launchId);
       for(const role of childRoles)bindings.set(role+':'+peerId,generation);
     }catch(error){notes.push('托管子进程代次无法核验，保留原证明 '+peerId+'：'+describeError(error));}
   }
@@ -72,7 +75,7 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
     const file=path.join(home,'run',name);
     try{
       const content=readFileSync(file,'utf8'),record=JSON.parse(content) as ClaudeChildRecord;
-      if(record.version===1&&record.peerId&&['stopped','released','failed'].includes(record.phase)&&Number.isFinite(record.updatedAt)&&now-record.updatedAt>retention.historyMaxAgeMs&&!options.referencedPeers?.has(record.peerId))children.push({file,content,record});
+      if(record.version===1&&record.peerId&&!record.workerStart&&['stopped','released','failed'].includes(record.phase)&&Number.isFinite(record.updatedAt)&&now-record.updatedAt>retention.historyMaxAgeMs&&!options.referencedPeers?.has(record.peerId))children.push({file,content,record});
     }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')notes.push('保留无法读取的子进程记录 '+file+'：'+describeError(error));}
   }
   const identities=new Map<string,{pid:number;procStart:string;generationFormat?:GenerationFormat}>();
@@ -123,7 +126,8 @@ export async function pruneDeadProcessRecords(home:string,options:{retention?:Pa
   }catch(error){notes.push('保留无法核验的托管运行时记录：'+describeError(error));}
   for(const record of snapshot.records)if(recordState(record)==='dead')try{
     if(options.signal?.aborted)return result();
-    if(record.proof.launchId&&pendingLaunches.has(record.proof.launchId))continue;
+    if(record.proof.launchId&&(pendingLaunches.has(record.proof.launchId)||
+      record.role==='claude-worker'&&pendingWorkers.has(record.proof.launchId)))continue;
     const referenced=!!record.peerId&&!!options.referencedPeers?.has(record.peerId);
     if(referenced&&!supersededNativeGeneration(record,bindings.get(record.role+':'+record.peerId)))continue;
 

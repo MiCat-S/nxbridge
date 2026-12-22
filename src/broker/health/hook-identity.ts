@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {WindowsIdentityTimeout} from '../../process/windows/windows-identity-session.js';
-import {BridgeError} from '../../shared/errors.js';
+import {BridgeError,DeliveryError,RuntimeRecoveryHold} from '../../shared/errors.js';
 import {QUIET_MS} from '../../shared/status-visibility.js';
 import {delay} from '../../shared/time.js';
 import {isEmbeddedWake,type Host} from '../../types.js';
@@ -65,11 +65,19 @@ export class HookIdentityChecks {
 }
 
 
+export function hookRecoveryHeld(error:unknown):boolean{
+  if(!(error instanceof DeliveryError)||error.uncertain)return false;
+  const {phase,operation}=error as {phase?:string;operation?:string};
+  return phase==='prepare'&&(error instanceof RuntimeRecoveryHold||operation==='hook_recovery_hold'||
+    error.code==='native_thread_unconfirmed'||error.code==='native_thread_wedged');
+}
+
+
 export function unverifiedHookOutput(host:Host,event:string,input:Record<string,unknown>,changed=false){
   if(event==='UserPromptSubmit'){
     if(isEmbeddedWake(input.prompt))return{continue:false};
     if(hookControlPrompt(input.prompt))
-      return{decision:'block',reason:changed?'窗口状态刚刚变化，这条 nxbridge 命令没有执行，请再输入一次。':'暂时确认不了这个窗口的进程身份，这条 nxbridge 命令没有执行，请稍后再输入一次。'};
+      return{decision:'block',reason:changed?'窗口状态刚刚变化，这条 nxbridge 命令没有执行，请在这个窗口再输入一次。':'暂时确认不了这个窗口的进程身份，这条 nxbridge 命令没有执行，请稍后再输入一次。'};
   }
   const message=(input.tool_input as {message?:unknown}|undefined)?.message;
   if(event==='PreToolUse'&&(host==='claude'||typeof message==='string'&&message.includes('nxref:')))

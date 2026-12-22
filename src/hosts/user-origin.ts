@@ -1,26 +1,18 @@
 import { z } from 'zod';
-import { processAncestry, processIdentity } from '../process/process.js';
+import {generationFormat,probeProcesses,processGeneration} from '../process/process.js';
 import {BridgeError} from '../shared/errors.js';
-import {isNativeHostProcess} from '../shared/host-metadata.js';
 
 export const terminalOriginSchema=z.object({pid:z.number().int().positive(),procStart:z.string().min(1),tty:z.boolean()});
 export type TerminalOrigin=z.infer<typeof terminalOriginSchema>;
-export const HOSTING_TERMINAL_MESSAGE='请在独立终端（Terminal.app、Windows Terminal 等）里运行 nxbridge adopt/release codex。非交互 shell 和 Claude / Codex 里的终端都不能执行这个操作；也可以让 Claude 发信，在出现的选择里选“后台继续原会话”。';
-interface TerminalCapture {interactive:boolean;identity:typeof processIdentity}
-export async function externalTerminalOrigin(context:TerminalCapture={interactive:process.stdin.isTTY===true,identity:processIdentity},allowRedirected=false):Promise<TerminalOrigin|undefined>{
+export type CliProcess=Pick<TerminalOrigin,'pid'|'procStart'>;
 
-  if(!context.interactive&&!allowRedirected)return;
-  const identity=await context.identity(process.pid);return{pid:identity.pid,procStart:identity.startedAt,tty:context.interactive};
+
+export async function terminalOrigin():Promise<TerminalOrigin>{
+  const identity=await processGeneration(process.pid);
+  return{pid:identity.pid,procStart:identity.startedAt,tty:process.stdin.isTTY===true};
 }
-export async function isExternalTerminal(value?:TerminalOrigin,read=processAncestry,allowRedirected=false):Promise<boolean>{
-  if(!value||!value.tty&&!allowRedirected)return false;
-  let evidence:Awaited<ReturnType<typeof processAncestry>>;
-  try{evidence=await read(value.pid,32);}catch{return false;}
-  const root=evidence.ancestors[0];
 
-
-  return evidence.complete&&root?.pid===value.pid&&root.startedAt===value.procStart&&!['Z','X'].includes(root.state??'')&&!evidence.ancestors.some(row=>isNativeHostProcess(row.name));
-}
-export async function requireExternalTerminal(value?:TerminalOrigin,read=processAncestry,allowRedirected=false):Promise<void>{
-  if(!await isExternalTerminal(value,read,allowRedirected))throw new BridgeError('user_terminal_required',allowRedirected?'此操作需要能核验来源的独立系统终端。':'此操作需要用户在 Claude/Codex 之外的独立交互终端亲自执行；终端身份和父链必须能够核验。');
+export async function requireRestartProcess(origin:CliProcess):Promise<void>{
+  if((await probeProcesses([{...origin,generationFormat}]))[0]!=='alive')
+    throw new BridgeError('process_identity_unknown','无法核实这次重启命令的进程，未停止后台。请重新运行提示中的命令。');
 }

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { BridgeError, describeError, sessionObservationPending } from '../../shared/errors.js';
+import { BridgeError, DeliveryError, RuntimeRecoveryHold, describeError, sessionObservationPending } from '../../shared/errors.js';
 import type { ManagedIncident, ManagedRecovery } from './managed-recovery.js';
 import { evidenceUnverifiedReason, type AuthorityLoss, type SuspendReason } from '../stuck-session-text.js';
 import type { LaunchProfileAffinity } from '../../hosts/launch-profiles.js';
+import type {EffectScope} from '../../storage/effect-scope.js';
 
 export type CodexRecycleTrigger = 'native_thread_wedged' | 'cold_exhausted' | 'loaded_unleased' | 'loaded_unleased_expired';
 export interface CodexRecycleGeneration { runtimeId:string; endpoint:string; pid:number; procStart:string;generationFormat?:import('../../process/process.js').GenerationFormat; bootId?:string }
@@ -11,15 +12,32 @@ export interface CodexRecycleProfileRef { sourceId:string; sessionId:string; fil
   launch?:LaunchProfileAffinity&{executable:string;version:string;configHome:string;method:string;commandKey?:string};
 }
 export interface CodexRecycleLaunch { runtimeId:string }
-export interface CodexRecycleInput { id:string; senderId:string }
-export interface CodexRecycleLedger { held:string[]; uncertain:CodexRecycleInput[]; uncertainSince?:number }
+export interface CodexRecycleInput { id:string; senderId:string; attempts?:number }
+export interface CodexRecycleLedger {
+  held:string[]; uncertain:CodexRecycleInput[]; uncertainSince?:number;
+
+  recipients?:Record<string,EffectScope>;
+}
+export interface CodexRecycleHolder extends CodexRecycleProcess {
+  generationFormat?:CodexRecycleGeneration['generationFormat'];role:string;parentPid?:number;image?:string;
+
+  inContainer?:true;
+
+  mcpGroup?:CodexRecycleProcess&{session:number};
+
+  session?:number;
+}
 export interface CodexRecycleWork {
   activeTurnIds:string[];
   progress:'idle'|'progressing'|'stalled'|'unknown';
   lastProgressAt?:number;
   roles:string[];
   unresolved:string[];
-  unattested?:{pid:number;procStart:string;generationFormat?:import('../../process/process.js').GenerationFormat;role:string;parentPid?:number;image?:string}[];
+  threadFacts?:string;
+  census?:'incomplete'|'changed';
+  unattested?:CodexRecycleHolder[];
+
+  detached?:CodexRecycleHolder[];
 }
 export type CodexRecycleEvidence =
   | { kind:'available'; old:CodexRecycleGeneration; profile:CodexRecycleProfileRef; work:CodexRecycleWork }
@@ -36,12 +54,14 @@ export interface CodexRecycleAcceptance {
 interface ObservationGap {
   since:number; attempts:number; reason:string; exhausted?:true; lapsedRevision?:string;
 
+  censusSince?:number; checkedAt?:number;
+
   publication?:Omit<CodexRecycleBasis,'acceptance'>;
 }
-interface Stage { step:string; trigger:CodexRecycleTrigger; observationGap?:ObservationGap }
+interface Stage { step:string; trigger:CodexRecycleTrigger; observationGap?:ObservationGap; waitSince?:number }
 export interface CodexRecycleBasis { old:CodexRecycleGeneration; profile:CodexRecycleProfileRef; decision:CodexRecycleDecision; acceptance?:CodexRecycleAcceptance }
 type Basis=CodexRecycleBasis;
-interface Attempt extends Basis { id:string; at:number; stopDeadline:number; ledger:CodexRecycleLedger }
+interface Attempt extends Basis { id:string; at:number; stopDeadline:number; ledger:CodexRecycleLedger; interruptScope?:string }
 interface StopRetry { reason:string; basis?:Basis }
 type StopRequested = { phase:'stop_requested'; attempt:Attempt; signal?:'unsubmitted'|'possibly_submitted'; stopRetry?:StopRetry };
 type Stopped = { phase:'stopped'; attempt:Attempt; drainUntil?:number };
@@ -58,16 +78,17 @@ export type CodexRecycleOperation = Stage & (
   | { phase:'awaiting_partner'; basis:Basis; retrySample?:string }
   | { phase:'preflight'; basis:Basis; stopRetry?:StopRetry }
   | Consumed
- | { phase:'handback'; attempt:Attempt; fresh?:CodexRecycleGeneration }
+  | { phase:'handback'; attempt:Attempt; fresh?:CodexRecycleGeneration; retiredRuntimeId?:string }
   | { phase:'held'; code:string; reason:string; basis?:Basis; paused?:Consumed|Retiring; suspend?:SuspendReason; leftover?:number; cleanupProcesses?:CodexRecycleProcess[]; retrySample?:string; retryPending?:true }
   | { phase:'ready'; attempt:Attempt; fresh:CodexRecycleGeneration; finalized:boolean }
 );
 type NextOperation = CodexRecycleOperation extends infer T ? T extends Stage ? Omit<T,keyof Stage> : never : never;
 export interface CodexRecyclePorts {
 
-  observe(trigger:CodexRecycleTrigger,hasHeldInput?:()=>boolean):Promise<CodexRecycleEvidence>;
+  observe(trigger:CodexRecycleTrigger,options:{guard:()=>void;hasHeldInput?:()=>boolean}):Promise<CodexRecycleEvidence>;
 
   guard(incident:ManagedIncident):void;
+  interruptScope?():string;
   partnerReachable():boolean;
   deliveredTurnCompletedSince(at:number):boolean;
   ledger():CodexRecycleLedger;
@@ -80,7 +101,7 @@ export interface CodexRecyclePorts {
   retireOld(old:CodexRecycleGeneration,guard:()=>void,work:CodexRecycleWork,drainUntil?:number):Promise<void>;
   prepareLaunch(profile:CodexRecycleProfileRef):Promise<CodexRecycleLaunch>;
   launch(intent:CodexRecycleLaunch,guard:()=>void,profile:CodexRecycleProfileRef):Promise<void>;
-  inspectLaunch(intent:CodexRecycleLaunch):Promise<
+  inspectLaunch(intent:CodexRecycleLaunch,expected?:CodexRecycleGeneration):Promise<
     { kind:'matched'; fresh:CodexRecycleGeneration } | { kind:'unstarted'|'absent'|'unknown' }
   >;
   verify(fresh:CodexRecycleGeneration,profile:CodexRecycleProfileRef,options:{
@@ -101,35 +122,47 @@ export function sameCodexRecycleGeneration(a:CodexRecycleGeneration,b:CodexRecyc
   return a.runtimeId===b.runtimeId&&a.endpoint===b.endpoint&&a.pid===b.pid&&a.procStart===b.procStart&&a.bootId===b.bootId;
 }
 
-export function codexRecycleCompleted(incident:ManagedIncident|undefined):boolean {
-  return incident?.recycle?.phase==='ready'&&incident.recycle.finalized;
-}
-
-
-export function codexRecycleFenced(incident:ManagedIncident|undefined):boolean {
-  if(incident?.state==='closed')return false;
-  const operation=incident?.recycle;
-  if(!operation)return false;
-  if(operation.phase==='handback')return false;
-  if(operation.phase==='ready')return !codexRecycleCompleted(incident);
-  if(operation.phase==='held')return !!operation.paused;
-  return !['observing','awaiting_partner'].includes(operation.phase);
-}
+export {codexRecycleCompleted,codexRecycleFenced} from '../../shared/recovery-scope.js';
 
 export function codexRecycleWorkKind(work:CodexRecycleWork):'active_turn'|'unknown_work'|'idle' {
   if(work.activeTurnIds.length)return 'active_turn';
-  return work.progress!=='idle'||work.roles.length||work.unresolved.length?'unknown_work':'idle';
+  return work.progress!=='idle'||work.roles.length||work.unresolved.length||work.unattested?.length||work.census?'unknown_work':'idle';
 }
 const busy=(work:CodexRecycleWork)=>codexRecycleWorkKind(work)!=='idle';
 const uniqueSorted=(values:string[])=>[...new Set(values)].sort();
 
 export function partnerRecycleRevision(stage:CodexRecycleOperation|undefined):string|undefined{
+  if(stage&&'basis' in stage&&stage.basis?.acceptance)return;
   if(stage?.phase==='awaiting_partner'||stage?.phase==='held'&&stage.code==='codex_recycle_stop_deadline'&&!stage.retryPending&&!stage.observationGap?.exhausted)
     return stage.basis?.decision.revision;
 }
 
 export const codexStalledAfter=15*60*1000;
 const observationGapAttempts=6,observationGapMs=5*60*1000;
+const censusLimitMs=30*60*1000;
+export function observationExpired(gap:ObservationGap,now:number){
+  return now<(gap.checkedAt??gap.since)||gap.attempts>=observationGapAttempts||
+    gap.attempts>0&&now-gap.since>=observationGapMs||
+    gap.censusSince!==undefined&&now-gap.censusSince>=censusLimitMs;
+}
+
+export function recycleCensusWait(stage:CodexRecycleOperation|undefined,now=Date.now()){
+  const gap=stage?.observationGap;
+  if(gap?.censusSince===undefined)return;
+  const expired=!!gap.lapsedRevision||observationExpired(gap,now);
+  return {since:gap.censusSince,expired,quiet:!expired&&now-gap.censusSince<observationGapMs};
+}
+
+export function recycleWaitPhase(stage:CodexRecycleOperation|undefined){
+  if(!stage)return;
+  if(stage.phase==='held'&&stage.code==='process_census_incomplete')return 'census';
+  const current=stage.phase==='held'?stage.paused:stage;
+  if(!current)return;
+  if(current.phase==='ready')return current.finalized?undefined:'ready';
+  if(current.phase==='stop_requested'&&current.signal==='unsubmitted')return;
+  if(current.phase==='retiring')return 'verifying';
+  if(['stop_requested','stopped','launch_requested','verifying'].includes(current.phase))return current.phase;
+}
 const recycleEvidenceHeldCode='codex_recycle_evidence_unverified';
 function withProgress(evidence:Available,previous:Basis|undefined,now:number):Available {
   const {work}=evidence;
@@ -147,7 +180,43 @@ function decisionFacts(evidence:Available,progressGate:boolean):string {
   return JSON.stringify([
     old.runtimeId,old.endpoint,old.pid,old.procStart,old.bootId,profile.sourceId,profile.sessionId,profile.file,profile.settingsKey,
     uniqueSorted(work.activeTurnIds),work.progress,uniqueSorted(work.roles),uniqueSorted(work.unresolved),progressGate,
+    ...(work.threadFacts?[work.threadFacts]:[]),
   ]);
+}
+
+function compatiblePartial(sample:Available,basis:Basis,gate:boolean){
+  const {work}=sample,previous=basis.decision.work;
+  if(work.roles.some(role=>!previous.roles.includes(role)))return false;
+  const unresolved=work.unresolved.filter(code=>code!=='process_scope_unavailable');
+  const progress=work.progress==='unknown'&&!work.activeTurnIds.length&&!work.roles.length&&!unresolved.length?
+    previous.progress:work.progress;
+  return decisionFacts({...sample,work:{...work,roles:previous.roles,unresolved,progress}},gate)===basis.decision.facts;
+}
+function sameMcpGroup(a:CodexRecycleHolder['mcpGroup'],b:CodexRecycleHolder['mcpGroup']){
+  return a?.pid===b?.pid&&a?.procStart===b?.procStart&&a?.session===b?.session;
+}
+
+function pinRecycleHolders(previous:CodexRecycleWork,current:CodexRecycleWork):CodexRecycleWork {
+  const key=(holder:CodexRecycleHolder)=>holder.pid+':'+holder.procStart;
+  const detached=new Set([...previous.detached??[],...current.detached??[]].map(key));
+  let work=current;
+  for(const kind of ['unattested','detached'] as const){
+    if(!previous[kind]?.length&&!current[kind]?.length)continue;
+    const before=new Map(previous[kind]?.map(holder=>[key(holder),holder] as const));
+    const after=new Map(current[kind]?.map(holder=>[key(holder),holder] as const));
+    const holders:CodexRecycleHolder[]=[];
+    for(const id of new Set([...before.keys(),...after.keys()])){
+      const prior=before.get(id),latest=after.get(id),pinned={...(latest??prior!)};
+
+      if(prior?.session!==undefined)pinned.session=prior.session;
+      if(detached.has(id)||pinned.session!==undefined||prior&&prior.inContainer!==true)delete pinned.inContainer;
+
+      if(detached.has(id)||!sameMcpGroup(prior?.mcpGroup,latest?.mcpGroup))delete pinned.mcpGroup;
+      holders.push(pinned);
+    }
+    work={...work,[kind]:holders};
+  }
+  return work;
 }
 
 export function codexRecycleNoticeKey(incidentId:string,basis:CodexRecycleBasis):string {
@@ -156,6 +225,15 @@ export function codexRecycleNoticeKey(incidentId:string,basis:CodexRecycleBasis)
 }
 function heldError(error:unknown):{code:string;reason:string} {
   return {code:error instanceof BridgeError?error.code:'codex_recycle_failed',reason:describeError(error).slice(0,1200)};
+}
+
+export function recycleReadInterruption(error:unknown):BridgeError|undefined {
+  if(!(error instanceof BridgeError)||error instanceof DeliveryError&&!(error instanceof RuntimeRecoveryHold))return;
+  if(error.code==='incident_changed'||error.code==='codex_recycle_authority_lost')return error;
+  if(error.code==='handoff_sealed')return Object.assign(new BridgeError('incident_changed',error.message),{suspend:'broker_restarting'});
+  const loss:AuthorityLoss|undefined=error.code==='member_disabled'?'member_disabled':
+    error instanceof RuntimeRecoveryHold&&error.code==='session_changed'?'unpaired':undefined;
+  if(loss)return Object.assign(new BridgeError('codex_recycle_authority_lost',error.message),{loss});
 }
 export function recycleEvidenceReadFailure(source:string,error:unknown):Extract<CodexRecycleEvidence,{kind:'held'}> {
   return {kind:'held',code:error instanceof BridgeError?error.code:recycleEvidenceHeldCode,
@@ -169,6 +247,7 @@ export class CodexRecycle {
   private operations=new Map<string,{id:string; work:Promise<CodexRecycleResult>}>();
   constructor(private recovery:ManagedRecovery,private now=Date.now) {}
   get pending():boolean{return this.operations.size>0;}
+  running(id:string):boolean{return this.operations.has(id);}
 
 
   async advance(incident:ManagedIncident,trigger:CodexRecycleTrigger,ports:CodexRecyclePorts,acceptance?:CodexRecycleAcceptance):Promise<CodexRecycleResult> {
@@ -191,17 +270,18 @@ export class CodexRecycle {
     const retrySource=stopFailed&&{reason:stopFailed.reason,basis:stopFailed.basis&&{...stopFailed.basis,acceptance:undefined}};
     let retryObservation: true|undefined, gap=operation?.observationGap;
     const result=(kind:CodexRecycleResult['kind']='current'):CodexRecycleResult=>({kind,incident,retryObservation});
-    if(incident.id!==original.id||incident.pairId!==original.pairId||incident.sessionId!==original.sessionId||incident.state==='closed')return result('stale');
+    if(incident.id!==original.id||incident.pairId!==original.pairId||incident.sessionId!==original.sessionId||incident.state==='closed'||incident.detached)return result('stale');
     const commit=(next:NextOperation|undefined,sideEffect?:(current:ManagedIncident)=>void,observationGap?:ObservationGap)=>{
       incident=this.recovery.updateRecycle(incident,operation,next?{...next,trigger,step:randomUUID(),observationGap}:undefined,sideEffect);
       operation=incident.recycle;
     };
-    const guard=()=>{
+    const guardAt=(step:string|undefined)=>{
       const current=this.recovery.get(incident.peerId);
-      if(!current||current.state==='closed'||current.id!==incident.id||current.pairId!==incident.pairId||current.sessionId!==incident.sessionId||current.recycle?.step!==operation?.step)
+      if(!current||current.detached||current.state==='closed'||current.id!==incident.id||current.pairId!==incident.pairId||current.sessionId!==incident.sessionId||current.recycle?.step!==step)
         throw new BridgeError('incident_changed','恢复阶段、会话或配对已变，已暂停回收。');
       ports.guard(current);
     };
+    const guard=()=>guardAt(operation?.step);
     const progressGate=()=>{
       const last=this.recovery.lastRecycle(incident.peerId);
       return last===undefined||ports.deliveredTurnCompletedSince(last);
@@ -229,19 +309,22 @@ export class CodexRecycle {
       guard();commit({...ready,finalized:true},current=>ports.finish(current,ready));
     };
     const reobserve=async()=>{
+
+      const step=operation!.step;
       guard();
-      const evidence=await ports.observe(trigger).catch(error=>{
-        const detail=heldError(error);if(!isCodexRecycleTransientObservation(detail.code))throw error;
+      const evidence=await ports.observe(trigger,{guard:()=>guardAt(step)}).catch(error=>{
+        const detail=heldError(error);if(!isCodexRecycleTransientObservation(detail.code))throw recycleReadInterruption(error)??error;
         return {kind:'held' as const,...detail};
       });
       guard();return evidence;
     };
     const observeAgain=(basis?:Basis,retrySample?:string,observationGap=basis?.acceptance?gap:undefined)=>commit(stopFailed?
       {...stopFailed,basis:basis??(stopFailed.basis&&{...stopFailed.basis,acceptance:undefined}),retrySample}:{phase:'observing',basis,retrySample},undefined,observationGap);
-    const lapseObservation=({since,attempts,reason,lapsedRevision,publication}:ObservationGap,basis?:Basis)=>{
+    const lapseObservation=(failure:ObservationGap,basis?:Basis)=>{
+      const {since,attempts,reason,lapsedRevision,publication}=failure;
       const expired=lapsedRevision??basis?.acceptance?.evidenceRevision;
       const published=!expired&&(basis?.decision.noticePosted?{old:basis.old,profile:basis.profile,decision:basis.decision}:publication);
-      const exhausted:ObservationGap={since,attempts,reason,exhausted:true,lapsedRevision:expired,...(published?{publication:published}:{})};
+      const exhausted:ObservationGap={...failure,exhausted:true,lapsedRevision:expired,publication:published||undefined};
       const revision=exhausted.lapsedRevision;
       const notify=revision&&!lapsedRevision?(current:ManagedIncident)=>ports.acceptanceLapsed?.(current,revision):undefined;
       if(stopFailed){
@@ -252,18 +335,25 @@ export class CodexRecycle {
       }else if(operation?.phase!=='held'||!operation.observationGap?.exhausted||operation.basis){
         const elapsed=this.now()-since;
         const detail=elapsed>=observationGapMs?`已持续约 ${Math.floor(elapsed/60000)} 分钟`:`连续 ${attempts} 次取证失败`;
-        const heldReason=operation?.phase==='held'&&operation.observationGap?.exhausted?operation.reason:evidenceUnverifiedReason('回收证据',`${detail}：${reason}`);
+        const heldReason=operation?.phase==='held'&&operation.observationGap?.exhausted?operation.reason:
+          failure.censusSince!==undefined?'无法在确认期限内核实进程范围，原确认已失效。':evidenceUnverifiedReason('回收证据',`${detail}：${reason}`);
         commit({phase:'held',code:recycleEvidenceHeldCode,reason:heldReason},notify,exhausted);
       }
       retryObservation=true;
     };
     const lapseIfOverdue=(basis?:Basis)=>{
-      if(!basis?.acceptance||!gap||gap.exhausted||this.now()-gap.since<observationGapMs)return false;
-      lapseObservation(gap,basis);return true;
+      if(!basis?.acceptance||!gap||gap.exhausted)return false;
+      const now=this.now();
+      if(observationExpired(gap,now)){lapseObservation(gap,basis);return true;}
+      gap={...gap,checkedAt:now};return false;
     };
-    const postponeObservation=(reason:string,basis?:Basis)=>{
-      if(!gap?.exhausted)gap={since:gap?.since??this.now(),attempts:(gap?.attempts??0)+1,reason};
-      if(gap.exhausted||gap.attempts>=observationGapAttempts||this.now()-gap.since>=observationGapMs){lapseObservation(gap,basis);return;}
+    const postponeObservation=(reason:string,basis?:Basis,census=false)=>{
+      const now=this.now();
+      if(gap&&(gap.exhausted||observationExpired(gap,now))){lapseObservation(gap,basis);return;}
+      const attempts=gap?.attempts??0;
+      gap={since:gap?.attempts?gap.since:now,attempts:census?attempts:attempts+1,reason,checkedAt:now,
+        censusSince:gap?.censusSince??(census?now:undefined)};
+      if(observationExpired(gap,now)){lapseObservation(gap,basis);return;}
 
       if(!stopFailed&&basis?.decision.noticePosted&&(operation?.phase==='awaiting_partner'||operation?.phase==='preflight'||
         operation?.phase==='stop_requested'&&operation.signal==='unsubmitted')){
@@ -271,14 +361,40 @@ export class CodexRecycle {
       }else observeAgain(basis,undefined,gap);
       retryObservation=true;
     };
+    const forgetApproval=()=>{
+      if(stopFailed)commit({...stopFailed,basis:retrySource?.basis,retryPending:true,retrySample:undefined});
+      else observeAgain();
+    };
+
+    const deferCensus=(sample:CodexRecycleEvidence,basis:Basis|undefined,gate:boolean)=>{
+      const incomplete=sample.kind==='available'?sample.work.census==='incomplete'||sample.work.unresolved.includes('process_scope_unavailable'):
+        sample.kind==='held'&&sample.code==='process_census_incomplete';
+      const changed=sample.kind==='available'&&(sample.work.census==='changed'||sample.work.unresolved.includes('thread_work_changed'));
+      if(!incomplete&&!changed)return false;
+      retryObservation=true;
+      if(gap?.exhausted&&gap.censusSince!==undefined)return true;
+      if(changed||basis&&sample.kind==='available'&&!compatiblePartial(sample,basis,gate))forgetApproval();
+      else if(basis?.acceptance)postponeObservation('进程清单不完整',basis,true);
+      else if(stopFailed)forgetApproval();
+      else if(operation?.phase==='awaiting_partner')return true;
+      else if(sample.kind==='held')postponeObservation(sample.reason,basis);
+      else if(!basis?.decision.noticePosted)hold('process_census_incomplete','未能完整核验原后台的进程范围，已保留会话和消息，稍后自动重查。');
+      return true;
+    };
     try{
       if(operation?.phase==='ready'){finish();return result();}
       if(operation?.phase==='handback'){
         const handback=operation,fresh=ports.recoveredSubscription?.();
-        if(!fresh||fresh.runtimeId===operation.attempt.old.runtimeId||fresh.pid===operation.attempt.old.pid&&fresh.procStart===operation.attempt.old.procStart)
+        if(!fresh||fresh.runtimeId===operation.retiredRuntimeId||fresh.runtimeId===operation.attempt.old.runtimeId||fresh.pid===operation.attempt.old.pid&&fresh.procStart===operation.attempt.old.procStart)
           return result('natural');
-        if(handback.fresh&&!sameCodexRecycleGeneration(handback.fresh,fresh)&&await ports.inspectOld(handback.fresh).catch(()=>'unknown')!=='dead')
-          return result('natural');
+        if(handback.fresh){
+          const same=sameCodexRecycleGeneration(handback.fresh,fresh);
+          const prior=await ports.inspectOld(handback.fresh).catch(()=>'unknown');
+          if(prior==='dead'){
+            guard();commit({...handback,fresh:undefined,retiredRuntimeId:handback.fresh.runtimeId});
+            if(fresh.runtimeId===handback.fresh.runtimeId)return result('natural');
+          }else if(!same||prior!=='alive')return result('natural');
+        }
         const fold=await ports.foldHandbackReceipts?.(handback.attempt.profile,handback.attempt.ledger);
         const current=ports.recoveredSubscription?.();
         if(!current||!sameCodexRecycleGeneration(current,fresh))return result('natural');
@@ -288,8 +404,10 @@ export class CodexRecycle {
       const paused=operation?.phase==='held'?operation.paused:undefined;
       let stage:Consumed|undefined=operation?.phase==='held'?(paused?.phase==='retiring'?paused.verification:paused):
         operation&&'attempt' in operation?operation:undefined;
+      const resumingVerification=stage?.phase==='verifying';
       if(stage){
         trigger=operation!.trigger;
+        if(stage.phase==='stop_requested'&&stage.signal==='unsubmitted'&&lapseIfOverdue(stage.attempt))return result();
       }else{
         const awaiting:Basis|undefined=operation?.phase==='awaiting_partner'||operation?.phase==='preflight'||operation?.phase==='observing'?operation.basis:
           operation?.phase==='held'?operation.basis??operation.observationGap?.publication:undefined;
@@ -298,11 +416,16 @@ export class CodexRecycle {
           acceptance.incidentId===incident.id&&acceptance.evidenceRevision===awaiting.decision.revision;
         if(acceptance&&awaiting?.acceptance&&!acceptedHere&&(acceptance.incidentId!==incident.id||acceptance.evidenceRevision!==awaiting.acceptance.evidenceRevision))
           return result('stale');
-        const approved=acceptedHere?acceptance:awaiting?.acceptance;
+        const approved=awaiting?.acceptance??(acceptedHere?acceptance:undefined);
         const queued=approved&&awaiting?{...awaiting,acceptance:approved}:undefined;
-        if(!operation)commit({phase:'observing'});
+
+        if(lapseIfOverdue(queued))return result(acceptance?'stale':'current');
+
+        if(!operation){guard();commit({phase:'observing'});}
         const observed=await reobserve();
         const evidence=observed.kind==='available'?withProgress(observed,awaiting,this.now()):observed;
+        const gate=!stopFailed&&progressGate();
+        if(deferCensus(evidence,queued??awaiting,gate))return result(acceptance?'stale':'current');
         if(evidence.kind==='held'){
           if(isCodexRecycleTransientObservation(evidence.code)){
             postponeObservation(evidence.reason,queued??(operation?.phase==='awaiting_partner'?awaiting:undefined));
@@ -315,12 +438,15 @@ export class CodexRecycle {
           commit(undefined);return result(acceptance?'stale':'natural');
         }
         if(lapseIfOverdue(queued))return result(acceptance?'stale':'current');
-        const gate=!stopFailed&&progressGate(),facts=decisionFacts(evidence,gate);
+        const facts=decisionFacts(evidence,gate);
 
         const previous=awaiting?.decision??incident.recyclePublication;
         const decision:CodexRecycleDecision=previous?.facts===facts?
           {...previous,work:evidence.work,...(!awaiting?{noticePosted:undefined}:{})}:{facts,revision:randomUUID(),noticeId:randomUUID(),since:previous?.since??this.now(),work:evidence.work,autoEligible:gate};
         const basis:Basis={old:evidence.old,profile:evidence.profile,decision};
+        if(queued&&gap?.censusSince!==undefined&&previous?.facts!==facts){
+          forgetApproval();return result(acceptance?'stale':'current');
+        }
 
         if(queued&&(awaiting?.acceptance||previous?.facts!==facts)){
           const sample=operation?.phase==='observing'||operation?.phase==='awaiting_partner'?operation.retrySample:stopFailed?.retrySample;
@@ -363,6 +489,8 @@ export class CodexRecycle {
         commit({phase:'preflight',basis,stopRetry:retrySource},undefined,gap);
         const sampled=await reobserve();
         const fresh=sampled.kind==='available'?withProgress(sampled,basis,this.now()):sampled;
+        const currentGate=gate&&progressGate();
+        if(deferCensus(fresh,basis,currentGate))return result(acceptance?'stale':'current');
         if(fresh.kind==='held'){
           if(isCodexRecycleTransientObservation(fresh.code))postponeObservation(fresh.reason,valid?basis:undefined);
           else observeAgain();
@@ -373,13 +501,14 @@ export class CodexRecycle {
           commit(undefined);return result(acceptance?'stale':'natural');
         }
         if(lapseIfOverdue(basis))return result(acceptance?'stale':'current');
-        const currentFacts=decisionFacts(fresh,gate&&progressGate());
+        const currentFacts=decisionFacts(fresh,currentGate);
         if(currentFacts!==facts){
-          observeAgain(valid?basis:undefined,valid?currentFacts:undefined);
+          if(valid&&gap?.censusSince!==undefined)forgetApproval();
+          else observeAgain(valid?basis:undefined,valid?currentFacts:undefined);
           return result(acceptance?'stale':'current');
         }
         ports.persistProfile(fresh);
-        const at=this.now(),attempt:Attempt={...basis,decision:{...decision,work:fresh.work},id:randomUUID(),at,stopDeadline:at+15000,ledger};
+        const at=this.now(),attempt:Attempt={...basis,decision:{...decision,work:pinRecycleHolders(decision.work,fresh.work)},id:randomUUID(),at,stopDeadline:at+15000,ledger};
         stage={phase:'stop_requested',attempt,signal:'unsubmitted',stopRetry:retrySource};
         commit(stage,undefined,gap);
       }
@@ -404,23 +533,29 @@ export class CodexRecycle {
           const gate=attempt.decision.autoEligible;
           const latestFacts=fresh.kind==='available'?decisionFacts(fresh,gate):undefined;
           const acceptedBasis=attempt.acceptance?{old:attempt.old,profile:attempt.profile,decision:attempt.decision,acceptance:attempt.acceptance}:undefined;
+          if(deferCensus(fresh,acceptedBasis,gate))return result(acceptance?'stale':'current');
           if(fresh.kind==='held'&&isCodexRecycleTransientObservation(fresh.code)){
             postponeObservation(fresh.reason,acceptedBasis);return result();
           }
           if(lapseIfOverdue(acceptedBasis))return result();
           if(acceptedBasis&&latestFacts!==undefined&&latestFacts!==attempt.decision.facts){
-            observeAgain(acceptedBasis,latestFacts);return result();
+            if(gap?.censusSince!==undefined)forgetApproval();
+            else observeAgain(acceptedBasis,latestFacts);
+            return result();
           }
           if(fresh.kind!=='available'||latestFacts!==attempt.decision.facts){
             throw new BridgeError('codex_recycle_work_changed','发出停止请求前，原会话的工作或归属证据已改变。');
           }
+          const previous=attempt.decision.work,work=pinRecycleHolders(previous,fresh.work);
 
-          const unattested=[...attempt.decision.work.unattested??[],...fresh.work.unattested??[]];
-          const merged=[...new Map(unattested.map(holder=>[holder.pid+':'+holder.procStart,holder])).values()];
-          if(merged.length!==(attempt.decision.work.unattested?.length??0)){
-            stage={...stage,attempt:{...attempt,decision:{...attempt.decision,work:{...attempt.decision.work,unattested:merged}}}};
-            commit(stage);
-          }else if(operation?.phase==='held')commit(stage);
+          if((['unattested','detached'] as const).some(kind=>work[kind]?.length!==previous[kind]?.length||
+            work[kind]?.some((holder,i)=>{
+              const prior=previous[kind]?.[i];
+              return holder.inContainer!==prior?.inContainer||holder.session!==prior?.session||!sameMcpGroup(holder.mcpGroup,prior?.mcpGroup);
+            }))){
+            stage={...stage,attempt:{...attempt,decision:{...attempt.decision,work}}};
+            commit(stage,undefined,gap);
+          }else if(operation?.phase==='held')commit(stage,undefined,gap);
           let stopping=stage;
           const authorize=()=>{
             guard();
@@ -432,7 +567,8 @@ export class CodexRecycle {
           await ports.stop(attempt.old,attempt.stopDeadline,authorize,()=>{
             authorize();
             if(stopping.signal==='possibly_submitted')return;
-            stopping={...stopping,signal:'possibly_submitted'};
+
+            stopping={...stopping,signal:'possibly_submitted',attempt:{...stopping.attempt,interruptScope:ports.interruptScope?.()}};
             commit(stopping,()=>this.recovery.recordRecycle(incident.peerId,this.now()));
           },!!attempt.acceptance&&busy(attempt.decision.work));
           guard();
@@ -462,7 +598,7 @@ export class CodexRecycle {
           catch(error){fail(error,stage);return result();}
         }
         if(state.kind==='absent'){
-          commit({phase:'handback',attempt});return result('natural');
+          commit({phase:'handback',attempt,retiredRuntimeId:launch.runtimeId});return result('natural');
         }
         if(state.kind!=='matched'){
           hold('codex_recycle_launch_unknown','替代进程的启动结果未确认，正在核对原启动记录。',stage);
@@ -474,6 +610,16 @@ export class CodexRecycle {
       }
       if(stage.phase==='verifying'){
         let verifying=stage;
+
+        if(resumingVerification){
+          const latest=await ports.inspectLaunch(verifying.launch,verifying.fresh);guard();
+          if(latest.kind==='absent'){
+            commit({phase:'handback',attempt:verifying.attempt,retiredRuntimeId:verifying.fresh.runtimeId});return result('natural');
+          }
+          if(latest.kind!=='matched'||!sameCodexRecycleGeneration(latest.fresh,verifying.fresh)){
+            hold('codex_recycle_verify_unknown','正在核对替代后台原代次，未重复恢复。',verifying);return result();
+          }
+        }
         const markSubmitted=()=>{
           guard();
           if(verifying.resumeSubmitted)throw new BridgeError('codex_recycle_verify_unknown','恢复请求已提交过，先核对原结果。');
@@ -501,9 +647,11 @@ export class CodexRecycle {
       if(error instanceof BridgeError&&error.code==='codex_recycle_approval_lapsed')return result();
       if(error instanceof BridgeError&&error.code==='codex_recycle_authority_lost'){
         const loss=(error as BridgeError&{loss?:AuthorityLoss}).loss;
-        this.recovery.closeRecycle(incident,loss?()=>ports.authorityLost?.(incident,loss):undefined);
+        this.recovery.revokeRecycle(incident,loss?()=>ports.authorityLost?.(incident,loss):undefined);
         incident=this.recovery.get(incident.peerId)!;return result('stale');
       }
+      const latest=this.recovery.get(incident.peerId);
+      if(latest?.detached||latest?.state==='closed'||latest?.id!==incident.id){incident=latest??incident;return result('stale');}
       const stopping=operation?.phase==='stop_requested'?operation:operation?.phase==='held'&&operation.paused?.phase==='stop_requested'?operation.paused:undefined;
       if(stopping?.signal==='unsubmitted'){
         try{observeAgain();}catch(changed){if(!(changed instanceof BridgeError)||changed.code!=='incident_changed')throw changed;}
@@ -517,7 +665,9 @@ export class CodexRecycle {
       }
       if(error instanceof BridgeError&&error.code==='incident_changed'){
         try{
-          if(operation?.phase==='launch_requested')fail(error,operation);
+          if((error as BridgeError&{suspend?:SuspendReason}).suspend==='partner_changed'&&operation&&'basis' in operation&&operation.basis?.acceptance)
+            forgetApproval();
+          else if(operation?.phase==='launch_requested')fail(error,operation);
           else if(operation?.phase==='preflight'){
 
             observeAgain();

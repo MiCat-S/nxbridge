@@ -38,6 +38,8 @@ for(const gate of ['profile','restarting','busy'] as const)test('启动身份冲
   const held=identityHold(store,peer);
   assert.equal(held?.code,conflict.code);
   assert.equal(member.retryPending(id),true);
+  assert.ok(!(broker.status() as any).capabilities.startupRoutes.some((row:any)=>row.memberId===id&&row.phase==='subscription_pending'),
+    '身份冲突按原握手核对，不计为启动订阅重连');
   assert.deepEqual(store.faults.status(),[]);
   assert.ok(store.claim(mail.id));store.transition(mail.id,'unknown');
   codex.connect=async()=>{if(++reads===1)throw conflict;return{request:async()=>({})};};
@@ -59,9 +61,10 @@ test('重登记后旧身份与普通投递退避不能拦截新路由的订阅�
   member.delayRetry(id,30000);
   const next={...old,procStart:'新代次'};
   store.saveEndpoint(next);
+  assert.equal(identityHold(store,store.peer(id)),undefined);assert.equal(member.retryPending(id),true);
   let repaired:string|undefined;
   Object.assign(codex,{reconcileOwnedRoute:async({endpoint}:{endpoint:typeof next})=>{repaired=endpoint.procStart;}});
-  await (member as unknown as {recoverPairedPeer(id:string,pending:boolean):Promise<unknown>}).recoverPairedPeer(id,true);
+  await member.schedulePairedRecovery(id,true);
   assert.equal(repaired,next.procStart);
 });
 
@@ -84,7 +87,9 @@ for(const pending of ['wake','continuation','notice'] as const)test('身份迁�
   }});
   await (broker as unknown as {checkCodexIdentities():Promise<void>}).checkCodexIdentities();
   assert.equal(stopped,false);assert.deepEqual(store.setting(key),reservation);
-  assert.match(identityHold(store,peer)!.message,/还没确认是否送到/);
+  const hold=identityHold(store,peer)!;
+  assert.equal(hold.delivery,pending);
+  assert.match(hold.message,/还没确认是否送到.*没有重启后台 Codex/);
   assert.deepEqual(store.faults.status(),[]);
 });
 

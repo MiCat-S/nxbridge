@@ -6,7 +6,6 @@ import type {RoomFormationPlan,RoomFormationProfiles} from '../../shared/room-fo
 import {BridgeError} from '../../shared/errors.js';
 import {requireMemberEnabled} from '../member-control.js';
 import {actorSchema,host,roomSendSchema,text} from '../requests/contracts.js';
-import {requireExternalTerminal,terminalOriginSchema} from '../../hosts/user-origin.js';
 import {RoomFormation,type RoomFormationActivationRecord,type RoomFormationPorts,type RoomFormationRequest} from './formation.js';
 import type {RoomFormationHosts} from './formation-hosts.js';
 import type {RoomSendRequest} from './coordinator.js';
@@ -18,7 +17,7 @@ const profiles=z.partialRecord(host,profile);
 const actorInput=z.object({actor:actorSchema});
 const planInput=actorInput.extend({plan_id:z.string().uuid()});
 const versionedInput=planInput.extend({version:z.number().int().positive()});
-const nativeProof={source:z.enum(['mod','mcp','terminal']).optional(),credential:z.unknown().optional(),terminal_origin:terminalOriginSchema.optional()};
+const nativeProof={source:z.enum(['mod','mcp','terminal']).optional(),credential:z.unknown().optional()};
 const leaseInput=planInput.extend({lease_id:z.string().uuid(),...nativeProof});
 type Prepared=RoomFormationPlan&{pending_plan?:true;pending_draft?:true};
 interface Current {status:'formation_current';room_id:string;members:{member_id:string;host:Peer['host'];name:string}[]}
@@ -114,8 +113,7 @@ export class RoomFormationService {
   async dispatch(method:string,raw:unknown):Promise<unknown>{
     if(method==='room.formation.origin'){
 
-      const input=z.object({member_id:text,terminal_origin:terminalOriginSchema}).parse(raw);
-      await requireExternalTerminal(input.terminal_origin);
+      const input=z.object({member_id:text}).parse(raw);
       const peer=this.store.peer(input.member_id),binding=this.store.bindings.current(peer.id),endpoint=this.store.endpoint(peer.id);
       if(!peer.sessionId||!endpoint?.active||endpoint.pendingContext||binding&&(!binding.active||binding.transitioning))
         throw new BridgeError('formation_changed','这个成员没有可核验的当前窗口。');
@@ -150,7 +148,9 @@ export class RoomFormationService {
     }
     if(method==='room.formation.release'){
       const input=leaseInput.extend({unanswered:z.literal(true).optional()}).parse(raw);
-      return this.formation.release(input.actor,input,input.unanswered);
+      const verify=input.actor.host==='claude'&&input.source==='mcp'?
+        await this.ports.authorizeNative(input.actor,input,'release',input):undefined;
+      return this.formation.release(input.actor,input,input.unanswered,verify?.());
     }
     throw new BridgeError('unknown_method','未知的组队操作。');
   }

@@ -8,11 +8,13 @@ import {atomicJson,readJson} from '../shared/files.js';
 import {BridgeError} from '../shared/errors.js';
 import {stateDirectory} from '../storage/state-directory.js';
 import {processIdentity,type ProcessIdentity} from '../process/process.js';
-import {currentLinuxBootId} from '../process/owned-processes.js';
+import {currentLinuxBootId,predatesLinuxBoot} from '../process/owned-processes.js';
 import {CLI_PATH} from '../shared/package-location.js';
+import {linuxLedgerLockHolders} from './broker-ledger.js';
+import {linuxAddressBound} from './unix-socket.js';
 import {delay} from '../shared/time.js';
 
-export interface BrokerEndpointIdentity {address:string;dev:string;ino:string;uid:string}
+export interface BrokerEndpointIdentity {address:string;dev:string;ino:string;uid:string;bootId?:string|null}
 export interface BrokerOwnerRecord {
   version:1;generation:string;pid:number;startedAt:string;bootId?:string;entry:string;buildId?:string;
   state:'starting'|'serving'|'degraded'|'released';endpoint?:BrokerEndpointIdentity;reason?:string;
@@ -69,9 +71,9 @@ export async function acquireBrokerOwner(home:string,identity?:Pick<ProcessIdent
 }
 
 
-export async function withBrokerOwnerGuard<T>(home:string,work:()=>T|Promise<T>):Promise<T>{
+export async function withBrokerOwnerGuard<T>(home:string,work:(assertCurrent:()=>void)=>T|Promise<T>):Promise<T>{
   const guard=await claimBrokerOwner(home,{pid:process.pid,startedAt:''},false);
-  try{return await work();}finally{guard.release();}
+  try{return await work(guard.assertCurrent);}finally{guard.release();}
 }
 
 export function assertBrokerOwner(home:string):void{
@@ -102,14 +104,15 @@ async function claimBrokerOwner(home:string,identity:Pick<ProcessIdentity,'pid'|
     if(!inode.isFile()||before&&!sameFile(inode,before))throw changed();
     const previous=publishMetadata?readBrokerOwner(home):undefined;
     record={version:1,generation:randomUUID(),pid:own.pid,startedAt:own.startedAt,bootId:currentLinuxBootId(),
-      entry:CLI_PATH,buildId:details?.buildId,state:'starting',...(previous?.endpoint?{endpoint:previous.endpoint}:{})};
+      entry:CLI_PATH,buildId:details?.buildId,state:'starting',
+      ...(previous?.endpoint?{endpoint:{...previous.endpoint,bootId:endpointBoot(previous)}}:{})};
     if(publishMetadata)atomicJson(metadataFile(home),record);
     let released=false;
     const assertCurrent=()=>{
       if(released||!sameFile(lstatSync(filename,{bigint:true,throwIfNoEntry:false}),inode))throw changed();
     };
     const owner:BrokerOwner={record,previous,assertCurrent,update:(state,endpoint,reason)=>{
-      assertCurrent();Object.assign(record,{state,...(endpoint?{endpoint}:{}),...(reason?{reason}:{})});
+      assertCurrent();Object.assign(record,{state,...(endpoint?{endpoint:{...endpoint,bootId:record.bootId}}:{}),...(reason?{reason}:{})});
       if(state==='serving'){delete record.failure;delete record.reason;}
       if(publishMetadata)atomicJson(metadataFile(home),record);
     },release:()=>{
@@ -133,6 +136,28 @@ export function brokerEndpointIdentity(address:string):BrokerEndpointIdentity|un
 }
 export function sameBrokerEndpoint(a:BrokerEndpointIdentity|undefined,b:BrokerEndpointIdentity|undefined):boolean{
   return!!a&&!!b&&a.address===b.address&&a.dev===b.dev&&a.ino===b.ino&&a.uid===b.uid;
+}
+
+
+function endpointBoot(owner:BrokerOwnerRecord){
+  if(owner.endpoint?.bootId!==undefined)return owner.endpoint.bootId===null&&predatesLinuxBoot(owner.bootId)?owner.bootId:owner.endpoint.bootId;
+  return owner.failure?.code==='broker_legacy_unverified'&&!predatesLinuxBoot(owner.bootId)?null:owner.bootId;
+}
+
+
+export function remountedBrokerEndpoint(owner:BrokerOwnerRecord|undefined,current:BrokerEndpointIdentity|undefined){
+  const old=owner?.endpoint;
+  if(process.platform!=='linux'||!owner||!old||!current||old.address!==current.address||old.uid!==current.uid||
+    old.ino!==current.ino||old.dev===current.dev||typeof old.dev!=='string'||!/^\d+$/.test(old.dev))return;
+  const boot=endpointBoot(owner);
+  if(boot===null)return 'lost';
+  if(typeof boot==='string'&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(boot)&&predatesLinuxBoot(boot))return 'previous';
+}
+
+
+export function requireRemountedEndpointUnused(home:string,address:string):void{
+  if(linuxLedgerLockHolders(home).length||linuxAddressBound(address))
+    throw new BridgeError('broker_legacy_unverified','账本或原连接文件仍在使用，已保留原入口。');
 }
 
 

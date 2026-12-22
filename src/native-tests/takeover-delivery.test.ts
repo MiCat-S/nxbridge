@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
-import {once} from 'node:events';
-import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {stringify} from 'smol-toml';
 import {Broker,type Adapters} from '../broker/coordinator.js';
-import {Takeovers} from '../broker/recovery/takeover.js';
+import type {Takeovers} from '../broker/recovery/takeover.js';
+import {gatedWindow,windowMode} from '../hosts/window-gate.js';
 import {CodexAdapter,connectAppServer} from '../hosts/codex/adapter.js';
 import {runtimeFor,saveManagedRuntime} from '../hosts/managed-runtimes.js';
 import {writeHosting} from '../broker/recovery/session-hosting.js';
@@ -21,12 +20,11 @@ import type {ProvisionalCodexGroup} from '../hosts/codex/codex-handoff.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {Store} from '../storage/store.js';
 import {ensureHome} from '../ipc/home.js';
-import {processIdentity} from '../process/process.js';
-import {rememberOwnedChild} from '../process/owned-processes.js';
 import {delay} from '../shared/time.js';
 import {FakeAdapter} from '../tests/support/fake-adapter.js';
 import {registration} from '../tests/support/registration.js';
-import {temporaryDirectory} from '../tests/support/temporary.js';
+import {readOnlyNodeFixture,temporaryDirectory} from '../tests/support/temporary.js';
+import {windowRequest} from '../tests/support/takeover-controller.js';
 import {releaseNativeTestLaunches} from '../tests/support/native-launch.js';
 import {lifecycle} from '../tests/support/broker-fixture.js';
 import {readModelBody} from './model-http-fixture.js';
@@ -57,8 +55,10 @@ test('原生远程客户端沿用接管订阅，忙碌来信保留，冷接续�
   const config={...DEFAULT_CONFIG,implicit:'never' as const,codexHome,...(process.env.NXBRIDGE_TEST_CODEX_BINARY?{codexBinary:process.env.NXBRIDGE_TEST_CODEX_BINARY}:{})};
   const database=path.join(home,'takeover-test.sqlite');let store=new Store(database),codex=new CodexAdapter(config,home),broker=new Broker(store,config,{codex,claude:new FakeAdapter()} as unknown as Adapters,home);
   const windows:Awaited<ReturnType<typeof connectAppServer>>[]=[];
+  let stopForeground:(()=>Promise<number>)|undefined;
   t.after(async()=>{
-    finishResponse();for(const window of windows)window.close();await broker.stop();
+    finishResponse();for(const window of windows)window.close();
+    await stopForeground?.().catch(()=>{});await broker.stop();
     assert.deepEqual(await releaseNativeTestLaunches(home,()=>true),[]);
     model.closeAllConnections();await new Promise<void>(resolve=>model.close(()=>resolve()));store.close();await temp.cleanup();
   });
@@ -73,21 +73,45 @@ test('原生远程客户端沿用接管订阅，忙碌来信保留，冷接续�
   const wake=()=>((broker as any).signalCodexWake(peer(),endpoint()) as Promise<unknown>);
   const idle=()=>wait(async()=>store.peer(x.id).state==='ready'&&(await (await codex.connect(address)).request('thread/read',{threadId:id,includeTurns:false})).thread.status.type==='idle','原生轮次没有回到空闲');
   await codex.wake(peer(),endpoint(),undefined,undefined,'创建隔离接管验收历史');await wait(()=>requests===1,'初始轮次没有进入本机模型');await idle();
-  const remote=await connectAppServer(address,config,undefined,home);windows.push(remote);
-  await remote.request('thread/resume',{threadId:id,excludeTurns:true,config:{thread_unload_delay_secs:0}});
+
+  const frontend=path.join(root,'frontend'),command=path.join(frontend,process.platform==='win32'?'codex.exe':'codex');
+  mkdirSync(frontend);readOnlyNodeFixture(command);
+  writeFileSync(path.join(frontend,'resume'),"const fs=require('node:fs'),file=process.env.NXBRIDGE_TEST_WINDOW;"+
+    "fs.writeFileSync(file,String(process.pid));const timer=setInterval(()=>{if(fs.existsSync(file+'.stop'))clearInterval(timer);},20);"+
+    "setTimeout(()=>process.exit(9),90000).unref();",'utf8');
+  const takeovers=()=>(broker as unknown as {takeovers:Takeovers}).takeovers;
+  const openTakeoverWindow=async()=>{
+    const {controller}=await windowRequest();
+    const lease=takeovers().begin(peer(),endpoint(),undefined,controller,undefined,undefined,undefined,true);
+    const marker=path.join(frontend,lease.id);
+    const gate=gatedWindow(command,['resume',id,'--remote',address,'--cd',root],frontend,
+      {...process.env,NXBRIDGE_TEST_WINDOW:marker},home,lease.id,async(foreground,windows_job)=>{
+        await broker.dispatch('open.claim',{peer_id:x.id,session_id:id,lease_id:lease.id,foreground,windows_job,
+          window_mode:windowMode('codex',command,[])});
+      });
+    const stop=()=>{writeFileSync(marker+'.stop','','utf8');return gate;};
+    stopForeground=stop;
+    let exited=false;
+    void gate.then(()=>{exited=true;},()=>{exited=true;});
+    await wait(()=>exited||existsSync(marker),'接管入口未通过启动门');
+    if(exited)assert.fail('接管入口过早退出，状态码 '+await gate);
+    const window=await connectAppServer(address,config,undefined,home);windows.push(window);
+    await window.request('thread/resume',{threadId:id,excludeTurns:true,config:{thread_unload_delay_secs:0}});
+    assert.equal(await takeovers().returned(x.id,lease.id),false);
+    assert.equal(takeovers().get(x.id)?.verifiedNative?.pid,Number(readFileSync(marker,'utf8')),'须核实本次放行的远程客户端');
+    const close=async()=>{window.close();assert.equal(await stop(),0);stopForeground=undefined;};
+    const returned=()=>wait(()=>takeovers().returned(x.id,lease.id),'接管窗口退出后租约未归还');
+    return{window,lease,close,returned};
+  };
+  const {window:remote,lease,close:closeRemote,returned:remoteReturned}=await openTakeoverWindow();
   const events:any[]=[];remote.on('notification',event=>{if(event.params?.threadId===id||event.params?.thread?.id===id)events.push(event);});
   const stream=(turn:string)=>events.filter(event=>(event.params.turnId??event.params.turn?.id)===turn&&/^(item\/|turn\/)/.test(event.method))
     .map(event=>[event.method,event.params.item?.type??null,event.params.turn?.status??null]);
-  let takeovers=new Takeovers(store);const lease=takeovers.begin(peer(),endpoint());
-
-  const foreground=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',windowsHide:true});
-  await once(foreground,'spawn');await rememberOwnedChild(home,foreground,'host-control');
-  const identity=await processIdentity(foreground.pid!);takeovers.claim(x.id,lease.id,{pid:identity.pid,procStart:identity.startedAt});
   assert.equal(codex.hasSubscription(peer(),endpoint()),true);
   const first=store.accept(pair,c,'接管空闲时收到的新任务','native-takeover-idle');
   await wake();await wait(()=>requests===2,'接管空闲时没有唤醒原线程');await idle();
   assert.equal(store.message(first.id).state,'contextObserved');assert.equal(store.message(first.id).attempts,1);
-  assert.equal(await takeovers.returned(x.id,lease.id),false);
+  assert.equal(await takeovers().returned(x.id,lease.id),false);
   const baseline=await remote.request('turn/start',{threadId:id,input:[{type:'text',text:'无额外订阅时的对照轮次'}]});
   await wait(()=>requests===3&&events.some(event=>event.method==='turn/completed'&&event.params.turn.id===baseline.turn.id),'对照轮次没有正常结束');await idle();
   responseHold=new Promise(resolve=>{finishResponse=resolve;});
@@ -135,14 +159,14 @@ test('原生远程客户端沿用接管订阅，忙碌来信保留，冷接续�
     saved:pending.sessionVerification.profile.settings,current:restoreProfile.settings,applied:restoreProfile.appliedServiceTier,chosen:selected(chosen)}));
   assert.equal(runtimeFor(home,{endpoint:address})!.value.sessionVerification,undefined);
   assert.equal((await broker.dispatch('hosting.status',{peer_id:x.id}) as any).hosting.verifying,false);
-  assert.equal(codex.hasSubscription(peer(),endpoint()),true);assert.equal(takeovers.get(x.id)?.id,lease.id);assert.equal(requests,5);
+  assert.equal(codex.hasSubscription(peer(),endpoint()),true);assert.equal(takeovers().get(x.id)?.id,lease.id);assert.equal(requests,5);
   const third=store.accept(pair,c,'升级时远程窗口保持打开的任务','native-takeover-update');
   const parked=await broker.sealForHandoff({updateId:'takeover-native-update',signal:AbortSignal.timeout(15000),commit:()=>{}});
-  parked.close();store.close();store=new Store(database);takeovers=new Takeovers(store);codex=new CodexAdapter(config,home);broker=new Broker(store,config,{codex,claude:new FakeAdapter()} as unknown as Adapters,home);
+  parked.close();store.close();store=new Store(database);codex=new CodexAdapter(config,home);broker=new Broker(store,config,{codex,claude:new FakeAdapter()} as unknown as Adapters,home);
   await broker.start();
   await wait(()=>requests===6&&store.message(third.id).state==='contextObserved','接班期间来信没有在远程窗口仍打开时自动送达');await idle();
   assert.deepEqual(selected(await remote.request('thread/resume',{threadId:id,excludeTurns:true})),selected(chosen),'升级接续及原来信唤醒仍保留人工设置');
-  assert.equal(remote.closed,false);assert.equal(store.message(third.id).attempts,1);assert.equal(takeovers.get(x.id)?.id,lease.id);
+  assert.equal(remote.closed,false);assert.equal(store.message(third.id).attempts,1);assert.equal(takeovers().get(x.id)?.id,lease.id);
 
   await broker.stop();codex=new CodexAdapter(config,home);broker=new Broker(store,config,{codex,claude:new FakeAdapter()} as unknown as Adapters,home);
   const fourth=store.accept(pair,c,'窗口在重新订阅期间退出的来信','native-takeover-close-race');
@@ -150,14 +174,14 @@ test('原生远程客户端沿用接管订阅，忙碌来信保留，冷接续�
   const closeDuringAck=t.mock.method(reconnect,'request',async(method:string,params?:any,options?:Parameters<typeof reconnect.request>[2])=>{
     const ack=await request(method,params,options);
     if(method==='thread/resume'&&params.threadId===id){
-      remote.close();const exited=once(foreground,'exit');foreground.kill();await exited;closedInFlight=true;
+      await closeRemote();closedInFlight=true;
     }
     return ack;
   });
   try{assert.equal(await lifecycle(broker).schedulePairedRecovery(x.id,true),true);}
   finally{closeDuringAck.mock.restore();}
   assert.equal(closedInFlight,true);assert.equal(codex.hasSubscription(peer(),endpoint()),true);
-  assert.equal(await takeovers.returned(x.id,lease.id),true);await wake();await wait(()=>requests===7,'窗口退出竞态后原来信未送达');await idle();
+  await remoteReturned();await wake();await wait(()=>requests===7,'窗口退出竞态后原来信未送达');await idle();
   assert.equal((await broker.dispatch('hosting.status',{peer_id:x.id}) as any).hosting.phase,'background');
   assert.equal(store.message(fourth.id).state,'contextObserved');assert.equal(store.message(fourth.id).attempts,1);
   const current=runtimeFor(home,{endpoint:address})!.value;
@@ -165,16 +189,7 @@ test('原生远程客户端沿用接管订阅，忙碌来信保留，冷接续�
   await wake();await wake();assert.equal(requests,7);
   assert.equal(store.message(first.id).attempts,1);assert.equal(store.message(second.id).attempts,1);
 
-  const openTakeoverWindow=async()=>{
-    const window=await connectAppServer(address,config,undefined,home);windows.push(window);
-    await window.request('thread/resume',{threadId:id,excludeTurns:true,config:{thread_unload_delay_secs:0}});
-    const holder=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',windowsHide:true});
-    await once(holder,'spawn');await rememberOwnedChild(home,holder,'host-control');
-    const identity=await processIdentity(holder.pid!),lease=takeovers.begin(peer(),endpoint());
-    takeovers.claim(x.id,lease.id,{pid:identity.pid,procStart:identity.startedAt});
-    return{window,holder,lease};
-  };
-  const {window:policyWindow,holder:policyHolder,lease:policyLease}=await openTakeoverWindow();
+  const {window:policyWindow,close:closePolicy,returned:policyReturned}=await openTakeoverWindow();
   const policyPending=runtimeFor(home,{endpoint:address})!.value;
   policyPending.sessionVerification={sessionId:id,profile:await readAppliedSessionSettings(file,id)};saveManagedRuntime(home,policyPending);
   writeHosting(store,peer(),{verifying:true,verified:false,verificationRuntimeId:policyPending.id,verificationEndpoint:address});
@@ -204,15 +219,14 @@ test('原生远程客户端沿用接管订阅，忙碌来信保留，冷接续�
   try{assert.equal(await lifecycle(broker).schedulePairedRecovery(x.id,true),false);}finally{transient.mock.restore();}
   const quiet=(await broker.dispatch('hosting.status',{peer_id:x.id}) as any).hosting;
   assert.notEqual(quiet.phase,'blocked');assert.equal(quiet.verifying,false);
-  policyWindow.close();const policyExited=once(policyHolder,'exit');policyHolder.kill();await policyExited;
-  assert.equal(await takeovers.returned(x.id,policyLease.id),true);
+  await closePolicy();await policyReturned();
   await wait(async()=>!await codexThreadLoaded(transientRpc,id),'远程窗口退出后线程未卸载');
   await wait(async()=>{await lifecycle(broker).schedulePairedRecovery(x.id,true);return codex.hasSubscription(peer(),endpoint());},'连接错误在关窗后留下了无法解除的核验门禁');
   await wake();await wait(()=>requests===9,'连接恢复后原来信没有送出');await idle();
   assert.equal(store.message(afterTransient.id).attempts,1);assert.equal(store.message(afterTransient.id).state,'contextObserved');
 
 
-  const {window:coldWindow,holder:coldHolder,lease:coldLease}=await openTakeoverWindow();
+  const {window:coldWindow,close:closeCold,returned:coldReturned}=await openTakeoverWindow();
   await coldWindow.request('thread/settings/update',{threadId:id,effort:'high'});
   const highProfile=await waitForNativeProfile(file,id,wait,p=>p.settings.reasoningEffort==='high','原窗口的 high 设置尚未写入原会话历史');
   const coldPending=runtimeFor(home,{endpoint:address})!.value;
@@ -235,14 +249,14 @@ test('原生远程客户端沿用接管订阅，忙碌来信保留，冷接续�
   try{
     await Promise.race([queuedAtTransport,attaching.then(()=>{throw new Error('重新接回在提交原生帧之前就结束了。');})]);
     assert.equal(queuedResume!.params.config.model_reasoning_effort,'medium','已落盘的新推理强度必须进入实际发送帧，不能只在 ACK 后采用');
-    coldWindow.close();const coldExited=once(coldHolder,'exit');coldHolder.kill();await coldExited;
+    await closeCold();
     await wait(async()=>!await codexThreadLoaded(coldRpc,id),'暂存 resume 前线程未真正卸载',2200);
     sendWire(queuedResume!);forwarded=true;
     assert.equal(await attaching,true);
   }finally{
     heldWire.mock.restore();if(queuedResume&&!forwarded)sendWire(queuedResume);await attaching;
   }
-  assert.equal(await takeovers.returned(x.id,coldLease.id),true);
+  await coldReturned();
   await wake();
   assert.equal(codex.hasSubscription(peer(),endpoint()),true,'成功的原生恢复回执必须结清此前卸载留下的失效标记');
   await wait(()=>requests===10,'关窗后冷加载没有投递原来信');await idle();

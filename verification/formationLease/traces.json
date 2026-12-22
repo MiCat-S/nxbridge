@@ -1,0 +1,429 @@
+{
+  "specHash": "a8e6873af7528d7b3c2112ee8e2ff06e5bf16fa60ad5b3cc65e43252a63142cc",
+  "runs": {
+    "aba": [
+      {
+        "event": "init",
+        "state": {
+          "deliveries": 0,
+          "status": "none",
+          "terminal": false,
+          "version": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "disconnect",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "back",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "second",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 2
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 2
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "deliveries": 1,
+          "status": "committed",
+          "terminal": false,
+          "version": 2
+        }
+      }
+    ],
+    "expiry": [
+      {
+        "event": "init",
+        "state": {
+          "deliveries": 0,
+          "status": "none",
+          "terminal": false,
+          "version": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "expire",
+        "state": {
+          "deliveries": 0,
+          "status": "expired",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "deliveries": 0,
+          "status": "expired",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "deliveries": 0,
+          "status": "expired",
+          "terminal": false,
+          "version": 1
+        }
+      }
+    ],
+    "handoff": [
+      {
+        "event": "init",
+        "state": {
+          "deliveries": 0,
+          "status": "none",
+          "terminal": false,
+          "version": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "second",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "deliveries": 1,
+          "status": "committed",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "deliveries": 1,
+          "status": "committed",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "deliveries": 1,
+          "status": "committed",
+          "terminal": false,
+          "version": 1
+        }
+      }
+    ],
+    "reclaim": [
+      {
+        "event": "init",
+        "state": {
+          "deliveries": 0,
+          "status": "none",
+          "terminal": false,
+          "version": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "disconnect",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "reconnect",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "rewrap",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "deliveries": 1,
+          "status": "committed",
+          "terminal": false,
+          "version": 1
+        }
+      }
+    ],
+    "reconnect": [
+      {
+        "event": "init",
+        "state": {
+          "deliveries": 0,
+          "status": "none",
+          "terminal": false,
+          "version": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "mcp",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "refresh",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "disconnect",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": true,
+          "version": 1
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "stale",
+        "state": {
+          "deliveries": 0,
+          "status": "pending",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "deliveries": 1,
+          "status": "committed",
+          "terminal": false,
+          "version": 1
+        }
+      },
+      {
+        "event": "retry",
+        "state": {
+          "deliveries": 1,
+          "status": "committed",
+          "terminal": false,
+          "version": 1
+        }
+      }
+    ]
+  }
+}

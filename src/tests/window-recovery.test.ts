@@ -5,7 +5,8 @@ import { Store } from '../storage/store.js';
 import { WindowRecovery } from '../broker/recovery/window-recovery.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {type Actor,type Host} from '../types.js';
-import { fixture } from './support/broker-fixture.js';
+import type { CodexAdapter } from '../hosts/codex/adapter.js';
+import { fixture, lifecycle } from './support/broker-fixture.js';
 import { registration } from './support/registration.js';
 import { temporaryAlias,temporaryDirectory } from './support/temporary.js';
 import { pairLoss } from '../broker/pairing/pair-loss.js';
@@ -13,6 +14,11 @@ import { normalizedHome,windowKey } from '../integration/hooks/session-bindings.
 import {registerSchema} from '../broker/requests/contracts.js';
 import { writeHosting } from '../broker/recovery/session-hosting.js';
 import { registerPendingCodex } from '../broker/pending-windows.js';
+import { returnRemoteCustody } from '../broker/recovery/takeover-custody.js';
+import type { Takeover } from '../broker/recovery/takeover.js';
+import type { PermissionState } from '../broker/recovery/takeover-permission-state.js';
+import type { TakeoverRestoreIntent } from '../hosts/takeover-permission.js';
+import { permissionReplay } from './support/permission-replay.js';
 
 for(const archived of [false,true])test(`新窗口跨配置目录在应用内恢复历史：接续原成员及${archived?'断开事实':'原配对'}，不悄悄新建搭档`,async t=>{
   const {store,broker,codex}=fixture(t,{implicit:'on-demand'}),c=store.register(window('claude','original-conversation',10,'slot-003')),x=store.register(window('codex','original-partner',11)),pair=store.pair(c.id,x.id);
@@ -48,6 +54,21 @@ test('Claude 同一租约保留显式登录路径，旧登记缺项时不覆盖�
   assert.equal(store.bindings.current(peer.id)?.epoch,binding.epoch);
   assert.equal(store.endpoint(peer.id)?.configHome,alias);
   assert.equal(store.bindings.context(peer.id,binding.epoch)?.configHome,alias);
+});
+
+test('MCP 恢复核验时断开，不将原成员迁到已失效的前台',async t=>{
+  const {broker,store,c}=fixture(t),old=store.register(window('codex','resume-disconnected',10));
+  const pair=store.pair(c.id,old.id),binding=store.bindings.current(old.id)!;
+  let connected=true;
+  (broker as any).windowRecovery=new WindowRecovery(store,async()=>{connected=false;return['alive'];},undefined,async()=>'dead');
+  const input=window('codex',old.sessionId!,20);
+  await assert.rejects(broker.dispatch('mcp.register',input,{connected:()=>connected}),{code:'disconnected'});
+  assert.equal(store.bindings.current(old.id)?.epoch,binding.epoch);
+  assert.equal(store.pairFor(old.id)?.id,pair.id);
+  assert.equal(store.peersForSession('codex',old.sessionId!).length,1);
+  const rejoined=await broker.dispatch('mcp.register',input,{connected:()=>true}) as {id:string};
+  assert.equal(rejoined.id,old.id);
+  assert.equal(store.bindings.current(old.id)?.pid,20);
 });
 
 test('归属核验只在同次内部调用中复用，外部登记标记和 Claude 登记均不能跳过',async t=>{
@@ -310,6 +331,148 @@ for(const mode of ['embedded','app-server'] as const)test(`托管死亡后 ${mod
   assert.equal(fresh.id,original.id);assert.equal(fresh.owner,'user');assert.equal(store.pairFor(fresh.id)!.id,pair.id);assert.equal(store.message(pending.id).state,'accepted');assert.equal(store.message(unknown.id).state,'unknown');
 });
 
+for(const host of ['codex','claude'] as const)test(host+' 临时采用只允许原窗口续租，第二个前台不影响交还托管',async t=>{
+  const {store,c,x}=fixture(t),background=window(host,'adopted',90101);
+  if(host==='codex')background.endpoint={...background.endpoint,mode:'app-server',address:'unix://old',runtimeId:'old'};
+  const {id}=store.register(background);
+  store.updatePeer(id,{owner:'nxbridge'});
+  const pair=host==='codex'?store.pair(c.id,id):store.pair(id,x.id);
+  const recovery=new WindowRecovery(store,async rows=>rows.map((_,i)=>i===0?'alive':'dead'),async()=>assert.fail('不得拆线'),async()=>'dead');
+  const first=window(host,'adopted',90102);
+  assert.equal((await recovery.register(first)).id,id);
+  const key='takeover:'+id,issued=store.setting<Takeover>(key)!,marker=store.setting('managedAdopted:'+id);
+  assert.ok(issued.adopted&&marker);
+  const renewed={...first,endpoint:{...first.endpoint,epoch:'reloaded',address:host==='claude'?'reloaded-inbox':''}};
+  assert.equal((await recovery.register(renewed)).id,id);
+  const lease=store.setting<Takeover>(key)!;
+  assert.equal(lease.id,issued.id);assert.equal(lease.endpoint?.epoch,'reloaded');
+  const foreign=window(host,'adopted',90102,'original','reused-pid'),second=await recovery.register(foreign);
+  assert.notEqual(second.id,id);assert.equal(recovery.status(second.id)?.state,'verifying');
+  assert.throws(()=>store.adopt(id,foreign,second.id),{code:'foreground_active'});
+  assert.throws(()=>store.register({...renewed,sessionId:'changed'}),{code:'foreground_active'});
+  assert.equal(store.bindings.current(id)?.epoch,issued.endpoint?.bindingEpoch);
+  assert.deepEqual(store.setting('managedAdopted:'+id),marker);assert.deepEqual(store.setting(key),lease);
+  assert.equal(store.setting('managedSessionConflict:'+id),undefined);
+  assert.equal(returnRemoteCustody(store,lease,store.peer(id)),true);
+  assert.equal(store.peer(id).owner,'nxbridge');assert.equal(store.pairFor(id)?.id,pair.id);
+  assert.equal(store.setting('managedAdopted:'+id),undefined);assert.equal(store.bindings.current(second.id)?.procStart,'reused-pid');
+});
+
+for(const outcome of ['不透明窗口','前台退出','前台换代','释放异常'] as const)
+test('Codex 临时接管回收旧后台时，同租约重报和巡检不得提前归还窗口（'+outcome+'）',async t=>{
+  const {store,broker,c,codex}=fixture(t),life=lifecycle(broker),input=window('codex','adopted-release',90102);
+
+  if(outcome==='不透明窗口')input.endpoint={...input.endpoint,mode:'app-server',address:'unix://user'};
+  const {id}=store.register(registration('codex',input.sessionId,{endpoint:{
+    mode:'app-server',address:'unix://old',epoch:'old',runtimeId:'old-runtime',pid:90101,procStart:'old',configHome:input.endpoint.configHome,
+  }}));
+  store.updatePeer(id,{owner:'nxbridge'});store.pair(c.id,id);
+  const lease=()=>store.setting<Takeover>('takeover:'+id),takeovers=(broker as any).takeovers;
+  (broker as any).windowRecovery=new WindowRecovery(store,async()=>['alive','dead']);
+  let exited=false;
+  const probe=t.mock.method(takeovers,'probe',async(rows:{pid:number}[])=>rows.map(row=>
+    row.pid===input.endpoint.pid&&!exited?'alive':'dead'));
+  t.mock.method(takeovers,'verify',async()=>undefined);
+  const release:CodexAdapter['releaseRuntime']=async(_refs,address,_retired,options)=>{
+    const saved=lease()!;
+    assert.ok(saved.adopted?.retirementChecked);
+    assert.equal(address,'unix://old');assert.equal(options?.runtimeId,'old-runtime');assert.ok(options?.guard);
+
+    const next=outcome==='前台换代'?{...input,endpoint:{...input.endpoint,epoch:'reloaded'}}:input;
+    const duplicate=await broker.dispatch('register',next) as {id:string};
+    assert.equal(duplicate.id,id);assert.equal(lease()?.id,saved.id);
+    assert.equal(lease()?.endpoint?.epoch,next.endpoint.epoch);
+
+    exited=true;
+    assert.equal(await life.returnTakeover(id,saved.id),false);
+    assert.equal(probe.mock.callCount(),0);assert.equal(lease()?.wait,undefined);
+    assert.equal(store.peer(id).owner,'user');
+    if(outcome==='释放异常')throw new Error('模拟回收异常');
+    options.guard();
+    return undefined;
+  };
+  const releasing=t.mock.method(codex,'releaseRuntime',release);
+  const pending=broker.dispatch('register',input);
+  if(outcome==='释放异常'){
+    await assert.rejects(pending,/模拟回收异常/);
+    const saved=lease()!;
+    assert.ok(saved.adopted?.retirementChecked);assert.equal(probe.mock.callCount(),0);
+    assert.equal(await life.returnTakeover(id,saved.id),true);
+  }else await pending;
+  assert.equal(releasing.mock.callCount(),1);
+  assert.equal(store.events().some(event=>event.type==='takeover.old_runtime_retained'),outcome==='前台换代');
+  if(outcome==='不透明窗口'){
+    assert.equal(lease()?.wait?.reason,'opaque');assert.equal(store.peer(id).owner,'user');
+  }else{
+    assert.ok(probe.mock.callCount()>0,'归还托管权前应重新核实前台退出');
+    assert.equal(lease(),undefined);assert.equal(store.peer(id).owner,'nxbridge');
+  }
+});
+
+for(const outcome of ['原窗口接续','原进程仍活','新窗口退出','资格变更','其他窗口活跃','等待到期'] as const)
+test('权限写入在途时不拆线，结清后仅复核原请求：'+outcome,async t=>{
+  const f=permissionReplay(t),{store,id}=f,input=window('codex',f.peer().sessionId!,90201);
+  store.saveEndpoint({...store.endpoint(id)!,configHome:input.endpoint.configHome});
+  await f.change();f.decide('restore');await f.submit();assert.ok(f.saved()?.inFlight);
+  let oldAlive=true,clientAlive=true,detached=0;
+  const recovery=new WindowRecovery(store,async rows=>rows.map((_,i)=>(i===0?clientAlive:oldAlive)?'alive':'dead'),async()=>{detached++;});
+  const fresh=await recovery.register(input);
+  assert.notEqual(fresh.id,id);assert.equal(recovery.status(fresh.id)?.state,'verifying');
+  assert.equal(store.selections.candidates(f.caller()).some(candidate=>candidate.member_id===fresh.id),false);
+  assert.throws(()=>store.adopt(id,input,fresh.id),{code:'restore_unconfirmed'});
+  oldAlive=false;t.mock.timers.tick(5001);await recovery.retry(()=>assert.fail('写入仍在途'));
+  assert.equal(f.peer().owner,'nxbridge');assert.equal(store.setting('managedSessionConflict:'+id),undefined);
+  await f.writerExited();assert.equal(f.saved()?.inFlight,undefined);
+  if(outcome==='原进程仍活')oldAlive=true;
+  if(outcome==='新窗口退出')clientAlive=false;
+  if(outcome==='资格变更')f.promote();
+  if(outcome==='其他窗口活跃')store.register(window('codex',input.sessionId,90202));
+  t.mock.timers.tick(outcome==='等待到期'?60001:5001);
+  await recovery.retry(()=>assert.fail('没有待发送草稿'));
+  assert.equal(detached,0);assert.equal(f.writes(),1);
+  if(outcome==='原窗口接续'){
+    assert.equal(f.peer().owner,'user');assert.equal(store.bindings.current(id)?.pid,90201);
+    assert.equal(store.getPeer(fresh.id),undefined);assert.ok(store.setting<Takeover>('takeover:'+id)?.adopted);
+  }else{
+    assert.equal(f.peer().owner,'nxbridge');assert.equal(store.bindings.current(fresh.id)?.pid,90201);
+    assert.equal(store.setting('takeover:'+id),undefined);
+  }
+});
+
+test('权限写入开始后，两个方向已签发的续接选择均失效，不能降格成换绑',async t=>{
+  const f=permissionReplay(t),{store,id}=f,input=window('codex',f.peer().sessionId!,90301);
+  store.saveEndpoint({...store.endpoint(id)!,configHome:input.endpoint.configHome});
+  await f.change();
+  const recovery=new WindowRecovery(store,async rows=>rows.map(()=>'alive'),async()=>{});
+  const fresh=await recovery.register(input);
+  const choices=[fresh,f.caller()].map(source=>{
+    const caller=source.id===fresh.id?actor(store,source.id):{host:source.host,memberId:source.id,sessionId:source.sessionId!,callId:'pick'};
+    const selection=store.selections.create(source,caller,DEFAULT_CONFIG) as {selection_id:string;candidates:{key:string;member_id:string;continuation_of?:string}[]};
+    const target=selection.candidates.find(candidate=>candidate.continuation_of===id);assert.ok(target);
+    return{source,caller,selection_id:selection.selection_id,target};
+  });
+  f.decide('restore');await f.submit();assert.ok(f.saved()?.inFlight);
+  for(const {source,caller,selection_id,target} of choices){
+    assert.equal(store.selections.candidates(source).some(candidate=>candidate.member_id===target.member_id),false);
+    assert.throws(()=>store.selections.commit(caller,{selection_id,key:target.key},DEFAULT_CONFIG,()=>{}),{code:'selection_expired'});
+  }
+  assert.equal(f.peer().owner,'nxbridge');assert.equal(store.pairFor(id)?.id,f.pair.id);assert.equal(f.writes(),1);
+});
+
+test('巡检仍按原写入意图结清历史上已切到用户窗口的权限记录，不改写当前窗口',async t=>{
+  const {store,broker,x,codex}=fixture(t),key='takeoverPermission:'+x.id;
+  const before={sessionId:x.sessionId!,file:'original.jsonl',offset:1,cwd:x.cwd,roots:[],
+    policy:{approval:'on-request',reviewer:'user',sandbox:{type:'managed'},active:null}};
+  const intent={before,at:Date.now(),writer:{runtimeId:'old',pid:90401,procStart:'old',connection:'original'}};
+  const saved:PermissionState={sessionId:before.sessionId,inFlight:{intent,choice:{id:'old-change',original:before,final:before,state:'restoring',at:intent.at}}};
+  store.setSetting(key,saved);
+  const probes:TakeoverRestoreIntent[]=[];
+  Object.assign(codex,{takeoverWriterExited:async(value:TakeoverRestoreIntent)=>{probes.push(value);return true;},
+    restoreTakeoverPermission:async()=>assert.fail('用户窗口不得重放写入')});
+  await broker.pump();await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(probes,[intent]);assert.equal(store.setting(key),undefined);assert.equal(store.peer(x.id).owner,'user');
+});
+
 for(const fromPartner of [false,true])test(`托管仍活时暂停路由，${fromPartner?'原搭档':'恢复窗口'}显式选择后保留同一配对与消息`,async t=>{
   const {store,broker}=fixture(t),home=path.resolve('/isolated/conflict-codex'),original=store.register(registration('codex','managed-live',{endpoint:{mode:'app-server',address:'unix://old',epoch:'old',pid:90101,procStart:'old',configHome:home,runtimeId:'old-runtime'}}));store.updatePeer(original.id,{owner:'nxbridge'});
   const partner=store.register(window('claude','live-partner',90102)),pair=store.pair(partner.id,original.id),pending=store.accept(pair,partner,'原队列','pending');let detached=0;
@@ -317,7 +480,7 @@ for(const fromPartner of [false,true])test(`托管仍活时暂停路由，${from
   const takeovers=(broker as any).takeovers;
   t.mock.method(takeovers,'probe',async(identities:unknown[])=>identities.map(()=> 'alive'));
   t.mock.method(takeovers,'observe',async()=>undefined);
-  t.mock.method(takeovers,'sessionState',async()=> 'alive');
+  t.mock.method(takeovers,'verify',async(_lease:unknown,_host:unknown,identity:{pid:number})=>identity.pid===90103?identity:undefined);
   const recovery=new WindowRecovery(store,async()=>['alive','alive'],async peer=>{assert.equal(peer.id,original.id);detached++;store.deactivate(peer.id);});(broker as any).windowRecovery=recovery;
   const fresh=await recovery.register(registration('codex','managed-live',{endpoint:{mode:'app-server',address:'unix://user',epoch:'user',pid:90103,procStart:'user',configHome:home}}));assert.notEqual(fresh.id,original.id);assert.equal(detached,1);
   await recovery.register(registration('codex','managed-live',{endpoint:{mode:'app-server',address:'unix://user',epoch:'user',pid:90103,procStart:'user',configHome:home}}));

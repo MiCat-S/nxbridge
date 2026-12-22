@@ -1,5 +1,7 @@
-import type {HealthStorage,RuntimeNotice} from './contracts.js';
-import {sameEffect,type EffectScope} from '../../storage/effect-scope.js';
+import {roomNoticeTurnKey,type HealthStorage,type RuntimeNotice} from './contracts.js';
+import {agyStatusKey} from '../rooms/agy-receipt.js';
+import {providerPauseFact} from './provider-pause.js';
+import {sameEffect,sameSessionCredit,type EffectScope} from '../../storage/effect-scope.js';
 
 export const HEALTH_NOTICE_INTERVAL_MS=60000;
 export const HEALTH_NOTICE_REPEAT_MS=600000;
@@ -21,7 +23,7 @@ interface CreditSummary {lastAt?:number;kinds:Record<string,KindCredit>}
 interface Admission extends CreditSummary {sequence?:number;baseline?:CreditSummary;claims?:Record<string,CreditSummary>}
 
 
-export type WakeNotice=Pick<RuntimeNotice,'source'|'tier'|'wake'|'kind'|'factKey'|'phase'|'epoch'|'recovery'|'waitingOnFailure'>;
+export type WakeNotice=Pick<RuntimeNotice,'source'|'tier'|'wake'|'kind'|'factKey'|'phase'|'epoch'|'recovery'|'waitingOnFailure'|'subjectId'|'effect'>;
 export const terminalIssue=(kind:string)=>kind==='turn_failed'||kind==='continuation_failed'||kind==='pickup_exhausted';
 export function terminalWake(notice:WakeNotice):boolean{
   return notice.source==='pair_anomaly'&&notice.tier===4&&notice.waitingOnFailure===true&&!!notice.factKey&&
@@ -58,10 +60,28 @@ function coveredByAdmission(notice:RuntimeNotice,last?:KindCredit):boolean{
 export class HealthNoticePolicy {
   private foregroundEdge?: (recipient:string)=>string;
   private foregroundWindow?: (recipient:string)=>boolean;
-  constructor(private storage:HealthStorage){}
+  constructor(private storage:HealthStorage,private historyReview?:(id:string)=>boolean){}
+
+  private historyNotice(notice:WakeNotice):boolean{
+    if(!this.historyReview||!notice.kind)return false;
+    const id=notice.subjectId??notice.effect?.subjectId;
+    if(id&&notice.kind==='room:health:'+id+':provider_pause'){
+      const subject=this.storage.getPeer?.(id);
+      if(subject?.host!=='agy'||!this.historyReview(id))return false;
+      const failure=this.storage.setting<{turnFailure?:{code:string;at:number}}>(agyStatusKey(id))?.turnFailure;
+      return failure?.code==='agy_session_not_found_after_reconfig'&&
+        notice.factKey===providerPauseFact(subject,{kind:'unconfirmed',observedAt:failure.at});
+    }
+    return !!id&&(notice.kind==='managed_recovery:'+id||notice.kind==='room:managed_recovery:'+id||
+      notice.kind==='pair_anomaly:'+id+':launch_failed'||notice.kind==='room:health:'+id+':launch_failed'||
+      notice.kind==='room:health:'+id+':turn_failed'&&this.storage.getPeer?.(id)?.host==='agy')&&this.historyReview(id);
+  }
   bindForegroundEdge(read:(recipient:string)=>string):void{this.foregroundEdge=read;}
   bindForegroundWindow(read:(recipient:string)=>boolean):void{this.foregroundWindow=read;}
   private observedEdge(recipient:string):string|undefined{
+
+    if(this.storage.cooperationFor?.(recipient)?.kind==='room')
+      return this.storage.setting<{edge?:string}>(roomNoticeTurnKey(recipient))?.edge;
     if(this.foregroundEdge)return this.foregroundEdge(recipient);
     const state=this.storage.setting<{scope:string;edge:string}>(noticeForegroundKey(recipient));
     return state?JSON.stringify([state.scope,state.edge]):undefined;
@@ -98,7 +118,7 @@ export class HealthNoticePolicy {
     this.storage.setSetting(this.key(recipient),state.lastAt===undefined?null:state);
   }
   canWake(recipient:string,notice:WakeNotice):boolean{
-    if(!noticeCanWake(notice,recipient))return false;
+    if(!noticeCanWake(notice,recipient)||this.historyNotice(notice))return false;
     if(notice.source!=='pair_anomaly')return true;
     const peer=this.storage.getPeer?.(recipient);
     if(terminalWake(notice)&&peer?.state==='ready')return true;
@@ -111,7 +131,10 @@ export class HealthNoticePolicy {
   }
   private priorCredit(notice:RuntimeNotice,state:Admission|undefined){
     const last=state?.kinds[notice.kind??notice.source??'runtime'];
-    return last?.effect&&!sameEffect(last.effect,notice.effect,this.storage.bindings)?undefined:last;
+    if(!last?.effect||sameEffect(last.effect,notice.effect,this.storage.bindings))return last;
+
+    if(notice.source==='pair_anomaly'&&notice.kind?.endsWith(':turn_failed')&&notice.factKey&&last.factKey===notice.factKey&&
+      notice.effect&&this.storage.getPeer?.(notice.effect.subjectId)?.host==='codex'&&sameSessionCredit(last.effect,notice.effect))return last;
   }
   sameFact(recipient:string,notice:RuntimeNotice):boolean{
     return notice.factKey!==undefined&&coveredByAdmission(notice,this.priorCredit(notice,this.state(recipient)));
@@ -123,7 +146,7 @@ export class HealthNoticePolicy {
     const state=this.state(recipient);return notices.filter(notice=>this.eligibleWithState(recipient,notice,now,state));
   }
   private eligibleWithState(recipient:string,notice:RuntimeNotice,now:number,state:Admission|undefined):boolean{
-    if(noticeTier(notice)<3)return false;
+    if(noticeTier(notice)<3||this.historyNotice(notice))return false;
     if(notice.recipientSessionId!==undefined&&this.storage.getPeer?.(recipient)?.sessionId!==notice.recipientSessionId)return false;
     if(notice.subjectSession&&this.storage.getPeer?.(notice.subjectSession.id)?.sessionId!==notice.subjectSession.sessionId)return false;
     const retry=notice.retryBeforeSubmit===true;
@@ -132,7 +155,7 @@ export class HealthNoticePolicy {
     if(!retry&&coveredByAdmission(notice,last))return false;
     if(notice.source==='takeover_permission_change'||notice.source==='takeover_permission_result')return true;
 
-    if(notice.kind==='explicit_recovery'||notice.source==='managed_recovery'&&notice.factKey
+    if(notice.kind==='explicit_recovery'||notice.kind==='room:retry_pickup'||notice.source==='managed_recovery'&&notice.factKey
       &&/^codex_recycle_(?:decision|result|held|acceptance_lapsed):/.test(notice.kind??''))return true;
     if(state?.lastAt!==undefined&&now-state.lastAt<HEALTH_NOTICE_INTERVAL_MS)return false;
     if(retry)return true;

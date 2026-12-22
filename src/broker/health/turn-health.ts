@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import {codexBridgeTool} from '../../shared/codex-tool-name.js';
 import type { RpcMessage } from '../../ipc/rpc.js';
-import {codexImageRejection,codexLoginRejection,type ModelRequestStatus} from '../../hosts/codex/codex-model-request.js';
+import {codexHttpStatus,codexImageRejection,codexLoginRejection,type ModelRequestStatus} from '../../hosts/codex/codex-model-request.js';
+import {codexTurnError} from '../../hosts/codex/codex-service-error.js';
 import type {Endpoint} from '../../types.js';
 import type {ImageAdmissionRejection} from '../../shared/image-admission.js';
 import { redactDiagnosticText } from '../../shared/diagnostic-redaction.js';
@@ -10,7 +11,7 @@ import type {ResetEvidence} from '../../hosts/provider-reset-signals.js';
 const nativeError=(value:unknown,limit:number)=>typeof value==='string'?redactDiagnosticText(value).slice(0,limit):undefined;
 
 export const SILENCE_MS=10*60*1000,RECENT_PROGRESS_MS=30000;
-export type LoginRejection=401|'authentication_failed';
+export type LoginRejection=401|403|'authentication_failed';
 type RuntimeIdentity=Pick<Endpoint,'runtimeId'|'pid'|'procStart'>;
 export interface DeliveryTurnEvidence {kind:'starting'|'working'|'completed';at:number}
 export interface NativeHumanRequest {id:string;method:string;itemId?:string}
@@ -33,13 +34,17 @@ export interface TurnHealth {
   turnId:string;lastProgressAt:number;lastEventAt:number;state:'running'|'networkRetrying'|'silent'|'waitingTool'|'needsHuman'|'ready'|'failed';
 
   turnSeq?:number;turnFloor?:number;terminal?:true;
-  retry?:{message:string;attempt?:number;max?:number;since:number;loginRejection?:LoginRejection};tools:string[];observedProgressAt?:number;
+
+  waitRevision?:number;
+  retry?:{message:string;attempt?:number;max?:number;since:number;loginRejection?:LoginRejection;statusCode?:number;at?:number};tools:string[];observedProgressAt?:number;
   completion?:string;error?:string;
   loginRejection?:LoginRejection;
   source?:'native-hook'|'native-mod';
   humanRequests?:NativeHumanRequest[];nativeIssue?:NativeIssue;
   modelRequest?:ModelRequestStatus;
   imageRejection?:ImageAdmissionRejection;
+
+  bridgeImagesPaused?:true;
   progressEvidence?:boolean;
   toolWait?:{since:number;sleepUntil?:number};
   deliveryTurn?:DeliveryTurnEvidence;
@@ -54,7 +59,7 @@ export function currentHealthIssue(value:TurnHealth,now=Date.now()):TurnHealth{
   return value;
 }
 const incoming=(item:any)=>item?.type==='functionCallOutput'&&codexBridgeTool(item.name,item.namespace)==='receive_messages';
-const tool=(item:any)=>/^(?:commandExecution|mcpToolCall|dynamicToolCall|functionCall|customToolCall|webSearch|fileChange|sleep)$/i.test(item?.type??'');
+const tool=(item:any)=>/^(?:commandExecution|mcpToolCall|dynamicToolCall|functionCall|customToolCall|collabAgentToolCall|webSearch|fileChange|sleep)$/i.test(item?.type??'');
 function turnFingerprint(turn:any,items:any[]):string{
   const hash=createHash('sha256').update(JSON.stringify([turn.id,turn.status,items.length]));
   for(const item of items){
@@ -67,21 +72,29 @@ function turnFingerprint(turn:any,items:any[]):string{
 }
 const nativeWorkItem=(item:any)=>item&&typeof item.type==='string'&&!['userMessage','contextCompaction'].includes(item.type)&&
   !incoming(item)&&!/(^|[_.:])receive_messages$/.test(String(item.name??item.tool??''));
-const loginError=(value:LoginRejection)=>value===401?'HTTP 401':value;
+const loginError=(value:LoginRejection)=>typeof value==='number'?'HTTP '+value:value;
 function observeTurnError(value:TurnHealth,error:any,scoped=true):void{
 
   const login=scoped&&value.state==='failed'?(error==null?value.loginRejection:codexLoginRejection(error)):undefined;
   if(login)value.loginRejection=login;else delete value.loginRejection;
-  value.error=login?loginError(login):nativeError(error?.message,1200);
+  value.imageRejection=scoped&&value.state==='failed'&&!login?(codexImageRejection(error)??value.imageRejection):undefined;
+  if(login)value.error=loginError(login);
+  else if(value.imageRejection)value.error='模型服务拒绝了图片输入';
+  else if(value.state!=='failed')value.error=nativeError(error?.message,1200);
+  else if(error!=null||!scoped)value.error=codexTurnError(error?.message,codexHttpStatus(error));
 }
 export class TurnHealthTracker {
-  private turns=new Map<string,{health:TurnHealth;fingerprint?:string;latestFingerprint?:string;revision:number;nativeStarted?:boolean;
+  private turns=new Map<string,{health:TurnHealth;fingerprint?:string;latestFingerprint?:string;revision:number;nativeStarted?:boolean;nativeEnded?:boolean;
     loginRuntime?:RuntimeIdentity;delivery?:{lease:object;evidence:DeliveryTurnEvidence}}>();
   private sequence=0;
   constructor(private now=Date.now){}
   key(address:string,id:string):string{return address+'|'+id;}
   revision(address:string,id:string):number{return this.turns.get(this.key(address,id))?.revision??0;}
   hasSnapshot(address:string,id:string):boolean{const tracked=this.turns.get(this.key(address,id));return tracked?.fingerprint!==undefined||tracked?.latestFingerprint!==undefined;}
+  awaitingFirstProgress(address:string,id:string):boolean{
+    const tracked=this.turns.get(this.key(address,id));
+    return tracked?.nativeStarted===true&&tracked.health.progressEvidence===undefined;
+  }
   loginRuntime(address:string,id:string,turnId:string):RuntimeIdentity|undefined{
     const tracked=this.turns.get(this.key(address,id));
     if(tracked?.health.turnId===turnId)return tracked.loginRuntime;
@@ -102,6 +115,7 @@ export class TurnHealthTracker {
     return currentHealthIssue({...value,state,tools:[...value.tools]},this.now());
   }
   forget(address:string):void{for(const key of this.turns.keys())if(key.startsWith(address+'|'))this.turns.delete(key);}
+  forgetThread(address:string,id:string):void{this.turns.delete(this.key(address,id));}
   prune(retained:ReadonlySet<string>,before:number):void{for(const[key,value]of this.turns)if(!retained.has(key)&&value.health.lastEventAt<before)this.turns.delete(key);}
   observe(address:string,message:RpcMessage,lease?:object,runtime?:RuntimeIdentity):void{
     const p=message.params??{},id=p.threadId;if(typeof id!=='string')return;
@@ -131,7 +145,9 @@ export class TurnHealthTracker {
       const text=String(p.error?.message??p.message??'native retry'),match=/(?:reconnect|retry)\D*(\d+)\s*\/\s*(\d+)/i.exec(text);
       const login=turnId===value.turnId?codexLoginRejection(p.error):undefined;
       this.turns.get(key)!.loginRuntime=login?runtime:undefined;
+      const statusCode=turnId===value.turnId?codexHttpStatus(p.error):undefined;
       value.retry={message:login?loginError(login):redactDiagnosticText(text).slice(0,1200),since:value.retry?.since??now,
+        ...(statusCode?{statusCode,at:now}:{}),
         ...(login?{loginRejection:login}:{}),...(match?{attempt:Number(match[1]),max:Number(match[2])}:{})};return;
     }
     if(method==='thread/status/changed'){
@@ -142,12 +158,13 @@ export class TurnHealthTracker {
     }
     if(method==='turn/completed'){
       const tracked=this.turns.get(key)!;
+      tracked.nativeEnded=true;
       if(nativeLease&&p.turn?.status==='completed'&&tracked.delivery?.lease===nativeLease&&tracked.delivery.evidence.kind!=='completed')
         tracked.delivery={lease:nativeLease,evidence:{kind:'completed',at:now}};
       else if(p.turn?.status!=='completed')delete tracked.delivery;
       value.state=p.turn?.status==='failed'?'failed':'ready';value.completion=p.turn?.status;
       observeTurnError(value,p.turn?.error,p.turn?.id===value.turnId);tracked.loginRuntime=value.loginRejection?runtime:undefined;
-      value.imageRejection=value.state==='failed'?codexImageRejection(p.turn?.error):undefined;value.observedProgressAt=now;delete value.retry;delete value.humanRequests;value.tools=[];return;
+      value.observedProgressAt=now;delete value.retry;delete value.humanRequests;value.tools=[];return;
     }
 
     if((method==='item/started'||method==='item/completed')&&!incoming(p.item)){
@@ -179,12 +196,22 @@ export class TurnHealthTracker {
     const items=(turn.items??[]).filter((item:any)=>!incoming(item));
     let tracked=this.turns.get(key);
     const latestOnly=thread.progressEvidence===true,priorSnapshot=tracked?.health.turnId===turn.id?tracked:undefined;
+
+    if(priorSnapshot?.nativeEnded&&priorSnapshot.health.completion!==turn.status)return this.get(address,thread.id);
+    if(thread.status?.type==='active'&&turn.status==='interrupted'){
+      if(priorSnapshot&&!priorSnapshot.nativeEnded)priorSnapshot.health.progressEvidence=false;
+      return this.get(address,thread.id);
+    }
     const prior=latestOnly?priorSnapshot?.latestFingerprint:priorSnapshot?.fingerprint;
     const onlyIncoming=(turn.items??[]).length>0&&!items.length;
     const latestFingerprint=onlyIncoming&&priorSnapshot?.latestFingerprint!==undefined?priorSnapshot.latestFingerprint:turnFingerprint(turn,items.slice(-1));
     const fingerprint=onlyIncoming&&prior!==undefined?prior:latestOnly?latestFingerprint:turnFingerprint(turn,items);
     if(!inactive&&tracked?.nativeStarted&&tracked.health.turnId!==turn.id&&!thread.turns.some((row:any)=>row.id===tracked!.health.turnId))return this.get(address,thread.id);
-    if(tracked&&tracked.health.turnId===turn.id&&['ready','failed'].includes(tracked.health.state)&&turn.status==='inProgress')return this.get(address,thread.id);
+
+
+    if(priorSnapshot&&['ready','failed'].includes(priorSnapshot.health.state)&&turn.status==='inProgress'&&
+      (priorSnapshot.health.completion!=='interrupted'||thread.status?.type!=='active'||!latestOnly))
+      return this.get(address,thread.id);
     if(!tracked||tracked.health.turnId!==turn.id){tracked={health:{turnId:turn.id,lastProgressAt:now,lastEventAt:now,state:'running',tools:[]},revision:++this.sequence};this.turns.set(key,tracked);}
     else if(thread.progressEvidence!==false&&(prior!==undefined&&prior!==fingerprint||
       prior===undefined&&priorSnapshot?.latestFingerprint!==undefined&&priorSnapshot.latestFingerprint!==latestFingerprint)){
@@ -199,7 +226,13 @@ export class TurnHealthTracker {
     const value=tracked.health;
     value.progressEvidence=thread.progressEvidence!==false;
     value.lastEventAt=now;
-    value.tools=items.filter((item:any)=>tool(item)&&item.status==='inProgress').map((item:any)=>item.id);
+
+    const tools=new Set<string>(latestOnly?value.tools:[]);
+    for(const item of items)if(tool(item)&&item.id){
+      if(item.status==='inProgress')tools.add(item.id);
+      else tools.delete(item.id);
+    }
+    value.tools=[...tools];
     const waiting=(thread.status?.activeFlags??[]).some((flag:string)=>/approval|input/i.test(flag));
     if(!waiting&&thread.status)delete value.humanRequests;
     if(waiting&&!value.humanRequests?.length)value.humanRequests=[{id:'native-status',method:'thread/read',...(value.tools.length===1?{itemId:value.tools[0]}:{})}];
@@ -208,7 +241,6 @@ export class TurnHealthTracker {
     value.state=turn.status==='failed'?'failed':inactive?'ready':waiting?'needsHuman':turn.status!=='inProgress'?'ready':'running';
     value.completion=inactive&&turn.status==='inProgress'?'inactive':turn.status;observeTurnError(value,turn.error);
     if(!value.loginRejection&&!value.retry?.loginRejection)delete tracked.loginRuntime;
-    value.imageRejection=value.state==='failed'?(codexImageRejection(turn.error)??value.imageRejection):undefined;
     if(['ready','failed'].includes(value.state)){value.tools=[];delete value.retry;delete value.humanRequests;}
     return this.get(address,thread.id);
   }

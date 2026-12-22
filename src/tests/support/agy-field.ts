@@ -38,7 +38,8 @@ createInterface({input:process.stdin}).on('close',()=>{for(const child of childr
   appendFileSync(log,JSON.stringify({method:req.method,params:req.params,id:req.id,result:req.result,pid:process.pid})+'\n');
   if(req.method==='_launchOptions')return reply({args:process.argv.slice(4),fixture:process.env.AGY_FIXTURE});
   if(req.method==='initialize'&&mode==='wait-init')return;
-  if(req.method==='initialize'){reply({protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{resume:{},...(mode==='no-close'?{}:{close:{}})}}});return;}
+  if(req.method==='initialize'){reply({protocolVersion:1,...(mode==='authenticated'?{authenticated:true}:{}),
+    agentCapabilities:{loadSession:true,sessionCapabilities:{resume:{},...(mode==='no-close'?{}:{close:{}})}}});return;}
   if(['session/new','session/resume','session/load'].includes(req.method)){
     if(mode==='controlled'){opening=req.id;return;}
     if(mode==='auth-after-new'){process.stderr.write('Authentication required\n');process.exit(7);}
@@ -50,7 +51,8 @@ createInterface({input:process.stdin}).on('close',()=>{for(const child of childr
     reply({sessionId:sid,configOptions:options()});return;
   }
   if(req.method==='_answer'){
-    if(req.params.reject)send({id:opening,error:{code:-32602}});
+    if(req.params.login)send({id:opening,error:{code:-32000,data:{status:'UNAUTHENTICATED'}}});
+    else if(req.params.reject)send({id:opening,error:{code:-32602}});
     else{
       const frame=JSON.stringify({jsonrpc:'2.0',id:opening,result:{sessionId:sid,configOptions:options()}});
       process.stdout.write(frame+'\n'+(req.params.disconnect?'!\n':''));
@@ -65,6 +67,10 @@ createInterface({input:process.stdin}).on('close',()=>{for(const child of childr
   }
   if(req.method==='session/prompt'){
     promptId=req.id;
+    if(mode==='stale-tool'){
+      update('tool_call',{toolCallId:'orphan',status:'in_progress'});reply({stopReason:'unverified'});return;
+    }
+    if(mode==='login-turn'){send({id:req.id,error:{code:-32000,data:{authMethods:[{id:'oauth'}]}}});return;}
     if(mode==='busy'||mode==='no-close'||mode==='controlled')return;
     const texts=req.params.prompt.filter(block=>block.type==='text').map(block=>block.text),content=texts.join('\n');
     if(mode==='notice-permissions'&&content.includes('group-health:')){
@@ -78,8 +84,11 @@ createInterface({input:process.stdin}).on('close',()=>{for(const child of childr
     if(mode==='refusal'){reply({stopReason:'refusal'});return;}
     if(mode==='invalid-stop'){reply({stopReason:'future'});return;}
     if(['partial-rpc','partial-auth','partial-spend'].includes(mode))update('agent_message_chunk',{content:{type:'text',text:'partial'}});
-    if(['model404','generic404','provider503','permission','auth-turn','spend-turn','partial-rpc','partial-auth','partial-spend'].includes(mode)){
-      const status=mode==='provider503'?503:mode==='permission'?403:['auth-turn','partial-auth'].includes(mode)?401:['spend-turn','partial-spend'].includes(mode)?429:404;
+    if(mode==='late-tool-503'||mode==='late-tool-no-output')update('tool_call_update',{toolCallId:'tool',status:'completed'});
+    if(mode==='fresh-tool-503')update('tool_call',{toolCallId:'next',status:'completed'});
+    const unavailable=['provider503','late-tool-503','fresh-tool-503'].includes(mode);
+    if(unavailable||['model404','generic404','permission','auth-turn','spend-turn','partial-rpc','partial-auth','partial-spend'].includes(mode)){
+      const status=unavailable?503:mode==='permission'?403:['auth-turn','partial-auth'].includes(mode)?401:['spend-turn','partial-spend'].includes(mode)?429:404;
       send({id:req.id,error:{code:-32000,data:{error:{code:status,status:status===401?'UNAUTHENTICATED':['spend-turn','partial-spend'].includes(mode)?'INSUFFICIENT_QUOTA':
         status===503?'UNAVAILABLE':status===403?'PERMISSION_DENIED':'NOT_FOUND',message:mode==='model404'?'models/'+model+' is not found':'endpoint failed'}}}});return;
     }
@@ -140,7 +149,7 @@ export async function until(condition:()=>boolean,timeout=6000):Promise<void>{
   while(!condition()){if(Date.now()>deadline)assert.fail('等待隔离 ACP 条件超时');await delay(10);}
 }
 
-export function fixture(t:TestContext,mode='ok',persisted=false){
+export function fixture(t:TestContext,mode='ok',persisted=false,host:'codex'|'claude'='codex'){
   const temp=temporaryDirectory(),home=temp.directory,log=path.join(home,'rpc.jsonl'),control=path.join(home,'control.json'),script=path.join(home,'acp.mjs');
   writeFileSync(script,source,'utf8');writeFileSync(control,JSON.stringify({mode}),'utf8');
   const store=new Store(persisted?path.join(home,'fixture.db'):':memory:'),wires:AgyStdio[]=[];
@@ -148,12 +157,15 @@ export function fixture(t:TestContext,mode='ok',persisted=false){
   const config:BridgeConfig={...DEFAULT_CONFIG,implicit:'never',agyRooms:true,agyBinary:process.execPath,agyCommand:[process.execPath,script,log,control],
     partnerProfiles:{agy:{source:'host'}}};
   const originalOpen=adapter.openOwned.bind(adapter);
-  t.mock.method(adapter,'openOwned',(input:AgyOpenInput)=>originalOpen({...input,env:{...process.env,HOME:home,USERPROFILE:home,FIELD_HOOK_NODE:process.execPath}}));
+  const check=adapter.checkLoginOwned.bind(adapter);
+  const env={...process.env,HOME:home,USERPROFILE:home,FIELD_HOOK_NODE:process.execPath};
+  t.mock.method(adapter,'openOwned',(input:AgyOpenInput)=>originalOpen({...input,env}));
+  t.mock.method(adapter,'checkLoginOwned',(input:AgyOpenInput)=>check({...input,env}));
   const broker=new Broker(store,config,{agy:adapter,claude:new FakeAdapter(),codex:new FakeAdapter()} as unknown as Adapters,home);
   const brokers=[broker];
   const rules={MEMBER_RULES_REVISION:'mr:agy-field',composeMemberRules:()=> 'isolated AGY rules',familySection:()=>''};
   broker.installRoomSupport(rules);
-  const sender=store.register(registration('codex','source',{cwd:home})),target=store.placeholder('agy',home),room=store.rooms.create([sender.id,target.id]);
+  const sender=store.register(registration(host,'source',{cwd:home})),target=store.placeholder('agy',home),room=store.rooms.create([sender.id,target.id]);
   broker.profiles.initialize(store.peer(target.id));
   const services=(broker as unknown as {roomServices:{agy:AgyRoomRuntime;instructions:import('../../broker/rooms/instructions.js').RoomInstructions}}).roomServices;
   const runtime=services.agy;
@@ -172,7 +184,7 @@ export function fixture(t:TestContext,mode='ok',persisted=false){
     store.setSetting(key,{...current,nextAt:Date.now()-1});
     if(pause)broker.providerPauses.ledger.setMember(target.id,{...pause,resumeAt:Date.now()-1});
   };
-  const selector=()=>({actor:{host:'codex' as const,sessionId:sender.sessionId!,memberId:sender.id,callId:'profile-'+(++number)},target_member_id:target.id});
+  const selector=()=>({actor:{host,sessionId:sender.sessionId!,memberId:sender.id,callId:'profile-'+(++number)},target_member_id:target.id});
   t.after(async()=>{try{for(const active of brokers.slice().reverse())await active.stop();}finally{store.close();await temp.cleanup();}});
   return{temp,home,script,log,control,store,adapter,broker,brokers,config,sender,target,room,runtime,instructions:services.instructions,rules,setMode,messages,send,start,status,due,selector,wires};
 }
@@ -181,7 +193,10 @@ export async function restartFixture(t:TestContext,f:ReturnType<typeof fixture>)
   await f.brokers.at(-1)!.stop();
   const adapter=new AgyAdapter(f.home,{},async input=>{const wire=await openAgyStdio(input);f.wires.push(wire);return wire;});
   const open=adapter.openOwned.bind(adapter);
-  t.mock.method(adapter,'openOwned',(input:AgyOpenInput)=>open({...input,env:{...process.env,HOME:f.home,USERPROFILE:f.home}}));
+  const check=adapter.checkLoginOwned.bind(adapter);
+  const env={...process.env,HOME:f.home,USERPROFILE:f.home};
+  t.mock.method(adapter,'openOwned',(input:AgyOpenInput)=>open({...input,env}));
+  t.mock.method(adapter,'checkLoginOwned',(input:AgyOpenInput)=>check({...input,env}));
   const broker=new Broker(f.store,f.config,{agy:adapter,claude:new FakeAdapter(),codex:new FakeAdapter()} as unknown as Adapters,f.home);
   broker.installRoomSupport(f.rules);f.brokers.push(broker);
   const runtime=(broker as unknown as {roomServices:{agy:AgyRoomRuntime}}).roomServices.agy;

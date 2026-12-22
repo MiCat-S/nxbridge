@@ -9,6 +9,7 @@ export interface OwnedCodexRoute {
   peer: Peer;
   endpoint: Endpoint;
 }
+export type OwnedCodexSource=(memberId:string,purpose?:'recycleRead')=>OwnedCodexRoute|undefined;
 
 export async function exitedOwnedCodexRoute(home:string,{peer,endpoint}:OwnedCodexRoute):Promise<boolean>{
   const native=endpoint.native??endpoint;
@@ -34,9 +35,9 @@ export function ownedCodexLease({peer,endpoint}:OwnedCodexRoute):OwnedCodexLease
     bindingEpoch:endpoint.bindingEpoch,runtimeId:endpoint.runtimeId,pid,procStart};
 }
 
-const routeKey = ({peer,endpoint}:OwnedCodexRoute) => {
+const routeKey = ({peer,endpoint}:OwnedCodexRoute,owner=peer.owner) => {
   const native=endpoint.native??endpoint;
-  return JSON.stringify([peer.id,peer.owner,peer.sessionId,endpoint.address,endpoint.epoch,endpoint.bindingEpoch,endpoint.runtimeId,native.pid,native.procStart]);
+  return JSON.stringify([peer.id,owner,peer.sessionId,endpoint.address,endpoint.epoch,endpoint.bindingEpoch,endpoint.runtimeId,native.pid,native.procStart]);
 };
 
 interface Subscription {memberId:string;sessionId:string;address:string;lease?:OwnedCodexLease;rpc:RpcClient;state:'creating'|'created'|'subscribed'}
@@ -48,15 +49,18 @@ export class CodexOwnedRoutes {
   private subscriptions=new Map<string,Subscription>();
   private byConnection=new WeakMap<RpcClient,Map<string,Subscription[]>>();
   private pending=new Map<string,Pending>();
-  private source?: (memberId:string)=>OwnedCodexRoute|undefined;
+  private source?: OwnedCodexSource;
   private identity?: (memberId:string)=>string|undefined;
 
-  bind(source:(memberId:string)=>OwnedCodexRoute|undefined,identity?:(memberId:string)=>string|undefined):void{this.source=source;this.identity=identity;}
+  bind(source:OwnedCodexSource,identity?:(memberId:string)=>string|undefined):void{this.source=source;this.identity=identity;}
 
   current(route:OwnedCodexRoute):boolean{
+    return this.matches(route);
+  }
+  private matches(route:OwnedCodexRoute,purpose?:'recycleRead'):boolean{
     const {peer,endpoint}=route;
     if(peer.host!=='codex'||peer.owner!=='nxbridge'||!peer.sessionId||endpoint.peerId!==peer.id||endpoint.daemon||endpoint.mode!=='app-server'||!endpoint.active)return false;
-    const current=this.source?.(peer.id);
+    const current=this.source?.(peer.id,purpose);
     return !this.source||!!current&&routeKey(current)===routeKey(route);
   }
 
@@ -135,8 +139,25 @@ export class CodexOwnedRoutes {
 
 
   leaseIdentity(route:OwnedCodexRoute,rpc?:RpcClient):object|undefined{
+    return this.receipt(route,rpc);
+  }
+
+
+  recycleReadLease(route:OwnedCodexRoute,rpc:RpcClient):object|undefined{
+    return this.receipt(route,rpc,'recycleRead');
+  }
+
+  private receipt(route:OwnedCodexRoute,rpc?:RpcClient,purpose?:'recycleRead'):object|undefined{
     const lease=this.subscriptions.get(routeKey(route));
-    return lease&&lease.state!=='creating'&&!lease.rpc.closed&&(!rpc||lease.rpc===rpc)&&this.current(route)?lease:undefined;
+    return lease&&lease.state!=='creating'&&!lease.rpc.closed&&(!rpc||lease.rpc===rpc)&&this.matches(route,purpose)?lease:undefined;
+  }
+
+
+  permissionReadLease(route:OwnedCodexRoute,rpc:RpcClient):object|undefined{
+    const {peer,endpoint}=route;
+    if(peer.host!=='codex'||!peer.sessionId||endpoint.peerId!==peer.id||!endpoint.active||endpoint.mode!=='app-server'||endpoint.daemon)return;
+    const receipt=this.subscriptions.get(routeKey(route,'nxbridge'));
+    if(receipt?.lease&&receipt.rpc===rpc&&!rpc.closed&&receipt.state!=='creating')return receipt;
   }
 
   nativeHolds(address:string,threadId:string,rpc:RpcClient,runtime:{id:string;pid?:number;procStart?:string}):boolean{

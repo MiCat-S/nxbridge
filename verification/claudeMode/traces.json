@@ -1,0 +1,773 @@
+{
+  "specHash": "33c54a1e761606a8229cef719ab4c2c4389db5d0c0e2b754a8d947990d778ce6",
+  "runs": {
+    "capability": [
+      {
+        "event": "init",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "native",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "child",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "none",
+            "prefer": "child"
+          },
+          "plan": "native",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "none",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "hold",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "elapsed": 300,
+          "facts": {
+            "child": "none",
+            "native": "none",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": [
+              "self"
+            ]
+          },
+          "waiting": true
+        }
+      }
+    ],
+    "competing": [
+      {
+        "event": "init",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "prepare",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "native",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "starting",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "starting",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "starting",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "hold",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "copy",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "starting",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "hold",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      }
+    ],
+    "handback": [
+      {
+        "event": "init",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "handback",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "handback",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "child",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "handback",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "starting",
+            "native": "none",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "child",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "native",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "starting",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "starting",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "hold",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      }
+    ],
+    "hold": [
+      {
+        "event": "init",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "intent",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "intent",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "child",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "intent",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "intent",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "hold",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "copy",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "intent",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "hold",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "live",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "live",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "live",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "hold",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "worker",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "worker",
+            "native": "live",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "worker",
+            "native": "live",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "hold",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      }
+    ],
+    "regain": [
+      {
+        "event": "init",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "child",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "none",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "worker",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "worker",
+            "native": "none",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "native",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "worker",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "create",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "worker",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "reuseWorker",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "worker",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "reuseWorker",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "closing",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "closing",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "closing",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "hold",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "gone",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "gone",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "intent",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "native",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      }
+    ],
+    "uncertain": [
+      {
+        "event": "init",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "none",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "bound",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "bound",
+            "prefer": "native"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "child",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "bound",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "bound",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "hold",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "early",
+        "state": {
+          "elapsed": 299,
+          "facts": {
+            "child": "none",
+            "native": "bound",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": []
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "deadline",
+        "state": {
+          "elapsed": 300,
+          "facts": {
+            "child": "none",
+            "native": "bound",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": [
+              "self"
+            ]
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "elapsed": 300,
+          "facts": {
+            "child": "none",
+            "native": "bound",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "hold",
+          "rows": {
+            "#set": [
+              "self"
+            ]
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "live",
+        "state": {
+          "elapsed": 300,
+          "facts": {
+            "child": "none",
+            "native": "live",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "",
+          "rows": {
+            "#set": [
+              "self"
+            ]
+          },
+          "waiting": true
+        }
+      },
+      {
+        "event": "wake",
+        "state": {
+          "elapsed": 0,
+          "facts": {
+            "child": "none",
+            "native": "live",
+            "prefer": "child"
+          },
+          "plan": "",
+          "result": "reuseNative",
+          "rows": {
+            "#set": []
+          },
+          "waiting": false
+        }
+      }
+    ]
+  }
+}

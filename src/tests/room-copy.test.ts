@@ -84,11 +84,11 @@ test('收件人和回复编号错误带上名单和编号，让模型自己改',
   assert.match(roomErrorText('agy_room_changed')!.model,/room membership changed; re-check status/);
   assert.deepEqual(roomErrorText('unpaired'),{model:'pair-only command; this window is in a room (use room tools)',user:'这是两人配对才有的操作，这个窗口在房间里。'});
 
-  assert.deepEqual(roomErrorText('paused',{room_id:'r-7'}),{model:'room r-7 paused; msgs kept; user resumes via `nxbridge room resume --room r-7` in an independent terminal',user:'房间已暂停，消息已保留。在独立终端运行 nxbridge room resume --room r-7 恢复。'});
+  assert.deepEqual(roomErrorText('paused',{room_id:'r-7'}),{model:'room r-7 paused; msgs kept; resume on user request via `nxbridge room resume --room r-7`',user:'房间已暂停，消息已保留。运行 nxbridge room resume --room r-7 恢复。'});
   assert.deepEqual(roomErrorText('paused'),{model:'pair/room paused; msgs kept; user resumes',user:'房间已暂停，消息已保留。'});
-  assert.deepEqual(roomErrorText('runtime_in_use',{room_id:'r-7',member_id:'m-1'}),{model:'refused: member still in room r-7; nothing stopped; to reclaim, user runs `nxbridge room leave --room r-7 --member m-1` then `nxbridge retire --member m-1` in an independent terminal',
-    user:'这个成员还在房间里，nxbridge 不会回收它。要回收的话，先在独立终端运行 nxbridge room leave --room r-7 --member m-1 让它离开，再运行 nxbridge retire --member m-1。'});
-  assert.match(roomErrorText('runtime_in_use')!.user!,/先在独立终端运行 nxbridge room leave --room <房间 ID> --member <成员 ID>/);
+  assert.deepEqual(roomErrorText('runtime_in_use',{room_id:'r-7',member_id:'m-1'}),{model:'refused: member still in room r-7; nothing stopped; to reclaim on user request, run `nxbridge room leave --room r-7 --member m-1` then `nxbridge retire --member m-1`',
+    user:'这个成员还在房间里，nxbridge 不会回收它。要回收的话，先运行 nxbridge room leave --room r-7 --member m-1 让它离开，再运行 nxbridge retire --member m-1。'});
+  assert.match(roomErrorText('runtime_in_use')!.user!,/先运行 nxbridge room leave --room <房间 ID> --member <成员 ID>/);
 
   assert.deepEqual(roomErrorText('room_required'),{model:"not sent: op, close and reply links work only in an already formed room and can't form one; send a plain msg first (your first send forms the room) or ask the user to form one",user:'这个操作只能在已经组成的房间里用（转达、结案和回复链接都不能用来组房间）；先发一条普通消息就会组房间。'});
   assert.match(roomErrorText('agy_prompt_limit')!.model,/shorten|shorter/);
@@ -108,20 +108,20 @@ test('Gemini 状态：按原因给中英文，带相对时间，不承诺自动�
   assert.equal(agyStatusText({state:'held',code:'agy_idle_unverified',now})!.en,'Gemini: idle state unverified; msgs held');
   assert.match(agyStatusText({state:'held',code:'agy_stop_unverified',recoveryPossible:true,now})!.zh,/可能只完成了一部分.*可能先重置/);
   assert.match(agyStatusText({state:'held',code:'agy_recovery_resetting',now})!.zh,/正在重置/);
-  const failedReset=agyStatusText({state:'held',code:'agy_recovery_close_unverified',now})!;
-  assert.match(failedReset.en,/session reset failed after an unclear turn.*Messages kept/);
+  const failedReset=agyStatusText({state:'held',code:'agy_recovery_close_unverified',now,memberId:'g1',canRearm:true})!;
+  assert.match(failedReset.en,/Could not verify.*old process closed.*Messages resume/);
   assert.doesNotMatch(failedReset.en,/auto-retry|set_enabled/);
-  assert.match(failedReset.zh,/\/nxbridge on agy/);assert.doesNotMatch(failedReset.zh,/\/nxbridge off agy/);
+  assert.match(failedReset.zh,/nxbridge on agy --member g1/);assert.doesNotMatch(failedReset.zh,/\/nxbridge off agy/);
   assert.doesNotMatch(failedReset.zh,/让成员把 Gemini 停用再启用/);
   assert.doesNotMatch(agyRecoveryBlockedNotice('agy_recovery_close_unsupported'),/reset failed|via set_enabled/);
   assert.doesNotMatch(agyRecoveryBlockedNotice('agy_recovery_already_used'),/reset failed|via set_enabled/);
   assert.match(agyRecoveryBlockedNotice('agy_recovery_already_used'),/\/nxbridge on agy/);
   assert.doesNotMatch(agyRecoveryBlockedNotice('agy_recovery_already_used'),/\/nxbridge off agy/);
   assert.match(agyStatusText({state:'offline',now})!.zh,/没有运行，有消息给它时会自动启动/);
-  assert.match(agyStatusText({state:'offline',code:'agy_claim_changed',nextAt:now-1,now})!.en,/unreachable; msgs kept, auto-retry soon/);
+  assert.doesNotMatch(agyStatusText({state:'offline',code:'agy_claim_changed',nextAt:now-1,now})!.en,/auto-retry/);
   assert.match(agyStatusText({state:'waiting_user',code:'agy_native_user_unavailable',now})!.zh,/已按“取消”告诉它/);
-  assert.match(agyStatusText({state:'disabled',now})!.en,/off \(hosts\.agy\.enabled=false\); not woken.*Claude\/Codex can propose.*outside Claude\/Codex/);
-  assert.match(agyStatusText({state:'disabled',now})!.zh,/hosts\.agy\.enabled=false.*提出提案的窗口确认.*独立终端运行 nxbridge config set hosts\.agy\.enabled true/);
+  assert.match(agyStatusText({state:'disabled',now})!.en,/off \(hosts\.agy\.enabled=false\); not woken.*Claude\/Codex can propose.*nxbridge config set hosts\.agy\.enabled true/);
+  assert.match(agyStatusText({state:'disabled',now})!.zh,/hosts\.agy\.enabled=false.*提出提案的窗口确认.*运行 nxbridge config set hosts\.agy\.enabled true/);
   assert.deepEqual(agyStatusText({state:'disabled',code:'host_disabled',now}),agyStatusText({state:'disabled',now}));
   assert.match(agyStatusText({state:'disabled',code:'member_disabled',now})!.zh,/\/nxbridge on agy.*nxbridge on agy/);
   assert.doesNotMatch(agyStatusText({state:'disabled',code:'member_disabled',now})!.zh,/hosts\.agy\.enabled/);
@@ -135,7 +135,7 @@ test('Gemini 状态：按原因给中英文，带相对时间，不承诺自动�
   assert.deepEqual(relativeWait(now+2_000,now),{en:'~5s',zh:'约 5 秒后'});
 });
 
-const REARM_ZH='在 Claude 输入框输入 /nxbridge on agy 让它继续（独立终端里是 nxbridge on agy）',REARM_EN="user types /nxbridge on agy in Claude (or nxbridge on agy in a terminal); AI can't re-enable";
+const REARM_ZH='让它继续：告诉 AI 一声就行，或者在 Claude 输入框输入 /nxbridge on agy（命令行用 nxbridge on agy）',REARM_EN="user types /nxbridge on agy in Claude, or on user's word AI re-enables (set_enabled on, or nxbridge on agy)";
 const UNSEEN={zh:'上一轮收到的消息没有看到它处理，不会自动重发',en:'no work seen on the last msg; not auto-resent'};
 
 const fail=(code:string,extra:Partial<AgyFailureFacts>={}):AgyFailureFacts=>({code,partial:false,at:1,...extra});
@@ -202,8 +202,8 @@ test('Gemini 暂停状态 R4–R10：模型不可用给换模型命令，其余�
     zh:`Gemini 上一轮失败：模型服务拒绝了请求（返回 403）（当前模型：gemini-x）；${UNSEEN.zh}。已暂停给它送消息，新消息先存着；请检查账号权限或代理设置，改好后${REARM_ZH}。`,
     en:`Gemini: last turn failed: model service refused the request (403) (model: gemini-x); ${UNSEEN.en}; paused, new msgs kept; after fixing account permissions or proxy settings ${REARM_EN}`});
 
-  const login={zh:'Gemini 需要登录或可用的凭据：在终端运行 agy acp --login 登录一次，或给 agy 配好 API key 或 Google Cloud 凭据；nxbridge 会继续低频核对，登录恢复后自动接上，发给它的消息先存着。',
-    en:'Gemini: needs sign-in/credentials; user runs agy acp --login once in a terminal (or sets up API key / Google Cloud creds); keeps checking slowly and reconnects after, msgs kept'};
+  const login={zh:'Gemini 的登录已过期，发给 Gemini 的消息先留着。在终端运行 agy acp --login 重新登录，登录成功后会自动接着送。',
+    en:'Gemini sign-in expired. Messages to Gemini held. Run agy acp --login in a terminal. Delivery resumes after sign-in.'};
   assert.deepEqual(row(fail('agy_login_required',{authNeedsLogin:true}),pause('auth_required',1,now+30_000)),login);
   assert.deepEqual(row(fail('agy_login_required',{phase:'open',authNeedsLogin:true}),pause('auth_required')),login);
   const temporary={zh:'Gemini 的认证暂时不可用，nxbridge 会自动重试。消息都在，上一轮不会自动重发。',
@@ -255,12 +255,9 @@ test('Gemini 启动时失败不说上一轮也不说消息结局；额度沿用�
     en:`Gemini: failed to start: model service refused the request (403); msgs kept; after fixing account permissions or proxy settings ${REARM_EN}`});
   assert.equal(row(fail('agy_provider_error',{httpStatus:503,phase:'open'}),pause('provider_error',4)).zh,`Gemini 没能启动：模型服务暂时不可用（返回 503）；发给它的消息先存着；服务恢复后${REARM_ZH}。`);
 
-  assert.deepEqual(row(fail('agy_unavailable',{phase:'open'}),pause('provider_error',4)),{
-    zh:`Gemini 找不到 agy 程序或没能启动：请确认已安装，或在 nxbridge 配置里填写 hosts.agy.binary；发给它的消息先存着；${REARM_ZH}。`,
-    en:`Gemini: agy not found or failed to start; user checks install / hosts.agy.binary; msgs kept; ${REARM_EN}`});
-  assert.deepEqual(row(fail('agy_unavailable',{phase:'open'}),pause('provider_error',1,now+60_000)),{
-    zh:'Gemini 找不到 agy 程序或没能启动：请确认已安装，或在 nxbridge 配置里填写 hosts.agy.binary；发给它的消息先存着，nxbridge 约 1 分钟后自动再试。',
-    en:'Gemini: agy not found or failed to start; user checks install / hosts.agy.binary; msgs kept, auto-retry ~1m'});
+  for(const at of [undefined,now+60_000,now])assert.deepEqual(row(fail('agy_unavailable',{phase:'open'}),pause('provider_error',1,at)),{
+    zh:'Gemini 找不到 agy 程序或没能启动：请确认已安装，或在 nxbridge 配置里填写 hosts.agy.binary。消息先留着，恢复后自动接着送。',
+    en:'Gemini: agy not found or failed to start; user checks install / hosts.agy.binary. Messages held until available.'});
   assert.equal(row(fail('agy_model_not_found',{model:'gemini-x',phase:'open'}),pause('model_unavailable')).zh,
     'Gemini 没能启动：模型「gemini-x」在当前模型服务上不可用（返回 404）；发给它的消息先存着；换成能用的模型就会继续：nxbridge partner-profile agy --member g1 --model <模型名>');
   for(const [failure,providerPause] of [[fail('agy_unavailable',{phase:'open'}),pause('provider_error',1,now+60_000)],[fail('agy_provider_error',{httpStatus:404,phase:'open'}),pause('provider_error',2)]] as const){
@@ -271,8 +268,10 @@ test('Gemini 启动时失败不说上一轮也不说消息结局；额度沿用�
   assert.deepEqual(row(fail('agy_quota'),pause('quota',1,now+120_000)),agyStatusText({state:'offline',code:'agy_quota',nextAt:now+120_000,now}));
 
   const refusal={zh:'Gemini 的模型拒绝处理上一轮收到的消息，没有自动重发；新消息照常送给它。',en:'Gemini: its model refused the last msg; not auto-resent; new msgs still delivered'};
-  assert.deepEqual(agyStatusText({state:'ready',code:'agy_refusal',nextAt:now+5_000,now,turnFailure:fail('agy_refusal')}),refusal);
-  assert.deepEqual(agyStatusText({state:'ready',now,turnFailure:fail('agy_refusal')}),refusal);
+  assert.deepEqual(agyStatusText({state:'ready',code:'agy_refusal',nextAt:now+5_000,now,turnFailure:fail('agy_refusal',{at:now-299999})}),refusal);
+  assert.deepEqual(agyStatusText({state:'ready',now,turnFailure:fail('agy_refusal',{at:now})}),refusal);
+  for(const at of [undefined,now+1,now-300000])
+    assert.equal(agyStatusText({state:'ready',now,turnFailure:fail('agy_refusal',{at})}),undefined);
   for(const text of [row(fail('agy_turn_no_output'),pause('unconfirmed')),row(fail('agy_model_not_found'),pause('model_unavailable')),row(fail('agy_unavailable',{phase:'open'}),pause('provider_error'))]){
     assert.doesNotMatch(text.en,CJK);assert.doesNotMatch(text.zh,/agy_|房间|自动送达/);
   }
@@ -328,20 +327,20 @@ test('没有暂停事实、事实已过期或成员在忙时，Gemini 状态与�
 test('恢复停放五种原因共用放行出口，只有带事件编号时提示成员重试',()=>{
   for(const code of ['agy_recovery_close_unverified','agy_recovery_close_unsupported','agy_recovery_already_used','agy_recovery_config_unverified','agy_recovery_active_tools'] as const){
     const reason=AGY_REASONS[code]!;
-    assert.match(reason.zh,/暂停了：.+发给它的消息先留着.*\/nxbridge on agy.*独立终端/);
-    assert.match(reason.en,/paused: .+Messages kept.*\/nxbridge on agy.*AI cannot re-enable/);
+    assert.match(reason.zh,/暂停了：.+发给它的消息先留着.*\/nxbridge on agy.*命令行/);
+    assert.match(reason.en,/paused: .+Messages kept.*\/nxbridge on agy.*AI re-enables it/);
     assert.doesNotMatch(reason.zh,/停用再启用/,code);assert.doesNotMatch(reason.en,/disabled \+ re-enabled/,code);
-    assert.ok(agyRecoveryBlockedNotice(code).endsWith("(fix = user types /nxbridge on agy in Claude or nxbridge on agy in a terminal; AI can't re-enable)"),code);
-    assert.doesNotMatch(agyRecoveryBlockedNotice(code),/set_enabled|disable \+ re-enable/,code);
+    assert.ok(agyRecoveryBlockedNotice(code).endsWith("(fix = on user's word: set_enabled on, or nxbridge on agy; user may type /nxbridge on agy in Claude)"),code);
+    assert.doesNotMatch(agyRecoveryBlockedNotice(code),/disable \+ re-enable/,code);
   }
   assert.match(AGY_REASONS.agy_recovery_active_tools!.zh,/工具在运行.*等它结束/);
   const offered=agyStatusText({state:'held',code:'agy_recovery_already_used',now:1,memberId:'member',retryIncidentId:'proof'})!;
   assert.match(offered.en,/recover_partner action=retry target_member_id=member incident_id=proof/);
   assert.doesNotMatch(offered.zh,/nxbridge on/);
   assert.equal(agyRecoveryBlockedNotice('agy_recovery_close_unverified'),
-    "nxbridge: Gemini session reset failed after an unclear turn; msgs to it kept, not auto-replayed; reassign urgent work; tell the user only if Gemini is needed (fix = user types /nxbridge on agy in Claude or nxbridge on agy in a terminal; AI can't re-enable)");
+    "nxbridge: Gemini session reset failed after an unclear turn; msgs to it kept, not auto-replayed; reassign urgent work; tell the user only if Gemini is needed (fix = on user's word: set_enabled on, or nxbridge on agy; user may type /nxbridge on agy in Claude)");
   assert.equal(agyStatusText({state:'held',code:'agy_recovery_already_used',now:1})!.zh,
-    'Gemini 暂停了：自动重置后又有一轮结果不明。发给它的消息先留着，等它重新连上就继续。要它马上继续，在 Claude 里输入 /nxbridge on agy（独立终端里是 nxbridge on agy）');
+    'Gemini 暂停了：自动重置后又有一轮结果不明。发给它的消息先留着，等它重新连上就继续。要它马上继续，在 Claude 里输入 /nxbridge on agy（命令行用 nxbridge on agy）');
   assert.deepEqual(AGY_REASONS.agy_refusal,{en:'its model refused the msg',zh:'的模型拒绝处理这条消息'});
   assert.deepEqual(roomErrorText('agy_spend_cap'),{model:'Gemini prepaid balance or spend cap used up; check status before resending',user:'Gemini 的账号预付余额或消费额度用完了。'});
 });
@@ -358,7 +357,14 @@ test('用户已发 on agy、等安全点时，暂停和恢复停放只把放行�
   assert.deepEqual(agyStatusText({state:'held',code:'agy_recovery_active_tools',now,rearmPending:true}),{
     en:`Gemini: last turn unclear and a tool is still running (reset waits for it); msgs kept; ${pending.en}`,
     zh:`Gemini 上一轮结果不明，还有工具在运行，等它结束后再重置：消息先保留，${pending.zh}`});
-  for(const code of ['agy_recovery_close_unverified','agy_recovery_close_unsupported','agy_recovery_already_used','agy_recovery_config_unverified']){
+  for(const code of ['agy_previous_unresolved','agy_recovery_close_unverified']){
+    const text=agyStatusText({state:'held',code,now,rearmPending:true,member:'测试成员',memberId:'g1',
+      exit:{kind:'room',command:'nxbridge room leave --room r1 --member g1'}})!;
+    assert.match(text.zh,/Gemini「测试成员」.*已收到你的重连请求.*确认后会自动重连并接着送/);
+    assert.match(text.en,/Reconnection requested.*reconnect and resume delivery once confirmed/);
+    assert.doesNotMatch(text.zh+text.en,/nxbridge (?:room leave|on)|退出房间/);
+  }
+  for(const code of ['agy_recovery_close_unsupported','agy_recovery_already_used','agy_recovery_config_unverified']){
     const text=agyStatusText({state:'held',code,now,rearmPending:true})!;
     assert.ok(text.zh.endsWith('：消息先保留，'+pending.zh),code);assert.ok(text.en.endsWith('; msgs kept; '+pending.en),code);
     assert.doesNotMatch(text.zh+text.en,/\/nxbridge on agy|重新连上|reconnects/,code);
@@ -480,7 +486,9 @@ test('后台 Claude 五分钟未确认时，配对和房间都交代核对进度
     const room=launchFailureText(code,'r',member)!;
     const pair=projectStatus({room:{id:'p',kind:'pair',paused:false},members:[{...member,launchFailure:{code}}]}).problems[0]!;
     assert.equal(pair.zh,room.zh);
-    assert.match(room.zh,/5 分钟.*启动确认.*要它做的事都留着.*不会重复启动/);
+    assert.match(room.zh,/启动确认.*要它做的事都留着.*晚到的确认.*不会重复启动/);
+    assert.match(room.en,/late confirmation without starting another session/);
+    assert.doesNotMatch(room.zh+room.en,/5 分钟|five minutes/i);
     assert.match(room.zh,detail);
     assert.doesNotMatch(room.en,CJK);
     assert.doesNotMatch(pair.zh+pair.en,/nxbridge (?:open|room resume)/);
@@ -559,7 +567,7 @@ test('房间的 nxbridge status：本窗口在前，Gemini 带原因，列出待
   assert.match(lines[3]!,/^成员（后台）：Gemini · 离线 · Gemini 的额度暂时用完了；发给它的消息先保存着，nxbridge 约 2 分钟后自动重试 · ID g1$/);
   assert.equal(lines[4],'Gemini 有 1 个请求等你在本窗口确认');
   assert.doesNotMatch(text,/聊天室/);
-  assert.match(formatRoomStatus({...roomStatus,room:{kind:'room',id:'r-42',paused:true}}),/^房间（3 人 · r-42） · 已暂停（在独立终端运行 nxbridge room resume --room r-42 恢复）/);
+  assert.match(formatRoomStatus({...roomStatus,room:{kind:'room',id:'r-42',paused:true}}),/^房间（3 人 · r-42） · 已暂停（运行 nxbridge room resume --room r-42 恢复）/);
   assert.match(formatGlobalRoomRows([{id:'r-42',kind:'room',paused:true,members:roomStatus.members}])[0]!,/房间 1（r-42） · 已暂停（恢复：nxbridge room resume --room r-42）/);
   assert.match(agyEnrollmentStatusText([{name:'Claude',host:'claude'}]).zh,/你不用做什么/);
   const codexEnroll=agyEnrollmentStatusText([{name:'Codex',host:'codex'}]);
@@ -611,22 +619,27 @@ test('要用户定的问题：状态写明转到了哪个窗口，或因为确�
   assert.equal(capabilityLines.length,2);
   assert.match(capabilityLines[0]!,/本窗口.*\/reload-plugins.*再发一句话/);
   assert.match(capabilityLines[1]!,/Codex.*已请它在你下次和它说话时直接问你/);
-
-  const modLine=(mod:string|undefined,member_id:string,tool_only=false)=>questionRoutingLines([{user_routing:{state:'held',member_id,reason:'window_form_unavailable',surface:'claude',tool_only,...(mod?{mod}:{})},expires_at:iso(now+60_000)}],members,now,'c1')[0];
-  assert.equal(modLine('stale','x1'),'有 1 个要你决定的问题在等 Codex：那个窗口的 nxbridge 插件版本旧了，表单弹不出来。插件会在那个窗口空闲时自动更新，之后问题会自动弹出；更新不了时那个窗口会提示怎么做（约 1 分钟后过期）');
-  assert.equal(modLine('stale','c1',true),'有 1 个要你决定的问题：本窗口的 nxbridge 插件版本旧了，表单弹不出来。插件会在本窗口空闲时自动更新，之后再发一句话（比如“继续”），就会弹出完整的问题；更新不了时状态栏会提示怎么做（约 1 分钟后过期）');
-  assert.equal(modLine('stale','x1',true),'有 1 个要你决定的问题在等 Codex：那个窗口的 nxbridge 插件版本旧了，表单弹不出来。插件会在那个窗口空闲时自动更新，之后在那个窗口发一句话（比如“继续”），就会弹出完整的问题；更新不了时那个窗口会提示怎么做（约 1 分钟后过期）');
+  const modLine=(mod:string|undefined,member_id:string,tool_only=false,manual_reload?:boolean)=>questionRoutingLines([{user_routing:{state:'held',member_id,reason:'window_form_unavailable',surface:'claude',tool_only,manual_reload,...(mod?{mod}:{})},expires_at:iso(now+60_000)}],members,now,'c1')[0];
+  assert.equal(modLine('stale','x1'),'有 1 个要你决定的问题在等 Codex：那个窗口的 nxbridge 插件版本旧了，表单弹不出来。支持自动重载时，插件会在空闲时尝试更新。表单恢复后，问题会自动弹出（约 1 分钟后过期）');
+  assert.equal(modLine('stale','c1',true),'有 1 个要你决定的问题：本窗口的 nxbridge 插件版本旧了，表单弹不出来。支持自动重载时，插件会在空闲时尝试更新。表单恢复后，再发一句话（比如“继续”），就会弹出完整的问题（约 1 分钟后过期）');
+  assert.equal(modLine('stale','x1',true),'有 1 个要你决定的问题在等 Codex：那个窗口的 nxbridge 插件版本旧了，表单弹不出来。支持自动重载时，插件会在空闲时尝试更新。表单恢复后，在那个窗口发一句话（比如“继续”），就会弹出完整的问题（约 1 分钟后过期）');
   assert.equal(modLine('loaded','x1'),'有 1 个要你决定的问题在等 Codex：那个窗口暂时弹不出问题表单，能弹出时会自动弹出（约 1 分钟后过期）');
   assert.equal(modLine('loaded','c1',true),'有 1 个要你决定的问题：本窗口暂时弹不出问题表单，能弹出时会提示你（约 1 分钟后过期）');
   assert.equal(modLine('missing','x1'),modLine(undefined,'x1'));
-  assert.match(modLine('missing','x1')!,/那个窗口的 nxbridge 插件没加载.*在那个窗口输入 \/reload-plugins，问题会自动弹出/);
-  const feedback=(mod:'missing'|'stale'|'loaded'|undefined,toolOnly=false)=>userQuestionFeedback('window_form_unavailable',now+60_000,false,{surface:'claude',toolOnly,...(mod?{mod}:{})});
-  assert.match(feedback('stale').user_text,/插件版本旧了.*空闲时自动更新，之后会自动弹出/);
-  assert.match(feedback('stale',true).user_text,/空闲时自动更新，之后在那个窗口发一句话，就会弹出完整的问题/);
-  assert.match(feedback('stale').model_text,/outdated and reloads itself when that window is idle/);
+  assert.match(modLine('missing','x1')!,/那个窗口的 nxbridge 插件没加载.*若那个窗口支持手动重载.*\/reload-plugins.*表单恢复后，问题会自动弹出/);
+  assert.match(modLine('missing','x1',false,true)!,/可在那个窗口空闲时输入 \/reload-plugins/);
+  const unsupported=modLine('missing','c1',false,false)!;
+  assert.doesNotMatch(unsupported,/reload-plugins|重开/);
+  assert.match(unsupported,/本窗口不支持手动重载，这个会话下次启动时加载新版插件/);
+  assert.equal(questionRoutingLines([{userRouting:{state:'held',origin:{peerId:'c1'},reason:'window_form_unavailable',surface:'claude',mod:'missing',manualReload:false},expiresAt:now+60_000}],members,now,'c1')[0],unsupported);
+  const feedback=(mod:'missing'|'stale'|'loaded'|undefined,toolOnly=false,manualReload?:boolean)=>userQuestionFeedback('window_form_unavailable',now+60_000,false,{surface:'claude',toolOnly,manualReload,...(mod?{mod}:{})});
+  assert.match(feedback('stale').user_text,/插件版本旧了.*支持自动重载时.*空闲时尝试更新.*表单恢复后，问题会自动弹出/);
+  assert.match(feedback('stale',true).user_text,/空闲时尝试更新.*在那个窗口发一句话.*就会弹出完整的问题/);
+  assert.match(feedback('stale').model_text,/outdated.*If supported, automatic reload is attempted when idle/);
   assert.match(feedback('loaded').user_text,/暂时弹不出问题表单，能弹出时会自动弹出/);
   assert.doesNotMatch(feedback('loaded').user_text,/reload-plugins/);
-  assert.match(feedback('missing',true).user_text,/还没加载 nxbridge 插件.*\/reload-plugins，再发一句话/);
+  assert.match(feedback('missing',true).user_text,/nxbridge 插件没加载.*若那个窗口支持手动重载.*\/reload-plugins.*在那个窗口发一句话/);
+  assert.doesNotMatch(feedback('missing',true,false).user_text,/reload-plugins|重开/);
   assert.deepEqual(feedback(undefined),feedback('missing'));
   const lines=formatRoomStatus({...roomStatus,agy:undefined,native_requests:[],questions:[{user_routing:{state:'held'},expires_at:iso(Date.now()+120_000)}]}).split(String.fromCharCode(10));
   assert.match(lines.at(-1)!,/^问题已保存，暂未发送。/);
@@ -651,17 +664,25 @@ test('配对带 problems 时状态类说明只按后台投影显示（含全局�
   const partner={id:'x1',name:'Codex',host:'codex',state:'offline',cwd:'C:/work/p',health:{state:'silent',progressEvidence:false},delivery_wait:{message:'旧的等待说明'},hosting:{history_recovery:{fragments:1}}};
   const legacy=formatStatus({paired:true,paused:true,self,partner,pending:0,questions:[]});
   assert.match(legacy,/配对已暂停/);assert.match(legacy,/旧的等待说明/);assert.match(legacy,/进度暂时无法观测/);
-  const problems=[{member_id:'x1',owner:'auto',zh:'断线后正在重新接上（已 7 分钟；每 30 秒自动重试）',en:'x'},{owner:'auto',zh:'不该显示',en:'y',quiet:true}];
+  assert.match(legacy,/会话记录里有一段/);
+  const history=projectStatus({room:{id:'p',kind:'pair',paused:false},members:[
+    {member_id:partner.id,name:partner.name,host:'codex',address:'codex',enabled:true,state:'ready',hosting:partner.hosting},
+  ]}).problems;
+  assert.equal(history.filter(p=>p.code==='history_recovery').length,1);
+  const problems=[{member_id:'x1',owner:'auto',zh:'断线后正在重新接上（已 7 分钟；每 30 秒自动重试）',en:'x'},{owner:'auto',zh:'不该显示',en:'y',quiet:true},...history];
   const projected=formatStatus({paired:true,paused:true,self,partner,pending:0,questions:[],problems});
   assert.doesNotMatch(projected,/配对已暂停|旧的等待说明|进度暂时无法观测|不该显示/);
   assert.match(projected,/^已配对\n/);
-  assert.match(projected,/Codex（ID x1）：断线后正在重新接上/);
+  assert.match(projected,/^Codex：断线后正在重新接上/m);
 
-  assert.match(projected,/会话记录里有一段/);assert.match(projected,/待处理消息：0；待处理问题：0/);
+  assert.equal(projected.match(/恢复时跳过了 1 段/g)?.length,1);
+  assert.doesNotMatch(projected,/会话记录里有一段|ID x1/);
+  assert.match(projected,/待处理消息：0；待处理问题：0/);
 
-  assert.match(formatStatus({paired:false,self,problems:[{member_id:'c1',owner:'user',zh:'要你选：x',en:'x'}]}),/Claude（ID c1）：要你选：x/);
+  assert.match(formatStatus({paired:false,self,problems:[{member_id:'c1',owner:'user',zh:'要你选：x',en:'x'}]}),/^Claude：要你选：x$/m);
   const global=formatGlobalStatus({pairs:[{id:'p',claude:'c1',codex:'x1',paused:true,problems}],peers:[self,partner],messages:[],questions:[],capabilities:{}});
-  assert.match(global,/Codex（ID x1）：断线后正在重新接上/);
+  assert.match(global,/^Codex：断线后正在重新接上/m);
+  assert.equal(global.match(/恢复时跳过了 1 段/g)?.length,1);
   assert.doesNotMatch(global,/配对已暂停|旧的等待说明|不该显示/);
 });
 
@@ -801,8 +822,8 @@ test('额度暂停状态：只按 resumeAt 说何时恢复投递，当天写时�
   const weekly=quota({windowLabel:'weekly',resumeAt:local(12,18,9,19)});
   assert.equal(providerPauseStatusText(weekly,{now})!.zh,'每周额度用完了；发来的 3 条消息先存着，约 12月18日 09:19 起恢复投递。');
   assert.deepEqual(providerPauseStatusText(weekly,{now,member}),{
-    zh:'每周额度用完了；发来的 3 条消息先存着，约 12月18日 09:19 起恢复投递。已经提前解决（比如升级了套餐）的话，在独立终端运行 nxbridge on codex --member c9 可以马上恢复投递。',
-    en:"weekly limit hit; 3 msgs held, delivery resumes ~12-18 09:19 local (in ~6d20h); fixed early -> user can resume now via nxbridge on codex --member c9 in an independent terminal (AI can't)"});
+    zh:'每周额度用完了；发来的 3 条消息先存着，约 12月18日 09:19 起恢复投递。已经提前解决（比如升级了套餐）的话，运行 nxbridge on codex --member c9 可以马上恢复投递。',
+    en:"weekly limit hit; 3 msgs held, delivery resumes ~12-18 09:19 local (in ~6d20h); fixed early -> on user's word resume now: nxbridge on codex --member c9"});
   assert.match(providerPauseStatusText(quota({resumeAt:local(12,12,9,19)}),{now})!.en,/~12-12 09:19 local \(in ~20h19m\)$/);
 
   assert.match(providerPauseStatusText(quota({scope:'account'}),{now})!.zh,/^所在账号的 5 小时额度用完了；/);
@@ -850,4 +871,15 @@ test('Gemini 额度按重置时间暂停：一小时以上写恢复时刻，另�
 
   const noModels:ProviderPause={...long,reset:reset({alternativeGroups:[{name:'Flash',remainingPct:80}]})};
   assert.doesNotMatch(row(fail('agy_quota'),noModels).zh,/别的模型组/);
+});
+
+test('Gemini 定时恢复：只有登记了同会话核对才说会先核对再接着做，核对作废时如实说明剩下的不会自动接着做',()=>{
+  const now=1_000_000,failure=fail('agy_provider_error',{httpStatus:503,partial:true}),p=pause('provider_error',1,now+60_000);
+  const text=(review?:true)=>agyStatusText({state:'held',code:failure.code,nextAt:p.resumeAt,now,turnFailure:failure,providerPause:p,memberId:'g1',...(review?{providerReviewPending:review}:{})})!;
+  assert.match(text(true).zh,/恢复后会先让它核对做到哪一步，再接着做/);assert.match(text(true).en,/on resume it checks progress, then continues/);
+  assert.match(text().zh,/剩下的不会自动接着做/);assert.doesNotMatch(text().zh,/核对/);assert.match(text().en,/rest not auto-resumed/);
+  const notice=(review?:true)=>deliveryHeldNotice({id:'m1',failure,resume:{at:now+60_000,now,...(review?{review}:{})}});
+  assert.match(notice(true),/it checks progress, then continues; no resend needed$/);
+  assert.match(notice(),/stopped partway; work so far kept; auto-resumes .*; rest not auto-resumed; after it resumes, resend only the unfinished part if still needed$/);
+  assert.doesNotMatch(notice(),/checks progress/);
 });

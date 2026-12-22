@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -393,15 +393,17 @@ test('Mod 只读投影不读取正文，绑定、端点及加载版本变化撤�
   assert.equal((await send(next,request(next,'monitor'))).status,401);
 });
 
-test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接受一次同代次重载尝试',async t=>{
+async function staleModRoom(t:TestContext,old='a'.repeat(16),manualReload?:boolean){
   t.mock.timers.enable({apis:['Date'],now:1_000_000});
   const temp=temporaryDirectory(),home=path.join(temp.directory,'bridge'),configHome=path.join(temp.directory,'claude');await ensureHome(home);
   const store=new Store(path.join(home,'nxbridge.db')),codex=new FakeAdapter(),claude=new FakeAdapter();
   const agyAdapter=new AgyAdapter(home,{},async()=>{throw new Error('此夹具不会启动原生后台。');});
   const broker=new Broker(store,{...DEFAULT_CONFIG,agyRooms:false},{codex,claude,agy:agyAdapter} as unknown as Adapters,home);
   t.after(async()=>{await broker.stop();store.close();await temp.cleanup();});
-  const old='a'.repeat(16),native=await processIdentity(process.pid),a=await window(home,configHome,native,old);
-  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'room-inbox',epoch:'first',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true,modVersion:'0.0.1',modRevision:old}}));
+  const native=await processIdentity(process.pid);
+  const atRevision=(revision:string)=>window(home,configHome,native,revision);
+  const a=await atRevision(old);
+  const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'room-inbox',epoch:'first',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true,modVersion:'0.0.1',modRevision:old,manualReload}}));
   const x=store.register(registration('codex','room-member',{cwd:configHome}));
   const agy=store.placeholder('agy',configHome),room=store.rooms.create([c.id,x.id,agy.id]);
   broker.installRoomSupport();
@@ -409,19 +411,32 @@ test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接
   const binding=store.bindings.current(c.id)!,actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
   const open=(credential=a.credential)=>broker.dispatch('mod.read.open',{actor,credential}) as Promise<ModReadTransport>;
   type Status={room_id:string;members:unknown[];self:{id:string};integrationIssues:{code:string;peerId:string}[];integrationAction?:ReloadAction;
-    integrationReloadOutcome?:{kind:string;human_message?:string;model_message?:string}};
-  const read=async(transport:ModReadTransport)=>{
-    const response=await send(transport,request(transport,'status'));
+    integrationReloadCommand?:{leaseId:string};
+    integrationReloadOutcome?:{kind:string;human_message?:string;model_message?:string;user_step?:'/reload-plugins'}};
+  const status=(heartbeat?:true)=>broker.dispatch('status',{actor,heartbeat}) as Promise<Status>;
+  const read=async(transport:ModReadTransport,nativeHealth?:object)=>{
+    const response=await send(transport,request(transport,'status',{nativeHealth}));
     assert.equal(response.status,200);
     return await response.json() as Status;
   };
-  const report=(action:ReloadAction,target=action.targetRevision,update?:ReloadUpdate)=>broker.dispatch('mod.reload.attempt',{
-    actor:{...actor,callId:randomUUID()},attempt_id:action.attemptId,target_revision:target,update});
+  const original=await open();
+
+  const advance=async(ms:number)=>{
+    while(ms>60_000){t.mock.timers.tick(60_000);await read(original);ms-=60_000;}
+    t.mock.timers.tick(ms);
+  };
   const ownStale=(status:Status)=>status.integrationIssues.filter(issue=>issue.code==='mod_stale').map(issue=>issue.peerId);
-  const original=await open(),initial=await read(original);
+  const report=(action:ReloadAction,target=action.targetRevision,update?:ReloadUpdate)=>broker.dispatch('mod.reload.attempt',{
+    actor:{...actor,callId:randomUUID()},attempt_id:action.attemptId,target_revision:target,update}) as Promise<{recorded:boolean;leaseId?:string}>;
+  return{store,broker,old,atRevision,c,room,actor,open,original,status,read,advance,ownStale,report};
+}
+
+test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接受一次同代次重载尝试',async t=>{
+  const {store,old,atRevision,c,room,open,original,status,read,advance,ownStale,report}=await staleModRoom(t);
+  const initial=await read(original);
   assert.equal(initial.room_id,room.id);assert.equal(initial.members.length,3);assert.equal(initial.self.id,c.id);
   assert.deepEqual(ownStale(initial),[c.id]);assert.equal(initial.integrationAction,undefined);
-  const initialFallback=await broker.dispatch('status',{actor}) as Status;
+  const initialFallback=await status();
   assert.deepEqual(ownStale(initialFallback),[c.id],'备用状态同样支持本窗口的手动重载工具');
   assert.equal(initial.integrationReloadOutcome?.kind,'pending');
   assert.equal(initial.integrationReloadOutcome?.human_message,undefined);
@@ -429,19 +444,18 @@ test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接
   t.mock.timers.tick(MOD_RELOAD_STABLE_MS);
   const previous=(await read(original)).integrationAction!;
   assert.equal(previous.targetRevision,MOD_REVISION);
-  assert.deepEqual((await broker.dispatch('status',{actor,heartbeat:true}) as Status).integrationAction,previous);
+  assert.deepEqual((await status(true)).integrationAction,previous);
   assert.deepEqual((await read(original)).integrationAction,previous);
 
-  const boundary=Date.now()+QUIET_MS-MOD_RELOAD_STABLE_MS;
-
-  while(boundary-Date.now()>60_000){t.mock.timers.tick(60_000);await read(original);}
-  t.mock.timers.tick(boundary-Date.now()-1);
+  await advance(QUIET_MS-MOD_RELOAD_STABLE_MS-1);
   assert.equal((await read(original)).integrationReloadOutcome?.human_message,undefined);
   t.mock.timers.tick(1);
   const waiting=await read(original);
   assert.deepEqual(waiting.integrationAction,previous);
-  assert.match(waiting.integrationReloadOutcome?.human_message??'',/旧版插件.*\/reload-plugins/);
-  assert.deepEqual((await broker.dispatch('status',{actor}) as Status).integrationReloadOutcome,waiting.integrationReloadOutcome);
+  assert.equal(waiting.integrationReloadOutcome?.kind,'pending');
+  assert.equal(waiting.integrationReloadOutcome?.user_step,undefined);
+  assert.doesNotMatch(waiting.integrationReloadOutcome?.human_message??'',/\/reload-plugins/);
+  assert.deepEqual((await status()).integrationReloadOutcome,waiting.integrationReloadOutcome);
   await assert.rejects(report(previous,'b'.repeat(16)),{code:'reload_attempt_stale'});
 
   const endpoint=store.endpoint(c.id)!;
@@ -454,16 +468,16 @@ test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接
   assert.notEqual(offer.attemptId,previous.attemptId);
   await assert.rejects(report(previous),{code:'reload_attempt_stale'});
 
-  const installed=await window(home,configHome,native,MOD_REVISION);
+  const installed=await atRevision(MOD_REVISION);
   const {modVersion:_previousVersion,...registeredEndpoint}=store.endpoint(c.id)!;
-  store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{...registeredEndpoint,modRevision:MOD_REVISION}}));
+  store.register(registration('claude',installed.record.sessionId,{cwd:installed.record.cwd,endpoint:{...registeredEndpoint,modRevision:MOD_REVISION}}));
   assert.equal(store.endpoint(c.id)?.modVersion,undefined,'当前修订号的登记不能继承旧修订号的包版本');
   const loaded=await read(await open(installed.credential));
   assert.deepEqual(ownStale(loaded),[]);assert.equal(loaded.integrationAction,undefined);
-  assert.deepEqual(ownStale(await broker.dispatch('status',{actor}) as Status),[]);
+  assert.deepEqual(ownStale(await status()),[]);
   await assert.rejects(report(offer),{code:'reload_attempt_stale'});
   store.saveEndpoint({...store.endpoint(c.id)!,modRevision:old});
-  const rollback=await window(home,configHome,native,old),transport=await open(rollback.credential);
+  const rollback=await atRevision(old),transport=await open(rollback.credential);
   const late=await read(transport);
   assert.deepEqual(ownStale(late),[]);assert.equal(late.integrationAction,undefined,'旧环境的迟到心跳不能将当前修订降级');
   t.mock.timers.tick(121_000);
@@ -477,13 +491,219 @@ test('三成员房间的 Mod 状态按当前窗口报告过期，稳定后只接
   assert.deepEqual(await report(ready,MOD_REVISION,{kind:'reserve',completed_at}),{recorded:true});
   assert.deepEqual(await report(ready,MOD_REVISION,{kind:'unavailable',completed_at,text:"/reload-plugins isn't available over a remote connection in this session."}),{recorded:true});
   await assert.rejects(report(ready),{code:'reload_attempt_stale'});
-  const refusal=await read(transport),fallback=await broker.dispatch('status',{actor,heartbeat:true}) as Status;
+  const refusal=await read(transport),fallback=await status(true);
   assert.equal(refusal.integrationAction,undefined);
   assert.equal(refusal.integrationReloadOutcome?.kind,'unavailable');
   assert.match(refusal.integrationReloadOutcome!.human_message!,/这个 Claude 会话不支持插件自动重载/);
   assert.match(refusal.integrationReloadOutcome!.model_message!,/does not support automatic plugin reload/);
-  assert.doesNotMatch(refusal.integrationReloadOutcome!.human_message!,/远程/);
+  assert.doesNotMatch(refusal.integrationReloadOutcome!.human_message!,/远程|重开|\/reload-plugins/);
   assert.deepEqual(fallback.integrationReloadOutcome,refusal.integrationReloadOutcome);
+});
+
+test('不能自动换新的旧插件不因后台计数隐藏手动提示，原生忙碌和写入仍须等待',async t=>{
+  const {broker,store,c,read,original,status}=await staleModRoom(t,'1dc379f322b0603e');
+  const unknown=(await read(original)).integrationReloadOutcome!;
+  assert.equal(unknown.user_step,undefined);
+  assert.match(unknown.human_message!,/若本窗口支持手动重载.*\/reload-plugins/);
+  store.saveEndpoint({...store.endpoint(c.id)!,manualReload:false});
+  const unsupported=(await read(original)).integrationReloadOutcome!;
+  assert.equal(unsupported.user_step,undefined);
+  assert.match(unsupported.human_message!,/本窗口不支持手动重载，这个会话下次启动时加载新版插件/);
+  assert.doesNotMatch(unsupported.human_message!+unsupported.model_message!,/\/reload-plugins|重开|reopen/);
+  assert.deepEqual((await status()).integrationReloadOutcome,unsupported);
+  store.saveEndpoint({...store.endpoint(c.id)!,manualReload:true});
+  for(const [tasks,crons] of [[0,1],[1,0]] as const){
+    store.saveEndpoint({...store.endpoint(c.id)!,nativeBackground:{tasks,crons,observedAt:Date.now()}});
+    const fast=await read(original);
+    assert.equal(fast.integrationAction,undefined);
+    assert.equal(fast.integrationReloadOutcome?.user_step,'/reload-plugins');
+    assert.deepEqual((await status()).integrationReloadOutcome,fast.integrationReloadOutcome);
+    assert.equal(broker.pairAnomalies.modStatus(store.peer(c.id),true)?.quiet,false);
+  }
+  store.setSetting('modMarkerUntil:'+c.id,Date.now()+1000);
+  assert.equal((await read(original)).integrationReloadOutcome?.user_step,undefined);
+  t.mock.timers.tick(1000);
+  const busy=await read(original,{turnId:'active',state:'running',lastEventAt:Date.now(),lastProgressAt:Date.now(),tools:[]});
+  assert.equal(busy.integrationReloadOutcome?.user_step,undefined);
+});
+
+async function offeredModRoom(t:TestContext){
+  const f=await staleModRoom(t,undefined,true),{store,broker,c,actor,original,read}=f;
+
+  t.mock.method(broker,'pump',async()=>{});
+  await read(original);
+  t.mock.timers.tick(MOD_RELOAD_STABLE_MS);
+  const offeredAt=Date.now(),offer=(await read(original)).integrationAction;
+  assert.ok(offer);
+  const key='modReload:'+c.id;
+  const firstCleanAt=(db=store)=>db.setting<{eligibility?:{firstCleanAt?:number}}>(key)?.eligibility?.firstCleanAt;
+  const submitCompletion=async(turn_id:string,completed_at:number,tasks=0)=>{
+    const result=await broker.dispatch('peer.turn.completed',{
+      actor:{...actor,turnId:turn_id,callId:randomUUID()},turn_id,completed_at,
+      stats:{startedAt:completed_at-1000,covered:true,actions:1,workTools:1},background:{tasks,crons:0},interventions:[]});
+    assert.deepEqual(result,{recorded:tasks===0},turn_id);
+  };
+  const complete=async(turn_id:string,completed_at=Date.now(),tasks=0)=>{
+    await read(original,{turnId:turn_id,state:'ready',completion:'completed',lastEventAt:completed_at,lastProgressAt:completed_at,tools:[]});
+    await submitCompletion(turn_id,completed_at,tasks);
+  };
+  const returnToUser=()=>{
+    store.updatePeer(c.id,{owner:'nxbridge'});
+    t.mock.timers.tick(1000);
+    store.updatePeer(c.id,{owner:'user'});
+  };
+  return{...f,offer,offeredAt,key,firstCleanAt,submitCompletion,complete,returnToUser};
+}
+
+test('三成员房间的用户 Mod 只从重载下发后的空闲完成事件累计手动提示时间',async t=>{
+  const {store,broker,room,original,status,read,advance,offer,offeredAt,key,firstCleanAt,complete}=await offeredModRoom(t);
+  const outcome=async()=>{
+    const writes=t.mock.method(store,'setSetting');
+    const normal=await status();
+    assert.ok(!writes.mock.calls.some(call=>call.arguments[0]===key),'普通状态只投影时间，不写重载账本');
+    writes.mock.restore();
+    const mod=await read(original);
+    assert.deepEqual(mod.integrationAction,offer,'手动提示不能消耗或更换自动重载许可');
+    assert.deepEqual(mod.integrationReloadOutcome,normal.integrationReloadOutcome);
+    return mod.integrationReloadOutcome;
+  };
+
+  t.mock.timers.tick(1000);
+  await complete('late',offeredAt-1);
+  await complete('same-millisecond',offeredAt);
+  assert.equal(firstCleanAt(),undefined,'完成时间必须严格晚于下发时间');
+  await complete('busy',Date.now(),1);
+  assert.equal(firstCleanAt(),undefined,'仍有后台任务时不能起算');
+  store.rooms.setPaused(room.id,true);
+  t.mock.timers.tick(1000);
+  const skippedAt=Date.now();
+  await complete('paused',skippedAt);
+  assert.equal(firstCleanAt(),undefined,'房间暂停时不能起算');
+  store.rooms.setPaused(room.id,false);
+  t.mock.timers.tick(1000);
+  await complete('paused',skippedAt);
+  assert.equal(firstCleanAt(),undefined,'恢复后重报被跳过的同一轮不能补记');
+  await advance(QUIET_MS);
+  assert.equal((await outcome())?.user_step,undefined);
+
+  const cleanAt=Date.now();
+  await complete('clean',cleanAt);
+  const reopened=Store.openMaintenance(path.join(broker.home,'nxbridge.db'));
+  try{assert.equal(firstCleanAt(reopened),cleanAt,'完成应答返回时新连接应能读到首次空闲时间');}
+  finally{reopened.close();}
+  await advance(60_000);await read(original);
+  store.rooms.setPaused(room.id,true);await read(original);
+  await advance(120_000);await read(original);
+  store.rooms.setPaused(room.id,false);await read(original);
+  await advance(QUIET_MS-60_000-1);
+  const early=await outcome();
+  assert.equal(early?.user_step,undefined,'暂停期间不累计空闲时间');
+  assert.doesNotMatch(early?.human_message??'',/\/reload-plugins/);
+  t.mock.timers.tick(1);
+  const due=await outcome();
+  assert.equal(due?.user_step,'/reload-plugins');
+  assert.match(due?.human_message??'',/已等 5 分钟.*\/reload-plugins/);
+  assert.match(due?.model_message??'',/\/reload-plugins/);
+});
+
+test('宿主配置关闭后再开启，重载提示只累计启用期间的空闲时间',async t=>{
+  const {broker,original,read,complete,advance}=await offeredModRoom(t);
+  const setEnabled=async(enabled:boolean)=>{
+    writeFileSync(path.join(broker.home,'config.toml'),'[hosts.claude]\nenabled='+enabled+'\n','utf8');
+    await broker.dispatch('reload',{});
+  };
+  t.mock.timers.tick(1);
+  await complete('clean');
+  t.mock.timers.tick(10_000);
+  await setEnabled(false);
+  t.mock.timers.tick(30_000);
+  await setEnabled(true);
+  await read(original);
+  await advance(QUIET_MS-10_000-1);
+  assert.equal((await read(original)).integrationReloadOutcome?.user_step,undefined);
+  t.mock.timers.tick(1);
+  assert.equal((await read(original)).integrationReloadOutcome?.user_step,'/reload-plugins');
+});
+
+test('原窗口恢复后才收到暂停期间的首个完成事件，正常忙闲切换仍允许回执稍晚送达',async t=>{
+  const {store,broker,c,room,actor,original,read,complete,submitCompletion,firstCleanAt,key}=await offeredModRoom(t);
+  store.rooms.setPaused(room.id,true);
+  t.mock.timers.tick(1000);
+  const pausedAt=Date.now();
+
+  t.mock.timers.tick(1000);
+  store.rooms.setPaused(room.id,false);
+  t.mock.timers.tick(1);
+  await complete('delayed',pausedAt);
+  assert.equal(firstCleanAt(),undefined,'恢复后不能补记暂停期间已经结束的轮次');
+
+  const turnId='next',turnSeq=1;
+  await read(original,{turnId,turnSeq,state:'running',lastEventAt:Date.now(),lastProgressAt:Date.now(),tools:[]});
+  await broker.dispatch('peer.state',{actor:{...actor,turnId},turnSeq,state:'busy'});
+  assert.equal(store.peer(c.id).state,'busy');
+  t.mock.timers.tick(1000);
+  const endedAt=Date.now();
+  t.mock.timers.tick(1);
+  await read(original,{turnId,turnSeq,state:'ready',completion:'completed',terminal:true,lastEventAt:endedAt,lastProgressAt:endedAt,tools:[]});
+  assert.equal(store.peer(c.id).state,'ready');
+  assert.equal(firstCleanAt(),undefined,'只更新健康状态不能替代完成回执');
+  t.mock.timers.tick(1);
+  await submitCompletion(turnId,endedAt);
+  assert.ok(firstCleanAt()!==undefined,'正常轮末可以略早于就绪状态和完成回执');
+
+  const writes=t.mock.method(store,'setSetting');
+  for(let i=0;i<8;i++){t.mock.timers.tick(250);await read(original);}
+  assert.equal(broker.pairAnomalies.evidence(store.peer(c.id),false).modSeenAt,Date.now());
+  assert.ok(writes.mock.calls.filter(call=>call.arguments[0]===key).length<=1,'连续健康心跳不能逐次写入重载账本');
+});
+
+test('原窗口短暂转为托管再归还，保留版本过期时间并撤销旧许可和提示计时',async t=>{
+  const {store,broker,c,original,read,advance,offer,complete,firstCleanAt,report,returnToUser}=await offeredModRoom(t);
+  const staleSince=()=>broker.pairAnomalies.modEvidence(store.peer(c.id))?.since;
+  const since=staleSince();
+  assert.ok(since!==undefined);
+  t.mock.timers.tick(1000);
+  await complete('before-transfer');
+  await advance(QUIET_MS);
+  assert.equal((await read(original)).integrationReloadOutcome?.user_step,'/reload-plugins');
+  returnToUser();
+  await assert.rejects(report(offer,MOD_REVISION,{kind:'waiting'}),{code:'reload_attempt_stale'});
+  const fresh=await read(original);
+  assert.equal(staleSince(),since);
+  assert.ok(fresh.integrationAction);
+  assert.notEqual(fresh.integrationAction.attemptId,offer.attemptId);
+  assert.equal(firstCleanAt(),undefined);
+  t.mock.timers.tick(1000);
+  await complete('after-transfer');
+  assert.equal((await read(original)).integrationReloadOutcome?.user_step,undefined,'新一轮不能继承此前已满五分钟的空闲时间');
+});
+
+test('原窗口后台任务及定时任务只抑制手动提示，托管往返仍保留实际命令及终态',async t=>{
+  const {store,c,original,read,advance,offer,report,complete,returnToUser}=await offeredModRoom(t);
+  t.mock.timers.tick(1000);
+  const completed_at=Date.now();
+  await complete('clean',completed_at);
+  await advance(QUIET_MS);
+  assert.equal((await read(original)).integrationReloadOutcome?.user_step,'/reload-plugins');
+  const background=(tasks:number,crons:number)=>store.saveEndpoint({...store.endpoint(c.id)!,nativeBackground:{tasks,crons,observedAt:Date.now()}});
+  background(1,1);
+  const busy=await read(original);
+  assert.equal(busy.integrationReloadOutcome?.user_step,undefined);
+  assert.deepEqual(busy.integrationAction,offer);
+  const {leaseId:lease_id}=await report(offer,MOD_REVISION,{kind:'reserve',completed_at,lease_protocol:1});
+  assert.ok(lease_id);
+  assert.deepEqual(await report(offer,MOD_REVISION,{kind:'invoke',completed_at,lease_id}),{recorded:true});
+  returnToUser();
+  const held=await read(original);
+  assert.equal(held.integrationReloadCommand?.leaseId,lease_id);
+  assert.equal(held.integrationAction,undefined);
+  assert.deepEqual(await report(offer,MOD_REVISION,{kind:'unavailable',completed_at,lease_id}),{recorded:true});
+  background(0,0);
+  returnToUser();
+  const settled=await read(original);
+  assert.equal(settled.integrationReloadCommand,undefined);
+  assert.equal(settled.integrationAction,undefined);
+  assert.equal(settled.integrationReloadOutcome?.kind,'unavailable');
 });
 
 test('Mod 缺失原生接口或收到无效响应时回退，不改写业务上下文',async()=>{
@@ -533,7 +753,7 @@ test('同一份房间状态每个成员只取一次事实，单项诊断故障�
   const binding=store.bindings.current(c.id)!,actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
   const transport=await broker.dispatch('mod.read.open',{actor,credential:a.credential}) as ModReadTransport;
   const port=broker as any,read=port.memberFacts.bind(broker),calls:string[]=[];
-  t.mock.method(port,'memberFacts',(peer:typeof c)=>{calls.push(peer.id);return read(peer);});
+  t.mock.method(port,'memberFacts',(peer:typeof c,...args:unknown[])=>{calls.push(peer.id);return read(peer,...args);});
   const recovery=port.memberLifecycle.recoveryStatus.bind(port.memberLifecycle);
   const broken=t.mock.method(port.memberLifecycle,'recoveryStatus',(peer:typeof c)=>{
     if(peer.id===y.id)throw Error('隔离损坏的诊断');
@@ -547,11 +767,17 @@ test('同一份房间状态每个成员只取一次事实，单项诊断故障�
   assert.deepEqual(calls.splice(0).sort(),[c.id,x.id,y.id].sort());
   for(const view of [initial,full]){
     assert.equal(view.members.find((m:any)=>m.member_id===y.id).diagnosticUnavailable,true);
-    assert.ok(view.problems.some((p:any)=>p.member_id===x.id));
+    const socket=view.problems.find((p:any)=>p.member_id===x.id&&p.code==='runtime_blocked');
+    assert.match(socket.en,/Codex partner protected socket.*resume the original session.*do not resend/);
+    assert.match(socket.zh,/这个 Codex 窗口.*选回原会话/);
+    assert.doesNotMatch(JSON.stringify(socket),/resume (?:remote|undefined|null)/);
   }
   assert.ok(full.incidents.some((i:any)=>i.peerId===x.id));
   assert.ok(!initial.incidents.some((i:any)=>i.peerId===x.id),'快速读取的原始事故仍只属于当前窗口');
+
   broken.mock.restore();
+  const model=await broker.dispatch('status',{actor,model_view:true});
+  assert.doesNotMatch(JSON.stringify(model),/resume (?:remote|undefined|null)/);
   const issues=t.mock.method(port,'integrationIssues',port.integrationIssues.bind(broker));
   const db=(store as unknown as {db:import('node:sqlite').DatabaseSync}).db,exec=t.mock.method(db,'exec',db.exec.bind(db));
   const writes=()=>exec.mock.calls.filter(call=>/^BEGIN IMMEDIATE/i.test(call.arguments[0])).length;
@@ -581,8 +807,10 @@ test('Mod 快速读取与完整 status 的成员事实同源，状态栏读取�
   const c=store.register(registration('claude',a.record.sessionId,{cwd:configHome,endpoint:{mode:'claude-inbox',address:'isolated-inbox',epoch:'endpoint-105',pid:a.pid,procStart:a.record.procStart,configHome,questionSupport:true}}));
   const x=store.register(registration('codex','other',{cwd:configHome})),pair=store.pair(c.id,x.id),binding=store.bindings.current(c.id)!;
   const actor={...a.actor,binding:{key:binding.key,epoch:binding.epoch}};
-  store.setSetting('codexRecycleUserLine:'+c.id,{pairId:pair.id,incidentId:'stuck-1',line:'卡住会话的处理结果'});
   const transport=await broker.dispatch('mod.read.open',{actor,credential:a.credential}) as ModReadTransport;
+
+  await broker.pump();
+  store.setSetting('codexRecycleUserLine:'+c.id,{pairId:pair.id,incidentId:'stuck-1',line:'卡住会话的处理结果'});
 
   const fast=await (await send(transport,request(transport,'status'))).json() as any,full=JSON.parse(JSON.stringify(broker.status(actor)));
 
@@ -590,8 +818,18 @@ test('Mod 快速读取与完整 status 的成员事实同源，状态栏读取�
     assert.deepEqual(fast[role][field],full[role][field],role+'.'+field);
   assert.ok(fast.partner.partner_profile&&fast.self.enabled===true&&full.partner.enabled===true);
   assert.equal(full.partner.partner_profile.permission_change,undefined,'权限改动放在成员顶层，与读取方一致');
-  assert.deepEqual(fast.stuck_session_result,{id:'stuck-1',line:'卡住会话的处理结果'});assert.deepEqual(full.stuck_session_result,fast.stuck_session_result);
+  assert.equal(fast.stuck_session_result,undefined);assert.equal(full.stuck_session_result,undefined);
+  assert.equal(fast.native_feedback,undefined);assert.equal(full.native_feedback,undefined);
+  assert.ok(store.setting('codexRecycleUserLine:'+c.id),'两条状态路径都不消费或迁移旧反馈');
   assert.ok(Buffer.byteLength(JSON.stringify(fast))<32*1024);
+  store.saveEndpoint({...store.endpoint(x.id)!,epoch:'另一个活动端点'});
+  assert.throws(()=>store.endpoint(x.id),{code:'ambiguous_endpoint'});
+  const response=await send(transport,request(transport,'status'));
+  assert.equal(response.status,200);
+  for(const view of [await response.json() as any,broker.status(actor) as any]){
+    assert.equal(view.partner.diagnosticUnavailable,true);
+    assert.equal(view.self.state,c.state);
+  }
 });
 
 test('一份托管记录无法核验时全局状态和 Mod 只标记该成员未知，其他成员继续可读',async t=>{

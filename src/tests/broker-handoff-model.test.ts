@@ -97,7 +97,10 @@ for(const [name,frames] of modelTraces<State>('brokerHandoff'))test('Quint 协�
 
     successor.pump=async()=>{};
     startup=control().startupRoutes;
-    control().runtimeHealth.probeTurnHealth=peer=>byId(peer.id).history.promise;
+    control().runtimeHealth.probeTurnHealth=(peer,...rest:unknown[])=>{
+      assert.notEqual(rest[1],'patrol','交接启动必须核验完整状态');
+      return byId(peer.id).history.promise;
+    };
     await successor.start(custody,undefined,()=>owner!.update('serving'));
     await flush();
   }

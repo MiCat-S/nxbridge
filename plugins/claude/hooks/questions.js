@@ -1,12 +1,13 @@
 import { modelMessage, processError } from './errors.js';
 import { runHelper, helperCwd, helperOutcomeError, helperValue, helperOwner, assertHelperOwner } from './mod-helper.js';
 import {invocation,observeInvocation,failInvocation,questionFailureText} from './mod-outcome.js';
-import { call, captureContext, protocolContext, unpackContext, modelTime } from './mod-control.js';
+import { call, captureContext, protocolContext, unpackContext, modelTime, windowCapabilities } from './mod-control.js';
+import { withHumanWait } from './turn-receipts.js';
 import { nativeForm, isNativeForm } from './native-form.js';
 import { questionForm } from './question-form.js';
 import { formReattaching, presentForwardedQuestion, submitForm } from './native-user.js';
 
-const peerOrigin = origin => ['peer', 'peer-send-message'].includes(origin?.kind);
+export const peerOrigin = origin => ['peer', 'peer-send-message'].includes(origin?.kind);
 const unknownQuestionSource = "not asked: can't tell who gave this task. For engineering, use SendMessage with [reply] to ask the named responsible member. For a decision only the user can make, use ask_user.";
 
 
@@ -19,6 +20,8 @@ const CLOSE_TAG = '</cross-session-message>';
 const SINGLE = /^\[nxbridge message_id=([0-9a-f-]+)(?=[\s\]])[^\]\r\n]*\]/;
 const NOTICE = /^\[nxbridge system_notice source=[\w-]+ notice_id=([\w:.-]+)(?=[\s\]])[^\]\r\n]*\]/;
 const receiptOf = header => { const match = /\sroom_receipt=([^\s\];]+)\s+room_anchor=([^\s\];]+)(?=[\s\];])/.exec(header); return match ? { id: match[1], anchor: match[2] } : undefined; };
+
+const HEAD_START = /^\[nxbridge (?:message_id=|system_notice |batch )/;
 
 function headerOf(line) {
   const single = SINGLE.exec(line), notice = single ? undefined : NOTICE.exec(line), match = single ?? notice;
@@ -33,7 +36,7 @@ function blockHeader(block) {
   if (header) return { ids: [header.id], notices: new Set(header.notice ? [header.id] : []), ...(header.receipt ? { receipt: header.receipt } : {}) };
   const batch = /^\[nxbridge batch count=(\d+) message_ids=([\w:.-]+(?:,[\w:.-]+)*)(?=[\s\]])/.exec(first);
   const ids = batch ? batch[2].split(',') : [];
-  if (!batch || Number(batch[1]) !== ids.length) return { ids: [], notices: new Set() };
+  if (!batch || Number(batch[1]) !== ids.length) return { ids: [], notices: new Set(), ...(HEAD_START.test(first) ? { bad: true } : {}) };
   const component = headerOf(second), matched = component && component.id === ids[0] ? component : undefined;
   return { ids, notices: new Set(matched?.notice ? [matched.id] : []), ...(matched?.receipt ? { receipt: matched.receipt } : {}) };
 }
@@ -41,7 +44,7 @@ function blockHeaders(text) {
   if (typeof text !== 'string') return [];
 
   const head = blockHeader(text.trimStart());
-  if (head.ids.length) return [head];
+  if (head.ids.length || head.bad) return [head];
   const open = /<cross-session-message\b[^>\n]*>\r?\n/g, blocks = [];
   for (let match; (match = open.exec(text));) {
     const start = match.index + match[0].length, end = text.indexOf(CLOSE_TAG, start);
@@ -53,6 +56,8 @@ function blockHeaders(text) {
 }
 
 export const messageIds = text => blockHeaders(text).flatMap(block => block.ids.filter(id => !block.notices.has(id)));
+
+export const roomMessageIds = text => { const blocks = blockHeaders(text); return blocks.some(block => block.bad) ? undefined : blocks.flatMap(block => block.ids.filter(id => !block.notices.has(id))); };
 
 export const receiptIds = (text, includeNotices = false) => blockHeaders(text).flatMap(block => (includeNotices || block.receipt) ? block.ids : block.ids.filter(id => !block.notices.has(id)));
 
@@ -108,7 +113,7 @@ export class TurnSources {
 
 async function input($, operation, payload) {
   const {context,invocation,...data}=payload;
-  return { operation,...protocolContext(context??await captureContext($)),...data };
+  return { operation,...protocolContext(context??await captureContext($)),...(['user','create'].includes(operation)&&windowCapabilities().manual_reload!==undefined?{manual_reload:windowCapabilities().manual_reload}:{}),...data };
 }
 async function control($, operation, payload = {}) {
   if(payload.invocation)payload.invocation.phase=operation;
@@ -166,9 +171,7 @@ async function wait($, requestId,context,outcome) {
   observeInvocation(outcome,'wait',value);return value;
 }
 async function human($, next, run,context) {
-  try { await call($,'state',{state:'needsHuman',context}); } catch {}
-  try { return await run(); }
-  finally { if (!next.signal.aborted) try { await call($,'state',{state:'busy',context}); } catch {} }
+  return withHumanWait($,context,run,next.signal);
 }
 
 
@@ -196,6 +199,8 @@ function retainedQuestionResult(e,outcome,error,nativeAnswers=outcome?.userAnswe
     ...(outcome.nativeAnswerReceipt?{native_answer_receipt:outcome.nativeAnswerReceipt}:{}),
     ...(nativeAnswers?{user_answers:nativeAnswers}:{}),...(nativeAnnotations?{user_annotations:nativeAnnotations}:{})});
 }
+
+const localFormProof=proof=>!!proof&&proof.sdk!==true;
 async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
   const turnId=sources.current?.turnId;
   try {
@@ -203,7 +208,9 @@ async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
     if(e.withdraw&&!replacement)return{deny:'Withdrawal requires replaces_request_id.'};
     if(e.withdraw&&e.questions!==undefined)return{deny:'Omit questions when withdrawing.'};
     if(!e.withdraw&&e.questions===undefined)return{deny:replacement?'Give updated questions or withdraw=true.':'Questions required.'};
-    const receipt=await control($,'user',{...(replacement?{version:2,replaces_request_id:e.replaces_request_id,withdraw:e.withdraw}:{version:1}),form_supported:true,callId:e.tool_use_id+':user',
+
+    const formSupported=verifiedUserTurn?.(context,turnId)?.sdk!==true;
+    const receipt=await control($,'user',{...(replacement?{version:2,replaces_request_id:e.replaces_request_id,withdraw:e.withdraw}:{version:1}),form_supported:formSupported,callId:e.tool_use_id+':user',
       questions:e.questions,...(tasks?{task_message_ids:tasks}:{}),...(e.tool==='AskUserQuestion'?{local_only:true}:{}),
       turn_id:turnId,tool_use_id:e.tool_use_id,context,invocation:outcome});
     if(await captureContext($)!==context||sources.current?.turnId!==turnId)return{deny:questionFailureText(outcome)};
@@ -259,7 +266,7 @@ async function askUser($, next, e, context, tasks, verifiedUserTurn,outcome) {
     if(e.replaces_request_id&&['invalid_arguments','unknown_method'].includes(error.code))
       return{deny:"nxbridge: re-asking an expired question isn't supported by the running nxbridge. Ask it as a new question instead."};
     if(e.tool==='AskUserQuestion'&&error.code==='not_paired'&&await captureContext($)===context&&
-      sources.current?.turnId===turnId&&verifiedUserTurn?.(context,turnId))return human($,next,()=>next(e),context);
+      sources.current?.turnId===turnId&&localFormProof(verifiedUserTurn?.(context,turnId)))return human($,next,()=>next(e),context);
     return{deny:questionFailureText(outcome,error)};
   }
 }
@@ -438,4 +445,4 @@ export async function questionComplete($, e,context) {
   if (e.isAborted) try { await control($, 'cancel_turn', { turn_id: e.turnId,context }); } catch {}
   if(sourceSession===context&&(!sources.current||sources.current.turnId===e.turnId)){sources.current=undefined;if(sources.candidate===candidate)sources.candidate=undefined;}
 }
-export function questionReset(){sources.clear();sourceSession=undefined;}
+export function questionReset(){sources.clear();sourceSession=undefined;questionInvocations.clear();trace.length=0;}

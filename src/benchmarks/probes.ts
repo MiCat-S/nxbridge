@@ -1,8 +1,11 @@
+import {AsyncLocalStorage} from 'node:async_hooks';
 import cp from 'node:child_process';
 import {channel} from 'node:diagnostics_channel';
 import fs from 'node:fs';
 import {createRequire,syncBuiltinESMExports} from 'node:module';
 import path from 'node:path';
+import {StatementSync} from 'node:sqlite';
+import type {Store} from '../storage/store.js';
 
 
 export function fileGroup(file:string):string{
@@ -35,6 +38,47 @@ class Hooks{
     for(const undo of this.undo.reverse())undo();
     syncBuiltinESMExports();
   }
+}
+
+
+export function rosterProbe(store:Store,retired:ReadonlySet<string>){
+  const hooks=new Hooks(),source=new AsyncLocalStorage<string>(),prototype=Object.getPrototypeOf(store);
+  const decoded={peer:0,endpoint:0},registerDecoded={peer:0,endpoint:0},visited=new Set<string>();
+  const hookRoutes={calls:0,windowQueries:0,windowRows:0};
+  const violations:Record<string,typeof decoded>={};
+  hooks.wrap(prototype,'decode',(original,self,args)=>{
+    const [kind,id]=args as [string,string];
+    if(self===store&&(kind==='peer'||kind==='endpoint')){
+
+      const peerId=kind==='peer'?id:id.slice(0,id.indexOf(':')),origin=source.getStore()??'patrol';
+      decoded[kind]++;
+      if(origin==='register')registerDecoded[kind]++;
+      if(retired.has(peerId)){
+        visited.add(peerId);
+        const counts=violations[origin]??={peer:0,endpoint:0};
+        counts[kind]++;
+      }
+    }
+    return Reflect.apply(original,self,args);
+  });
+  hooks.wrap(prototype,'codexUserHookRoutes',(original,self,args)=>{
+    if(self!==store)return Reflect.apply(original,self,args);
+    hookRoutes.calls++;
+    return source.run('codexUserHookRoutes',()=>Reflect.apply(original,self,args));
+  });
+
+  hooks.wrap(StatementSync.prototype,'all',(original,self,args)=>{
+    const rows=Reflect.apply(original,self,args);
+    if(source.getStore()==='codexUserHookRoutes'&&/\bFROM\s+peers\b/i.test(self.sourceSQL)){
+      hookRoutes.windowQueries++;
+      hookRoutes.windowRows+=rows.length;
+    }
+    return rows;
+  });
+  return{source,stop(){
+    hooks.restore();source.disable();
+    return{decoded,registerDecoded,hookRoutes,retiredVisited:visited.size,violations};
+  }};
 }
 
 function bytes(data:unknown,options:any){

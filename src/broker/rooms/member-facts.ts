@@ -7,12 +7,12 @@ import {matchingCodexForegroundWindows} from '../../hosts/codex/codex-foreground
 import {claudeForegroundWindow} from '../../hosts/claude/claude-session.js';
 import {observedCodexTakeoverWindow} from '../recovery/takeover.js';
 
-export function currentMemberEndpoint(store:Store,peer:Peer):Endpoint|undefined{
+export function currentMemberEndpoint(store:Store,peer:Peer,ambiguity:'skip'|'report'='skip'):Endpoint|undefined{
   if(!peer.sessionId||peer.state==='offline')return;
   const binding=store.bindings.current(peer.id);
   let endpoint:Endpoint|undefined;
   try{endpoint=store.endpoint(peer.id);}
-  catch(error){if(error instanceof BridgeError&&error.code==='ambiguous_endpoint')return;throw error;}
+  catch(error){if(ambiguity==='skip'&&error instanceof BridgeError&&error.code==='ambiguous_endpoint')return;throw error;}
   if(!endpoint?.active||endpoint.pendingContext)return;
   if(binding?(binding.transitioning||binding.sessionId!==peer.sessionId||binding.epoch!==endpoint.bindingEpoch||
     binding.pid!==endpoint.pid||binding.procStart!==endpoint.procStart):endpoint.bindingEpoch!==undefined)return;
@@ -29,7 +29,14 @@ export function sdkUserWindow(peer:Peer,endpoint:Endpoint|undefined):boolean{
     endpoint.nativeSession?.sdkUserPrompt===true&&!endpoint.nativeSession.interactive&&!endpoint.nativeSession.userSurface;
 }
 
-export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:(peer:Peer,endpoint:Endpoint)=>ModelProfile|undefined):RoomMemberFacts{
+type AgyProfile=(peer:Peer,endpoint:Endpoint)=>ModelProfile|undefined;
+
+export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:AgyProfile):RoomMemberFacts{
+  return observeRoomMember(store,peer,agyProfile).facts;
+}
+
+
+export function observeRoomMember(store:Store,peer:Peer,agyProfile?:AgyProfile){
   const endpoint=currentMemberEndpoint(store,peer);
   let model:string|null=null;
   let user_window:RoomMemberFacts['user_window']='unknown';
@@ -43,11 +50,12 @@ export function observedMemberFacts(store:Store,peer:Peer,agyProfile?:(peer:Peer
     const foreground=endpoint.bindingEpoch!==undefined&&(peer.host==='claude'?claudeForegroundWindow(peer,endpoint):
       endpoint.nativeSession?.interactive===true||endpoint.nativeSession?.userSurface!==undefined||peer.host==='codex'&&endpoint.processKind==='foreground');
     const remote=peer.host==='codex'&&(observedCodexTakeoverWindow(store,peer,endpoint)||
-      !!endpoint.runtimeId&&matchingCodexForegroundWindows(store,endpoint.address,peer.sessionId!).some(window=>
+      !!endpoint.runtimeId&&matchingCodexForegroundWindows(store,endpoint.address,peer.sessionId!,'local').some(window=>
         window.sessionId===peer.sessionId&&window.runtimeId===endpoint.runtimeId));
     if(foreground||remote||sdkUserWindow(peer,endpoint))user_window='here';
     else if(endpoint.managedSessionId===peer.sessionId)user_window='background';
   }
-  return{model,model_family:classifyModelFamily(model),user_window,
+  const facts:RoomMemberFacts={model,model_family:classifyModelFamily(model),user_window,
     ...(endpoint?.neutralRulesGap?{rules_gap:endpoint.neutralRulesGap}:{})};
+  return{endpoint,facts};
 }

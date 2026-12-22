@@ -19,6 +19,23 @@ import { temporary } from './support/temporary.js';
 
 const exact='2026-12-07T04:05:06.999Z',second='2026-12-07T04:05:06Z',at=Date.parse(exact);
 
+test('有空投影时不从原始诊断重建静默文案，保留命令、时钟和操作所需的标识',()=>{
+  const stale='不应转述的旧说明',copy={zh:stale,en:stale},diagnostic={message:stale,status_text:copy};
+  const member={member_id:'x',id:'x',name:'成员',host:'codex',partner_profile:{at,unknown_at:at,tier_notice:{message:stale},tier_diagnostic:{message:stale},warnings:[stale],failure_text:copy},
+    recovery:{state:'recovering',user_step:stale},hosting:{delivery_hold:{code:'held',status:stale}},delivery_wait:{message:stale,since:at,open_command:'nxbridge open codex'},
+    mod_reload_restart:diagnostic,claude_context_hold:copy,claude_auto_mode:diagnostic,completion_guard:{user_text:stale,state:'pending'}};
+  const common={problems:[],self:member,formation_plan:{...diagnostic,plan_id:'plan'},agy_enrollment:diagnostic,agy:diagnostic,
+    permission_guidance:diagnostic,permission_edges:[diagnostic],integrationIssues:[{...diagnostic,code:'mod_stale',human_message:stale,model_message:stale}],
+    incidents:[{message:stale,userText:stale,action:{owner:'auto',text:stale},since:at,lastFailureAt:at}]};
+  for(const raw of [{...common,paired:true,partner:member},{...common,room:{kind:'room'},members:[member]}]){
+    const before=structuredClone(raw),model=modelStatus(raw) as any,shown=model.members?.[0]??model.partner;
+    assert.deepEqual(raw,before);assert.deepEqual(model.problems,[]);assert.ok(!JSON.stringify(model).includes(stale));
+    assert.equal(shown.delivery_wait.open_command,'nxbridge open codex');assert.equal(shown.delivery_wait.since,second);
+    assert.equal(model.formation_plan.plan_id,'plan');assert.equal(model.incidents[0].since,second);
+    assert.equal(model.integrationIssues[0].code,'mod_stale');assert.equal(shown.partner_profile.at,second);assert.equal(shown.partner_profile.unknown_at,second);
+  }
+});
+
 test('Gemini 恢复事件仅有编号时仍能交给模型，不伪造托管重试记录',()=>{
   const value={member_id:'g',incident:{incident_id:'当前事件'},recovery:{retryIncidentId:'当前事件'}};
   assert.deepEqual(modelToolResult('recover_partner',value),value);
@@ -232,6 +249,24 @@ test('各入口共用的错误行保留重试与开关字段，人类原文和�
   assert.doesNotMatch(busy.model_message,/\p{Script=Han}/u);
   const off=JSON.parse(errorLine(Object.assign(new BridgeError('member_disabled','已关闭'),{enable_command:'nxbridge on codex --member m'}),false));
   assert.equal(off.enable_command,'nxbridge on codex --member m');assert.equal(off.message,'已关闭');assert.equal('model_message' in off,false);
+});
+
+test('read_messages 兼容旧协调器的房间历史，保留回复归属和暂缓原因，不改原账本或旧配对',()=>{
+  const message={id:'m',senderId:'s',order:4,intent:'message',body:'完整正文\n第二行',contentType:'text',createdAt:123,
+    topicId:'t',inReplyTo:'p',replySource:'explicit'};
+  const answered={peerId:'a',state:'responded',addressed:true,replyRequired:true,repliedAt:125,
+    replyMessageId:'r',replyResolution:'answered'};
+  const held={peerId:'b',state:'held',addressed:false,replyRequired:false,eligibility:'deferred',error:'等待恢复'};
+  const raw={room_id:'room',unread_pending:{total:1},messages:[{...message,roomId:'room',senderMembershipId:'sm',
+    attachments:[],via:null,callId:'call',deliveries:[
+      {...answered,eligibility:'ready',evidence:'原生已确认',epoch:'地址',messageId:'m',attempts:1},
+      {...held,replyMessageId:null,repliedAt:null,membershipId:'bm',updatedAt:124}]}]};
+  const saved=structuredClone(raw),output=modelToolResult('read_messages',raw);
+  assert.deepEqual(output,{...raw,messages:[{...message,deliveries:[answered,held]}]});
+  assert.deepEqual(raw,saved);
+  assert.equal(modelToolResult('read_messages',output),output);
+  const pair={messages:[{message_id:'旧配对',message:'原文'}]};
+  assert.equal(modelToolResult('read_messages',pair),pair);
 });
 
 test('房间 send_message 精简输出剥离冗余账本并保留 persisted/message_id/tip/unread_pending 及扩展字段，不影响选择和配对形状',()=>{

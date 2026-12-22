@@ -80,6 +80,25 @@ test('用户窗口仍按原生加载状态核验，托管订阅门禁不改用�
   assert.deepEqual(f.calls,['thread/read','turn/start']);
 });
 
+for(const path of ['父线程唤醒','子线程观察'])test(path+'的未加载错误只能结算原读取之后没有重新启动的线程',async t=>{
+  const {adapter,endpoint,peer,rpc,wake}=fixture(t);
+  t.mock.method(adapter as any,'completionNative',async()=>{});
+  const states:string[]=[];
+  adapter.on('state',(_id,state)=>states.push(state));
+  const child={...peer,kind:'subagent' as const,owner:'user' as const,sessionId:'child',parentId:peer.sessionId};
+  const id=path==='子线程观察'?child.sessionId:peer.sessionId!;
+  const check=()=>path==='子线程观察'?adapter.observe(child,endpoint):wake();
+  let started=true;
+  rpc.request=async method=>{
+    assert.equal(method,'thread/read');
+    if(started)adapter['notify'](endpoint.address,{method:'thread/started',params:{thread:{id,cwd:peer.cwd,status:{type:'idle'}}}});
+    throw new BridgeError('-32600','thread not loaded: '+id);
+  };
+  await check();assert.deepEqual(states,[]);
+  started=false;
+  await check();assert.deepEqual(states,['offline']);
+});
+
 test('活跃、卸载、等待审批或输入的父线程不进入提交守卫',async t=>{
   const f=fixture(t);t.mock.method(f.adapter as any,'completionNative',async()=>{});
   for(const status of [{type:'active'},{type:'notLoaded'},{type:'idle',activeFlags:['waitingForApproval']},{type:'idle',activeFlags:['waitingForUserInput']}]){

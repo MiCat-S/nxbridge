@@ -1,0 +1,441 @@
+{
+  "specHash": "e44fb81c64815f9956582c51689656ced5d0f654701207783575ca97723cb4cf",
+  "runs": {
+    "cancel": [
+      {
+        "event": "init",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "cancel",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "required",
+        "state": {
+          "marked": 0,
+          "pending": 3,
+          "required": true
+        }
+      },
+      {
+        "event": "trusted",
+        "state": {
+          "marked": 3,
+          "pending": 0,
+          "required": false
+        }
+      }
+    ],
+    "concurrent": [
+      {
+        "event": "init",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "concurrent",
+        "state": {
+          "marked": 0,
+          "pending": 3,
+          "required": true
+        }
+      },
+      {
+        "event": "required",
+        "state": {
+          "marked": 0,
+          "pending": 2,
+          "required": true
+        }
+      },
+      {
+        "event": "concurrent",
+        "state": {
+          "marked": 0,
+          "pending": 3,
+          "required": true
+        }
+      },
+      {
+        "event": "withoutCandidates",
+        "state": {
+          "marked": 2,
+          "pending": 0,
+          "required": false
+        }
+      }
+    ],
+    "failure": [
+      {
+        "event": "init",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "failure",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "required",
+        "state": {
+          "marked": 0,
+          "pending": 3,
+          "required": true
+        }
+      },
+      {
+        "event": "trusted",
+        "state": {
+          "marked": 3,
+          "pending": 0,
+          "required": false
+        }
+      }
+    ],
+    "lateCancel": [
+      {
+        "event": "init",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "required",
+        "state": {
+          "marked": 0,
+          "pending": 3,
+          "required": true
+        }
+      },
+      {
+        "event": "lateCancel",
+        "state": {
+          "marked": 0,
+          "pending": 2,
+          "required": true
+        }
+      },
+      {
+        "event": "trusted",
+        "state": {
+          "marked": 3,
+          "pending": 0,
+          "required": false
+        }
+      }
+    ],
+    "lateFailure": [
+      {
+        "event": "init",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "required",
+        "state": {
+          "marked": 0,
+          "pending": 3,
+          "required": true
+        }
+      },
+      {
+        "event": "lateFailure",
+        "state": {
+          "marked": 0,
+          "pending": 2,
+          "required": true
+        }
+      },
+      {
+        "event": "trusted",
+        "state": {
+          "marked": 3,
+          "pending": 0,
+          "required": false
+        }
+      }
+    ],
+    "newAtApproval": [
+      {
+        "event": "init",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "onlyExited",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": true
+        }
+      },
+      {
+        "event": "approveAll",
+        "state": {
+          "marked": 6,
+          "pending": 0,
+          "required": false
+        }
+      }
+    ],
+    "repeated": [
+      {
+        "event": "init",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "alive",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "required",
+        "state": {
+          "marked": 0,
+          "pending": 3,
+          "required": true
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "marked": 0,
+          "pending": 2,
+          "required": true
+        }
+      },
+      {
+        "event": "required",
+        "state": {
+          "marked": 0,
+          "pending": 2,
+          "required": true
+        }
+      },
+      {
+        "event": "required",
+        "state": {
+          "marked": 0,
+          "pending": 2,
+          "required": true
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "marked": 0,
+          "pending": 2,
+          "required": true
+        }
+      },
+      {
+        "event": "trusted",
+        "state": {
+          "marked": 2,
+          "pending": 0,
+          "required": false
+        }
+      }
+    ],
+    "restart": [
+      {
+        "event": "init",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "required",
+        "state": {
+          "marked": 0,
+          "pending": 3,
+          "required": true
+        }
+      },
+      {
+        "event": "trusted",
+        "state": {
+          "marked": 3,
+          "pending": 0,
+          "required": false
+        }
+      }
+    ],
+    "reuse": [
+      {
+        "event": "init",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "required",
+        "state": {
+          "marked": 0,
+          "pending": 2,
+          "required": true
+        }
+      },
+      {
+        "event": "reuse",
+        "state": {
+          "marked": 0,
+          "pending": 6,
+          "required": true
+        }
+      },
+      {
+        "event": "withoutCandidates",
+        "state": {
+          "marked": 6,
+          "pending": 0,
+          "required": false
+        }
+      }
+    ],
+    "uncertain": [
+      {
+        "event": "init",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "processUnknown",
+        "state": {
+          "marked": 0,
+          "pending": 0,
+          "required": false
+        }
+      },
+      {
+        "event": "required",
+        "state": {
+          "marked": 0,
+          "pending": 3,
+          "required": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "marked": 0,
+          "pending": 3,
+          "required": true
+        }
+      },
+      {
+        "event": "withoutCandidates",
+        "state": {
+          "marked": 3,
+          "pending": 0,
+          "required": false
+        }
+      }
+    ]
+  }
+}

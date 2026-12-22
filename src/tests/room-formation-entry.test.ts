@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
 import test,{type TestContext} from 'node:test';
+import {promisify} from 'node:util';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {ElicitRequestSchema,type ElicitRequest,type ElicitResult} from '@modelcontextprotocol/sdk/types.js';
 import {serveMcp} from '../integration/mcp/server.js';
 import {elicitRoomFormation} from '../integration/mcp/room-formation.js';
 import {sendOutcome} from '../integration/mcp/send-outcome.js';
+import {ClaudeMcpAuthority} from '../hosts/claude/mcp-authority.js';
 import {roomAdminArgs,roomCommandArgs,runRoomAdmin,runRoomCommand} from '../app/commands/room-command.js';
-import {BrokerSession,type brokerCall} from '../ipc/ipc.js';
+import {ensureHome} from '../ipc/home.js';
+import {BrokerSession,listenBroker,type brokerCall} from '../ipc/ipc.js';
 import {RpcClient} from '../ipc/rpc.js';
 import {BridgeError} from '../shared/errors.js';
+import {AI_GUIDANCE_TEXT_TABLE} from '../integration/ai-guidance-text.js';
+import {CLI_PATH} from '../shared/package-location.js';
 import type {RoomFormationPlan,RoomFormationReceipt} from '../shared/room-formation.js';
 import {temporary} from './support/temporary.js';
 import {formationReceiptModel,formationReceiptText} from '../integration/room-formation-view.js';
@@ -33,18 +39,35 @@ const receipt:RoomFormationReceipt={plan_id:plan.plan_id,version:plan.version,st
     {slot_id:'agy',name:'Gemini',host:'agy',kind:'new',activation:'starting'}],
   draft_sent:false,draft_message_id:'saved-original'};
 const meta={threadId:'root',sessionId:'root',callId:actor.callId};
+const claudeOrigin={sessionId:actor.sessionId,pid:process.pid,procStart:'claude-test'};
+const claudePlan:RoomFormationPlan={...plan,slots:[
+  {slot_id:'claude',host:'claude',mode:'self',candidates:[]},plan.slots[2]!,
+]};
+const claudeReceipt:RoomFormationReceipt={...receipt,draft_sent:true,members:[
+  {slot_id:'claude',name:'Claude',host:'claude',kind:'self',activation:'live'},receipt.members[2]!,
+]};
 
 type Call={method:string;params:Record<string,any>};
 function brokerFixture(options:{initial?:RoomFormationPlan;legacy?:boolean;unsupported?:boolean;changed?:boolean;
+  claude?:boolean;unbound?:boolean;pingError?:boolean;
   pendingDraft?:boolean;pendingPlan?:boolean;superseded?:boolean;notReady?:number;deferred?:boolean;failedDraft?:boolean}={}){
   const calls:Call[]=[];
-  let current=options.initial??plan,commits=0,notReady=options.notReady??0;
+  const claude=options.claude?new ClaudeMcpAuthority():undefined;
+  let current=options.initial??(claude?claudePlan:plan),commits=0,notReady=options.notReady??0;
   const call=(async(method:string,params:Record<string,any>={},_options?:unknown)=>{
     if(method==='mcp.register')return{id:actor.memberId,kind:'root',binding:actor.binding};
     if(method==='launch.capture'||method==='messages.pending-hint')return{};
     calls.push({method,params});
     switch(method){
-      case'ping':return{capabilities:{room:true,...(options.legacy?{}:{formation:1}),...(options.deferred?{formation_queue:true}:{})}};
+      case'ping':
+        if(options.pingError)throw new BridgeError('timeout','未确认组队能力');
+
+        return{capabilities:{room:true,...(options.legacy&&!claude?{}:{formation:1}),...(claude&&!options.legacy?{claude_mcp_formation:1}:{}),
+          ...(options.deferred?{formation_queue:true}:{})}};
+      case'register':return{id:actor.memberId,kind:'root',sessionId:actor.sessionId,binding:options.unbound?undefined:actor.binding};
+      case'claude.mcp.consume':
+        claude!.consume(params.origin,params.tool_use_id,params.tool,params.input);
+        return{authorized:true};
       case'send':return{status:'formation_required',plan:current,...(options.pendingDraft||options.pendingPlan?
         {reason_code:'formation_pending',pending_plan:true,...(options.pendingDraft?{pending_draft:true}:{})}:{})};
       case'pair.code':return{status:'legacy'};
@@ -72,30 +95,209 @@ function brokerFixture(options:{initial?:RoomFormationPlan;legacy?:boolean;unsup
           current={...current,status:'committed',receipt};
           throw new BridgeError('formation_lease_changed','另一原生表单已提交');
         }
-        return{...receipt,version:current.version,...(options.pendingPlan&&!options.pendingDraft?{draft_message_id:undefined}:{})};
+        return{...(claude?claudeReceipt:receipt),version:current.version,...(options.pendingPlan&&!options.pendingDraft?{draft_message_id:undefined}:{})};
       default:throw new BridgeError('unknown_method','未知夹具方法');
     }
   }) as typeof brokerCall;
-  return{call,calls,methods:()=>calls.filter(call=>call.method.startsWith('room.formation.')).map(call=>call.method.split('.').at(-1))};
+  return{call,calls,claude,methods:()=>calls.filter(call=>call.method.startsWith('room.formation.')).map(call=>call.method.split('.').at(-1))};
 }
 
 async function mcpFixture(t:TestContext,handler?:(request:ElicitRequest)=>ElicitResult|Promise<ElicitResult>,fixture=brokerFixture()){
   const home=temporary(t),connection=new BrokerSession(home),rpc=new RpcClient(()=>{},()=>{});
+  if(fixture.claude){
+    const before={NXBRIDGE_HOME:process.env.NXBRIDGE_HOME,CLAUDE_CONFIG_DIR:process.env.CLAUDE_CONFIG_DIR,
+      CLAUDE_CODE_MESSAGING_SOCKET:process.env.CLAUDE_CODE_MESSAGING_SOCKET};
+    Object.assign(process.env,{NXBRIDGE_HOME:home,CLAUDE_CONFIG_DIR:home,CLAUDE_CODE_MESSAGING_SOCKET:home+'/inbox'});
+    t.after(()=>{for(const [key,value] of Object.entries(before))if(value===undefined)delete process.env[key];else process.env[key]=value;});
+  }
   t.mock.method(connection,'connect',async()=>rpc);
-  t.mock.method(connection,'request',fixture.call);
+  t.mock.method(connection,'request',async(method:string,params:unknown,options?:{beforeSend?:()=>void})=>{
+    options?.beforeSend?.();
+    return fixture.call(method,params);
+  });
   const [local,remote]=InMemoryTransport.createLinkedPair();
-  const server=await serveMcp('codex',{connection,transport:remote,codexRuntime:Promise.resolve({pid:process.pid,procStart:'fixture',appServer:true,managedDaemon:false})});
+  const server=await serveMcp(fixture.claude?'claude':'codex',{connection,transport:remote,
+    claudeRuntime:async()=>({pid:claudeOrigin.pid,record:{...claudeOrigin,cwd:home},
+      native:{pid:claudeOrigin.pid,parentPid:process.ppid,name:'claude',startedAt:claudeOrigin.procStart}}),
+    codexRuntime:Promise.resolve({pid:process.pid,procStart:'fixture',appServer:true,managedDaemon:false})});
   const client=new Client({name:'formation-test',version:'1'},{capabilities:handler?{elicitation:{form:{}}}:{}});
   if(handler)client.setRequestHandler(ElicitRequestSchema,handler);
   t.after(async()=>{await client.close();await server.close();rpc.close();});
   await client.connect(local);
-  return{...fixture,client,invoke:async(name='send_message',args:Record<string,unknown>={message:'第一条消息'})=>{
-    const result=await client.callTool({name,arguments:args,_meta:meta}) as {isError?:boolean;content:{text:string}[]};
+  let issued=0;
+  return{...fixture,client,connection,invoke:async(name='send_message',args:Record<string,unknown>={message:'第一条消息'},child=false)=>{
+    const tool_use_id='native-call-'+ ++issued;
+    fixture.claude?.issue(claudeOrigin,{tool_use_id,tool_name:'mcp__plugin_nxbridge_bridge__'+name,tool_input:args,
+      ...(child?{agent_id:'child'}:{})});
+    const result=await client.callTool({name,arguments:args,_meta:fixture.claude?{...meta,'claudecode/toolUseId':tool_use_id}:meta}) as {isError?:boolean;content:{text:string}[]};
     return{isError:result.isError,value:JSON.parse(result.content[0]!.text),text:result.content[0]!.text};
   }};
 }
 
 const gemini={getClientCapabilities:()=>({elicitation:{form:{}}}),elicitInput:async()=>assert.fail('Gemini 不调用 MCP 表单')};
+
+test('Claude MCP 核验原生主会话，发信不弹表单，明确选择时沿用同一进程和绑定',async t=>{
+  const requests:ElicitRequest[]=[];
+  const f=await mcpFixture(t,request=>{requests.push(request);return{action:'accept',content:{agy:'new-g'}};},
+    brokerFixture({claude:true,deferred:true}));
+  const choose=(await f.client.listTools()).tools.find(tool=>tool.name==='choose_partner')!;
+  assert.deepEqual(Object.keys(choose.inputSchema.properties??{}),['mode','plan_id','profiles']);
+  assert.equal(choose.description,AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerRoom);
+  for(const [tool,args] of [['send_message',{message:'来自子代理'}],['choose_partner',{mode:'form'}]] as const){
+    const denied=await f.invoke(tool,args,true);
+    assert.equal(denied.isError,true);assert.equal(denied.value.code,'root_tool_unverified');
+  }
+  const forged=await f.invoke('choose_partner',{plan_id:'plan',selections:{agy:'new-g'},lease_id:'forged'});
+  assert.equal(forged.isError,true);assert.equal(f.calls.some(call=>call.method==='send'),false);
+  assert.deepEqual(f.methods(),[]);
+  const sent=await f.invoke();
+  assert.equal(sent.value.send_outcome,'held');
+  assert.match(sent.value.message,/in a terminal window they can see and type in/);
+  assert.doesNotMatch(sent.text,/private-lease|credential|"bridge"|native-call/);
+  assert.equal(requests.length,0);
+  const confirmed=await f.invoke('choose_partner',{plan_id:'plan'});
+  assert.equal(confirmed.value.draft_message_id,'saved-original');
+  assert.equal(requests.length,1);assert.equal(requests[0]!.params.mode,'form');
+  const registrations=f.calls.filter(call=>call.method==='register');
+  assert.equal(registrations[0]!.params.endpoint.mcpForm,undefined);
+  const endpoint=registrations.at(-1)!.params.endpoint;
+  assert.equal(endpoint.roomCapability,1);assert.equal(endpoint.mcpForm,true);
+  assert.equal(endpoint.bridge.pid,process.pid);
+  const sender={...actor,host:'claude',formationCapability:2};
+  assert.deepEqual(f.calls.find(call=>call.method==='send')!.params.actor,sender);
+  assert.deepEqual(f.methods(),['get','form','commit']);
+  for(const call of f.calls.filter(call=>call.method.startsWith('room.formation.'))){
+    assert.deepEqual(call.params.actor,sender);
+    if(call.method!=='room.formation.get'){assert.equal(call.params.source,'mcp');assert.deepEqual(call.params.credential,{bridge:endpoint.bridge});}
+  }
+  assert.deepEqual(f.calls.find(call=>call.method==='room.formation.commit')!.params.selections,{agy:'new-g'});
+});
+
+const noForm=(current:RoomFormationPlan,mode:'form'|'grow'):RoomFormationPlan=>({
+  ...current,reason_code:'formation_form_unavailable',terminal_command:'nxbridge room '+mode+' --member member --plan plan',
+  status_text:{zh:'当前窗口无法展示选择，请到终端接续。',en:'Review the saved plan in a terminal.'},
+});
+
+test('Claude MCP 缺少表单仍可发起组队，原稿待确认时接续同一计划',async t=>{
+  const initial={...noForm(claudePlan,'form'),draft_pending:true as const};
+  const f=await mcpFixture(t,undefined,brokerFixture({claude:true,initial}));
+  const sent=await f.invoke();
+  assert.equal(sent.value.send_outcome,'held');assert.equal(sent.value.persisted,false);
+  assert.equal(sent.value.plan.draft_pending,true);assert.equal(sent.value.plan.terminal_command,initial.terminal_command);
+  assert.match(sent.value.message,/Review the saved plan/);assert.doesNotMatch(sent.text,/restore-g|new-g|lease_id/);
+  const endpoint=f.calls.filter(call=>call.method==='register').at(-1)!.params.endpoint;
+  assert.equal(endpoint.roomCapability,1);assert.equal(endpoint.mcpForm,false);
+  assert.equal(f.calls.find(call=>call.method==='send')!.params.actor.formationCapability,1);
+  assert.equal(f.calls.find(call=>call.method==='send')!.params.actor.formationForm,false);
+  const continued=await f.invoke('choose_partner',{plan_id:initial.plan_id});
+  assert.equal(continued.value.plan.terminal_command,initial.terminal_command);
+  assert.deepEqual(f.methods(),['get']);assert.equal(f.calls.some(call=>call.method==='pair.code'),false);
+});
+
+test('Claude MCP 无表单时查看排队、受阻和已结束的计划都不返回候选',async t=>{
+  const current={...claudePlan};
+  const f=await mcpFixture(t,undefined,brokerFixture({claude:true,deferred:true,initial:current}));
+  for(const status of ['queued','blocked','cancelled','expired'] as const){
+    current.status=status;
+    const {value,text}=await f.invoke('choose_partner',{plan_id:current.plan_id});
+    assert.equal(value.plan.plan_id,current.plan_id);
+    assert.equal(value.plan.status,status);
+    assert.doesNotMatch(text,/"slots"|restore-g|new-g|lease_id/);
+  }
+});
+
+test('仅无表单显式管理排队或受阻计划时保留可选终端入口，别处已有表单则不领取',async t=>{
+  const command=noForm(claudePlan,'grow').terminal_command!;
+  const current:RoomFormationPlan={...claudePlan,status:'queued',form_unavailable:true,terminal_command:command,
+    reason_code:'waiting_rules',draft_pending:true};
+  const f=await mcpFixture(t,undefined,brokerFixture({claude:true,initial:current,deferred:true,pendingDraft:true}));
+  const first=await f.invoke('choose_partner',{mode:'grow'});
+  assert.match(first.value.message,/automatically.*no action is needed/);
+  assert.doesNotMatch(first.text,/terminal_command|form_unavailable|room grow|restore-g/);
+  for(const status of ['queued','blocked'] as const){
+    current.status=status;
+    const {value,text}=await f.invoke('choose_partner',{plan_id:current.plan_id});
+    assert.equal(value.plan.terminal_command,command);
+    assert.equal(value.plan.reason_code,'waiting_rules');
+    assert.match(value.message,/optionally keep, cancel or re-check.*room grow --member member --plan plan/);
+    assert.doesNotMatch(text,/form_unavailable|"slots"|restore-g|lease_id/);
+    const later=await f.invoke();
+    assert.equal(later.value.new_message_queued,false);
+    assert.doesNotMatch(later.text,/terminal_command|form_unavailable|room grow|optionally|restore-g/);
+  }
+  delete current.terminal_command;
+  const opened=await mcpFixture(t,()=>assert.fail('不能抢已有管理表单'),brokerFixture({initial:current,deferred:true}));
+  const result=await opened.invoke('choose_partner',{plan_id:current.plan_id});
+  assert.equal(result.value.status,'blocked');
+  assert.doesNotMatch(result.text,/terminal_command|form_unavailable|room form|optionally|restore-g/);
+  assert.deepEqual(opened.methods(),['get']);
+  assert.deepEqual(f.methods(),['prepare','get','get']);
+});
+
+test('Claude MCP 扩员使用协调器指定的 grow 命令，新发信不能覆盖旧消息',async t=>{
+  const initial={...noForm(claudePlan,'grow'),draft_pending:true as const};
+  const f=await mcpFixture(t,undefined,brokerFixture({claude:true,initial,pendingDraft:true}));
+  const result=await f.invoke('choose_partner',{mode:'grow',profiles:{agy:{model:'user-requested'}}});
+  assert.equal(result.value.reason,'unavailable');assert.match(result.value.message,/room grow --member member --plan plan/);
+  assert.doesNotMatch(result.text,/room form --member/);
+  assert.deepEqual(f.calls.find(call=>call.method==='room.formation.prepare')!.params,
+    {actor:{...actor,host:'claude',formationCapability:1,formationForm:false},mode:'grow',requested_profiles:{agy:{model:'user-requested'}}});
+  const later=await f.invoke();
+  assert.equal(later.value.send_outcome,'rejected');assert.equal(later.value.pending_draft,true);
+  assert.equal(later.value.new_message_sent,false);assert.equal(later.value.new_message_queued,false);
+  assert.deepEqual(f.methods(),['prepare']);
+});
+
+for(const options of [{pingError:true},{unsupported:true},{unbound:true}])test('Claude MCP '+
+  (options.pingError?'能力查询失败':options.unsupported?'协调器缺少组队入口':'缺少窗口绑定')+'时不退回配对',async t=>{
+  const f=await mcpFixture(t,undefined,brokerFixture({claude:true,...options}));
+  assert.equal((await f.invoke('choose_partner',{})).isError,true);
+  assert.deepEqual(f.methods(),options.unsupported?['prepare']:[]);
+  assert.equal(f.calls.some(call=>call.method==='pair.code'),false);
+});
+
+test('旧协调器没有声明 Claude MCP 组队时仍只调用原有配对入口',async t=>{
+  const f=await mcpFixture(t,undefined,brokerFixture({claude:true,legacy:true}));
+  const legacyChoose=(await f.client.listTools()).tools.find(tool=>tool.name==='choose_partner')!;
+  assert.deepEqual(legacyChoose.inputSchema.properties,{});assert.equal(legacyChoose.description,AI_GUIDANCE_TEXT_TABLE.mcpChoosePartnerFallback);
+  assert.equal((await f.invoke('choose_partner',{})).value.status,'legacy');
+  assert.equal(f.calls.some(call=>call.method==='claude.mcp.consume'||call.params.endpoint?.roomCapability),false);
+  assert.deepEqual(f.methods(),[]);
+});
+
+test('Claude MCP 在消费主会话凭证后断连，旧调用不能跨连接发起组队',async t=>{
+  const f=await mcpFixture(t,undefined,brokerFixture({claude:true}));
+  const authority=f.claude!,consume=authority.consume.bind(authority);
+  t.mock.method(authority,'consume',(...args:Parameters<typeof consume>)=>{
+    consume(...args);f.connection.emit('disconnected');
+  });
+  const result=await f.invoke();
+  assert.equal(result.value.code,'disconnected');assert.equal(result.value.send_outcome,'rejected');
+  assert.equal(f.calls.some(call=>call.method==='send'||call.method==='pair.code'),false);
+  assert.deepEqual(f.methods(),[]);
+});
+
+test('Claude MCP 不支持表单也能接收自动组队和发信回执，不引导用户另开终端',async t=>{
+  const initial:RoomFormationPlan={...claudePlan,status:'committed',receipt:claudeReceipt};
+  const f=await mcpFixture(t,undefined,brokerFixture({claude:true,initial}));
+  const result=await f.invoke();
+  assert.equal(result.value.send_outcome,'accepted');assert.equal(result.value.message_id,claudeReceipt.draft_message_id);
+  const registrations=f.calls.filter(call=>call.method==='register');
+  assert.equal(registrations[0]!.params.endpoint.roomCapability,undefined);
+  assert.equal(registrations.at(-1)!.params.endpoint.roomCapability,1);
+  assert.equal(f.calls.find(call=>call.method==='send')!.params.actor.formationCapability,1);
+  assert.doesNotMatch(result.text,/room form --member|terminal_command/);assert.deepEqual(f.methods(),[]);
+});
+
+test('协调器已判定窗口需要终端时，Codex 和 Gemini 都保留计划及扩员命令',async()=>{
+  const current=noForm(plan,'grow');
+  for(const agy of [false,true]){
+    const result=await elicitRoomFormation(gemini,current,async()=>assert.fail('不能再领取表单或排队编号选择'),{},'member',false,agy);
+    assert.equal(result.status,'formation_required');
+    assert.ok('message' in result);assert.match(result.message,/room grow --member member --plan plan/);
+    assert.doesNotMatch(JSON.stringify(result),/room form --member|new-g|attach-a/);
+  }
+});
 
 test('Gemini 发信不弹表单也不排队选项，手动管理时才请求选择',async()=>{
   const calls:Call[]=[];
@@ -263,11 +465,34 @@ test('无法渲染表单时提供原计划的终端入口，有任一不可用�
   const missing=await mcpFixture(t);
   const result=await missing.invoke();
   assert.match(result.value.message,/nxbridge room form --member member --plan plan/);
+  assert.doesNotMatch(result.text,/"slots"|attach-a|restore-g|lease_id/);
   assert.deepEqual(missing.methods(),[]);
   const unavailable={...plan,slots:plan.slots.map(slot=>slot.host==='agy'?{...slot,mode:'unavailable' as const,candidates:[]}:slot)};
   const blocked=await mcpFixture(t,()=>assert.fail('无法组成完整房间时不打开表单'),brokerFixture({initial:unavailable}));
   assert.equal((await blocked.invoke()).value.reason,'blocked');
   assert.deepEqual(blocked.methods(),[]);
+});
+
+test('无表单时只报告不可用宿主的阻塞原因，同时保留计划级提示',async t=>{
+  const current:RoomFormationPlan={...plan,slots:[
+    plan.slots[0]!,{...plan.slots[1]!,reason_code:'inventory_unverified'},
+    {...plan.slots[2]!,mode:'unavailable',reason_code:'formation_launch_pending',candidates:[]},
+  ]};
+  const f=await mcpFixture(t,undefined,brokerFixture({initial:current}));
+  const sent=await f.invoke();
+  assert.equal(sent.value.reason,'blocked');
+  assert.match(sent.value.message,/Gemini.*previous background launch/);
+  assert.doesNotMatch(sent.text,/"slots"|attach-a|new-a|lease_id|inventory_unverified|Available sessions could not be verified/);
+
+  current.reason_code='member_disabled';
+  current.slots[1]={...plan.slots[1]!,mode:'unavailable',reason_code:'workspace_untrusted',candidates:[]};
+  current.slots[2]={...plan.slots[2]!,mode:'unavailable',reason_code:'launch_command_missing',candidates:[],
+    status_text:{zh:'请修复 Gemini 的启动路径。',en:'Restore the configured launch path.'}};
+  const opened=await f.invoke('choose_partner',{});
+  assert.match(opened.value.message,/a member is disabled/);
+  assert.match(opened.value.message,/Claude.*workspace trust/);
+  assert.match(opened.value.message,/Gemini.*Restore the configured launch path/);
+  assert.deepEqual(f.methods(),['prepare']);
 });
 
 test('自动组房间回执不领取用户表单，旧协调器仅进入原配对入口',async t=>{
@@ -290,7 +515,7 @@ test('旧自动计划没有待选项时，新发信不提交，显式指定原�
   assert.deepEqual(f.methods(),['get','refresh']);
   const terminal=brokerFixture({initial});
   await runRoomCommand(roomCommandArgs(['form','--member','member','--plan','plan']),{
-    origin:async()=>({tty:true,pid:process.pid,procStart:'terminal'}),call:terminal.call,
+    call:terminal.call,
     terminal:{read:async()=>assert.fail('自动槽不用输入编号'),write:()=>{}},
   });
   assert.deepEqual(terminal.methods(),['origin','get','refresh']);
@@ -324,30 +549,44 @@ for(const action of ['dismiss','decline','repick'] as const)test(`原生管理�
   assert.deepEqual(calls,['room.formation.form',action==='dismiss'?'room.formation.release':'room.formation.cancel']);
 });
 
-test('终端沿用原计划，拒绝空白和越界编号，只用有效人工输入提交',async()=>{
-  const terminal_origin={tty:true,pid:process.pid,procStart:'terminal'} as const;
+for(const [mode,input] of [['form','3,1\n1,2\n'],['grow','']] as const)test(`命令行 ${mode} 接受管道输入，读到结尾时不替用户选择`,async t=>{
+  const f=brokerFixture(),home=temporary(t);
+  await ensureHome(home);
+  const server=await listenBroker(home,(method,params)=>f.call(method,params));
+  t.after(()=>server.close());
+  const work=promisify(execFile)(process.execPath,[CLI_PATH,'room',mode,'--member','member','--plan','plan'],{
+    env:{...process.env,NXBRIDGE_HOME:home,CLAUDECODE:'1',CODEX_THREAD_ID:'root'},windowsHide:true,timeout:10000,
+  });
+  work.child.stdin!.end(input);
+  const {stdout}=await work;
+  assert.deepEqual(f.methods(),['origin','get','form',input?'commit':'release']);
+  assert.equal(f.calls.at(-1)!.params.lease_id,'private-lease-1');
+  if(input)assert.deepEqual(f.calls.at(-1)!.params.selections,{claude:'attach-a',agy:'new-g'});
+  else assert.match(stdout,/计划保留/);
+});
+
+test('终端沿用原计划，拒绝空白和越界编号，只用有效输入提交',async()=>{
   const f=brokerFixture(),input=['','3,1','1,2'],output:string[]=[];
-  await runRoomCommand(roomCommandArgs(['form','--member','member','--plan','plan']),{origin:async()=>terminal_origin,call:f.call,
+  await runRoomCommand(roomCommandArgs(['form','--member','member','--plan','plan']),{call:f.call,
     terminal:{read:async()=>input.shift()!,write:line=>output.push(line)}});
   assert.deepEqual(f.methods(),['origin','get','form','commit']);
   const commit=f.calls.at(-1)!.params;
-  assert.deepEqual(commit.terminal_origin,terminal_origin);
+  assert.equal(commit.source,'terminal');assert.ok(!('terminal_origin'in commit));
   assert.deepEqual(commit.selections,{claude:'attach-a',agy:'new-g'});
   assert.ok(output.some(value=>value.includes('你的消息已保存，等待成员接收。')));
   assert.ok(output.every(value=>!value.includes('private-lease')));
 });
 
 for(const dismiss of [true,false])test(`终端${dismiss?'关闭':'明确取消'}只结算当前租约`,async()=>{
-  const terminal_origin={tty:true,pid:process.pid,procStart:'terminal'} as const,f=brokerFixture();
-  await runRoomCommand(roomCommandArgs(['grow','--member','member']),{origin:async()=>terminal_origin,call:f.call,
+  const f=brokerFixture();
+  await runRoomCommand(roomCommandArgs(['grow','--member','member']),{call:f.call,
     terminal:{read:async()=>{if(dismiss)throw new DOMException('终端关闭','AbortError');return 'q';},write:()=>{}}});
   assert.deepEqual(f.methods(),['origin','prepare','form',dismiss?'release':'cancel']);
   const end=f.calls.at(-1)!.params;
   assert.equal(end.lease_id,'private-lease-1');assert.equal(end.version,undefined);
-  assert.equal(end.terminal_origin,dismiss?undefined:terminal_origin);
+  assert.ok(!('terminal_origin'in end));
 });
 
-const adminOrigin={tty:true,pid:process.pid,procStart:'real-terminal'} as const;
 function roomAdminFixture(status:unknown,writeError?:BridgeError){
   const calls:{method:string;params:unknown;write:boolean}[]=[];
   const call=(async(method:string,params:unknown,options?:{mutation?:boolean})=>{
@@ -356,18 +595,18 @@ function roomAdminFixture(status:unknown,writeError?:BridgeError){
     if(writeError)throw writeError;
     return{id:'room-a',revision:4};
   }) as typeof brokerCall;
-  return{calls,run:(...args:string[])=>runRoomAdmin(roomAdminArgs(args),adminOrigin,call)};
+  return{calls,run:(...args:string[])=>runRoomAdmin(roomAdminArgs(args),call)};
 }
 
-test('房间管理命令提交明确成员和已读取版本，只带独立终端证明',async()=>{
+test('房间管理命令提交明确成员和已读取版本，可直接从管道调用',async()=>{
   const f=roomAdminFixture({rooms:[{id:'room-a',revision:3}],pairs:[]});
   assert.match(await f.run('create','--member','a','--member','b','--member','c'),/房间已创建.*版本 4/);
-  assert.deepEqual(f.calls[0],{method:'room.create',params:{peer_ids:['a','b','c'],terminal_origin:adminOrigin},write:true});
+  assert.deepEqual(f.calls[0],{method:'room.create',params:{peer_ids:['a','b','c']},write:true});
   for(const action of ['join','leave','pause','resume','archive']){
     const peerParams=action==='join'||action==='leave'?['--member','c']:[];
     await f.run(action,'--room','room-a',...peerParams);
     assert.deepEqual(f.calls.slice(-2),[{method:'status',params:undefined,write:false},
-      {method:'room.'+action,params:{room_id:'room-a',revision:3,terminal_origin:adminOrigin,
+      {method:'room.'+action,params:{room_id:'room-a',revision:3,
         ...(peerParams.length?{peer_id:'c'}:{})},write:true}]);
   }
 });

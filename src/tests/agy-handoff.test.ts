@@ -1,7 +1,8 @@
+import {claimDirectWindow} from './support/takeover-direct.js';
 import assert from 'node:assert/strict';
 import test,{type TestContext} from 'node:test';
 import {randomUUID} from 'node:crypto';
-import {existsSync,mkdirSync,readFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -16,6 +17,7 @@ import {AgyForegroundBindings} from '../broker/rooms/agy-foreground.js';
 import {replayClosedAgyGenerations} from '../broker/rooms/agy-closure.js';
 import {RoomFormationHosts} from '../broker/rooms/formation-hosts.js';
 import {PartnerProfiles} from '../broker/profiles/partner-profile.js';
+import {hostEnabled} from '../config/host-enabled.js';
 import type {AgyHostOps,AgyOpenResult} from '../hosts/agy/contracts.js';
 import {AgyRuntimeRecords,encodeTranscriptRoot} from '../hosts/agy/runtime-record.js';
 import {pinAgyTranscriptRoot} from '../hosts/agy/hook-bundle.js';
@@ -54,7 +56,9 @@ async function setup(t:TestContext){
     ...controller,epoch:randomUUID(),mode:'agy-foreground',configHome,address:'tui',nativeSession:{interactive:true},
   }});
   let previous:'unknown'|'dead'|'alive'='dead',window:'unknown'|'dead'|'alive'='alive';
-  const probe=async()=>[window],takeovers=new Takeovers(store,probe);
+  const probe=async(rows:{pid:number;procStart:string}[])=>rows.map(row=>
+    row.pid===controller.pid&&row.procStart===controller.procStart?window:'dead' as const);
+  const takeovers=new Takeovers(store,probe);
   const actions:string[]=[];
   const adapter={
     previousProcessState:async()=>{actions.push('probe');return previous;},
@@ -67,8 +71,9 @@ async function setup(t:TestContext){
     activateOwned:()=>{},disconnectOwned:async()=>{},contextRecoveryNeeded:()=>undefined,
     turnProgress:()=>undefined,reconnectReady:()=>true,promptInProgress:()=>true,
     cancelOwned:async()=>{actions.push('cancel');},
-    closeOwned:async()=>{
+    closeOwned:async(...args:Parameters<AgyHostOps['closeOwned']>)=>{
       assert.ok(takeovers.get(peer.id));
+      args[1]?.beforeSubmit?.({});
       actions.push('close');
       records.set({...records.get(scope)!,phase:'held'});
     },
@@ -132,8 +137,8 @@ test('Gemini 关闭存根跨账本失败恢复，只结清原代次，不停用�
 test('Gemini 前台覆盖存根前重放原关闭，回放失败保留存根和新绑定',async t=>{
   const f=await setup(t),{store,peer,records,scope,home,takeovers}=f;
   const {generation}=records.get(scope)!;
-  const {leaseId}=await f.open();
-  takeovers.claim(peer.id,leaseId,f.controller);
+  await f.open();
+  claimDirectWindow(store,takeovers,takeovers.get(peer.id)!,f.controller);
   const adopted=(await takeovers.registration(f.input))!;
   const foreground=new AgyForegroundBindings(store,f.config,home,takeovers,()=>undefined);
   const visible=uncertain(f,generation),binding=store.bindings.current(peer.id)!;
@@ -151,7 +156,7 @@ test('Gemini 前台覆盖存根前重放原关闭，回放失败保留存根和�
 
 test('Gemini 归还已停用的前台端点，原绑定关闭与租约结清同时生效',async t=>{
   const f=await setup(t),{store,peer,takeovers}=f,{leaseId}=await f.open();
-  takeovers.claim(peer.id,leaseId,f.controller);
+  claimDirectWindow(store,takeovers,takeovers.get(peer.id)!,f.controller);
   await takeovers.registration(f.input);
   const endpoint=store.endpoint(peer.id)!,visible=uncertain(f,endpoint.bindingEpoch!);
   store.deactivate(peer.id,endpoint.epoch);
@@ -172,7 +177,7 @@ test('Gemini 归还已停用的前台端点，原绑定关闭与租约结清同�
 
 test('Gemini 原窗口退出只结清精确进程与租约，保留已登记的后继',async t=>{
   const f=await setup(t),{store,peer,takeovers}=f,{leaseId}=await f.open();
-  takeovers.claim(peer.id,leaseId,f.controller);
+  claimDirectWindow(store,takeovers,takeovers.get(peer.id)!,f.controller);
   await takeovers.registration(f.input);
   const endpoint=store.endpoint(peer.id)!,visible=uncertain(f,endpoint.epoch);
   const old=takeovers.get(peer.id)!;
@@ -193,6 +198,30 @@ test('Gemini 原窗口退出只结清精确进程与租约，保留已登记的�
   assert.equal(visible(),false);
 });
 
+test('Gemini 取消轮次失败或取消后资格变化都不预占关闭命令，原会话可继续接管',async t=>{
+  const f=await setup(t),{peer,records,scope,takeovers,adapter}=f;
+  f.runtime.poll();
+  await new Promise(resolve=>setImmediate(resolve));
+  const original=records.get(scope)!,cancel=adapter.cancelOwned;
+  adapter.cancelOwned=async()=>{
+    assert.equal(takeovers.get(peer.id)?.agy?.stopping,undefined);
+    throw Error('中断尚未写入');
+  };
+  await assert.rejects(f.open(true),/中断尚未写入/);
+  assert.ok(!takeovers.get(peer.id));
+  adapter.cancelOwned=async()=>{
+    await cancel();
+    records.set({...original,generation:randomUUID()});
+  };
+  await assert.rejects(f.open(true),{code:'session_changed'});
+  assert.ok(!takeovers.get(peer.id));
+  assert.equal(f.actions.includes('close'),false);
+  records.set(original);adapter.cancelOwned=cancel;
+  const opened=await f.open(true);
+  assert.equal(takeovers.get(peer.id)?.id,opened.leaseId);
+  assert.equal(f.actions.filter(action=>action==='close').length,1);
+});
+
 test('Gemini 后台忙时须明确中断，关闭、核验、原会话接管、归还和恢复按序进行',async t=>{
   const f=await setup(t),{scope,runtime,records,takeovers,peer,store}=f;
   const candidates=async()=>(await f.broker.dispatch('open.candidates',{host:'agy',cwd:peer.cwd,include_all:true}) as
@@ -210,7 +239,7 @@ test('Gemini 后台忙时须明确中断，关闭、核验、原会话接管、�
   assert.deepEqual(f.actions,['open','plugin','plugin','cancel','close','probe']);
   assert.equal(records.get(scope)?.phase,'closed');
   assert.equal(store.peer(peer.id).owner,'nxbridge');
-  takeovers.claim(peer.id,leaseId,f.controller);
+  claimDirectWindow(store,takeovers,takeovers.get(peer.id)!,f.controller);
   const adopted=await takeovers.registration(f.input);
   assert.equal(adopted?.id,peer.id);
   assert.equal(adopted?.owner,'nxbridge');
@@ -245,7 +274,8 @@ test('Gemini 上一个进程活跃、状态未知或核验期间换代时拒绝�
   }
   f.previous('dead');
   const lease=await f.open();
-  assert.equal(await takeovers.returned(peer.id,lease.leaseId,'not_started'),true);
+  assert.equal(await takeovers.returned(peer.id,lease.leaseId,'not_started'),false);
+  assert.equal(await takeovers.returned(peer.id,lease.leaseId,{controller:f.controller,outcome:'not_started'}),true);
   assert.ok(!takeovers.get(peer.id));
   f.adapter.previousProcessState=async()=>{
     records.set({...records.get(scope)!,generation:'replaced',phase:'ready'});
@@ -271,7 +301,8 @@ test('启动器在放行前消失不会打开窗口，旧版未登记窗口不�
   const legacy=restart.begin(peer,undefined,undefined,controller,undefined,undefined,{ready:true,configHome:f.home});
   assert.equal(await restart.returned(peer.id,legacy.id),false);
   assert.equal(restart.get(peer.id)?.foreground,undefined);
-  assert.equal(await restart.returned(peer.id,legacy.id,'not_started'),true);
+  assert.equal(await restart.returned(peer.id,legacy.id,'not_started'),false);
+  assert.equal(restart.get(peer.id)?.id,legacy.id);
 });
 
 test('自定义 Gemini 启动器共享终端组时在后台交接前提示直接运行',{skip:process.platform==='win32'},async t=>{
@@ -330,14 +361,14 @@ test('原生窗口未载入会话就退出时保留后台归属，永久转交�
   const f=await setup(t),{peer,store,takeovers,controller}=f;
   const release=()=>openAgyWindow(peer,controller,false,{...f,release:true},async()=>{});
   const aborted=await release();
-  takeovers.claim(peer.id,aborted.leaseId,controller);
+  claimDirectWindow(store,takeovers,takeovers.get(peer.id)!,controller);
   assert.equal(store.peer(peer.id).owner,'nxbridge');
   f.window('dead');
   assert.equal(await takeovers.returned(peer.id,aborted.leaseId,'ended'),true);
   assert.equal(store.peer(peer.id).owner,'nxbridge');
   f.window('alive');
   const next=await release();
-  takeovers.claim(peer.id,next.leaseId,controller);
+  claimDirectWindow(store,takeovers,takeovers.get(peer.id)!,controller);
   await assert.rejects(takeovers.registration({...f.input,cwd:path.join(peer.cwd,'wrong')}),{code:'foreground_active'});
   const user=await takeovers.registration(f.input);
   assert.equal(user?.owner,'user');
@@ -366,15 +397,151 @@ test('Gemini 巡检等待原会话证据，显式托管和意外错误仍报告�
   assert.equal(hostingRecord(store,user)?.reason,undefined);
 });
 
+for(const event of ['暂停房间','暂停成员','停用','离房'] as const)test('转交核验期间'+event+'使旧请求失效，保留关窗核验',async t=>{
+  const f=await setup(t),{peer,room,store,takeovers,transfers}=f;
+  await f.open();
+  const lease=takeovers.get(peer.id)!;
+  claimDirectWindow(store,takeovers,lease,f.controller);
+  const revoke=()=>{
+    if(event==='暂停房间'){
+      store.rooms.setPaused(room.id,true);store.rooms.setPaused(room.id,false);
+    }else if(event==='暂停成员'){
+      store.updatePeer(peer.id,{state:'paused'});store.updatePeer(peer.id,{state:'ready'});
+    }else if(event==='停用'){
+      store.updatePeer(peer.id,{enabled:false});store.updatePeer(peer.id,{enabled:true});
+    }else store.rooms.leave(room.id,peer.id);
+  };
+  t.mock.method(transfers as any,'observe',async()=>{revoke();return{verdict:'active'};});
+  await assert.rejects(transfers.release(store.peer(peer.id)),{code:'session_changed'});
+  assert.equal(takeovers.get(peer.id)?.id,lease.id);
+  assert.equal(takeovers.get(peer.id)?.agy?.release,undefined);
+  assert.equal(takeovers.wait(peer.id)?.token,undefined);
+  assert.equal(store.peer(peer.id).owner,'nxbridge');
+});
+
+for(const event of ['暂停房间','暂停成员','停用成员'] as const)test(event+'时不预约 Gemini 永久转交，恢复后没有旧请求',async t=>{
+  const f=await setup(t),{peer,store,takeovers,room}=f;
+  const change=(blocked:boolean)=>{
+    if(event==='暂停房间')store.rooms.setPaused(room.id,blocked);
+    else if(event==='暂停成员')store.updatePeer(peer.id,{state:blocked?'paused':'ready'});
+    else store.updatePeer(peer.id,{enabled:!blocked});
+  };
+  change(true);
+  await assert.rejects(openAgyWindow(peer,f.controller,false,{...f,release:true},async()=>{}),
+    {code:event==='停用成员'?'member_disabled':'session_changed'});
+  assert.deepEqual(f.actions,[]);
+  assert.equal(takeovers.get(peer.id),undefined);
+  change(false);
+  await assert.rejects(openAgyWindow(peer,f.controller,false,{...f,release:true},async()=>{
+    change(true);change(false);
+  }),{code:'session_changed'});
+  assert.equal(takeovers.get(peer.id),undefined);
+  await f.open();
+  claimDirectWindow(store,takeovers,takeovers.get(peer.id)!,f.controller);
+  assert.equal((await takeovers.registration(f.input))?.owner,'nxbridge');
+});
+
+test('Gemini 转交核验中通过窗口配置关闭再开启，旧请求失效，新请求独立核验',async t=>{
+  const f=await setup(t),{broker,store,peer,sender}=f;
+  const {transfers,takeovers}=broker as unknown as {transfers:SessionTransfers;takeovers:Takeovers};
+  t.mock.method(broker,'pump',async()=>{});
+  writeFileSync(path.join(f.home,'config.toml'),'[hosts.agy]\nbinary='+JSON.stringify(process.execPath)+'\n','utf8');
+  const toggle=(enabled:boolean)=>broker.configuration.human({
+    host:sender.host,sessionId:sender.sessionId!,memberId:sender.id,window:'配置窗口',
+  },['set','hosts.agy.enabled',String(enabled)]);
+  await assert.rejects(openAgyWindow(peer,f.controller,false,{...f,release:true},async()=>{
+    toggle(false);toggle(true);
+  }),{code:'session_changed'});
+  assert.equal(takeovers.get(peer.id),undefined);
+  assert.deepEqual(f.actions,[]);
+  await f.open();
+  claimDirectWindow(store,takeovers,takeovers.get(peer.id)!,f.controller);
+  let resume!:()=>void;
+  const waiting=new Promise<void>(resolve=>resume=resolve);
+  const observed=t.mock.method(transfers as any,'observe',async()=>{await waiting;return{verdict:'active'};});
+  const old=transfers.release(store.peer(peer.id));
+  assert.equal(observed.mock.callCount(),1);
+  toggle(false);toggle(true);
+  const fresh=transfers.release(store.peer(peer.id));
+  resume();
+  await assert.rejects(old,{code:'session_changed'});
+  assert.equal((await fresh as {status:string}).status,'held');
+  assert.equal(observed.mock.callCount(),2);
+  assert.equal(takeovers.get(peer.id)?.agy?.release,true);
+  assert.equal((await takeovers.registration(f.input))?.owner,'user');
+});
+
+test('配置轮询在 Gemini 登记期间应用旧开关，配置报错和重载都不能复活转交',async t=>{
+  const f=await setup(t),{broker,store,peer,home,controller}=f;
+  const {takeovers}=broker as unknown as {takeovers:Takeovers};
+  t.mock.method(broker,'pump',async()=>{});
+  const file=path.join(home,'config.toml');
+  const enable=async()=>{
+    writeFileSync(file,'[hosts.agy]\nrooms=false\nenabled=true\n','utf8');
+    await broker.dispatch('reload',{});
+    assert.equal(hostEnabled(broker.config,'agy'),true);
+  };
+  await openAgyWindow(peer,controller,false,{...f,release:true},async()=>{});
+  const lease=takeovers.get(peer.id)!;
+  claimDirectWindow(store,takeovers,lease,controller);
+  store.setSetting('takeover:'+peer.id,{...takeovers.get(peer.id),wait:{since:0,reason:'missing',token:randomUUID()}});
+  await enable();
+  assert.equal(takeovers.get(peer.id)?.agy?.release,true,'统一开关优先');
+  t.mock.method(takeovers as any,'ancestors',async()=>{
+    writeFileSync(file,'[hosts.agy]\nrooms=false\n[hosts.codex]\nargs="格式有误"\n','utf8');
+    (broker as unknown as {reloadConfiguration():void}).reloadConfiguration();
+    assert.equal(hostEnabled(broker.config,'agy'),false);
+    assert.equal(takeovers.get(peer.id)?.wait,undefined);
+    assert.equal(takeovers.get(peer.id)?.agy?.release,undefined);
+    await enable();
+    return[{pid:controller.pid,startedAt:controller.procStart,parentPid:1,name:'agy'}];
+  });
+  assert.equal((await takeovers.registration(f.input))?.owner,'nxbridge');
+  assert.equal(takeovers.get(peer.id)?.id,lease.id);
+  assert.equal(takeovers.get(peer.id)?.agy?.bindingEpoch,store.bindings.current(peer.id)?.epoch);
+  assert.ok(!hostingRecord(store,peer)?.released);
+});
+
+test('旧版在房间已暂停时预约了转交，原生登记仍能完成且恢复后不转交',async t=>{
+  const f=await setup(t),{room,store,peer,takeovers}=f;
+  await f.open();
+  claimDirectWindow(store,takeovers,takeovers.get(peer.id)!,f.controller);
+  store.rooms.setPaused(room.id,true);
+  const lease=takeovers.get(peer.id)!;
+  store.setSetting('takeover:'+peer.id,{...lease,agy:{...lease.agy,release:true}});
+  assert.equal((await takeovers.registration(f.input))?.owner,'nxbridge');
+  assert.equal(takeovers.get(peer.id)?.agy?.release,undefined);
+  store.rooms.setPaused(room.id,false);
+  assert.equal((await takeovers.registration(f.input))?.owner,'nxbridge');
+  assert.equal(takeovers.get(peer.id)?.id,lease.id);
+});
+
+test('取消待登记的永久转交时同步撤下原提示，恢复后仍只临时接管',async t=>{
+  const f=await setup(t),{peer,store,takeovers}=f;
+  await f.open();
+  const lease=takeovers.get(peer.id)!;
+  claimDirectWindow(store,takeovers,lease,f.controller);
+  const current=takeovers.get(peer.id)!;
+  store.setSetting('takeover:'+peer.id,{...current,agy:{...current.agy,release:true},wait:{since:0,reason:'missing',token:randomUUID()}});
+  store.updatePeer(peer.id,{enabled:false});
+  assert.equal(takeovers.get(peer.id)?.wait,undefined);
+  store.updatePeer(peer.id,{enabled:true});
+  assert.equal((await takeovers.registration(f.input))?.owner,'nxbridge');
+  assert.equal(takeovers.get(peer.id)?.id,lease.id);
+});
+
 test('永久释放后关闭 Gemini 窗口不恢复后台，重新托管等待同一代次退出',async t=>{
   const f=await setup(t),{peer,scope,takeovers,store,transfers}=f,{leaseId}=await f.open();
-  takeovers.claim(peer.id,leaseId,f.controller);
+  store.setSetting('takeoverResumed:'+peer.id,{leaseId:randomUUID(),sessionId:peer.sessionId,configHome:f.home});
+  t.mock.method(transfers as any,'observe',async()=>({verdict:'active',native:f.controller,backendDead:true}));
+  claimDirectWindow(store,takeovers,takeovers.get(peer.id)!,f.controller);
   const current=(await takeovers.registration(f.input))!;
   f.records.foreground(scope,current,store.endpoint(peer.id)!);
   const visible=uncertain(f,store.endpoint(peer.id)!.epoch);
   await transfers.release(current);
   assert.equal(takeovers.get(peer.id),undefined);
   assert.equal(store.peer(peer.id).owner,'user');
+  assert.equal(store.setting('takeoverResumed:'+peer.id),undefined);
   f.window('dead');
   assert.equal(await takeovers.returned(peer.id,leaseId),true);
   assert.ok(hostingRecord(store,peer)?.released);

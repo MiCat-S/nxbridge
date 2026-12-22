@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import type {EffectScope} from './effect-scope.js';
+import type {DeliveryScope} from './effect-scope.js';
 import type {DatabaseSync} from 'node:sqlite';
 import {BridgeError,legacyPairExitError} from '../shared/errors.js';
 import {validateMessageText} from '../shared/message-content.js';
@@ -7,13 +7,16 @@ import type {Pair} from '../types.js';
 import {PASSIVE_ROOM_COPY_SQL,type CooperationMembership,type Room,type RoomAcceptance,type RoomDelivery,type RoomDeliveryKey,type RoomDeliveryState,type RoomKind,type RoomMember,type RoomMessage,
   type RoomSend,type RoomTopic,type RoomTopicRelease,type RoomResolution,type RoomReplyResolution} from '../shared/room-model.js';
 import {RoomTopics} from './room-topics.js';
+import {RoomFollowups} from './room-followup.js';
+import {endAddressedWaits} from './room-busy.js';
 import {MediaLedger,messageAttachmentsProjection} from './media.js';
+import {messageIdPrefix} from './message-id-prefix.js';
 import {observedRows,statement} from './sql-statements.js';
 import {waitingQuestionSql} from './question-state.js';
 import {writeSetting} from './settings.js';
-import {endpointMayBeActive} from './schema-rooms.js';
+import {endpointMayBeActive,roomOutboundCandidate} from './schema-rooms.js';
 import {closedClaimDeadline,closedClaimWaitMs,pastDeliveryJoin,visibleDelivery} from './room-past-delivery.js';
-import {openRoomReply,unsettledRoomReply,roomReplyKey,replyClosure,type RoomReplyFact} from './room-reply-facts.js';
+import {openRoomReply,unsettledRoomReply,roomTopicOpen,linkedPickupReply,roomReplyKey,replyClosure,type RoomReplyFact} from './room-reply-facts.js';
 
 type Row=Record<string,unknown>;
 type Transaction=<T>(fn:()=>T)=>T;
@@ -40,8 +43,12 @@ export interface RoomOutboundFacts {
 }
 export interface RoomReplyDuty {
   messageId:string;roomId:string;owingMemberId:string;owingMembershipId:string;waitingMemberId:string;waitingMembershipId:string;
-  closure:number;
+  closure:number;observedAt:number;
 }
+const pendingDeliverySource=(groupOnly:boolean)=>`FROM message_recipients d
+  JOIN room_members rm ON rm.id=d.membership_id AND rm.left_at IS NULL
+  JOIN rooms r ON r.id=d.room_id AND r.archived=0 AND r.paused=0 ${groupOnly?"AND r.kind='room'":''}
+  JOIN room_messages m ON m.id=d.message_id WHERE d.eligibility='ready' AND d.state='accepted'`;
 const replyDutySource=`FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
   JOIN room_members owing ON owing.id=d.membership_id AND owing.left_at IS NULL
   JOIN room_members waiting ON waiting.id=m.sender_membership_id AND waiting.left_at IS NULL
@@ -95,17 +102,20 @@ export function canTransitionDelivery(before:RoomDeliveryState,state:RoomDeliver
 
 export class RoomLedger {
   readonly topics:RoomTopics;
+  readonly followups:RoomFollowups;
   onAccepted?:(message:RoomMessage,deliveries:readonly RoomDelivery[])=>void;
-  onDelivery?:(delivery:RoomDelivery,previous:RoomDeliveryState,effect?:EffectScope)=>void;
+  onDelivery?:(delivery:RoomDelivery,previous:RoomDeliveryState,effect?:DeliveryScope)=>void;
   onQueueChange?:(peerId:string)=>void;
+  onPause?:(peerId:string)=>void;
 
   onMembershipChange?:(peerId:string)=>void;
   constructor(private db:DatabaseSync,private transaction:Transaction,private media:MediaLedger,
     private legacyContext:(copy:RoomDelivery,requireRetired:boolean)=>LegacyDeliveryOrigin|undefined,
-    private onPairResponded:(messageId:string)=>void,private assertAcquirable:(peerId:string)=>void,
+    private onPairResponded:(messageId:string,previous:RoomDeliveryState)=>void,private assertAcquirable:(peerId:string)=>void,
     private activeDeliveryEpochs:(peerId:string)=>{active:Set<string>;proven:Set<string>},
-    private expirePair:(copy:RoomDelivery)=>void){
-    this.topics=new RoomTopics(db,transaction,id=>this.onQueueChange?.(id));
+    private expirePair:(copy:RoomDelivery)=>void,followupScope:(peerId:string)=>string|undefined){
+    this.followups=new RoomFollowups(db,followupScope);
+    this.topics=new RoomTopics(db,transaction,id=>this.onQueueChange?.(id),this.followups);
   }
 
   private replyFact(messageId:string):RoomReplyFact{
@@ -115,6 +125,21 @@ export class RoomLedger {
 
   savedResolutions(messageId:string):RoomResolution[]|undefined{return this.replyFact(messageId).resolutions;}
   replyPolicy(messageId:string){return this.replyFact(messageId).policy;}
+
+
+  replyPresentation(copy:RoomDelivery){
+    if(!copy.replyRequired)return;
+    const row=statement(this.db,`SELECT d.replied_at,rr.value,(${openRoomReply}) AS reply_open
+      FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
+      JOIN room_members rm ON rm.id=d.membership_id AND rm.left_at IS NULL
+      JOIN rooms r ON r.id=d.room_id AND r.archived=0
+      LEFT JOIN settings rr ON rr.key='roomReply:'||m.id
+      WHERE d.message_id=? AND d.membership_id=?`).get(copy.messageId,copy.membershipId);
+    if(!row)return;
+    const fact=row.value===null?{}:settingObject<RoomReplyFact>(row,roomReplyKey(copy.messageId));
+    return{open:!!row.reply_open,policy:fact.policy,
+      resolution:this.replyResolution({...copy,repliedAt:row.replied_at as number|null},fact)};
+  }
 
   replyResolution(delivery:Pick<RoomDelivery,'messageId'|'membershipId'|'replyRequired'|'repliedAt'>,fact?:RoomReplyFact):RoomReplyResolution|undefined{
     if(delivery.repliedAt!==null)return 'answered';
@@ -183,7 +208,7 @@ export class RoomLedger {
     if(pairResponse&&(copy?.state==='runtimeQueued'||copy?.state==='contextObserved')){
       const responded=this.transition({messageId,membershipId},'responded',{
         evidence:copy.evidence??undefined,error:copy.error??undefined,now});
-      if(responded)this.onPairResponded(messageId);
+      if(responded)this.onPairResponded(messageId,copy.state);
     }
   }
 
@@ -214,6 +239,7 @@ export class RoomLedger {
       }
       if(this.messageByCall(sender.peerId,callId,actorScope)||room.kind==='room'&&this.messageByCall(sender.peerId,legacyCallId))throw keyConflict();
       const result=this.applyResolutions(this.resolutionTargets(room,sender,ids(),undefined,true),Date.now());
+      if(room.kind==='room')this.followups.withdrawn(roomId,sender.id,result.map(item=>item.message_id));
       this.topics.repliesChanged({messageIds:result.filter(item=>item.status!=='already_resolved').map(item=>item.message_id)});
       writeSetting(this.db,key,{roomId,membershipId:sender.id,requestKey,resolutions:result} satisfies ReplyCall);
       return result;
@@ -251,10 +277,8 @@ export class RoomLedger {
     return statement(this.db,`SELECT m.peer_id FROM room_members m JOIN rooms r ON r.id=m.room_id
       WHERE m.left_at IS NULL AND r.archived=0 AND r.kind='room'`).all().map(row=>row.peer_id as string);
   }
-  hasPending(peerId:string):boolean{
-    return !!statement(this.db,`SELECT 1 FROM message_recipients d JOIN room_members m ON m.id=d.membership_id
-      JOIN rooms r ON r.id=d.room_id WHERE d.peer_id=? AND m.left_at IS NULL AND r.archived=0 AND r.paused=0
-      AND d.eligibility='ready' AND d.state='accepted' LIMIT 1`).get(peerId);
+  hasPending(peerId:string,groupOnly=false):boolean{
+    return !!statement(this.db,`SELECT 1 ${pendingDeliverySource(groupOnly)} AND d.peer_id=? LIMIT 1`).get(peerId);
   }
   unsettledForT3(roomId:string,completingPeerId:string):Pick<RoomDelivery,'peerId'|'state'|'epoch'>[]{
     // Leave/archive cancels the completed member's unsubmitted observer copies.
@@ -268,15 +292,14 @@ export class RoomLedger {
       .all(roomId,completingPeerId).map(row=>({peerId:row.peer_id as string,state:row.state as RoomDeliveryState,epoch:row.delivery_epoch as string|null}));
   }
   messageIdsStartingWith(roomId:string,prefix:string,limit=2):string[]{
-    return statement(this.db,`SELECT id FROM room_messages WHERE room_id=? AND substr(id,1,length(?))=? ORDER BY accepted_order LIMIT ?`)
-      .all(roomId,prefix,prefix,limit).map(row=>row.id as string);
+    return this.messageIdPageStartingWith(roomId,prefix,undefined,limit).map(row=>row.id);
   }
   messageIdPageStartingWith(roomId:string,prefix:string,afterOrder:number|undefined,limit:number):{id:string;order:number}[]{
-    const rows=afterOrder===undefined
-      ?statement(this.db,`SELECT id,accepted_order FROM room_messages WHERE room_id=? AND substr(id,1,length(?))=? ORDER BY accepted_order LIMIT ?`)
-        .all(roomId,prefix,prefix,limit)
-      :statement(this.db,`SELECT id,accepted_order FROM room_messages WHERE room_id=? AND substr(id,1,length(?))=? AND accepted_order>? ORDER BY accepted_order LIMIT ?`)
-        .all(roomId,prefix,prefix,afterOrder,limit);
+    const match=messageIdPrefix(prefix);
+
+    const rows=statement(this.db,`SELECT id,accepted_order FROM room_messages WHERE room_id=? AND ${match.sql}
+      ${afterOrder===undefined?'':'AND accepted_order>?'} ORDER BY +accepted_order LIMIT ?`)
+      .all(roomId,...match.params,...(afterOrder===undefined?[]:[afterOrder]),limit);
     return rows.map(row=>({id:row.id as string,order:Number(row.accepted_order)}));
   }
   owedReplies(roomId:string,peerId:string,senderIds:readonly string[]):string[]{
@@ -305,10 +328,10 @@ export class RoomLedger {
     const clauses:string[]=[],params:string[]=[];
     if(selector.owingMemberId){clauses.push('d.peer_id=?');params.push(selector.owingMemberId);}
     if(selector.waitingMemberId){clauses.push('m.sender_id=?');params.push(selector.waitingMemberId);}
-    return statement(this.db,`SELECT m.id,d.room_id,d.peer_id,d.membership_id,m.sender_id,m.sender_membership_id,${replyClosure} AS closure
+    return statement(this.db,`SELECT m.id,d.room_id,d.peer_id,d.membership_id,d.updated_at,m.sender_id,m.sender_membership_id,${replyClosure} AS closure
       ${replyDutySource} AND r.kind='room' AND d.state='contextObserved'${clauses.length?' AND '+clauses.join(' AND '):''}
       ORDER BY m.accepted_order`).all(...params).map(row=>({messageId:row.id as string,roomId:row.room_id as string,
-        owingMemberId:row.peer_id as string,owingMembershipId:row.membership_id as string,
+        owingMemberId:row.peer_id as string,owingMembershipId:row.membership_id as string,observedAt:Number(row.updated_at),
         waitingMemberId:row.sender_id as string,waitingMembershipId:row.sender_membership_id as string,closure:Number(row.closure)}));
   }
   list(archived=false):Room[]{
@@ -346,7 +369,10 @@ export class RoomLedger {
       .run(String(now),now,membershipId);
   }
   members(roomId:string,includeLeft=false):RoomMember[]{
-    return statement(this.db,'SELECT * FROM room_members WHERE room_id=?'+(includeLeft?'':' AND left_at IS NULL AND EXISTS(SELECT 1 FROM rooms WHERE id=room_id AND archived=0)')+' ORDER BY rowid').all(roomId).map(memberFrom);
+    if(includeLeft)return statement(this.db,'SELECT * FROM room_members WHERE room_id=? ORDER BY rowid').all(roomId).map(memberFrom);
+    const rows=observedRows(this.db,'roomMembers:'+roomId,()=>statement(this.db,
+      'SELECT * FROM room_members WHERE room_id=? AND left_at IS NULL AND EXISTS(SELECT 1 FROM rooms WHERE id=room_id AND archived=0) ORDER BY rowid').all(roomId));
+    return rows.map(memberFrom);
   }
 
   pendingQuestionMemberships(roomId:string):Set<string>{
@@ -701,20 +727,31 @@ export class RoomLedger {
     });
   }
   setPaused(id:string,paused:boolean):void{
+    if(!this.db.isTransaction)return this.transaction(()=>this.setPaused(id,paused));
     this.activeRoom(id);
     const changed=statement(this.db,'UPDATE rooms SET paused=?,revision=revision+1 WHERE id=? AND paused<>?').run(Number(paused),id,Number(paused));
-    if(changed.changes&&this.onQueueChange)for(const member of this.members(id))this.onQueueChange(member.peerId);
+    if(changed.changes)for(const member of this.members(id)){
+      if(paused)this.onPause?.(member.peerId);
+      this.onQueueChange?.(member.peerId);
+    }
   }
 
   message(id:string):RoomMessage|undefined{
     const row=statement(this.db,'SELECT '+messageFields+' FROM room_messages m WHERE m.id=?').get(id);
     return row?messageFrom(row):undefined;
   }
-  claimParticipants(messageId:string,membershipId:string):{roomId:string;senderId:string;peerId:string}|undefined{
-    return statement(this.db,`SELECT d.room_id AS roomId,m.sender_id AS senderId,d.peer_id AS peerId
+
+  addressedBy(messageId:string,senderMembershipId:string,recipientMembershipId:string):boolean{
+    return !!statement(this.db,`SELECT 1 FROM room_messages m JOIN message_recipients d ON d.message_id=m.id
+      WHERE m.id=? AND m.sender_membership_id=? AND d.membership_id=? AND d.addressed=1`)
+      .get(messageId,senderMembershipId,recipientMembershipId);
+  }
+  claimParticipants(messageId:string,membershipId:string):{roomId:string;senderId:string|null;peerId:string}|undefined{
+    return statement(this.db,`SELECT d.room_id AS roomId,CASE WHEN sender.left_at IS NULL THEN m.sender_id END AS senderId,d.peer_id AS peerId
       FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
-      JOIN room_members sender ON sender.id=m.sender_membership_id AND sender.left_at IS NULL
-      WHERE d.message_id=? AND d.membership_id=?`).get(messageId,membershipId) as {roomId:string;senderId:string;peerId:string}|undefined;
+      JOIN room_members recipient ON recipient.id=d.membership_id AND recipient.left_at IS NULL
+      JOIN room_members sender ON sender.id=m.sender_membership_id
+      WHERE d.message_id=? AND d.membership_id=?`).get(messageId,membershipId) as {roomId:string;senderId:string|null;peerId:string}|undefined;
   }
   promotedPairOriginal(roomId:string,messageId:string,membershipId:string):boolean{
     const row=statement(this.db,`SELECT m.call_id,m.via,m.sender_id,p.session_id FROM room_messages m
@@ -797,6 +834,23 @@ export class RoomLedger {
   deliveries(messageId:string):RoomDelivery[]{
     return statement(this.db,'SELECT * FROM message_recipients WHERE message_id=? ORDER BY rowid').all(messageId).map(deliveryFrom);
   }
+
+  pickupFacts(copy:RoomDelivery){
+    const row=statement(this.db,`SELECT (${roomTopicOpen}) AS open,
+      (SELECT json_extract(value,'$."'||d.membership_id||'"') FROM settings WHERE key='roomRetry:'||m.id) AS registered,
+      m.snapshot_required AND NOT EXISTS(SELECT 1 FROM settings WHERE key='ref:message:'||m.id) AS missing,
+      EXISTS(SELECT 1 FROM room_messages reply WHERE ${linkedPickupReply}) AS linked
+      FROM room_messages m JOIN message_recipients d ON d.message_id=m.id
+      WHERE m.id=? AND d.membership_id=? AND d.eligibility='ready'`).get(copy.messageId,copy.membershipId);
+    if(row)return{open:!!row.open,missing:!!row.missing,linked:!!row.linked||row.registered==='answered',resolution:this.replyResolution(copy),
+      registered:row.registered===null?undefined:row.registered==='registered'};
+  }
+
+  registerPickup(copy:RoomDeliveryKey):void{
+    statement(this.db,`INSERT INTO settings(key,value,updated_at) VALUES(?,json_object(?,'registered'),?)
+      ON CONFLICT(key) DO UPDATE SET value=json_patch(settings.value,excluded.value),updated_at=excluded.updated_at`)
+      .run('roomRetry:'+copy.messageId,copy.membershipId,Date.now());
+  }
   contextDeliveries(membershipId:string,includePairUpdates=false):RoomDelivery[]{
     return statement(this.db,`SELECT d.* FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
       WHERE d.membership_id=? AND (d.state IN ('sending','unknown') OR
@@ -827,6 +881,7 @@ export class RoomLedger {
 
 
 
+
     const row=statement(this.db,`WITH copies AS NOT MATERIALIZED (
       SELECT m.id AS message_id,m.accepted_order,m.topic_id,d.peer_id,d.membership_id,d.addressed,
         d.reply_required,d.replied_at,d.reply_message_id,d.state,d.eligibility,d.attempts,d.delivery_epoch,
@@ -843,8 +898,7 @@ export class RoomLedger {
         WHEN state IN ('accepted','sending','runtimeQueued','held','unknown') THEN state
         WHEN state='contextObserved' AND reply_open THEN 'awaiting_reply'
       END AS bucket FROM copies
-      WHERE eligibility='deferred' OR state IN ('accepted','sending','runtimeQueued','held','unknown')
-        OR (state='contextObserved' AND reply_required=1 AND replied_at IS NULL)
+      WHERE ${roomOutboundCandidate}
     ), active_copies AS MATERIALIZED (
       SELECT c.message_id,c.membership_id,c.peer_id,j.value->>'kind' AS kind
       FROM json_each(?) j CROSS JOIN copies c ON c.membership_id=? AND c.message_id=j.value->>'messageId'
@@ -867,7 +921,7 @@ export class RoomLedger {
           JOIN message_recipients visible ON visible.message_id=reply.id AND visible.membership_id=? AND visible.eligibility='ready'
           WHERE reply.room_id=? AND reply.accepted_order>c.accepted_order
             AND reply.sender_membership_id=c.membership_id AND reply.intent<>'operator'
-            AND reply.reply_source='explicit' AND (reply.in_reply_to=c.message_id OR reply.original_reply_to=c.message_id)
+            AND reply.reply_source='explicit' AND reply.in_reply_to=c.message_id
           ORDER BY reply.accepted_order DESC LIMIT 1
         ) END) ORDER BY c.accepted_order DESC,c.membership_id)
       FROM recent_copies c
@@ -935,11 +989,23 @@ export class RoomLedger {
       UNION ALL SELECT 1 FROM room_messages WHERE room_id=? AND sender_membership_id=? LIMIT 1`).get(membershipId,roomId,membershipId);
   }
 
-  hasReplacementWork(membershipId:string):boolean{
+  hasReplacementWork(membershipId:string,allowUnclaimed=false):boolean{
+
     return !!statement(this.db,`SELECT 1 FROM message_recipients d JOIN room_messages m ON m.id=d.message_id
       WHERE (d.membership_id=? OR m.sender_membership_id=?) AND d.eligibility IN ('ready','deferred')
-      AND (d.state IN ('accepted','sending','runtimeQueued','held','unknown')
-        OR (d.state='contextObserved' AND ${openRoomReply})) LIMIT 1`).get(membershipId,membershipId);
+      AND ((d.room_id=(SELECT room_id FROM room_members WHERE id=?)
+          AND d.state IN ('accepted','sending','runtimeQueued','held','unknown')
+          AND (d.state<>'accepted' OR NOT ? OR d.attempts>0))
+        OR (d.state='contextObserved' AND ${openRoomReply})) LIMIT 1`)
+      .get(membershipId,membershipId,membershipId,Number(allowUnclaimed));
+  }
+
+  observingDelivery(roomId:string,peerId:string,membershipId:string):boolean{
+    return !!statement(this.db,`SELECT 1 FROM message_recipients d
+      WHERE d.room_id=? AND d.peer_id=? AND d.membership_id=? AND d.eligibility='ready' AND d.state IN ('sending','runtimeQueued')
+      UNION ALL SELECT 1 ${replyDutySource}
+      AND d.room_id=? AND d.peer_id=? AND d.membership_id=? AND d.state='contextObserved' LIMIT 1`)
+      .get(roomId,peerId,membershipId,roomId,peerId,membershipId);
   }
   pendingReplyAttempts(membershipId:string){
     return statement(this.db,`SELECT d.message_id,d.attempts,d.delivery_epoch,m.sender_id,${replyClosure} AS closure ${replyDutySource}
@@ -966,7 +1032,7 @@ export class RoomLedger {
       ORDER BY m.accepted_order`).all(peerId).map(row=>({delivery:deliveryFrom(row),message:pendingMessageFrom(row)}));
   }
 
-  pendingGroupProjection(peerId:string,membershipId:string,limit=5,order:'summary'|'operator-first'='summary'):{total:number;addressed:number;operator:number;items:RoomPendingActivity[]}{
+  pendingGroupProjection(peerId:string,membershipId:string,limit=5,order:'summary'|'operator-first'='summary'):{total:number;addressed:number;operator:number;items:(RoomPendingActivity&{replyOpen:boolean})[]}{
     const counts=statement(this.db,`SELECT count(*) AS total,
       coalesce(sum(CASE WHEN d.addressed=1 THEN 1 ELSE 0 END),0) AS addressed,
       coalesce(sum(CASE WHEN d.addressed=0 AND m.intent='operator' THEN 1 ELSE 0 END),0) AS operator
@@ -977,20 +1043,24 @@ export class RoomLedger {
       {total:number;addressed:number;operator:number}|undefined;
     const total=Number(counts?.total??0),addressed=Number(counts?.addressed??0),operator=Number(counts?.operator??0);
     if(!total)return{total:0,addressed:0,operator:0,items:[]};
-    const items=statement(this.db,`SELECT d.*,m.id,m.sender_id,m.sender_membership_id,m.accepted_order,m.topic_id,m.intent,m.broadcast,
-      m.in_reply_to,m.original_reply_to,m.created_at,m.content_type
+
+    const items=statement(this.db,`WITH page AS MATERIALIZED (
+      SELECT d.rowid AS rid,CASE WHEN ${order==='operator-first'?"m.intent='operator'":"d.addressed=1 OR m.intent='operator'"} THEN 0 ELSE 1 END AS priority
       FROM message_recipients d JOIN room_members rm ON rm.id=d.membership_id AND rm.left_at IS NULL
       JOIN rooms r ON r.id=d.room_id AND r.kind='room' AND r.archived=0 AND r.paused=0
       JOIN room_messages m ON m.id=d.message_id
       WHERE d.peer_id=? AND d.membership_id=? AND d.eligibility='ready' AND d.state='accepted'
-      ORDER BY CASE WHEN ${order==='operator-first'?"m.intent='operator'":"d.addressed=1 OR m.intent='operator'"} THEN 0 ELSE 1 END,m.accepted_order LIMIT ?`)
-      .all(peerId,membershipId,limit).map(row=>({delivery:deliveryFrom(row),message:pendingMessageFrom(row)}));
+      ORDER BY priority,m.accepted_order LIMIT ?)
+      SELECT d.*,m.id,m.sender_id,m.sender_membership_id,m.accepted_order,m.topic_id,m.intent,m.broadcast,
+        m.in_reply_to,m.original_reply_to,m.created_at,m.content_type,
+        CASE WHEN d.reply_required THEN (${openRoomReply}) ELSE 0 END AS reply_open
+      FROM page CROSS JOIN message_recipients d ON d.rowid=page.rid CROSS JOIN room_messages m ON m.id=d.message_id
+      ORDER BY page.priority,m.accepted_order`)
+      .all(peerId,membershipId,limit).map(row=>({delivery:deliveryFrom(row),message:pendingMessageFrom(row),replyOpen:!!row.reply_open}));
     return{total,addressed,operator,items};
   }
   private pendingDeliveries(peerId:string|undefined,groupOnly:boolean):RoomDelivery[]{
-    return statement(this.db,`SELECT d.* FROM message_recipients d JOIN room_members rm ON rm.id=d.membership_id AND rm.left_at IS NULL
-      JOIN rooms r ON r.id=d.room_id AND r.archived=0 AND r.paused=0 JOIN room_messages m ON m.id=d.message_id
-      WHERE d.eligibility='ready' AND d.state='accepted'`+(groupOnly?" AND r.kind='room'":'')+(peerId?' AND d.peer_id=?':'')+' ORDER BY m.accepted_order,d.rowid')
+    return statement(this.db,`SELECT d.* ${pendingDeliverySource(groupOnly)}${peerId?' AND d.peer_id=?':''} ORDER BY m.accepted_order,d.rowid`)
       .all(...(peerId?[peerId]:[])).map(deliveryFrom);
   }
 
@@ -1063,7 +1133,11 @@ export class RoomLedger {
         ...(input.replyPolicy?{policy:input.replyPolicy}:{}),...(resolutions.length?{resolutions}:{})
       } satisfies RoomReplyFact);
       const message=this.message(id)!,deliveries=this.deliveries(id);
-      if(room.kind==='room')this.onAccepted?.(message,deliveries);
+      if(room.kind==='room'){
+        this.followups.accepted(message,deliveries,resolutions);
+        endAddressedWaits(this.db,message,deliveries);
+        this.onAccepted?.(message,deliveries);
+      }
       return{message,deliveries,reused:false,...(resolutions.length?{resolutions}:{})};
     });
   }
@@ -1078,7 +1152,7 @@ export class RoomLedger {
     return !!row;
   }
   transition(key:RoomDeliveryKey,state:RoomDeliveryState,options:{expected?:Pick<RoomDelivery,'attempts'|'epoch'>;
-    evidence?:string;error?:string;now?:number;historyOnly?:true;effect?:EffectScope}={}):RoomDelivery|undefined{
+    evidence?:string;error?:string;now?:number;historyOnly?:true;effect?:DeliveryScope}={}):RoomDelivery|undefined{
     return this.transaction(()=>{
       const original=statement(this.db,`SELECT d.*,m.left_at,past.value AS past_entry,${closedClaimDeadline} AS deadline
         FROM message_recipients d JOIN room_members m ON m.id=d.membership_id${pastDeliveryJoin}
@@ -1097,6 +1171,12 @@ export class RoomLedger {
       const row=statement(this.db,`UPDATE message_recipients SET state=?,evidence=?,error=?,updated_at=?
         WHERE message_id=? AND membership_id=? RETURNING *`).get(state,options.evidence??null,options.error??null,now,key.messageId,key.membershipId)!;
       const delivery=deliveryFrom(row);
+      if(before.state==='unknown'&&(state==='runtimeQueued'||state==='held')){
+
+        statement(this.db,`UPDATE settings SET value=json_replace(value,?,'revoked')
+          WHERE key=? AND json_extract(value,?)='registered'`)
+          .run('$."'+key.membershipId+'"','roomRetry:'+key.messageId,'$."'+key.membershipId+'"');
+      }
       if(before.state==='unknown'&&state!=='unknown')this.clearUnknownProofs(before);
 
       if(original.past_entry!==null&&state!=='unknown'){

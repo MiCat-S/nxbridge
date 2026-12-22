@@ -10,7 +10,7 @@ import type {Peer,Endpoint} from '../types.js';
 import {BridgeError} from '../shared/errors.js';
 import {RpcClient} from '../ipc/rpc.js';
 import {harness,attachRefreshBroker,activeRefreshEndpoint} from './support/codex-refresh.js';
-import {withExternalTerminal} from './support/external-terminal.js';
+import {withCliProcess} from './support/external-terminal.js';
 import {modelTraces} from './support/model-traces.js';
 
 async function consentFixture(t:TestContext,inRoom=false){
@@ -154,7 +154,12 @@ for(const [name,frames] of modelTraces<Frame>('refreshConsent'))test('Quint 用�
         if(!shown)assert.equal(issue()?.unconfirmed,undefined,'尚未满五分钟');
         t.mock.timers.tick(300001);
         assert.equal(stops(),0);
-        if(state.hard)assert.match(issue()!.message,/open codex --member/);
+        if(state.hard){
+          const current=issue()!;
+          assert.ok(['queue','held','child_unverified'].includes(current.refresh_wait!));
+          assert.doesNotMatch(current.message,/open codex|restart codex|--accept-unconfirmed/);
+          assert.equal(current.unconfirmed,undefined);
+        }
         break;
       case'show':
         if(state.phase==='offer')shown=token();
@@ -287,6 +292,24 @@ test('历史复查在请求登记前等待或失败时保留原凭据和已展�
   assert.equal(f.store.message(message).state,'unknown');assert.equal(f.codex.injected.length,0);
 });
 
+test('用户确认后仍有进程时撤销旧命令并保留消息，维护进度不能自动重提',async t=>{
+  const {f,id,ep,send,observe,token,issue,stops}=await consentFixture(t);
+  const message=send(),request=randomUUID();
+  let work=0;Object.assign(f.hooks,{workProgress:()=>work});
+  await observe();t.mock.timers.tick(300001);
+  const shown=token();work++;
+  f.controller.consent(id,shown,request);
+  f.controller.finishConsent(request,Object.assign(new BridgeError('runtime_workload_active','原进程仍在运行'),{
+    restartPhase:'before_stop',restartBlocker:{pid:ep.pid,procStart:ep.procStart}}));
+  assert.equal(issue()?.blocker?.pid,ep.pid);
+  assert.equal(issue()?.retry_command,undefined);assert.equal(issue()?.unconfirmed,undefined);
+  assert.throws(()=>f.controller.consent(id,shown),{code:'refresh_consent_changed'});
+  const reads=t.mock.method(f.hooks,'readiness',async()=>({ready:false}));
+  f.reload();await observe();assert.equal(reads.mock.callCount(),0);
+  work++;await f.sweep();assert.equal(reads.mock.callCount(),1);
+  assert.equal(f.store.message(message).state,'unknown');assert.equal(stops(),0);
+});
+
 test('历史缺口复查不重复扣维护次数，同一风险沿用原令牌，历史补全后自动继续',async t=>{
   const {f,id,ep,peer,send,observe,token}=await consentFixture(t);
   send();
@@ -311,12 +334,12 @@ test('历史缺口复查不重复扣维护次数，同一风险沿用原令牌�
   f.hooks.restart=normal;
 });
 
-test('独立终端接受一次未确认结果，按原会话恢复后另一次刷新不受阻，旧令牌返回当前提示',async t=>{
+test('非交互命令行接受一次未确认结果，按原会话恢复后另一次刷新不受阻，旧令牌返回当前提示',async t=>{
   const {f,id,peer,room,send,observe,token,stops}=await consentFixture(t);
   const message=send();
   await observe();t.mock.timers.tick(300001);
   const shown=token();
-  await withExternalTerminal(t,async terminal_origin=>{
+  await withCliProcess(async terminal_origin=>{
     const proof={peer_id:id,accept_unconfirmed:shown,terminal_origin};
     const preflight=()=>f.broker.dispatch('codex.restart.accept.target',proof);
     const stale={code:'refresh_consent_changed'};

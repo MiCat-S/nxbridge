@@ -4,12 +4,14 @@ import type {Endpoint,Peer} from '../../types.js';
 import type {CooperationMembership} from '../../shared/room-model.js';
 import {BridgeError,RuntimeRecoveryHold} from '../../shared/errors.js';
 import type {CodexThread,ConfirmCodexTailTurn} from '../../hosts/codex/adapter.js';
+import type {CodexTurnEvidence} from '../../hosts/codex/codex-turn-evidence.js';
 import {uncertainContinuation,type CodexDirectDelivery} from '../../hosts/codex/codex-direct.js';
 import {codexWakeScope,type CodexWakeSignals} from '../../hosts/codex/codex-wake.js';
 import {injectionSourceId,pairCallId} from '../../hosts/codex/pair-call.js';
 import {verifyWakeTurn} from '../../hosts/codex/codex-runtime-work.js';
 import {readVerifiedRoomBatch,type BatchReceipt} from '../rooms/batch-receipt.js';
 import type {DeliveryHealth} from '../health/delivery.js';
+import type {ChildRefreshProof,SubagentCompletions} from '../subagent-completions.js';
 
 type Reservation=ReturnType<CodexDirectDelivery['restartReservation']>;
 type Wakes=ReturnType<CodexWakeSignals['refreshReservations']>;
@@ -31,7 +33,7 @@ function directRisk(record:NonNullable<Reservation>['value']|undefined){
 }
 interface Proof {
   sessionId:string|null;member?:CooperationMembership;
-  copies:Map<string,PairAttempt>;direct:Reservation;wakes:Wakes;retired:Wakes;
+  copies:Map<string,PairAttempt>;direct:Reservation;wakes:Wakes;retired:Wakes;wakeCurrent?:()=>boolean;
 }
 export interface RefreshRisk {
   peerId:string;sessionId:string;member:CooperationMembership;
@@ -54,7 +56,9 @@ const held=(message:string):never=>{throw new BridgeError('delivery_unsettled',m
 
 export class CodexRefreshDelivery {
   private proofs=new Map<string,Proof>();
-  constructor(private store:Store,private ports:Ports,private priorWake?:PriorWakeProof,private accepted=false){}
+  private children=new Map<string,ChildRefreshProof>();
+  constructor(private store:Store,private ports:Ports,private priorWake?:PriorWakeProof,private accepted=false,
+    private maintenance?:SubagentCompletions){}
 
   private pendingWakes(peer:Peer){
     const wakes=this.ports.wake.refreshReservations(peer.id);
@@ -196,6 +200,12 @@ export class CodexRefreshDelivery {
     }
   }
 
+  deliveryTurns(peer:Peer):string[]|undefined{
+    if(!this.maintenance)return;
+    const turns=this.pendingWakes(peer).flatMap(wake=>wake.turnId?[wake.turnId]:[]);
+    return [...new Set([...turns,...this.maintenance.wakeTurns(peer)])];
+  }
+
   needsThread(peer:Peer):boolean{
     const direct=this.ports.direct.status(peer.id);
     return !!(this.store.refreshCopies(peer).length||this.pendingWakes(peer).length||direct?.attempts.length||direct?.continuation);
@@ -204,11 +214,15 @@ export class CodexRefreshDelivery {
 
   guard(peer:Peer,final:boolean):void{
     if(this.inFlight(peer))held('仍在提交消息或处理回复');
-    if(this.ports.children(peer))held('子代理的结果还没取完');
+    const check=this.children.get(peer.id);
+    if(!final&&this.maintenance){
+      if(this.maintenance.refreshWait(peer))held('子代理的结果或提醒仍待核验');
+    }else if(check?!check.current():this.ports.children(peer))held('子代理的结果或提醒仍待核验');
     const record=this.ports.direct.status(peer.id);
     if(record?.continuation&&(!uncertainContinuation(record.continuation)||final&&!this.accepted))held('还在确认上一轮消息处理的结果');
 
     const proof=this.proofs.get(peer.id);
+    if(final&&proof?.wakeCurrent&&!proof.wakeCurrent())held('唤醒核验后原生历史又有变化');
     if(proof&&(proof.sessionId!==peer.sessionId||!this.store.membershipMatches(peer.id,proof.member)))held('核验期间原会话或收件资格已改变');
     for(const copy of this.store.refreshCopies(peer)){
       if(copy.state!=='unknown'||!this.accepted&&final&&!isDeepStrictEqual(proof?.copies.get(copy.id),copy))held('有消息还没确认送达');
@@ -280,15 +294,37 @@ export class CodexRefreshDelivery {
       current();
       for(const id of local.keys())if(!verified.has(id))held('有消息还没确认送达');
     }
+    const turns=new Set<string>();
     for(const wake of wakes){
 
       if(wake.scope!==this.ports.wakeScope(peer,endpoint)||!this.ports.wakeSettled(peer,wake))
         throw new RuntimeRecoveryHold('delivery_unsettled','还在确认上一轮消息处理的结果，未自动重启。');
       if(!wake.turnId)held('还在确认上一轮消息处理的结果');
-      await verifyWakeTurn(thread,wake.turnId!,true);
+      turns.add(wake.turnId!);
+    }
+    if(this.maintenance){
+      const proof=await this.maintenance.verifyRefresh(peer,thread.path);
+      current();
+      if(!proof)throw new RuntimeRecoveryHold('delivery_unsettled','子代理的结果或提醒仍待核验，未自动重启。');
+      this.children.set(peer.id,proof);
+      for(const turn of proof.turns)turns.add(turn);
+    }
+    const missing=[...turns].filter(id=>!thread.turns?.some(turn=>turn.id===id));
+    let closure:CodexTurnEvidence['wakeClosure'];
+    const scope=this.ports.wakeScope(peer,endpoint);
+    if(this.maintenance&&missing.length&&scope&&thread.path){
+      const history=this.ports.wake.history;
+      const evidence=await history.read(peer.id,scope,thread.path,thread.id,missing,()=>this.ports.wakeScope(peer,endpoint)===scope,'verify');
+      current();
+      if(history.state(peer.id)==='scanning')
+        throw new RuntimeRecoveryHold('wake_turn_unverified','后台正在核对较早的唤醒轮次，保留原会话。');
+      closure=evidence.wakeClosure;
+    }
+    for(const turn of turns){
+      await verifyWakeTurn(thread,turn,true,this.maintenance?closure?.closed??[]:undefined);
       current();
     }
-    this.proofs.set(peer.id,{sessionId:peer.sessionId,member,copies,direct,wakes,retired});
+    this.proofs.set(peer.id,{sessionId:peer.sessionId,member,copies,direct,wakes,retired,wakeCurrent:closure?.current});
 
     return local;
   }

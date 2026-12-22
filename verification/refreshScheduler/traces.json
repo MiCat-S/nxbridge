@@ -1,10 +1,11 @@
 {
-  "specHash": "0bf64db98aaf9a1886d93dc1ab22f894dbac1bca1e4b66c365e0f0f2dd96f172",
+  "specHash": "835d6ebfe94c1c66c527bf730c17273ef43919f64260a35ec4d97dd2901fe155",
   "runs": {
     "commitFailure": [
       {
         "event": "init",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -14,6 +15,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "reading",
@@ -23,6 +25,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "checking",
@@ -32,6 +35,7 @@
       {
         "event": "commit",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "committing",
@@ -41,6 +45,7 @@
       {
         "event": "unsubmitted",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -50,6 +55,7 @@
       {
         "event": "reboot",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -59,6 +65,7 @@
       {
         "event": "build",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -68,6 +75,7 @@
       {
         "event": "edge",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "reading",
@@ -77,6 +85,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "checking",
@@ -86,6 +95,7 @@
       {
         "event": "commit",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "committing",
@@ -95,6 +105,7 @@
       {
         "event": "stop",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "stopped",
@@ -106,6 +117,7 @@
       {
         "event": "init",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -115,6 +127,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "reading",
@@ -124,6 +137,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "checking",
@@ -133,6 +147,7 @@
       {
         "event": "fail",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -142,6 +157,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "reading",
@@ -151,6 +167,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "checking",
@@ -160,6 +177,7 @@
       {
         "event": "fail",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -169,6 +187,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "reading",
@@ -178,6 +197,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "checking",
@@ -187,6 +207,7 @@
       {
         "event": "fail",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -196,6 +217,7 @@
       {
         "event": "reboot",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -205,6 +227,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -214,6 +237,7 @@
       {
         "event": "mark",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -223,6 +247,7 @@
       {
         "event": "edge",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "reading",
@@ -232,6 +257,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "checking",
@@ -241,6 +267,7 @@
       {
         "event": "commit",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "committing",
@@ -250,6 +277,7 @@
       {
         "event": "stop",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "stopped",
@@ -261,6 +289,7 @@
       {
         "event": "init",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -270,6 +299,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "reading",
@@ -279,6 +309,7 @@
       {
         "event": "handoff",
         "state": {
+          "changed": false,
           "gate": "handoff",
           "late": false,
           "phase": "pending",
@@ -288,6 +319,7 @@
       {
         "event": "ready",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -297,6 +329,7 @@
       {
         "event": "oldCallback",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -306,6 +339,7 @@
       {
         "event": "stop",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -317,6 +351,7 @@
       {
         "event": "oldHeld",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "uncertain",
@@ -326,6 +361,7 @@
       {
         "event": "legacyUpgrade",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "uncertain",
@@ -335,6 +371,7 @@
       {
         "event": "reboot",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "uncertain",
@@ -344,6 +381,7 @@
       {
         "event": "legacyUpgrade",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "uncertain",
@@ -353,6 +391,7 @@
       {
         "event": "unsubmitted",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -362,6 +401,7 @@
       {
         "event": "reboot",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -371,6 +411,7 @@
       {
         "event": "legacyUpgrade",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -380,6 +421,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -391,6 +433,7 @@
       {
         "event": "init",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -400,6 +443,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "reading",
@@ -409,6 +453,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "checking",
@@ -418,6 +463,7 @@
       {
         "event": "commit",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "committing",
@@ -427,6 +473,7 @@
       {
         "event": "stop",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "stopped",
@@ -436,6 +483,7 @@
       {
         "event": "lost",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "stopped",
@@ -445,6 +493,7 @@
       {
         "event": "reboot",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "stopped",
@@ -454,6 +503,7 @@
       {
         "event": "build",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "stopped",
@@ -463,6 +513,7 @@
       {
         "event": "mark",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "stopped",
@@ -472,6 +523,7 @@
       {
         "event": "clean",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "stopped",
@@ -481,6 +533,7 @@
       {
         "event": "verified",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "done",
@@ -492,6 +545,7 @@
       {
         "event": "init",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -501,6 +555,7 @@
       {
         "event": "busy",
         "state": {
+          "changed": false,
           "gate": "busy",
           "late": false,
           "phase": "pending",
@@ -510,6 +565,7 @@
       {
         "event": "tick",
         "state": {
+          "changed": false,
           "gate": "busy",
           "late": true,
           "phase": "pending",
@@ -519,6 +575,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "busy",
           "late": true,
           "phase": "pending",
@@ -528,6 +585,7 @@
       {
         "event": "ready",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "pending",
@@ -537,6 +595,7 @@
       {
         "event": "edge",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "reading",
@@ -546,6 +605,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "checking",
@@ -555,6 +615,7 @@
       {
         "event": "commit",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "committing",
@@ -564,6 +625,7 @@
       {
         "event": "stop",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "stopped",
@@ -573,6 +635,7 @@
       {
         "event": "verified",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "done",
@@ -584,6 +647,7 @@
       {
         "event": "init",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -593,6 +657,7 @@
       {
         "event": "edge",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "reading",
@@ -602,6 +667,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "checking",
@@ -611,6 +677,7 @@
       {
         "event": "commit",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "committing",
@@ -620,6 +687,7 @@
       {
         "event": "reboot",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "uncertain",
@@ -629,6 +697,7 @@
       {
         "event": "oldCallback",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "uncertain",
@@ -638,6 +707,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "uncertain",
@@ -647,6 +717,7 @@
       {
         "event": "intact",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -656,6 +727,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "reading",
@@ -665,6 +737,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "checking",
@@ -674,6 +747,7 @@
       {
         "event": "clean",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "done",
@@ -685,6 +759,7 @@
       {
         "event": "init",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -694,6 +769,7 @@
       {
         "event": "fault",
         "state": {
+          "changed": false,
           "gate": "fault",
           "late": false,
           "phase": "pending",
@@ -703,6 +779,7 @@
       {
         "event": "tick",
         "state": {
+          "changed": false,
           "gate": "fault",
           "late": true,
           "phase": "pending",
@@ -712,6 +789,7 @@
       {
         "event": "otherPeer",
         "state": {
+          "changed": false,
           "gate": "fault",
           "late": true,
           "phase": "pending",
@@ -721,6 +799,7 @@
       {
         "event": "ready",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "pending",
@@ -730,6 +809,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "reading",
@@ -739,6 +819,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "checking",
@@ -748,6 +829,933 @@
       {
         "event": "clean",
         "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "done",
+          "strikes": 0
+        }
+      }
+    ],
+    "processChanged": [
+      {
+        "event": "init",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "changed": true,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "liveProcess",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "edge",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "clean",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "done",
+          "strikes": 0
+        }
+      }
+    ],
+    "processCommit": [
+      {
+        "event": "init",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "edge",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "committing",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "reboot",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "uncertain",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "progressOnly",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "uncertain",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "recordedProcess",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "progressOnly",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "edge",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "clean",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "done",
+          "strikes": 0
+        }
+      }
+    ],
+    "processExit": [
+      {
+        "event": "init",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "fail",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "liveProcess",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "progressOnly",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "edge",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "changed": false,
+          "gate": "handoff",
+          "late": false,
+          "phase": "process",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "ready",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "reboot",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "progressOnly",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "exit",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "committing",
+          "strikes": 1
+        }
+      },
+      {
+        "event": "stop",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "stopped",
+          "strikes": 1
+        }
+      }
+    ],
+    "processGeneric": [
+      {
+        "event": "init",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "genericProcess",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "genericProcess",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "genericProcess",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "progressOnly",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "clean",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "done",
+          "strikes": 0
+        }
+      }
+    ],
+    "processLateConfig": [
+      {
+        "event": "init",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "committing",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "config",
+        "state": {
+          "changed": true,
+          "gate": "ready",
+          "late": false,
+          "phase": "committing",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "reboot",
+        "state": {
+          "changed": true,
+          "gate": "ready",
+          "late": false,
+          "phase": "uncertain",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "recordedProcess",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "clean",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "done",
+          "strikes": 0
+        }
+      }
+    ],
+    "processLateWork": [
+      {
+        "event": "init",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "commit",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "committing",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "reboot",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "uncertain",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "changed": true,
+          "gate": "ready",
+          "late": false,
+          "phase": "uncertain",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "recordedProcess",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "clean",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "done",
+          "strikes": 0
+        }
+      }
+    ],
+    "processReceipt": [
+      {
+        "event": "init",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "recordedProcess",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "progressOnly",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "edge",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "reboot",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "config",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "clean",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "done",
+          "strikes": 0
+        }
+      }
+    ],
+    "processWork": [
+      {
+        "event": "init",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "unknownProcess",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "progressOnly",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "patrol",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "process",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "work",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "pending",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "edge",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "reading",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "read",
+        "state": {
+          "changed": false,
+          "gate": "ready",
+          "late": false,
+          "phase": "checking",
+          "strikes": 0
+        }
+      },
+      {
+        "event": "clean",
+        "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "done",
@@ -759,6 +1767,7 @@
       {
         "event": "init",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -768,6 +1777,7 @@
       {
         "event": "queue",
         "state": {
+          "changed": false,
           "gate": "queue",
           "late": false,
           "phase": "pending",
@@ -777,6 +1787,7 @@
       {
         "event": "tick",
         "state": {
+          "changed": false,
           "gate": "queue",
           "late": true,
           "phase": "pending",
@@ -786,6 +1797,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "queue",
           "late": true,
           "phase": "pending",
@@ -795,6 +1807,7 @@
       {
         "event": "ready",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "pending",
@@ -804,6 +1817,7 @@
       {
         "event": "edge",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "reading",
@@ -813,6 +1827,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "checking",
@@ -822,6 +1837,7 @@
       {
         "event": "commit",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "committing",
@@ -831,6 +1847,7 @@
       {
         "event": "stop",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "stopped",
@@ -842,6 +1859,7 @@
       {
         "event": "init",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -851,6 +1869,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "reading",
@@ -860,6 +1879,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "checking",
@@ -869,6 +1889,7 @@
       {
         "event": "unknown",
         "state": {
+          "changed": false,
           "gate": "unknown",
           "late": false,
           "phase": "pending",
@@ -878,6 +1899,7 @@
       {
         "event": "commit",
         "state": {
+          "changed": false,
           "gate": "unknown",
           "late": false,
           "phase": "pending",
@@ -887,6 +1909,7 @@
       {
         "event": "stop",
         "state": {
+          "changed": false,
           "gate": "unknown",
           "late": false,
           "phase": "pending",
@@ -898,6 +1921,7 @@
       {
         "event": "init",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -907,6 +1931,7 @@
       {
         "event": "unknown",
         "state": {
+          "changed": false,
           "gate": "unknown",
           "late": false,
           "phase": "pending",
@@ -916,6 +1941,7 @@
       {
         "event": "tick",
         "state": {
+          "changed": false,
           "gate": "unknown",
           "late": true,
           "phase": "pending",
@@ -925,6 +1951,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "unknown",
           "late": true,
           "phase": "pending",
@@ -934,6 +1961,7 @@
       {
         "event": "ready",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "pending",
@@ -943,6 +1971,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "reading",
@@ -952,6 +1981,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "checking",
@@ -961,6 +1991,7 @@
       {
         "event": "commit",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "committing",
@@ -970,6 +2001,7 @@
       {
         "event": "stop",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": true,
           "phase": "stopped",
@@ -981,6 +2013,7 @@
       {
         "event": "oldBudget",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "legacy",
@@ -990,6 +2023,7 @@
       {
         "event": "legacyUpgrade",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -999,6 +2033,7 @@
       {
         "event": "patrol",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "reading",
@@ -1008,6 +2043,7 @@
       {
         "event": "read",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "checking",
@@ -1017,6 +2053,7 @@
       {
         "event": "fail",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -1026,6 +2063,7 @@
       {
         "event": "reboot",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",
@@ -1035,6 +2073,7 @@
       {
         "event": "legacyUpgrade",
         "state": {
+          "changed": false,
           "gate": "ready",
           "late": false,
           "phase": "pending",

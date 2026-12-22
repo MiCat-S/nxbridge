@@ -1,5 +1,5 @@
 import { loopbackAllowed, proxyEnvironment } from './mod-proxy.js';
-import { observeTurnFloor } from './turn-state.js';
+import { beginScopeRead, observeTurnFloor, observeTurnScope } from './turn-state.js';
 
 const states=new WeakMap();
 const maxResponseBytes=256*1024;
@@ -72,7 +72,8 @@ export async function smallRead($,context,operation,current){
   work=Promise.resolve().then(async()=>{
     try{
       if(state.transport!==transport)throw Error('mod_read_unavailable');
-      const body=JSON.stringify({operation,...(context.nativeHealth?{nativeHealth:context.nativeHealth}:{})});
+      const body=JSON.stringify({operation,...(operation==='status'?{latchProtocol:1}:{}),...(context.nativeHealth?{nativeHealth:context.nativeHealth}:{})});
+      const order=beginScopeRead();
       const response=await $.http.fetch(transport.url,{method:'POST',headers:{'Content-Type':'application/json','X-Nxbridge-Id':transport.id,Authorization:'Bearer '+transport.secret},body});
       const text=response.text;
       if(response.status!==200||typeof text!=='string'||text.length>maxResponseBytes||encode(text).byteLength>maxResponseBytes)throw Error('mod_read_unavailable');
@@ -80,6 +81,7 @@ export async function smallRead($,context,operation,current){
 
       const value=JSON.parse(text);
       if(value?.turnFloor!==undefined){observeTurnFloor(context,value.turnFloor);delete value.turnFloor;}
+      if(value?.turnScope!==undefined){observeTurnScope(context,value.turnScope,order);delete value.turnScope;}
       return{handled:true,value};
     }catch{if(state.transport===transport)state.transport=undefined;return{handled:false};}
   }).finally(()=>{if(state.slots[operation]===work)delete state.slots[operation];});

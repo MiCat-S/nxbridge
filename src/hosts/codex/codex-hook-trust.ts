@@ -5,7 +5,7 @@ import { configClient } from './stdio-codex.js';
 import { selectFromProfiles } from '../host-launch.js';
 import { launchProfiles, sameLiteralPath } from '../launch-profiles.js';
 import type { BridgeConfig, Peer } from '../../types.js';
-import { trustRequiredAdvice } from './codex-hook-text.js';
+import { trustRequiredAdvice, trustStepZh } from './codex-hook-text.js';
 
 export type HookTrust='trusted'|'required'|'unknown';
 export type HookTrustIssue='hooks_trust_required'|'hooks_restart_required';
@@ -52,11 +52,11 @@ export function nativeHookErrorShape(entries:unknown){
 
 export function hookTrustMessage(peer:Pick<Peer,'id'|'owner'>,issue:HookTrustIssue,human=false):string{
   if(issue==='hooks_trust_required')return human
-    ?'Codex 的 nxbridge hooks 需要重新信任：在使用该配置目录的 Codex 窗口里打开 /hooks，信任 nxbridge。'
+    ?'Codex 的 nxbridge hooks 需要重新信任：'+trustStepZh('该配置目录')+'。'
     :trustRequiredAdvice;
   if(peer.owner==='nxbridge')return human
-    ?`Codex 已信任新版 hooks，但这个后台会话还在用旧的信任状态；nxbridge 会在它空闲时自动按原会话重启。要马上处理，可在它空闲后在 Codex 之外的终端运行 nxbridge restart codex --member ${peer.id}。`
-    :`hooks trusted on disk; this bg session still runs old snapshot; nxbridge auto-restarts it (same session) when idle; if hooks keep failing, tell user: when idle run nxbridge restart codex --member ${peer.id} outside codex`;
+    ?`Codex 已信任新版 hooks，但这个后台会话还在用旧的信任状态；nxbridge 会在它空闲时自动按原会话重启。要马上处理，可在它空闲后运行 nxbridge restart codex --member ${peer.id}（不要在这个 Codex 里运行）。`
+    :`hooks trusted on disk; this bg session still runs old snapshot; nxbridge auto-restarts it (same session) when idle; if hooks keep failing, when idle run nxbridge restart codex --member ${peer.id}, not from that codex's own session (AI may run it for the user)`;
   return human
     ?'Codex 已信任新版 hooks，但该会话仍使用旧定义或信任快照；请等它空闲后退出并按原会话 ID 恢复，或重新打开该 Codex 会话。'
     :'hooks trusted on disk but this Codex session still runs old definitions/trust snapshot; when idle, user exits and resumes the same session id (or reopens it); tell user';

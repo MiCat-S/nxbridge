@@ -13,3 +13,8 @@ export function isRenamedWindowsHostImage(image:string,host:Host):boolean{
   const name=path.win32.basename(image),prefix=host+'.exe.old.';
   return name.toLowerCase().startsWith(prefix)&&/^\d+$/.test(name.slice(prefix.length));
 }
+
+export function isCodexForegroundImage(image:string):boolean{
+  return /^codex(?:\.exe|-(?:x86_64|aarch64)-(?:apple-darwin|unknown-linux-(?:gnu|musl)))?$/i.test(path.basename(image))||
+    process.platform==='win32'&&isRenamedWindowsHostImage(image,'codex');
+}

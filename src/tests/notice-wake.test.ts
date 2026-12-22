@@ -9,6 +9,7 @@ import {DeliveryHealth} from '../broker/health/delivery.js';
 import {emptyDeliveryCounts,type RuntimeNotice} from '../broker/health/contracts.js';
 import { noticeCanWake,noticeTier } from '../broker/health/notice-policy.js';
 import { HEALTH_WAKE_NOTICE } from '../types.js';
+import {QUIET_MS} from '../shared/status-visibility.js';
 
 const passiveIssues=['contract_inactive','mod_missing','mod_stale','inbound_hold','inbound_refuse','launch_failed','history_receipt_unverified','continuation_failed','pickup_exhausted','wake_queue_unverified','hooks_blocked','hooks_timeout','hooks_missing','hooks_trust_required','hooks_untrusted','turn_failed','native_denied','delivery_accepted','delivery_sending','delivery_runtimeQueued','delivery_held','delivery_unknown','delivery_refused','delivery_expired','context_stuck','turn_retrying','tool_wait','turn_silent','progress_unverified'];
 const passiveNotices=(subject:string):Partial<RuntimeNotice>[]=>[
@@ -23,7 +24,8 @@ for(const mode of ['embedded','websocket','unix'] as const)test(`${mode} 空闲 
     const f=fixture(sub),input=registration('codex','passive-'+index),home=path.join(parent,String(index));mkdirSync(home);
     input.endpoint={...input.endpoint,mode:mode==='embedded'?'embedded':'app-server',address:mode==='unix'?'unix://passive-test':mode==='websocket'?'ws://passive-test':'',configHome:home};
     const x=f.store.register(input),pair=f.store.pair(f.c.id,x.id),binding=f.store.bindings.current(x.id),actor={host:'codex' as const,sessionId:x.sessionId!,callId:'natural',...(binding?{binding:{key:binding.key,epoch:binding.epoch}}:{})};
-    let queued=0;(f.broker as any).wakeSignals={signal:async()=>{queued++;return null;},consumed:()=>{}};
+    let queued=0;
+    sub.mock.method(f.broker['wakeSignals'],'signal',async()=>{queued++;return null;});
     const marker='保留到正常取件的事实'+index;
     f.broker.deliveryHealth.enqueue(pair.id,x.id,{id:'passive',state:'pending',message:marker,...fields});
     await (f.broker as any).runtimeHealth.checkDeliveryHealth();
@@ -78,8 +80,11 @@ test('重启的事实身份使用消息编号和状态，跨实例及历史裁�
 });
 
 test('真实 Mod 缺失路由的 Codex 副本是被动通知，不借助旧回执故障唤醒',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id);
   f.broker.pairAnomalies.integration(f.c,{mcp:true});f.broker.pairAnomalies.observe(pair,f.c);
+  assert.deepEqual(f.broker.deliveryHealth.peek(pair.id,f.x.id),[],'静默期不能提前提醒对端');
+  t.mock.timers.tick(QUIET_MS);f.broker.pairAnomalies.observe(pair,f.c);
   const pending=f.broker.deliveryHealth.peek(pair.id,f.x.id)[0]!;
   assert.match(pending.message,/Mod/);assert.equal(pending.wake,false);
   await (f.broker as any).runtimeHealth.checkDeliveryHealth();
@@ -115,7 +120,7 @@ test('新的可达性故障只撤销旧故障分量，不吞掉待取件的重�
 for(const mode of ['embedded','websocket','unix'] as const)test(`${mode} 明确授权恢复仍能唤醒一次并保留被动分量`,async t=>{
   const f=fixture(t),input=registration('codex','action-'+mode);input.endpoint={...input.endpoint,mode:mode==='embedded'?'embedded':'app-server',address:mode==='unix'?'unix://action-test':mode==='websocket'?'ws://action-test':'',configHome:temporary(t)};
   const x=f.store.register(input),pair=f.store.pair(f.c.id,x.id);let queued=0;
-  (f.broker as any).wakeSignals={signal:async()=>{queued++;return null;}};
+  t.mock.method(f.broker['wakeSignals'],'signal',async()=>{queued++;return null;});
   f.broker.deliveryHealth.enqueue(pair.id,x.id,{id:'first-passive',state:'pending',kind:'info',message:'附带信息'});
   f.broker.deliveryHealth.enqueue(pair.id,x.id,{id:'required-action',state:'pending',kind:'explicit_recovery',message:'继续已授权任务'});
   await (f.broker as any).runtimeHealth.checkDeliveryHealth();

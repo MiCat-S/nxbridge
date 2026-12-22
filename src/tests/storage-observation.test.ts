@@ -3,6 +3,11 @@ import type {DatabaseSync} from 'node:sqlite';
 import test,{type TestContext} from 'node:test';
 import {Store} from '../storage/store.js';
 import {observedRows,statement} from '../storage/sql-statements.js';
+import {ledgerVersion,repairRoomSchema} from '../storage/schema-rooms.js';
+import {BrokerPerf} from '../broker/health/broker-perf.js';
+import {storeWork} from '../shared/workload.js';
+import {codexRuntimeEndpoint} from '../hosts/codex/codex-lineage.js';
+import {codexUserWindow} from '../types.js';
 import {registration} from './support/registration.js';
 import {DeliveryHealth} from '../broker/health/delivery.js';
 import {IdleNotices} from '../broker/health/idle-notices.js';
@@ -38,6 +43,219 @@ test('巡检按当前状态取成员，改行、回滚和坏记录不会污染�
   assert.ok(store.faults.status().some(row=>row.stage==='record:peer:'+past.id));
   store.updatePeer(x.id,{state:'ready'});
   assert.deepEqual(ids('paused'),[]);
+});
+
+test('巡检保留历史共享端点和用户窗口，不共享可变快照，改归属及修复坏行立即生效',t=>{
+  const {store,x,db}=setup(t),route=store.endpoint(x.id)!;
+  const window=()=>store.codexPatrolRoutes('window'),daemon=()=>store.codexPatrolRoutes('daemon').endpoints;
+  store.updatePeer(x.id,{owner:'user',kind:'fork'});
+  store.saveEndpoint({...route,active:false,daemon:{address:'known'}});
+  store.withObservation(()=>{
+    assert.deepEqual(window().peers.map(p=>p.id),[x.id]);
+    const first=window().endpoints;
+    assert.equal(first.length,1);first[0]!.daemon!.address='未保存';
+    assert.equal(daemon()[0]!.daemon?.address,'known');
+    store.updatePeer(x.id,{kind:'subagent'});
+    assert.deepEqual(window(),{peers:[],endpoints:[]});
+    assert.equal(daemon()[0]?.active,false);
+    const stage='record:endpoint:'+x.id+':'+route.epoch;
+    db.prepare("UPDATE endpoints SET data='{' WHERE peer_id=?").run(x.id);
+    assert.deepEqual(daemon(),[]);
+    assert.ok(store.faults.status().some(row=>row.stage===stage));
+    store.saveEndpoint(route);
+    assert.deepEqual(daemon(),[]);
+    assert.ok(!store.faults.status().some(row=>row.stage===stage));
+    store.updatePeer(x.id,{kind:'root'});
+    assert.deepEqual(window().endpoints,[route]);
+  });
+});
+
+test('路由巡检走部分索引和成员主键，旧账本缺索引及修复后保持登记顺序',t=>{
+  const {store,c,x,db}=setup(t),prepare=db.prepare.bind(db),route=store.endpoint(x.id)!;
+  const second=store.register(registration('codex','second'));
+  store.updatePeer(second.id,{owner:'user',enabled:false,kind:'fork'});
+  store.saveEndpoint({...route,epoch:'历史',active:false,daemon:{address:'known'},pendingContext:true});
+  store.saveEndpoint({...route,epoch:'等待',pendingContext:true});
+  store.saveEndpoint({...route,peerId:second.id,epoch:'另一窗口',pendingContext:true});
+  for(let i=0;i<30;i++)store.saveEndpoint({...route,peerId:c.id,epoch:'无关-'+i});
+  const all=store.endpoints(),peers=store.peers().filter(p=>p.sessionId&&codexUserWindow(p));
+  const plans:string[]=[];
+  t.mock.method(db,'prepare',(sql:string)=>{
+    if(/SELECT .* FROM (endpoints|peers) WHERE/.test(sql))
+      plans.push(...prepare('EXPLAIN QUERY PLAN '+sql).all().map(row=>String(row.detail)));
+    return prepare(sql);
+  });
+  const check=()=>{
+    assert.deepEqual(store.codexPatrolRoutes('window'),{peers,endpoints:all.filter(e=>peers.some(p=>p.id===e.peerId))});
+    assert.deepEqual(store.codexPatrolRoutes('daemon').endpoints,all.filter(e=>e.daemon));
+    assert.deepEqual(store.pendingContextEndpoints(),all.filter(e=>e.active&&e.pendingContext));
+  };
+  check();
+  const plan=plans.join('\n');
+  for(const index of ['peer_codex_window','endpoint_uncertain_peer','endpoint_daemon','endpoint_pending_context'])
+    assert.match(plan,new RegExp('USING (?:COVERING )?INDEX '+index));
+  assert.match(plan,/SEARCH endpoints USING .*\(peer_id=\?\)/);
+  db.exec('DROP INDEX peer_codex_window; DROP INDEX endpoint_daemon; DROP INDEX endpoint_pending_context; DROP INDEX endpoint_uncertain_peer');
+  check();
+  repairRoomSchema(db);repairRoomSchema(db);
+  check();
+});
+
+test('订阅巡检按活动端点和连接地址取并集，历史窗口增加不扩大候选和解码量',t=>{
+  const {store,x,db}=setup(t),prepare=db.prepare.bind(db),active=store.endpoint(x.id)!;
+  const prior={...active,epoch:'旧代次',active:false,address:'unix://旧连接|地址'};
+  store.saveEndpoint(prior);
+  const addresses=new Set([active.address,prior.address]);
+  let sql='';
+  t.mock.method(db,'prepare',(query:string)=>{
+    if(query.includes('UNION ALL SELECT rowid FROM endpoints'))sql=query;
+    return prepare(query);
+  });
+  const poll=()=>{
+    const before=storeWork.jsonParse;
+    const {peers,endpoints}=store.codexSubscriptionRoutes(addresses);
+    return{members:peers.map(p=>p.id),epochs:endpoints.map(e=>e.epoch),decoded:storeWork.jsonParse-before};
+  };
+  const initial=poll();
+  assert.deepEqual(initial.members,[x.id]);
+  assert.deepEqual(initial.epochs,[active.epoch,prior.epoch]);
+  assert.ok(initial.decoded<=4,'两个活动端点、一个旧连接及一个窗口成员');
+  store.transaction(()=>{
+    for(let i=0;i<512;i++){
+      const id='历史-'+i;
+      store.savePeer({...x,id,sessionId:id,state:'offline'});
+      store.saveEndpoint({...prior,peerId:id,address:'unix://'+id});
+    }
+  });
+  assert.deepEqual(poll(),initial);
+  assert.ok(sql);
+  const plan=prepare('EXPLAIN QUERY PLAN '+sql).all(JSON.stringify([0,...addresses])).map(row=>row.detail).join('\n');
+  assert.match(plan,/SEARCH endpoints USING INTEGER PRIMARY KEY/);
+  assert.match(plan,/SCAN endpoints USING (?:COVERING )?INDEX endpoint_active/);
+  assert.match(plan,/SEARCH endpoints USING (?:COVERING )?INDEX endpoint_runtime_address/);
+  assert.doesNotMatch(plan,/SCAN endpoints(?! USING (?:COVERING )?INDEX endpoint_active)/);
+});
+
+for(const legacy of [true,false])test(`${legacy?'旧':'当前'}账本订阅巡检保留转义与重复地址、实际归属以及坏行修复`,t=>{
+  const {store,c,x,db}=setup(t,legacy),route=store.endpoint(x.id)!;
+  const insert=db.prepare('INSERT INTO endpoints(peer_id,epoch,data) VALUES(?,?,?)');
+  const raw=(epoch:string)=>JSON.stringify({...route,epoch,active:false});
+  insert.run(c.id,'重复地址',raw('重复地址').replace('{','{"address":"其他地址",'));
+  insert.run(x.id,'转义地址',raw('转义地址').replace('"address"','"addr\\u0065ss"'));
+  const read=()=>store.codexSubscriptionRoutes(new Set([route.address])).endpoints.map(ep=>ep.epoch);
+  const expected=store.codexPatrolRoutes('window').endpoints.map(ep=>ep.epoch);
+  assert.deepEqual(read(),expected);
+  const damaged=()=>store.faults.status().some(row=>row.stage==='record:endpoint:'+x.id+':坏行');
+  insert.run(x.id,'坏行','{');
+  assert.deepEqual(read(),expected);assert.ok(damaged());
+  store.saveEndpoint({...route,epoch:'坏行',active:false,address:'unix://已停用'});
+  read();assert.ok(!damaged(),'修复后即使不再命中任何候选也要解除故障');
+  assert.deepEqual(read(),expected);
+});
+
+test('进程等待按地址查询，保留同代失活端点且不解码其他地址和旧进程',t=>{
+  const {store,x,db}=setup(t),runtime={...store.endpoint(x.id)!,runtimeId:'当前代次'};
+  const version=ledgerVersion(db);
+  db.exec('DROP INDEX endpoint_runtime_address');
+  store.saveEndpoint(runtime);
+  const inactive={...runtime,active:false};
+  store.saveEndpoint({...inactive,epoch:'已停用'});
+  store.saveEndpoint({...inactive,epoch:'旧版缺少代次',pid:null,procStart:null,runtimeId:undefined});
+  for(let i=0;i<4096;i++){
+    const address='unix://other-'+i;
+    store.saveEndpoint({...inactive,epoch:'其他地址-'+i,address,daemon:{address}});
+  }
+  for(let i=0;i<16;i++){
+    store.saveEndpoint({...inactive,epoch:'其他进程-'+i,pid:process.pid+1});
+    store.saveEndpoint({...inactive,epoch:'启动时间不同-'+i,procStart:'旧进程'});
+    store.saveEndpoint({...inactive,epoch:'运行时不同-'+i,runtimeId:'旧代次'});
+  }
+  const prepare=db.prepare.bind(db);
+  let sql='';
+  t.mock.method(db,'prepare',(query:string)=>{
+    if(query.startsWith('SELECT * FROM endpoints WHERE'))sql=query;
+    return prepare(query);
+  });
+  const read=(indexed:boolean)=>(indexed?store.appServerCandidates(runtime):store.endpoints()).filter(ep=>codexRuntimeEndpoint(ep,runtime));
+  const expected=read(false);
+  assert.deepEqual(read(true),expected,'旧账本尚未补建索引时结果一致');
+  const start=performance.now();
+  repairRoomSchema(db);
+  const repairMs=performance.now()-start;
+  repairRoomSchema(db);
+  assert.equal(ledgerVersion(db),version);
+  assert.deepEqual(read(false),expected,'旧版查询仍能读取原端点');
+  assert.deepEqual(read(true),expected);
+  const plan=prepare('EXPLAIN QUERY PLAN '+sql).all().map(row=>row.detail).join('\n');
+  assert.match(plan,/SEARCH endpoints USING INDEX endpoint_runtime_address/);
+  const iterations=16;
+  const measure=(indexed:boolean)=>{
+    const perf=new BrokerPerf(),started=performance.now();
+    for(let i=0;i<iterations;i++)read(indexed);
+    const ms=performance.now()-started,snapshot=perf.snapshot();
+    assert.ok('totals'in snapshot&&snapshot.totals);
+    const {store:{jsonParse,endpointsScans},readBytesByFamily}=snapshot.totals;
+    return{ms,jsonParse,endpointsScans,readBytes:Object.values(readBytesByFamily).reduce((sum,n)=>sum+n,0)};
+  };
+  const before=measure(false),after=measure(true);
+  t.diagnostic(JSON.stringify({version,repairMs,plan,iterations,before,after}));
+  assert.equal(after.jsonParse,3*iterations);
+  assert.equal(after.endpointsScans,0);
+});
+
+test('进程等待保留重复键、转义键及缺少进程身份的记录，坏行单独诊断',t=>{
+  const {store,x,db}=setup(t),runtime={...store.endpoint(x.id)!,runtimeId:'当前代次'};
+  const insert=db.prepare('INSERT INTO endpoints(peer_id,epoch,data) VALUES(?,?,?)');
+  const raw=(epoch:string)=>JSON.stringify({...runtime,epoch,active:false});
+  insert.run(x.id,'重复地址',raw('重复地址').replace('{','{"address":"其他地址",'));
+  insert.run(x.id,'转义键',raw('转义键').replace('"address"','"addr\\u0065ss"'));
+  insert.run(x.id,'重复代次',raw('重复代次').replace('{','{"mode":"embedded","pid":-1,"procStart":"旧进程","runtimeId":"旧代次",'));
+  insert.run(x.id,'坏行','{');
+  const matching=()=>store.appServerCandidates(runtime).filter(ep=>codexRuntimeEndpoint(ep,runtime));
+  const damaged=()=>store.faults.status().some(row=>row.stage==='record:endpoint:'+x.id+':坏行');
+  assert.deepEqual(matching().map(ep=>ep.epoch),[runtime.epoch,'重复地址','转义键','重复代次']);
+  assert.ok(damaged());
+  store.saveEndpoint({...runtime,epoch:'坏行',active:false});
+  assert.equal(matching().at(-1)?.epoch,'坏行');
+  assert.ok(!damaged());
+  const legacy={...runtime,pid:null,procStart:null,runtimeId:undefined};
+  store.saveEndpoint({...runtime,epoch:'不同进程',active:false,pid:process.pid+1,procStart:'其他',runtimeId:'其他'});
+  assert.deepEqual(store.appServerCandidates(legacy).filter(ep=>codexRuntimeEndpoint(ep,legacy)),
+    store.endpoints().filter(ep=>codexRuntimeEndpoint(ep,legacy)));
+});
+
+for(const legacy of [true,false])test(`${legacy?'旧':'当前'}账本保留列与记录不符、转义键和旧式真值，回滚后重新核对`,t=>{
+  const {store,c,x,db}=setup(t),route=store.endpoint(x.id)!;
+  const insert=db.prepare('INSERT INTO endpoints(peer_id,epoch,data) VALUES(?,?,?)');
+  const old=JSON.stringify({...route,epoch:'重复键',pendingContext:'旧真值',daemon:{address:'known'}})
+    .replace('{','{"peerId":"other","pendingContext":false,"daemon":null,');
+  insert.run(c.id,'重复键',old);
+  insert.run(c.id,'转义键',JSON.stringify({...route,epoch:'转义键',pendingContext:1,daemon:true})
+    .replace('"daemon"','"da\\u0065mon"').replace('"pendingContext"','"p\\u0065ndingContext"'));
+  const peer=db.prepare('UPDATE peers SET data=? WHERE id=?');
+  peer.run(JSON.stringify({...x,owner:'user',kind:'fork'}).replace('"codex"','"co\\u0064ex"'),x.id);
+  const window=()=>store.codexPatrolRoutes('window');
+  store.withObservation(()=>{
+    const expected=store.endpoints().filter(e=>e.peerId===x.id);
+    assert.deepEqual(window().endpoints,expected);
+    assert.deepEqual(store.codexPatrolRoutes('daemon').endpoints,expected.filter(e=>e.daemon));
+    assert.deepEqual(store.pendingContextEndpoints(),expected.filter(e=>e.pendingContext));
+    assert.throws(()=>store.transaction(()=>{
+      store.updatePeer(x.id,{sessionId:null});
+      assert.deepEqual(window(),{peers:[],endpoints:[]});
+      db.exec("DELETE FROM endpoints WHERE epoch IN ('重复键','转义键')");
+      assert.deepEqual(store.pendingContextEndpoints(),[]);
+      assert.deepEqual(store.codexPatrolRoutes('daemon').endpoints,[]);
+      throw Error('撤销');
+    }),/撤销/);
+    assert.deepEqual(window().endpoints,expected);
+    assert.equal(store.pendingContextEndpoints().length,2);
+    peer.run('{',x.id);assert.deepEqual(window(),{peers:[],endpoints:[]});
+    const fault=()=>store.faults.status().some(row=>row.stage==='record:peer:'+x.id);
+    assert.ok(fault());
+    peer.run(JSON.stringify({...x,owner:'nxbridge'}),x.id);
+    assert.deepEqual(window(),{peers:[],endpoints:[]});assert.ok(!fault());
+  });
 });
 
 test('同步观察在零写入事务中复用行，直接 SQL、保存点回滚和成员变化立即失效',t=>{

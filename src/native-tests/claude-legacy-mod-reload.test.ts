@@ -8,10 +8,12 @@ import {DatabaseSync} from 'node:sqlite';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {installedCacheDirectories} from '../install/installation.js';
 import {verifyPublish} from '../install/runtime-install.js';
+import {MOD_RELOAD_SETTLE_MS,type ModReloadRecord} from '../integration/mod/mod-reload-ledger.js';
+import type {OwnedModRefresh} from '../integration/mod/owned-mod-refresh.js';
 import {formatGlobalStatus} from '../integration/mcp/presentation.js';
 import {brokerCall} from '../ipc/ipc.js';
 import {MOD_REVISION} from '../mod-revision.js';
-import {resolveCli,runCli} from '../process/host-command.js';
+import {resolveCli} from '../process/host-command.js';
 import {nativeOwnership,type NativeOwnership} from '../process/owned-native.js';
 import {ownedProcessState} from '../process/process-stop.js';
 import {processArguments,processIdentity} from '../process/process.js';
@@ -25,13 +27,12 @@ import {readModelBody} from './model-http-fixture.js';
 import {setupPublish} from './publish-fixture.js';
 
 const priorPath=process.env.NXBRIDGE_TEST_PREVIOUS_PUBLISH;
-const entry='plugins/claude/hooks/register.js',oldRevision='aaef71bbb8c5dbf8',oldBuild='0.1.2-5bbb7c83c52f',
+const entry='plugins/claude/hooks/register.js',oldRevision='aaef71bbb8c5dbf8',oldBuilds=['0.1.2-5bbb7c83c52f','0.1.2-6eab7ffcd50c'],
   oldHash='f660bfc65bbe8ac9374091003987ff0b493dbbfa4715d1dea01636ec910eddaa';
-const legacyText='后台 Claude 的旧版插件不报告重载结果，nxbridge 无法安全地自动重启它；它会继续用旧版插件工作，下次启动时自动加载新版。';
 const warmup='W2A1_NATIVE_LEGACY_WARMUP';
 interface LegacyStatus {
   peers:Peer[];endpoints:Endpoint[];pairs:Pair[];messages:Message[];
-  capabilities?:{integrationIssues?:{peerId:string;code:string;state?:string;hold_code?:string;human_message?:string;model_message?:string}[]};
+  capabilities?:{integrationIssues?:{peerId:string;code:string;state?:string;quiet?:boolean;user_step?:string;hold_code?:string;human_message?:string;model_message?:string}[]};
 }
 
 async function waitFor<T>(check:()=>Promise<T|undefined>,reason:string,budget:number):Promise<T>{
@@ -43,10 +44,10 @@ async function waitFor<T>(check:()=>Promise<T|undefined>,reason:string,budget:nu
   }
 }
 
-for(const disabled of [false,true])test(`Windows 官方 Claude W2a.1 旧 Mod ${disabled?'禁用斜杠命令仍收信，用户停止后普通恢复':'启用斜杠命令时原进程原会话加载新版'}`,
+for(const disabled of [false,true])test(`Windows 官方 Claude W2a.1 旧 Mod ${disabled?'禁用':'启用'}斜杠命令时仍收信，空闲后自动恢复原会话`,
   {skip:process.platform!=='win32'?'只验收 Windows 官方后台':!priorPath?'须提供真实 W2a.1 发布目录':false,timeout:168000},async t=>{
   const bytes=new Map<string,Buffer>(),prior=verifyPublish(priorPath!,bytes),oldCode=bytes.get(entry);
-  assert.equal(prior.buildId,oldBuild);assert.equal(prior.files[entry],oldHash);
+  assert.ok(oldBuilds.includes(prior.buildId));assert.equal(prior.files[entry],oldHash);
   assert.ok(oldCode);assert.ok(oldCode.includes(oldRevision));
   const published=readFileSync(path.join(PACKAGE_ROOT,'publish',entry));
   assert.ok(!published.equals(oldCode)&&published.includes(MOD_REVISION));
@@ -101,14 +102,18 @@ for(const disabled of [false,true])test(`Windows 官方 Claude W2a.1 旧 Mod ${d
     const row=db?.prepare('SELECT value FROM settings WHERE key=?').get(key+':'+memberId);
     return row?JSON.parse(String(row.value)) as T:undefined;
   };
-  const reload=()=>setting<{targetRevision?:string;attemptedAt?:number;progress?:unknown}>('modReload');
+  const reload=()=>setting<ModReloadRecord>('modReload');
+  const refresh=()=>setting<OwnedModRefresh>('modReloadRestart');
   const stage=(next:string)=>{phase=next;t.diagnostic(next);};
   const member=(view:LegacyStatus)=>view.peers.find(peer=>peer.id===memberId);
   const current=(view:LegacyStatus)=>view.endpoints.find(endpoint=>endpoint.peerId===memberId&&endpoint.active);
-  const issue=(view:LegacyStatus)=>view.capabilities?.integrationIssues?.find(row=>row.peerId===memberId&&row.code==='claude_mod_restart');
+  const issue=(view:LegacyStatus)=>view.capabilities?.integrationIssues?.find(row=>row.peerId===memberId&&['mod_stale','claude_mod_restart','claude_mod_reload_pending'].includes(row.code));
   t.after(async()=>{
-    if(!completed)t.diagnostic(JSON.stringify({phase,reload:reload(),refresh:setting('modReloadRestart'),recovery:setting('managedRecovery'),
-      peer:status&&member(status),endpoint:status&&current(status),issue:status&&issue(status),requests:requests.length,modelErrors}));
+    if(!completed){
+      t.diagnostic(JSON.stringify({phase,reload:reload(),refresh:setting('modReloadRestart'),recovery:setting('managedRecovery'),
+      peer:status&&member(status),endpoint:status&&current(status),issue:status&&issue(status),requests:requests.length,modelErrors,
+        messages:status?.messages.map(({id,state,error})=>({id,state,error}))}));
+    }
     try{db?.close();await temp.cleanup();}
     finally{model.closeAllConnections();await new Promise<void>(resolve=>model.close(()=>resolve()));restoreEnvironment();}
   });
@@ -162,7 +167,7 @@ for(const disabled of [false,true])test(`Windows 官方 Claude W2a.1 旧 Mod ${d
   await waitFor(async()=>{
     const view=await get();
     return view.messages.some(message=>message.id===initial.message_id&&message.state==='contextObserved')&&requests.some(row=>row.body.includes(warmup))?true:undefined;
-  },'旧后台没有实际读到预热消息',20000);
+  },'旧后台没有实际读到预热消息',34000);
   const original=async()=>await ownedProcessState(before.native)==='alive';
   const reply=async(input:string,id:string)=>{
     const expected={input,answer:input+'_ACK',id};requestedReply=expected;
@@ -177,54 +182,64 @@ for(const disabled of [false,true])test(`Windows 官方 Claude W2a.1 旧 Mod ${d
       return response.id;
     },'官方后台未通过 SendMessage 回应原来信',20000);
   };
-  const assertNoRefresh=()=>assert.equal(setting('modReloadRestart'),undefined);
-  if(disabled){
-    stage('核验旧协议回报和继续投递');
-    const guidance=await waitFor(async()=>{
-      const view=await get(),record=reload(),notice=issue(view);
-      if(record?.attemptedAt===undefined||!notice?.human_message?.includes(legacyText))return;
-      assert.equal(record.targetRevision,MOD_REVISION);assert.equal(record.progress,undefined);
-      assert.equal(current(view)?.modRevision,oldRevision);
-      assert.equal(notice.state,undefined);assert.equal(notice.hold_code,undefined);
-      assert.match(notice.model_message??'',/keeps working with the old plugin and loads the new version on its next start/);
-      assert.ok(formatGlobalStatus(view).includes(legacyText));
-      assert.ok(await original());assertNoRefresh();assert.equal(setting('managedRecovery'),undefined);
-      return notice.human_message;
-    },'没有实际收到旧版尝试报告及可用说明',38000);
-    const oldReply=await reply('W2A1_NATIVE_LEGACY_AFTER_ATTEMPT','reply-in-old-mod');
-    assert.equal(current(await get())?.modRevision,oldRevision);assert.ok(await original());assertNoRefresh();
-    const shownHandle=guidance.match(/claude stop ([a-f0-9-]+)，/i)?.[1];
-    assert.equal(shownHandle,before.handle,'只能给出当前绑定的官方后台句柄');
-    stage('通过已展示的可选命令结束原后台');
-    const output=await runCli('claude',['stop',shownHandle!],{cwd:root,home,timeout:12000});
-    t.diagnostic(JSON.stringify({legacyAttempt:reload()?.attemptedAt,oldReply,userStopHandle:shownHandle,stopOutput:output.trim()}));
-  }else stage('等待官方旧插件原进程重载新版');
+  stage('旧协议未取得命令许可，原后台仍可收信和关联回复');
+  const attempted=await waitFor(async()=>{
+    const view=await get(),record=reload();
+    if(record?.attemptedAt===undefined)return;
+    assert.equal(record.targetRevision,MOD_REVISION);assert.equal(record.progress,undefined);assert.equal(record.command,undefined);
+    assert.equal(current(view)?.modRevision,oldRevision);assert.ok(await original());
+    const notice=issue(view);
+    assert.equal(notice?.code,'mod_stale');assert.equal(notice?.quiet,true);
+    assert.equal(notice?.human_message,undefined);assert.equal(notice?.model_message,undefined);
+    assert.equal(notice?.user_step,undefined);assert.equal(notice?.hold_code,undefined);
+    assert.doesNotMatch(formatGlobalStatus(view),/claude stop /);
+    assert.equal(refresh(),undefined);assert.equal(setting('managedRecovery'),undefined);
+    return record;
+  },'未收到旧版插件的尝试报告',38000);
+  const oldReply=await reply('W2A1_NATIVE_LEGACY_AFTER_ATTEMPT','reply-in-old-mod');
+  assert.equal(current(await get())?.modRevision,oldRevision);assert.ok(await original());
+  assert.deepEqual(reload(),attempted);assert.equal(refresh(),undefined);
+
+
+
+  assert.ok(attempted.attemptedAt);
+  assert.ok(attempted.offeredAt);
+  const fixture=new DatabaseSync(path.join(home,'nxbridge.db'));
+  try{
+    fixture.exec('PRAGMA busy_timeout=1000');
+    const result=fixture.prepare(`UPDATE settings SET value=json_set(value,'$.attemptedAt',?,'$.offeredAt',?)
+      WHERE key=? AND json_extract(value,'$.attemptId')=? AND json_extract(value,'$.attemptedAt')=?`)
+      .run(attempted.attemptedAt-MOD_RELOAD_SETTLE_MS,attempted.offeredAt-MOD_RELOAD_SETTLE_MS,
+        'modReload:'+memberId,attempted.attemptId,attempted.attemptedAt);
+    assert.equal(result.changes,1);
+  }finally{fixture.close();}
+  stage('核验无人操作时托管后台自动停止旧进程并恢复原会话');
 
   const after=await waitFor(async()=>{
     const view=await get(),ep=current(view),peer=member(view),owner=memberId&&nativeOwnership(home,memberId);
-    if(ep?.modRevision!==MOD_REVISION||!owner||!owner.native||ep.pid!==owner.native.pid||ep.procStart!==owner.native.startedAt)return;
+    const update=refresh();
+    if(update?.phase==='failed')assert.fail(JSON.stringify(update));
+    if(update?.phase!=='ready'||ep?.modRevision!==MOD_REVISION||!owner||!owner.native||ep.pid!==owner.native.pid||ep.procStart!==owner.native.startedAt)return;
+    assert.equal(update.legacy,true);assert.equal(update.committed,true);
+    assert.equal(update.source.pid,before.native.pid);assert.equal(update.source.procStart,before.native.startedAt);
+    assert.equal(update.targetRevision,MOD_REVISION);
+    assert.equal(view.pairs.find(pair=>pair.id===update.roomId&&!pair.archived)?.codex,source.id);
     assert.equal(peer?.sessionId,before.sessionId);assert.equal(owner.sessionId,before.sessionId);
     assert.equal(owner.configHome,before.configHome);
-    assert.ok(!issue(view)?.human_message?.includes(legacyText));assert.ok(!formatGlobalStatus(view).includes(legacyText));
+    assert.equal(issue(view),undefined);assert.doesNotMatch(formatGlobalStatus(view),/claude stop /);
     return owner;
-  },'未在原会话登记新版 Mod',disabled?42000:43000);
+  },'未在原会话自动恢复并登记新版 Mod',48000);
   assert.ok(after.native);
-  if(disabled){
-    assert.notEqual(after.id,before.id);assert.equal(await ownedProcessState(before.native),'dead');
-    assert.equal(await ownedProcessState(after.native),'alive');
-    assert.equal(after.handle,before.handle);
-    assert.ok((await processArguments(await processIdentity(after.native.pid))).includes(flag));
-  }else{
-    assert.equal(after.id,before.id);assert.deepEqual(after.native,before.native);assert.ok(await original());
-    assert.equal(typeof reload()?.attemptedAt,'number');assert.equal(reload()?.progress,undefined);
-    assert.equal(setting('managedRecovery'),undefined);
-  }
-  assertNoRefresh();
+  assert.notEqual(after.id,before.id);assert.equal(await ownedProcessState(before.native),'dead');
+  assert.equal(await ownedProcessState(after.native),'alive');
+  assert.equal(after.handle,before.handle);
+  assert.equal((await processArguments(await processIdentity(after.native.pid))).includes(flag),disabled);
   const linkedReply=await reply('W2A1_NATIVE_LEGACY_AFTER_NEW_MOD','reply-in-new-mod');
   assert.ok(requests.some(row=>row.body.includes('W2A1_NATIVE_LEGACY_AFTER_NEW_MOD')&&row.body.includes(warmup)));
   for(const file of files)assert.deepEqual(readFileSync(file),published);
   assert.deepEqual(modelErrors,[]);
   completed=true;
-  t.diagnostic(JSON.stringify({oldBuild,oldHash,oldRevision,newRevision:MOD_REVISION,disabled,sameProcess:!disabled,
-    userRequestedStop:disabled,automaticRefreshRestart:false,sameSession:after.sessionId,linkedReply,realModelCalls:0}));
+  t.diagnostic(JSON.stringify({oldBuild:prior.buildId,oldHash,oldRevision,newRevision:MOD_REVISION,disabled,sameProcess:false,
+    userRequestedStop:false,automaticRefreshRestart:true,advancedAttemptMs:MOD_RELOAD_SETTLE_MS,
+    sameSession:after.sessionId,oldReply,linkedReply,realModelCalls:0}));
 });

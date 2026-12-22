@@ -5,7 +5,7 @@ import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import {ClaudeAdapter} from '../hosts/claude/adapter.js';
 import {acquireHostControl} from '../hosts/host-control.js';
-import {corroborateCreation} from '../hosts/claude/creation-evidence.js';
+import {corroborateCreation,inventoryState} from '../hosts/claude/creation-evidence.js';
 import {beginNativeLaunch,bindNativeLaunch,failNativeLaunch,forgetNativeOwnership,nativeCreationAbsent,nativeCreationHold,
   nativeOwnership,saveNativeOwnership,saveNativeReceipt,submitNativeLaunch,type NativeOwnership} from '../process/owned-native.js';
 import type {ProcessIdentity} from '../process/process.js';
@@ -19,6 +19,16 @@ import {temporary} from './support/temporary.js';
 import {modelTraces} from './support/model-traces.js';
 import {registration} from './support/registration.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
+
+test('官方后台按会话状态区分空闲输入框、运行中和待确认，兼容旧清单',()=>{
+  assert.equal(inventoryState({state:'blocked',status:'idle'}),'ready');
+  assert.equal(inventoryState({state:'blocked',status:'busy'}),'busy');
+  assert.equal(inventoryState({state:'working',status:'waiting'}),'needsHuman');
+  assert.equal(inventoryState({status:'idle',waitingFor:'permission prompt'}),'needsHuman');
+  assert.equal(inventoryState({state:'blocked'}),'needsHuman');
+  assert.equal(inventoryState({state:'working'}),'busy');
+  assert.equal(inventoryState({}),'unknown');
+});
 
 function setup(t:TestContext){
   const home=temporary(t),store=new Store(':memory:'),peer=store.placeholder('claude',home);

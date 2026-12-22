@@ -5,6 +5,7 @@ import path from 'node:path';
 import test,{type TestContext} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {RoomFormationHosts} from '../broker/rooms/formation-hosts.js';
+import {RoomFormationService} from '../broker/rooms/formation-service.js';
 import {formationActivation,updateFormationActivation,holdRejectedFormationCreation} from '../broker/rooms/formation-activation.js';
 import {RoomRuntime} from '../broker/rooms/runtime.js';
 import {deliveryHealthKey,type RuntimeNotice} from '../broker/health/contracts.js';
@@ -16,11 +17,17 @@ import {processIdentity} from '../process/process.js';
 import {creationBootChanged,currentCreationBoot} from '../process/creation-boot.js';
 import {beginNativeLaunch,forgetNativeOwnership,nativeOwnership,saveNativeOwnership,submitNativeLaunch} from '../process/owned-native.js';
 import {BridgeError,DeliveryError} from '../shared/errors.js';
+import {directoryKey} from '../shared/files.js';
+import type {RoomFormationChoice,RoomFormationPlan} from '../shared/room-formation.js';
 import type {Host,ModelProfile,Peer,PermissionClass} from '../types.js';
 import {fixture,lifecycle} from './support/broker-fixture.js';
+import {modelTraces} from './support/model-traces.js';
 import {registration} from './support/registration.js';
 import {formationActivationKey} from '../storage/settings.js';
 import {requireClaudeBypassConsent} from '../hosts/claude/claude-autonomy.js';
+import {launchStatus} from '../hosts/host-launch.js';
+import {buildDoctorVerdict} from '../app/commands/doctor-verdict.js';
+import {saveUserProfile} from './support/launch-profile.js';
 import {overrideEnvironment} from './support/environment.js';
 
 function setup(t:TestContext){
@@ -78,6 +85,164 @@ test('宿主候选区分已安装、明确缺失和启动入口未核实',t=>{
   assert.doesNotMatch(JSON.stringify(command),/禁止回显|hosts\.agy\.binary/);
   f.config.agyRooms=false;
   assert.equal(f.hosts.policies(f.c).find(policy=>policy.host==='agy')!.enabled,false);
+});
+
+test('旧登录目录不可用时，组队和诊断都指向配置目录，恢复后仍用原入口',t=>{
+  const f=setup(t),directory=path.join(f.home,'旧登录');
+  delete f.config.claudeHome;
+  saveUserProfile(f.home,{id:'original',host:'claude',exe:process.execPath,version:'2.1.321',configHome:directory,
+    cwd:f.x.cwd,sourceSession:'原窗口',sourcePid:1,sourceGeneration:'原代次',env:{},capturedAt:1,dropped:[]});
+  const choose=()=>f.hosts.policies(f.x).find(value=>value.host==='claude')!;
+  const policy=choose();
+  assert.deepEqual([policy.installed,policy.canCreate,policy.creationReasonCode],[true,false,'launch_profile_missing']);
+  const launches=launchStatus(f.home,f.config,f.x.cwd);
+  const verdict=buildDoctorVerdict({launches,compatibility:{hosts:{claude:{status:'unavailable'}}}});
+  const issue=verdict.issues.find(row=>row.code==='launch_selection_claude')!;
+  assert.equal(issue.zh,policy.creationIssue!.zh);
+  assert.ok(issue.zh.includes(directory)&&issue.en.includes('hosts.claude.home'));
+  assert.doesNotMatch(JSON.stringify(verdict.issues),/hosts\.claude\.binary/);
+  mkdirSync(directory);
+  assert.equal(choose().canCreate,true);
+});
+
+type RestoreView={mode:string;restore:boolean;create:boolean;result:string;joined:boolean};
+
+function archivedCodex(t:TestContext){
+  const f=setup(t),{store,config,home,c,x}=f;
+  config.agyRooms=false;
+  config.implicit='on-demand';
+  delete config.codexHome;
+  const missing=path.join(home,'新建默认登录'),original=path.join(home,'原会话登录'),other=path.join(home,'另一个登录');
+  saveUserProfile(home,{id:'default',host:'codex',exe:process.execPath,version:'0.167.1',configHome:missing,
+    cwd:c.cwd,sourceSession:'default-window',sourcePid:1,sourceGeneration:'1',env:{},capturedAt:1,dropped:[]});
+  store.updatePeer(x.id,{owner:'nxbridge',state:'offline'});
+  store.deactivate(x.id);
+  store.rooms.archive(store.rooms.create([c.id,x.id]).id);
+  const runtimeId=randomUUID(),proofKey='managedLaunchProof:'+x.id;
+  const recordSession=(configHome:string)=>{
+    const file=path.join(configHome,'sessions',x.sessionId+'.jsonl');
+    mkdirSync(path.dirname(file),{recursive:true});
+    writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:x.sessionId,cwd:x.cwd}})+'\n','utf8');
+
+    store.setSetting(proofKey,{sessionId:x.sessionId,runtimeId,configHome});
+    return file;
+  };
+  const file=recordSession(original),{key,epoch}=store.bindings.current(c.id)!;
+  const actor={host:c.host,memberId:c.id,sessionId:c.sessionId!,binding:{key,epoch},callId:'重组房间'},proof={source:'terminal'};
+  let moveAtLock=false;
+  const service=new RoomFormationService(store,{
+    hosts:f.hosts,syncInventory:async()=>{},supportsRoom:()=>true,rulesAdopted:()=>true,
+    authorizeNative:(_actor,value)=>assert.equal(value,proof),
+    withRosterChange:async(_ids,work)=>{
+
+      if(moveAtLock)recordSession(other);
+      return work();
+    },
+    acceptDraft:()=>assert.fail('本次组队没有草稿'),rosterChanged:()=>{},
+  });
+  const {formation}=service;
+  t.mock.method(f.codex,'routeExited',async()=>true);
+  const ensure=t.mock.method(f.codex,'ensureEndpoint');
+  let plan:RoomFormationPlan|undefined,choice:RoomFormationChoice|undefined,expectedHome=original;
+  return async(event:string):Promise<RestoreView>=>{
+    let result='';
+    switch(event){
+      case 'init':break;
+      case 'choose':{
+        const prepared=await service.prepare(actor);
+        assert.ok('slots' in prepared);
+        const form=await formation.claim(actor,prepared,proof);
+        plan=form.plan;
+        const slot=plan.slots.find(value=>value.host==='codex')!;
+        assert.deepEqual(slot.candidates.map(value=>value.kind),['restore']);
+        assert.ok(slot.status_text?.zh.includes(missing)&&slot.status_text.en.includes('hosts.codex.home'));
+        choice={...form,selections:{[slot.slot_id]:slot.candidates[0]!.key}};
+        break;
+      }
+      case 'refresh':plan=await formation.refresh(actor,plan!);choice=undefined;break;
+      case 'historyGone':unlinkSync(file);break;
+      case 'moveHome':recordSession(other);expectedHome=other;break;
+      case 'repairDefault':mkdirSync(missing);break;
+      case 'pinOther':mkdirSync(other);config.codexHome=other;break;
+      case 'pinHome':config.codexHome=missing;break;
+      case 'badProgram':config.codexBinary=path.join(home,'不存在的程序');break;
+      case 'auto':case 'commit':case 'moveAtLock':{
+        if(event==='moveAtLock'){moveAtLock=true;expectedHome=other;}
+        try{
+          const receipt=event==='auto'?await formation.commitAutomatic(actor,plan!):await formation.commit(actor,choice!,proof);
+          const member=receipt.members.find(value=>value.host==='codex')!;
+          assert.equal(member.member_id,x.id);
+          result=member.kind;
+        }catch(error){
+          if(!(error instanceof BridgeError))throw error;
+          result=error.code;
+        }
+        break;
+      }
+      default:assert.fail('未知恢复事件 '+event);
+    }
+    const slot=plan?.slots.find(value=>value.host==='codex'),kinds=slot?.candidates.map(value=>value.kind)??[];
+    const room=store.cooperationFor(c.id);
+    assert.equal(store.cooperationFor(x.id)?.id,room?.id);
+    assert.equal(ensure.mock.callCount(),0);
+    if(room){
+      assert.equal(formationActivation(store,x.id)?.kind,'restore');
+      assert.deepEqual(store.setting(proofKey),{sessionId:x.sessionId,runtimeId,configHome:original,
+        configHomeKey:directoryKey(original),configHomeExplicit:true});
+      f.hosts.poll(x.id);await f.hosts.drain();
+      assert.deepEqual(ensure.mock.calls.map(({arguments:[,id,,session,home]})=>[id,session,home]),[[x.id,x.sessionId,original]]);
+      assert.equal(formationActivation(store,x.id),undefined);
+    }else{
+      assert.equal(store.setting(formationActivationKey(x.id)),undefined);
+      assert.deepEqual(store.setting(proofKey),{sessionId:x.sessionId,runtimeId,configHome:expectedHome});
+    }
+    assert.equal(f.codex.created.length,0);
+    return{mode:slot?.mode??'',restore:kinds.includes('restore'),create:kinds.includes('new'),result,joined:!!room};
+  };
+}
+
+for(const [name,frames] of modelTraces<RestoreView>('restoreChoice')){
+  test('组队恢复原 Codex 会话和登录的逐帧回放 '+name,async t=>{
+    const next=archivedCodex(t);
+    for(const [index,{event,state}] of frames.entries())assert.deepEqual(await next(event),state,name+' '+index+' '+event);
+  });
+}
+
+test('默认登录目录缺失时，组队只列出原登录中有本会话主记录的 Claude 分叉',async t=>{
+  const {store,config,home,hosts,c,x}=setup(t);
+  config.agyRooms=false;
+  delete config.claudeHome;
+  const missing=path.join(home,'新建默认登录'),original=path.join(home,'原会话登录');
+  saveUserProfile(home,{id:'default',host:'claude',exe:process.execPath,version:'2.1.321',configHome:missing,
+    cwd:x.cwd,sourceSession:'default-window',sourcePid:1,sourceGeneration:'1',env:{},capturedAt:1,dropped:[]});
+  store.updatePeer(c.id,{state:'offline'});
+  store.deactivate(c.id);
+  const sessionId=randomUUID(),parentId=randomUUID(),peer=store.updatePeer(store.placeholder('claude',x.cwd).id,{
+    kind:'fork',sessionId,parentId,state:'offline'
+  });
+  store.rooms.archive(store.rooms.create([x.id,peer.id]).id);
+  const file=path.join(original,'projects','project',sessionId+'.jsonl'),key='managedLaunchProof:'+peer.id;
+  mkdirSync(path.dirname(file),{recursive:true});
+  const proof={sessionId,configHome:original,configHomeKey:directoryKey(original),configHomeExplicit:true};
+  store.setSetting(key,proof);
+  const {formation}=new RoomFormationService(store,{
+    hosts,syncInventory:async()=>{},supportsRoom:()=>true,rulesAdopted:()=>true,
+    authorizeNative:()=>assert.fail('本次只查看候选'),withRosterChange:async(_ids,work)=>work(),
+    acceptDraft:()=>assert.fail('本次组队没有草稿'),rosterChanged:()=>{},
+  });
+  const actor={host:x.host,memberId:x.id,sessionId:x.sessionId!,callId:'重组房间'};
+  const slot=(plan:RoomFormationPlan)=>plan.slots.find(value=>value.host==='claude')!;
+  const inherited=JSON.stringify({type:'user',sessionId:parentId})+'\n'+JSON.stringify({type:'assistant',sessionId,isSidechain:true})+'\n';
+  writeFileSync(file,inherited,'utf8');
+  const initial=await formation.prepare(actor);
+  assert.equal(slot(initial).mode,'unavailable','同名文件中的父会话和侧链不能证明分叉会话的身份');
+  writeFileSync(file,inherited+JSON.stringify({type:'user',sessionId})+'\n','utf8');
+  const restored=await formation.refresh(actor,initial),choice=slot(restored);
+  assert.equal(choice.mode,'choose');
+  assert.deepEqual(choice.candidates.map(value=>value.kind),['restore']);
+  assert.ok(choice.status_text?.zh.includes(missing));
+  store.setSetting(key,{...proof,configHomeKey:directoryKey(home)});
+  assert.equal(slot(await formation.refresh(actor,restored)).mode,'unavailable','物理目录与启动记录不符');
 });
 
 test('原生启动配置无效时仍能核实并接入已运行的窗口',async t=>{

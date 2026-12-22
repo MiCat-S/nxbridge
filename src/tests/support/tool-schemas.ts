@@ -50,6 +50,8 @@ export function assertRegisteredToolSchemas(tools: readonly { name: string; inpu
     if (tool.name === 'set_enabled') {
       for (const target of [{target_member_id:'member-id'}, {target:'self'}, {target:'partner'}]) {
         assert.equal(validate({...target, enabled:false, user_requested:true}).valid, true, path + ' 应允许 ' + JSON.stringify(target));
+        assert.equal(validate({...target, enabled:true, user_requested:true}).valid, true);
+        assert.equal(validate({...target, enabled:true, user_requested:false}).valid, false);
       }
     }
     if (tool.name !== 'config') continue;

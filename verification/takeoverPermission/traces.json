@@ -1,0 +1,6067 @@
+{
+  "specHash": "178c30f6f58982353eba57990722ff313cdda1df7cb6949f97e7e265eb8aa2da",
+  "runs": {
+    "absentMember": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "subjectLeaves",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "openSnapshot",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "attribution": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "opened",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queuedAck",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "openSnapshot",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "applied",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "applied",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "restore_attribution_unconfirmed",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "keep",
+        "state": {
+          "choice": "kept",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "blocked": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "hookRefresh",
+        "state": {
+          "choice": "pending",
+          "control": true,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": true,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": true,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restore_pending",
+          "control": true,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "idle",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "runtimeRestart",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "hookRefresh",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "identityMigration",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "duplicateRetirement",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "profileChange",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "keep",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "different",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "writerExited",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "otherAfterFence",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "keep",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "runtimeRestart",
+        "state": {
+          "choice": "",
+          "control": true,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "detached": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "requesterLeaves",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "requesterRejoins",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "moved",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "staleRead",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "block",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "wrongWriter",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "writerExited",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "interrupted": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "noAppend",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "subjectRejoins",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "openSnapshot",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "unchangedOffset",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writerExited",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      }
+    ],
+    "leaveAfterOrder": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "subjectLeaves",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "newPairMismatch": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "pairReplacement",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "pairClear",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "otherAfterFence",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "restore_mismatch",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "newPairRejected": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "rejected",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "pairReplacement",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "beforeAfterFence",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "beforeAfterFence",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "native_error",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "newPair": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "pairReplacement",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "beforeAfterFence",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 2
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 2
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "restored",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 2
+        }
+      }
+    ],
+    "newPairSuccess": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queuedAck",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "pairReplacement",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "openSnapshot",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "restored",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "orderedDetach": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queuedAck",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "requesterRejoins",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "openSnapshot",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "beforeAfterFence",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "ordered": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queuedAck",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "unsupported",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "routeChange",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "featureDisabled",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "restored",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "preflight": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "policy_unverified",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "policy_unverified",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "policy_unverified",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "policy_unverified",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "opened",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "policy_unverified",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 0
+        }
+      },
+      {
+        "event": "closedSame",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "policy_unverified",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "policy_unverified",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "policy_unverified",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "policy_unverified",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "policy_unverified",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "alreadyOriginal",
+        "state": {
+          "choice": "restored",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      }
+    ],
+    "promotion": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "promote",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "wrongSession",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "queue": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queuedAck",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "applied",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "openSnapshot",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": true,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "opened",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "staleRead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "unchangedOffset",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "earlyRead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "restore_attribution_unconfirmed",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "queuedTransfer": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queuedAck",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "opened",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "hookRefresh",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "staleRead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "restore_attribution_unconfirmed",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "rejection": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "rejected",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "beforeAfterFence",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "beforeAfterFence",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "native_error",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "native_error",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "elapsed",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "native_error",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "keep",
+        "state": {
+          "choice": "kept",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "release": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "lost",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "readopt",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "runtimeRestart",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "restored",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "readopt",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "requesterAfterOrder": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queuedAck",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "requesterLeaves",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "otherAfterFence",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "otherAfterFence",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "retry": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queuedAck",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "unchanged",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "applied",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "openSnapshot",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": true,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "beforeAfterFence",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "restore_not_applied",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "restore_not_applied",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "restore_not_applied",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "restore_not_applied",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "restore_not_applied",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 2
+        }
+      },
+      {
+        "event": "oldReceipt",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "restore_not_applied",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 2
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "restore_not_applied",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 2
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "restored",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 2
+        }
+      }
+    ],
+    "revoked": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "requesterRejoins",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "staleWriteAhead",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "oldOriginal",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "oldFailure",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "oldPolicyChanged",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "otherLeaves",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": true,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": true,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": true,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "requesterClear",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": true,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": true,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "restored",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": true,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "rotatedNotApplied": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "requesterClear",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "beforeAfterFence",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "restore_not_applied",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "rotatedPair": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "pairClear",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "restored",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "route": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "routeChange",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "pairClear",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "oldBroker",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "oldRoute",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "keep",
+        "state": {
+          "choice": "kept",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "kept",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "kept",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      }
+    ],
+    "soleWriter": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "exhausted",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "openSnapshot",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": true,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "probeGenerationOnly",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "beforeAfterFence",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "soleBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "beforeAfterFence",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "restore_not_applied",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "opened",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "restore_not_applied",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 0
+        }
+      },
+      {
+        "event": "closedSame",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "restore_not_applied",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      }
+    ],
+    "uncertain": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "claimUncertain",
+        "state": {
+          "choice": "superseded",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "superseded",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 0
+        }
+      },
+      {
+        "event": "closedSame",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "neverStarted",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "terminal",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "restored",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "current",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ],
+    "unknownTransfer": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "sessionChange",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "wrongSession",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "readopt",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "confirmClosed",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": true,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writerExited",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      }
+    ],
+    "unsentTransfer": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "release",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "readopt",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      }
+    ],
+    "untracked": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "untracked",
+        "state": {
+          "choice": "superseded",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "superseded",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 0
+        }
+      },
+      {
+        "event": "handoff",
+        "state": {
+          "choice": "superseded",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 0
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "choice": "superseded",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "superseded",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "superseded",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      }
+    ],
+    "version": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "permission_order_unsupported",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "permission_order_unsupported",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "permission_order_unsupported",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "permission_order_unsupported",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "failed",
+          "control": false,
+          "detached": false,
+          "error": "permission_order_unsupported",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "keep",
+        "state": {
+          "choice": "kept",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      }
+    ],
+    "writerExit": [
+      {
+        "event": "init",
+        "state": {
+          "choice": "pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "restore",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "check",
+        "state": {
+          "choice": "restore_pending",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "writeAhead",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 0
+        }
+      },
+      {
+        "event": "send",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queuedAck",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "opened",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "queueBarrier",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "appliedAfterFence",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "confirmClosed",
+        "state": {
+          "choice": "restoring",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": true,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "writerExited",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "runtimeRestart",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": true,
+          "writes": 1
+        }
+      },
+      {
+        "event": "closed",
+        "state": {
+          "choice": "",
+          "control": false,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      },
+      {
+        "event": "runtimeRestart",
+        "state": {
+          "choice": "",
+          "control": true,
+          "detached": false,
+          "error": "",
+          "filtered": false,
+          "held": false,
+          "resultTo": "",
+          "snapshot": false,
+          "window": false,
+          "writes": 1
+        }
+      }
+    ]
+  }
+}

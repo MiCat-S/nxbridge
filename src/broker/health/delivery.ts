@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {partnerOf,type Pair,type Peer} from '../../types.js';
 import type {Store} from '../../storage/store.js';
+import {claudeAutoKey,type ClaudeAutoFallback} from '../../storage/claude-resume-state.js';
 import {effectEndpoint,effectReader,sameEffect,type EffectScope} from '../../storage/effect-scope.js';
 import type {OutstandingDeliveryFact} from '../../storage/rooms.js';
 import {HealthNoticePolicy,noticeTier,type WakeNotice} from './notice-policy.js';
@@ -10,11 +11,28 @@ import {refreshHealth,type ApplyChange} from './refresh.js';
 import {legacyRoomSubject} from './legacy-notice.js';
 interface DeliveryIncident {id:string;active:boolean;reasons:string[];notices:RuntimeNotice[];checkedAt:number;scope?:string;effect?:EffectScope;revision?:number;alertAdmitted?:boolean;restartSignature?:string;since?:number;dependencySince?:number;unverified?:{since:number;lastAt:number;count:number}}
 
+
+export function matchesNoticeAttempt(notice:RuntimeNotice|undefined,id:string,attemptId:string|undefined):boolean{
+  return !!notice?.admitted&&notice.id===id&&notice.batchId===id&&
+    (attemptId===undefined?(notice.attempts??1)===1:attemptId===notice.attemptId);
+}
+export type RetainedNoticeAttempts=Map<string,Pick<RuntimeNotice,'id'|'attemptId'>>;
+const manualCopyKind='room:claude_auto_mode:';
+
+export function roomManualCopyResolved(store:Store,notice:RuntimeNotice):boolean{
+  if(!notice.kind?.startsWith(manualCopyKind))return false;
+  const subject=notice.subjectSession;
+  if(!subject||!notice.factKey)return true;
+  const value=store.setting<ClaudeAutoFallback>(claudeAutoKey(subject.id));
+  return value?.group_kind!=='room'||value.phase!=='ready'||!!value.mode_mismatch||
+    value.session_id!==subject.sessionId||value.launch_id!==notice.factKey||value.notice_id!==notice.id;
+}
+
 function noticeAuthority(n:RuntimeNotice){
   if(n.source==='takeover_permission_result')return 'pairResult' as const;
-  if(n.kind==='bridge_restart'||n.kind==='room:reply_owed'||n.kind==='room:question_result')return 'session' as const;
+  if(n.kind==='bridge_restart'||n.kind==='room:reply_owed'||n.kind==='room:question_result'||n.kind==='room:codex_resume_mismatch')return 'session' as const;
   if(n.source==='takeover_permission_change'||n.source==='idle_unanswered'||n.source==='background_completed'||
-    n.kind==='room:member_joined'||n.kind==='room:member_facts'||n.kind==='room:delivery_terminal')
+    n.kind==='room:member_joined'||n.kind==='room:member_facts'||n.kind==='room:delivery_terminal'||n.kind?.startsWith(manualCopyKind))
     return 'subjectSession' as const;
 }
 function legacyNoticeEffect(storage:HealthStorage,group:string,recipient:string,n:RuntimeNotice,reader:ReturnType<typeof effectReader>){
@@ -41,6 +59,26 @@ function legacyNoticeEffect(storage:HealthStorage,group:string,recipient:string,
 }
 const pendingNotice=(n:RuntimeNotice)=>!n.admitted&&(n.state==='pending'||n.state==='sending');
 
+const obsoleteRoomAdvice=(n:RuntimeNotice)=>/^room:health:[^:]+:contract_inactive$/.test(n.kind??'');
+function resolveCondition(n:RuntimeNotice):void{
+  delete n.retainUntilReconciled;
+  if(n.submissionOpen)n.conditionResolved=true;
+  else if(pendingNotice(n)){n.state='denied';n.error='condition resolved before delivery';}
+}
+
+function fitNotices(eligible:RuntimeNotice[],maxBytes:number,anchor?:RuntimeNotice):RuntimeNotice[]{
+  if(!Number.isFinite(maxBytes))return eligible;
+  let bytes=anchor?Buffer.byteLength(runtimeNoticeText(anchor)):0;
+  if(bytes>maxBytes)return[];
+  const messages=new Set(anchor?[anchor.message]:[]);
+  return eligible.filter(candidate=>{
+    if(messages.has(candidate.message))return true;
+    const extra=messages.size?1+Buffer.byteLength(candidate.message):Buffer.byteLength(runtimeNoticeText(candidate));
+    if(bytes+extra>maxBytes)return false;
+    bytes+=extra;messages.add(candidate.message);return true;
+  });
+}
+
 
 function noticeReader(storage:HealthStorage,group:string,recipient:string){
   const reader=effectReader(storage,group,recipient);
@@ -48,7 +86,7 @@ function noticeReader(storage:HealthStorage,group:string,recipient:string){
     if(!n.effect&&pendingNotice(n))n.effect=legacyNoticeEffect(storage,group,recipient,n,reader);
     return n.effect;
   }
-  return{...reader,effect,noticeStatus:(n:RuntimeNotice)=>reader.status(effect(n))};
+  return{...reader,effect,noticeStatus:(n:RuntimeNotice)=>pendingNotice(n)&&obsoleteRoomAdvice(n)?'cancelled' as const:reader.status(effect(n))};
 }
 const revoke=(n:RuntimeNotice)=>{n.state='denied';n.error='notice scope changed';delete n.retainUntilReconciled;};
 const countsText=(c:DeliveryCounts)=>((Object.entries({unsent:c.accepted,sending:c.sending,'queued-unread':c.runtimeQueued,held:c.held,unknown:c.unknown}).filter(([,count])=>count).map(([label,count])=>`${label}=${count}`).join(', '))||'none');
@@ -71,7 +109,7 @@ export function staleDeliveryText(fact:OutstandingDeliveryFact):string{
 
 export class DeliveryHealth {
   private policy:HealthNoticePolicy;
-  constructor(private storage:HealthStorage,private readNativeUserView?:(recipient:string)=>NativeUserNoticeView){this.policy=new HealthNoticePolicy(storage);}
+  constructor(private storage:HealthStorage,private readNativeUserView?:(recipient:string)=>NativeUserNoticeView,historyReview?:(id:string)=>boolean){this.policy=new HealthNoticePolicy(storage,historyReview);}
   private nativeUserView(recipient:string,value:DeliveryIncident|undefined,matches?:(notice:RuntimeNotice)=>boolean):NativeUserNoticeView|undefined{
     return value?.notices.some(notice=>['room:native_user','room:question_relay'].includes(notice.kind??'')&&(matches?matches(notice):!notice.admitted&&(notice.state==='pending'||notice.state==='sending')))
       ?this.readNativeUserView?.(recipient):undefined;
@@ -85,17 +123,25 @@ export class DeliveryHealth {
 
       if(notice.submissionOpen)return true;
 
+      if(notice.state==='submitted'&&notice.source==='managed_recovery'&&notice.kind==='room:managed_recovery:'+notice.subjectId){
+        const incident=this.storage.setting<import('../recovery/managed-recovery.js').ManagedIncident>('managedRecovery:'+notice.subjectId);
+        if(incident&&incident.id===notice.incidentId&&incident.state!=='closed')return true;
+      }
+
       if(notice.admitted)this.policy.resolve(recipient,notice.attemptId??notice.batchId??notice.id,true);
       if(notice.admitted&&notice.state==='unknown'){notice.message='';return true;}
       return false;
     });
   }
 
-  restartNotices(pairId:string,recipient:string):void{
+  restartNotices(pairId:string,recipient:string,retained?:Pick<RuntimeNotice,'id'|'attemptId'>):void{
     const key=deliveryHealthKey(pairId,recipient);
     refreshHealth(this.storage,apply=>{
       const value=this.storage.setting<DeliveryIncident>(key);if(!value?.notices)return;
       const reader=noticeReader(this.storage,pairId,recipient);
+      const anchor=retained&&value.notices.find(n=>matchesNoticeAttempt(n,retained.id,retained.attemptId));
+      const inBatch=(n:RuntimeNotice)=>!!anchor&&n.batchId===anchor.id&&n.attemptId===anchor.attemptId;
+      const keep=anchor&&value.notices.every(n=>!inBatch(n)||n.admitted&&n.submissionOpen&&n.state==='unknown'&&reader.noticeStatus(n)!=='cancelled');
       const consumed=new Set<string>();
       let changed=false;
       for(const n of value.notices){
@@ -104,7 +150,7 @@ export class DeliveryHealth {
           if(reader.noticeStatus(n)==='cancelled'){revoke(n);changed=true;}
           else if(n.state==='sending'){n.state='pending';delete n.claimedAt;changed=true;}
         }
-        if(n.submissionOpen){consumed.add(n.attemptId??n.batchId??n.id);delete n.submissionOpen;changed=true;}
+        if(n.submissionOpen&&!(keep&&inBatch(n))){consumed.add(n.attemptId??n.batchId??n.id);delete n.submissionOpen;changed=true;}
       }
       if(changed)apply(()=>{
         for(const attempt of consumed)this.policy.resolve(recipient,attempt,true);
@@ -112,10 +158,11 @@ export class DeliveryHealth {
       });
     });
   }
-  async reconcileAtStartup(store:Pick<Store,'faults'|'peer'|'deliveryCounts'|'unsettledDeliveryFacts'|'settingKeys'>,snapshot:ReturnType<Store['interruptedDeliverySnapshot']>):Promise<void>{
+  async reconcileAtStartup(store:Pick<Store,'faults'|'peer'|'deliveryCounts'|'unsettledDeliveryFacts'|'settingKeys'>,snapshot:ReturnType<Store['interruptedDeliverySnapshot']>,
+    retained?:RetainedNoticeAttempts):Promise<void>{
     for(const key of store.settingKeys('turnHealthDelivery')){
       const split=key.lastIndexOf(':'),id=key.slice(split+1);
-      store.faults.sync('startup_notices:'+id,()=>this.restartNotices(key.slice('turnHealthDelivery:'.length,split),id));
+      store.faults.sync('startup_notices:'+id,()=>this.restartNotices(key.slice('turnHealthDelivery:'.length,split),id,retained?.get(key)));
     }
     for(const pair of snapshot.pairs)for(const id of [pair.codex,pair.claude])await store.faults.run('startup_delivery:'+id,()=>
       this.restarted(pair,store.peer(id),store.deliveryCounts(pair.id,id,'active'),store.unsettledDeliveryFacts(pair.id,id),snapshot.sending.get(id)??0));
@@ -139,10 +186,7 @@ export class DeliveryHealth {
       const value=this.storage.setting<DeliveryIncident>(key)??{id:randomUUID(),active:false,reasons:[],notices:[],checkedAt:Date.now()};
       let changed=false;
       for(const notice of value.notices)if(obsolete(notice)){
-        delete notice.retainUntilReconciled;
-        if(!notice.admitted&&(notice.state==='pending'||notice.state==='sending')){
-          notice.state='denied';notice.error='condition resolved before delivery';
-        }
+        resolveCondition(notice);
         changed=true;
       }
       const existing=value.notices.find(notice=>notice.id===id);
@@ -158,13 +202,13 @@ export class DeliveryHealth {
       if(changed)this.storage.setSetting(key,value);
     });
   }
-  enqueue(pairId:string,recipientId:string,input:RuntimeNotice):void{
-    refreshHealth(this.storage,apply=>{
+  enqueue(pairId:string,recipientId:string,input:RuntimeNotice):boolean{
+    return refreshHealth(this.storage,apply=>{
       const reader=noticeReader(this.storage,pairId,recipientId);
       const effect=input.effect??reader.capture(input.subjectId??input.subjectSession?.id,noticeAuthority(input));
-      if(!effect||reader.status(effect)==='cancelled')return;
+      if(!effect||reader.status(effect)==='cancelled')return false;
       const notice={...input,effect};
-      if(this.policy.sameFact(recipientId,notice))return;
+      if(this.policy.sameFact(recipientId,notice))return false;
       const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key)??{id:randomUUID(),active:false,reasons:[],notices:[],checkedAt:Date.now()};
       const existing=value.notices.find(n=>n.id===notice.id);
       if(existing){
@@ -173,7 +217,7 @@ export class DeliveryHealth {
           if(!existing.admitted&&!existing.attempts&&(existing.effect||pendingNotice(existing)))apply(()=>{
             value.notices[value.notices.indexOf(existing)]=notice;this.storage.setSetting(key,value);
           });
-          return;
+          return false;
         }
 
         const cancelled=existing.state==='denied'&&existing.error==='condition resolved before delivery';
@@ -183,7 +227,7 @@ export class DeliveryHealth {
           Object.assign(existing,notice);
           if(before!==JSON.stringify(existing))apply(()=>this.storage.setSetting(key,value));
         }
-        return;
+        return false;
       }
       apply(()=>{
         value.notices=this.retain(recipientId,value.notices,n=>{
@@ -192,6 +236,7 @@ export class DeliveryHealth {
         });
         value.notices.push(notice);this.storage.setSetting(key,value);
       });
+      return true;
     });
   }
   cancel(pairId:string,recipientId:string,id:string,parent?:ApplyChange):void{
@@ -206,12 +251,7 @@ export class DeliveryHealth {
       const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key);
       const resolved=value?.notices.filter(notice=>notice.retainUntilReconciled&&ended(notice))??[];
       if(!value||!resolved.length)return;
-      for(const notice of resolved){
-        delete notice.retainUntilReconciled;
-        if(!notice.admitted&&(notice.state==='pending'||notice.state==='sending')){
-          notice.state='denied';notice.error='condition resolved before delivery';
-        }
-      }
+      for(const notice of resolved)resolveCondition(notice);
       apply(()=>this.storage.setSetting(key,value));
     },parent);
   }
@@ -229,12 +269,8 @@ export class DeliveryHealth {
     return refreshHealth(this.storage,apply=>{
       const key=deliveryHealthKey(pairId,recipientId),value=this.storage.setting<DeliveryIncident>(key),notice=value?.notices.find(n=>n.id===id);
       if(!value||!notice)return false;
-      const pending=!notice.admitted&&(notice.state==='pending'||notice.state==='sending');
-      if(!notice.retainUntilReconciled&&!pending)return notice.admitted===true;
-      delete notice.retainUntilReconciled;
-      if(pending){
-        notice.state='denied';notice.error='condition resolved before delivery';
-      }
+      if(!notice.retainUntilReconciled&&!pendingNotice(notice)&&(!notice.submissionOpen||notice.conditionResolved))return notice.admitted===true;
+      resolveCondition(notice);
       apply(()=>this.storage.setSetting(key,value));
       return notice.admitted===true;
     },parent);
@@ -368,15 +404,16 @@ export class DeliveryHealth {
       (!onlyRuntime||runtimeOnlyNotice(n))&&reader.noticeStatus(n)==='ready'&&nativeUserVisible(n,view));
     return eligible?.length?this.policy.filterEligible(senderId,eligible):[];
   }
-  private groups(notices:RuntimeNotice[],recipient:string):RuntimeNotice[]{
+  private groups(notices:RuntimeNotice[],recipient:string,maxBytes=Infinity):RuntimeNotice[]{
 
-    return[notices.filter(n=>!n.readyOnly),notices.filter(n=>n.readyOnly)].filter(group=>group.length).map(group=>this.combined(group,recipient));
+    return[notices.filter(n=>!n.readyOnly),notices.filter(n=>n.readyOnly)]
+      .map(group=>fitNotices(group,maxBytes)).filter(group=>group.length).map(group=>this.combined(group,recipient));
   }
 
-  peek(pairId:string,senderId:string,onlyRuntime=false,visible?:(notice:RuntimeNotice)=>boolean):RuntimeNotice[]{
+  peek(pairId:string,senderId:string,onlyRuntime=false,visible?:(notice:RuntimeNotice)=>boolean,maxBytes=Infinity):RuntimeNotice[]{
     const value=this.storage.setting<DeliveryIncident>(deliveryHealthKey(pairId,senderId));
     const pending=this.pending(pairId,value,senderId,onlyRuntime,this.nativeUserView(senderId,value));
-    return this.groups(visible?pending.filter(visible):pending,senderId);
+    return this.groups(visible?pending.filter(visible):pending,senderId,maxBytes);
   }
   take(pairId:string,senderId:string,onlyRuntime=false):RuntimeNotice[]{
     return refreshHealth(this.storage,apply=>{
@@ -411,11 +448,12 @@ export class DeliveryHealth {
   }
 
   noticeProof(group:string,recipient:string,id:string,attemptId:string,afterRestart=false){
-    const batch=this.storage.setting<DeliveryIncident>(deliveryHealthKey(group,recipient))?.notices.filter(n=>n.batchId===id&&n.attemptId===attemptId);
+    const value=this.storage.setting<DeliveryIncident>(deliveryHealthKey(group,recipient));
+    const batch=value?.notices.filter(n=>n.batchId===id&&n.attemptId===attemptId);
     const anchor=batch?.find(n=>n.id===id);
-    if(!batch||!anchor||anchor.state!=='unknown'&&!(afterRestart&&anchor.state==='submitted')||
+    if(!value||!batch||!anchor||anchor.state!=='unknown'&&!(afterRestart&&anchor.state==='submitted')||
       batch.some(n=>n.submissionOpen||!n.admitted||n.state!==anchor.state)||
-      !afterRestart&&!this.submissionCurrent(group,recipient,id,attemptId,'replay'))return;
+      !afterRestart&&(!attemptId||!this.batchCurrent(group,recipient,value,batch,anchor,'proof')))return;
     return {id,attemptId,ordinal:anchor.attempts??1,components:batch.map(n=>n.id),messages:batch.flatMap(n=>n.affectedMessageIds??[]),state:anchor.state};
   }
   submissionOpen(group:string,recipient:string):boolean{
@@ -437,11 +475,19 @@ export class DeliveryHealth {
   submissionCurrent(group:string,recipient:string,id:string,attemptId?:string,phase:'submit'|'replay'|'continue'='submit',visible?:(notice:RuntimeNotice)=>boolean):boolean{
     const value=this.storage.setting<DeliveryIncident>(deliveryHealthKey(group,recipient));
     const batch=value?.notices.filter(n=>n.batchId===id&&n.attemptId===attemptId);
-    if(!attemptId||!batch?.some(n=>n.id===id))return false;
+    const anchor=batch?.find(n=>n.id===id);
+    if(!attemptId||!value||!batch||!anchor)return false;
+    return this.batchCurrent(group,recipient,value,batch,anchor,phase,visible);
+  }
+  private batchCurrent(group:string,recipient:string,value:DeliveryIncident,batch:RuntimeNotice[],anchor:RuntimeNotice,
+    phase:'submit'|'replay'|'continue'|'proof',visible?:(notice:RuntimeNotice)=>boolean):boolean{
+    const history=phase==='replay'||phase==='proof';
+    if(history&&anchor.batchSize!==undefined&&batch.length!==anchor.batchSize)return false;
     const reader=effectReader(this.storage,group,recipient);
     const view=this.nativeUserView(recipient,value,n=>batch.includes(n));
-    const current=(n:RuntimeNotice)=>n.admitted&&reader.status(n.effect)==='ready'&&nativeUserVisible(n,view)&&(!visible||visible(n));
-    return phase==='continue'?batch.some(current):batch.every(n=>current(n)&&(phase==='replay'||n.submissionOpen&&n.state==='unknown'));
+    const current=(n:RuntimeNotice)=>n.admitted&&!n.conditionResolved&&(phase==='proof'||!obsoleteRoomAdvice(n))&&
+      reader.status(n.effect)==='ready'&&nativeUserVisible(n,view)&&(!visible||visible(n));
+    return phase==='continue'?batch.some(current):batch.every(n=>current(n)&&(history||n.submissionOpen&&n.state==='unknown'));
   }
   recordedCanWake(pairId:string,recipient:string,id:string,visible?:(notice:RuntimeNotice)=>boolean,attemptId?:string|null):boolean{
     const value=this.storage.setting<DeliveryIncident>(deliveryHealthKey(pairId,recipient));
@@ -450,7 +496,8 @@ export class DeliveryHealth {
 
     const view=this.nativeUserView(recipient,value,matches);
     const reader=noticeReader(this.storage,pairId,recipient);
-    return value?.notices.some(n=>matches(n)&&n.state!=='denied'&&reader.noticeStatus(n)==='ready'&&nativeUserVisible(n,view)&&(!visible||visible(n))&&this.policy.canWake(recipient,n))===true;
+    return value?.notices.some(n=>matches(n)&&!n.conditionResolved&&n.state!=='denied'&&!obsoleteRoomAdvice(n)&&
+      reader.noticeStatus(n)==='ready'&&nativeUserVisible(n,view)&&(!visible||visible(n))&&this.policy.canWake(recipient,n))===true;
   }
   eligible(pairId:string,recipient:string,id:string):boolean{const notice=this.get(pairId,recipient,id);return !!notice&&this.policy.eligible(recipient,notice);}
   retryHold(pairId:string,recipient:string,id:string):'notice_retry_held'|undefined{const notice=this.get(pairId,recipient,id);return notice?this.policy.retryHold(recipient,notice):undefined;}
@@ -487,22 +534,13 @@ export class DeliveryHealth {
           !!n.readyOnly===!!notice.readyOnly&&(!visible||visible(n));
       }));
       if(!eligible.includes(notice)){if(denied)this.storage.setSetting(key,value);return;}
-      let pending=eligible;
-      if(Number.isFinite(maxBytes)){
-        let bytes=Buffer.byteLength(runtimeNoticeText(notice));
-        if(bytes>maxBytes)return;
-        const messages=new Set([notice.message]);
-        pending=eligible.filter(candidate=>{
-          if(candidate===notice)return true;
-          const extra=messages.has(candidate.message)?0:1+Buffer.byteLength(candidate.message);
-          if(bytes+extra>maxBytes)return false;
-          bytes+=extra;messages.add(candidate.message);return true;
-        });
-      }
+      const pending=fitNotices(eligible,maxBytes,notice);
+      if(!pending.length)return;
       const combined=this.combined([notice,...pending.filter(n=>n!==notice)],senderId);
       if(requireWake&&!combined.wake){if(denied)this.storage.setSetting(key,value);return;}
 
       const claimedAt=Date.now(),attemptId=randomUUID();
+      if(pending.length>1)notice.batchSize=pending.length;
       for(const n of pending){
         n.admitted=true;n.state='unknown';n.batchId=id;n.claimedAt=claimedAt;n.attemptId=attemptId;n.attempts=(n.attempts??0)+1;n.submissionOpen=true;
         if(!n.source&&n.phase==='alert')value.alertAdmitted=true;
@@ -519,8 +557,7 @@ export class DeliveryHealth {
   outcome(pairId:string,senderId:string,id:string,state:RuntimeNotice['state'],error?:string,attemptId?:string|null):RuntimeNotice[]{
     return this.storage.transaction(()=>{
       const key=deliveryHealthKey(pairId,senderId),value=this.storage.setting<DeliveryIncident>(key),notice=value?.notices.find(n=>n.id===id);if(!notice)return[];
-      if(attemptId!==undefined&&(!notice.admitted||notice.batchId!==id||
-        (attemptId===null?(notice.attempts??1)>1:attemptId!==notice.attemptId)))return[];
+      if(attemptId!==undefined&&!matchesNoticeAttempt(notice,id,attemptId??undefined))return[];
       if(notice.state==='submitted'||notice.state==='denied'||notice.batchId&&notice.batchId!==id)return[];
       if(notice.state==='unknown'&&!notice.submissionOpen&&state!=='submitted')return[];
       const reader=noticeReader(this.storage,pairId,senderId);
@@ -531,8 +568,12 @@ export class DeliveryHealth {
         const scope=reader.noticeStatus(n);
         delete n.submissionOpen;
         if(state==='pending'||state==='denied'){
-          if(state==='pending'&&n.admitted)n.retryBeforeSubmit=true;
-          n.admitted=false;delete n.batchId;
+          if(state==='pending'&&n.admitted&&!n.conditionResolved)n.retryBeforeSubmit=true;
+          n.admitted=false;delete n.batchId;delete n.batchSize;
+          if(n.conditionResolved){
+            delete n.conditionResolved;
+            if(state==='pending'){n.state='denied';n.error='condition resolved before delivery';continue;}
+          }
           if(scope==='cancelled'){revoke(n);continue;}
         }
         if(state==='submitted')n.admitted=true;

@@ -8,10 +8,10 @@ export function requireCodexVersion(reported:string):void{
   if(compatibility.status==='older-than-tested')throw new BridgeError('codex_version',`需要 Codex ${MIN_CODEX_VERSION} 或更高版本，当前为 ${reported}。早期版本可能拒绝含 mcp_tool 的整个 hooks 文件，安装预检无法验证这项能力。请先升级 Codex；未执行安装或更新。`);
 }
 
-export const TESTED_VERSIONS:Record<Host,string[]>={codex:['0.164.0','0.166.0'],claude:['2.1.308','2.1.316','2.1.317','2.1.332','2.1.337']};
+export const TESTED_VERSIONS:Record<Host,string[]>={codex:['0.164.0','0.166.0','0.177.3','0.177.4'],claude:['2.1.308','2.1.316','2.1.317','2.1.332','2.1.337','2.1.346','2.1.353']};
 
 export function versionCompatibility(host:Host,reported:string){
-  const match=(host==='codex'?/codex-cli\s+(\d+\.\d+\.\d+)/:/(\d+\.\d+\.\d+)([-+][\w.+-]+)?\s+\(Claude Code\)/).exec(reported),version=match?.[1];
+  const match=(host==='codex'?/codex-cli\s+(\d+\.\d+\.\d+)(\S*)/:/(\d+\.\d+\.\d+)([-+][\w.+-]+)?\s+\(Claude Code\)/).exec(reported),version=match?.[1];
   const tested=TESTED_VERSIONS[host],minimum=tested[0]!;
   const compare=(a:string,b:string)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){const diff=x[i]!-y[i]!;if(diff)return diff;}return 0;};
   const status=!version?'unrecognized':tested.includes(version)&&!match?.[2]?'tested':compare(version,minimum)<0?'older-than-tested':'untested';

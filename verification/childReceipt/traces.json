@@ -1,0 +1,709 @@
+{
+  "specHash": "c408974b857a26d290fe99442d1a90c2ebb2e920ab1bb85eb955b3fab2a3c480",
+  "runs": {
+    "discard": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "foreign",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "discarded",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": false
+        }
+      },
+      {
+        "event": "returned",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "early": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "receive",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "foreign",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "started",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "discarded",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "otherStop",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": false
+        }
+      },
+      {
+        "event": "returned",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "lateDiscard": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "returned",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "discarded",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "late": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "returned",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "receive",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "started",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "discarded",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "otherStop",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "lostSave": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "started",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": false
+        }
+      },
+      {
+        "event": "lostSave",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "missing": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "returned",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "missingTurn",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "discarded",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "receive",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      }
+    ],
+    "restartClosed": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "started",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "restartDiscard": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "discarded",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": false
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "restartLateDiscard": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "discarded",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "restartMissing": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "missingTurn",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "discarded",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      }
+    ],
+    "restartStarted": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "started",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "discarded",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "otherStop",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "restartUnknown": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "restart",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "foreign",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "receive",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "started",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "restoreClosed": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "returned",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "prepareNext",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "started",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "busy": true,
+          "pending": false,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "cancelNext",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "restoreDiscard": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "returned",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "prepareNext",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "discarded",
+        "state": {
+          "busy": true,
+          "pending": false,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "cancelNext",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "restoreStarted": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "returned",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "prepareNext",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "started",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "otherStop",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "cancelNext",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "ended",
+        "state": {
+          "busy": false,
+          "pending": false,
+          "publicPending": false
+        }
+      }
+    ],
+    "restoreUnknown": [
+      {
+        "event": "queued",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "returned",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "prepareNext",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "foreign",
+        "state": {
+          "busy": true,
+          "pending": true,
+          "publicPending": true
+        }
+      },
+      {
+        "event": "cancelNext",
+        "state": {
+          "busy": false,
+          "pending": true,
+          "publicPending": true
+        }
+      }
+    ]
+  }
+}

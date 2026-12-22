@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DeliveryHealth} from '../broker/health/delivery.js';
 import {deliveryHealthKey,emptyDeliveryCounts,runtimeNoticeText} from '../broker/health/contracts.js';
+import type {TurnHealth} from '../broker/health/turn-health.js';
+import {readModReadReceipt} from '../integration/mod/mod-read-receipt.js';
 import { fixture } from './support/broker-fixture.js';
+import {composerAuthority} from './support/composer.js';
 
 test('没有待撤销分量时只读扫描，确实需要撤销时才进入写事务',t=>{
   const f=fixture(t),pair=f.store.pair(f.c.id,f.x.id),health=f.broker.deliveryHealth;
@@ -210,6 +213,85 @@ test('自有接收方实际忙完只解封被动通知，下一次正常取件�
   const pickup=health.take(pair.id,f.x.id);assert.equal(pickup.length,1);assert.equal(pickup[0]!.wake,false);
   const prepared=health.prepare(pair.id,f.x.id,pickup[0]!.id)!;assert.equal(prepared.message,'随正常对话取件');
   health.outcome(pair.id,f.x.id,prepared.id,'submitted');assert.deepEqual(health.take(pair.id,f.x.id),[]);assert.deepEqual(f.codex.woken,[]);
+});
+
+function heldRoomNotice(health:DeliveryHealth,roomId:string,recipient:string){
+  const id='问题答复',prepare=()=>health.prepare(roomId,recipient,id);
+  const assertHeld=()=>assert.equal(health.retryHold(roomId,recipient,id),'notice_retry_held');
+  health.enqueue(roomId,recipient,{id,kind:'room:question_result',state:'pending',message:id,consumesNoticeCredit:false});
+  for(let index=0;index<2;index++){
+    const offer=prepare();assert.ok(offer);
+    health.acknowledge(roomId,recipient,id,'pending',undefined,offer.attemptId);
+  }
+  assertHeld();
+  return{assertHeld,prepare};
+}
+
+for(const change of ['配对升房','离房重入','更换端点'])test(change+'后不能把旧轮次的开始与新资格下的结束拼成通知解锁证据',t=>{
+  const {store,broker,c,x}=fixture(t),guard=broker.turnEnds;
+  const group=change==='配对升房'?store.pair(c.id,x.id):store.rooms.create([c.id,x.id]);
+
+  guard.begin(x,'已结束');guard.stopped(x,'已结束');guard.begin(x,'旧轮');
+  if(change==='配对升房')store.rooms.adoptPair(group.id,store.rooms.room(group.id)!.revision);
+  else if(change==='离房重入'){store.rooms.leave(group.id,x.id);store.rooms.join(group.id,x.id);}
+  else{
+    const endpoint=store.endpoint(x.id)!;
+    store.deactivate(x.id);store.saveEndpoint({...endpoint,epoch:'新端点'});
+  }
+  const notice=heldRoomNotice(broker.deliveryHealth,group.id,x.id);
+  guard.stopped(x,'旧轮');notice.assertHeld();
+  guard.begin(x,'新轮');notice.assertHeld();
+  guard.stopped(x,'新轮');assert.ok(notice.prepare());
+});
+
+test('房间 Claude 同一原生轮序的终态即使墙钟回拨也能解除通知重试限制',t=>{
+  const {store,broker,c,x}=fixture(t),room=store.rooms.create([c.id,x.id]),guard=broker.turnEnds;
+  const notice=heldRoomNotice(broker.deliveryHealth,room.id,c.id),at=Date.now();
+  const start:TurnHealth={turnId:'当前轮',turnSeq:7,turnFloor:0,source:'native-mod',state:'running',tools:[],lastEventAt:at,lastProgressAt:at};
+  const end:TurnHealth={...start,state:'ready',completion:'completed',terminal:true,lastEventAt:at-1000};
+  guard.native(c,{...start,source:'native-hook'});guard.native(c,end);notice.assertHeld();
+  guard.native(c,start);notice.assertHeld();
+  guard.native(c,{...end,turnFloor:1});notice.assertHeld();
+  guard.native(c,end);assert.ok(notice.prepare());
+});
+
+test('房间 Claude 经 Mod 报告流异常后仍限制通知重试，收到同轮原生终态才解锁',async t=>{
+  const {store,broker,c,x}=fixture(t),room=store.rooms.create([c.id,x.id]);
+  const {actor,composer_credential}=await composerAuthority(broker,{host:'claude',sessionId:c.sessionId!,callId:'通知重试'});
+  const receipt=readModReadReceipt(broker.home,composer_credential),epoch=store.endpoint(c.id)!.epoch;
+  const monitor=(health:TurnHealth)=>broker['modRead'](actor,'monitor',receipt,epoch,health);
+  const notice=heldRoomNotice(broker.deliveryHealth,room.id,c.id),at=Date.now();
+  const start:TurnHealth={turnId:'当前轮',turnSeq:1,turnFloor:0,source:'native-mod',state:'running',tools:[],lastProgressAt:at-1,lastEventAt:at-1};
+  await monitor(start);
+  await broker.dispatch('peer.state',{actor:{...actor,turnId:start.turnId},turnSeq:start.turnSeq,turnFloor:start.turnFloor,state:'busy'});
+  assert.equal(store.peer(c.id).state,'busy');notice.assertHeld();
+  const failed:TurnHealth={...start,state:'failed',completion:'failed',lastEventAt:at};
+  await monitor(failed);
+  assert.equal(store.endpoint(c.id)!.nativeHealth?.state,'failed');notice.assertHeld();
+  await monitor({...failed,terminal:true});
+  assert.ok(notice.prepare());
+});
+
+test('房间端点歧义时中断结算仍可提交，但不能借用旧开轮恢复通知',t=>{
+  const {store,broker,c,x}=fixture(t),room=store.rooms.create([c.id,x.id]),guard=broker.turnEnds;
+  const notice=heldRoomNotice(broker.deliveryHealth,room.id,x.id);
+  guard.begin(x,'原轮');
+  store.saveEndpoint({...store.endpoint(x.id)!,epoch:'重叠',address:'unix://other'});
+  store.transaction(()=>{
+    guard.native(x,{turnId:'原轮',state:'failed',completion:'interrupted'});
+    store.updatePeer(x.id,{state:'paused'});
+  });
+  store.deactivate(x.id,'重叠');
+  assert.equal(store.peer(x.id).state,'paused');notice.assertHeld();
+});
+
+test('房间迟到的旧终态不能解除通知重试限制，也不能覆盖进行中的新轮次',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {store,broker,c,x}=fixture(t),room=store.rooms.create([c.id,x.id]),guard=broker.turnEnds;
+  const notice=heldRoomNotice(broker.deliveryHealth,room.id,x.id);
+  guard.begin(x,'旧轮');t.mock.timers.tick(1);guard.begin(x,'新轮');t.mock.timers.tick(1);
+  guard.complete(x,{turnId:'旧轮',completedAt:Date.now()});notice.assertHeld();
+  t.mock.timers.tick(1);guard.stopped(x,'新轮');assert.ok(notice.prepare());
 });
 
 test('短暂握手恢复不结清投递故障，稳定功能恢复不追加模型通知',t=>{

@@ -2,6 +2,7 @@ import { overrideEnvironment } from '../tests/support/environment.js';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import {DatabaseSync} from 'node:sqlite';
 import path from 'node:path';
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import { temporaryDirectory } from '../tests/support/temporary.js';
@@ -95,7 +96,17 @@ if(hook_event_name==='Stop'&&Array.isArray(background_tasks))appendFileSync(${JS
   const published=readFileSync(path.join(PACKAGE_ROOT,'publish/plugins/claude/hooks/register.js'));
   assert.deepEqual(readFileSync(registerFile),published);
   assert.ok(original.includes(MOD_REVISION),'发布 Mod 与测试修订号不一致');
-  if(!recoveryOnly)writeFileSync(registerFile,original.replaceAll(MOD_REVISION,initialRevision),'utf8');
+  if(!recoveryOnly){
+
+
+    const swap=path.join(root,'install-next-revision.cjs');
+    writeFileSync(swap,'require("node:fs").copyFileSync('+JSON.stringify(path.join(PACKAGE_ROOT,'publish/plugins/claude/hooks/register.js'))+','+JSON.stringify(registerFile)+');','utf8');
+    const call=/\b(?:let|const|var) [\w$]+=await ([\w$]+)\.command\.run\(\{command:"reload-plugins"/;
+    assert.match(original,call,'发布入口没有原生重载命令');
+    const instrumented=original.replaceAll(MOD_REVISION,initialRevision).replace(call,(start,api)=>
+      'await '+api+'.process.run(["node",'+JSON.stringify(swap)+'],{timeoutMs:4000});'+start);
+    writeFileSync(registerFile,instrumented,'utf8');
+  }
   await runCli('claude',['plugin','validate',plugin],{cwd:root,home,timeout:15000});(await ensureBroker(home)).close();const cli=resolveCli('claude');
   terminal=await NativeTerminal.start(root,home,cli.command,[...cli.prefix,'--plugin-dir',plugin,'--model','claude-sonnet-4-6'],root,{...process.env,TERM:'xterm-256color',COLORTERM:'truecolor'});
   const status=()=>brokerCall<any>('status',{}, {home}),wait=(predicate:()=>boolean|Promise<boolean>,reason:string)=>terminal!.wait(predicate,reason,35000);
@@ -162,8 +173,20 @@ if(hook_event_name==='Stop'&&Array.isArray(background_tasks))appendFileSync(${JS
   const native=await processIdentity(process.pid),x=await brokerCall<any>('register',{host:'codex',sessionId:'self-reload-counterpart',cwd:root,kind:'root',permission:'prompting',endpoint:{mode:'embedded',address:'',epoch:'counterpart',pid:native.pid,procStart:native.startedAt}},{home});await brokerCall('pair',{claude:c.id,codex:x.id},{home});
 
   if(!recoveryOnly){
-    const beforeReload=requests.length;phase='reload';writeFileSync(registerFile,published);
+    const beforeReload=requests.length;phase='reload';
     await wait(async()=>{const current=await status();return current.endpoints.some((endpoint:any)=>endpoint.peerId===c.id&&endpoint.active&&endpoint.modRevision===MOD_REVISION&&endpoint.pid===terminal!.identity.pid&&endpoint.procStart===terminal!.identity.startedAt)&&!current.capabilities.integrationIssues.some((issue:any)=>issue.peerId===c.id&&issue.code==='mod_stale');},'实际插件没有在原进程重载为当前修订号');
+
+    const db=new DatabaseSync(path.join(home,'nxbridge.db'),{readOnly:true});
+    try{
+      const read=db.prepare('SELECT value FROM settings WHERE key=?');
+      await wait(()=>{
+        const row=read.get('modReload:'+c.id);
+        const record=row&&JSON.parse(String(row.value));
+
+        return !record?.command&&(record?.progress?.kind!=='reserved'||record.progress.invoked===true)&&
+          /Reloaded:|重新加载了/.test(stripVTControlCharacters(terminal!.output));
+      },'原生重载已加载新版，但旧命令仍占用收件箱');
+    }finally{db.close();}
     assert.equal(requests.length,beforeReload,'自动重载不应额外调用模型');
     if(job)assert.equal(await ownedProcessState(job),'alive','重载期间不应停止 Bash 子进程');
   }

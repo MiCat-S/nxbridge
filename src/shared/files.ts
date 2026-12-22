@@ -1,4 +1,4 @@
-import {readFileSync,realpathSync} from 'node:fs';
+import {readFileSync,realpathSync,statSync} from 'node:fs';
 import path from 'node:path';
 import {atomicWriteText,atomicWriteFileAsync,type AtomicWriteOptions} from '../storage/atomic-file.js';
 export function readJson<T>(filename: string): T {
@@ -22,4 +22,9 @@ export function directoryKey(value:string):string {
 
 export function sameDirectory(a: string, b: string): boolean {
   return a === b || directoryKey(a) === directoryKey(b);
+}
+
+
+export function directoryAvailable(directory:string):boolean{
+  try{return statSync(directory,{throwIfNoEntry:false})?.isDirectory()??false;}catch{return false;}
 }

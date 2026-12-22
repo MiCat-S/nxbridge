@@ -39,6 +39,20 @@ function linuxSocketAddressBound(matches:(name:string)=>boolean):boolean{
 }
 
 
+export function linuxAddressBound(address:string):boolean{
+  const expected=literalSocketPath(address),directory=path.dirname(expected);
+  const file=lstatSync(address,{bigint:true,throwIfNoEntry:false});
+  return linuxSocketAddressBound(name=>{
+    if(name===address||name===expected)return true;
+    if(!name.startsWith('/'))return false;
+    if(path.basename(name)===path.basename(expected)&&literalSocketPath(name)===expected)return true;
+    if(!file||file.nlink<2n||path.dirname(name)!==directory&&path.dirname(name)!==path.dirname(address))return false;
+    const alias=lstatSync(name,{bigint:true,throwIfNoEntry:false});
+    return alias?.ino===file.ino&&alias.dev===file.dev;
+  });
+}
+
+
 export async function requireSocketAddressUnbound(address:string,deadline:number):Promise<void>{
   const expected=literalSocketPath(address),basename=path.basename(expected);
   const matches=(name:string)=>name===address||name.startsWith('/')&&path.basename(name)===basename&&literalSocketPath(name)===expected;
@@ -48,7 +62,7 @@ export async function requireSocketAddressUnbound(address:string,deadline:number
     const until=Math.min(deadline,performance.now()+1500);
     remainingTime(until,1500);
     do{
-      if(!linuxSocketAddressBound(matches))return;
+      if(!linuxAddressBound(address))return;
       const remaining=until-performance.now();
       if(remaining<=0)break;
       await delay(Math.min(50,remaining));

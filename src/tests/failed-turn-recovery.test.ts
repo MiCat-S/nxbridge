@@ -4,6 +4,7 @@ import type {TestContext} from 'node:test';
 import {Broker} from '../broker/coordinator.js';
 import {DEFAULT_CONFIG} from '../config/defaults.js';
 import {DeliveryError} from '../shared/errors.js';
+import {turnTarget} from '../broker/recovery/codex-turn-target.js';
 import { fixture } from './support/broker-fixture.js';
 
 function failedFixture(t:TestContext){
@@ -89,6 +90,26 @@ test('并发恢复同一失败轮次只能创建一次继续请求',async t=>{
   const rejected=results.find(value=>value.status==='rejected') as PromiseRejectedResult;
   assert.ok(['restart_in_progress','recovery_already_requested'].includes(rejected.reason.code));
   assert.equal(f.codex.injectedNotices.length,1);assert.equal(f.codex.woken.length,1);
+});
+
+test('手动继续失败轮次与自动退避共用提交资格，结果不明时不会再交给另一路',async t=>{
+  const f=failedFixture(t),key='codexTurnRun:'+f.x.id;
+  const target=turnTarget(f.store,f.store.peer(f.x.id));
+  const scheduled={scope:target.scope,request:{session_id:f.x.sessionId,turn_id:'first',request_id:'auto'},
+    submittedTurn:'failed-turn',previousTurn:'first',since:Date.now(),resumeAt:Date.now()+900000};
+  for(const phase of ['starting','uncertain']){
+    f.store.setSetting(key,{...scheduled,phase});
+    await assert.rejects(f.recover(),{code:'recovery_already_requested'});
+  }
+  f.store.setSetting(key,{...scheduled,phase:'backoff'});
+  const enqueue=t.mock.method(f.broker.deliveryHealth,'enqueue',()=>{throw Error('通知写入故障');});
+  await assert.rejects(f.recover(),/通知写入故障/);
+  assert.equal(f.store.setting<{phase:string}>(key)?.phase,'backoff');
+  enqueue.mock.restore();
+  t.mock.method(f.codex,'inject',async()=>{throw new DeliveryError('native_unknown','原生提交结果未知',true);});
+  assert.partialDeepStrictEqual(await f.recover('manual'),{state:'uncertain'});
+  assert.equal(f.store.setting(key),undefined);
+  await assert.rejects(f.recover('manual-again'),{code:'recovery_already_requested'});
 });
 
 test('提交结果未知时保留持久请求，不因再次执行恢复命令重发',async t=>{

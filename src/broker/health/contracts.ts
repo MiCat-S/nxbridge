@@ -9,10 +9,16 @@ export const unsettledCount=(counts:DeliveryCounts)=>Object.values(counts).reduc
 export interface RuntimeNotice {id:string;message:string;tier?:0|1|2|3|4;layer?:IncidentLayer;causeClass?:CauseClass;affectedMessageIds?:string[];action?:IncidentAction;state:'pending'|'sending'|'submitted'|'denied'|'unknown';claimedAt?:number;error?:string;source?:'context_rotation'|'idle_unanswered'|'pair_anomaly'|'turn_health'|'pair_lost'|'pair_changed'|'managed_recovery'|'claude_auto_mode'|'broker_outage'|'broker_degraded'|'background_completed'|'takeover_permission_change'|'takeover_permission_result';epoch?:string;since?:number;claimedBy?:(import('../broker-outage.js').OutageClaimant&{at?:number});wake?:boolean;readyOnly?:boolean;scope?:string;incidentId?:string;phase?:'alert'|'recovery';admitted?:boolean;revision?:number;kind?:string;severity?:number;batchId?:string;componentIds?:string[];interventionId?:string;interventionIds?:string[];retryBeforeSubmit?:true;completionRetry?:{edge:string;offers:number;at:number};issueKey?:string;factKey?:string;asOf?:number;recovery?:import('../recovery/managed-recovery.js').RecoveryNotice}
 export interface RuntimeNotice {wakeWhenIdle?:true;wakeComponentIds?:string[];consumesNoticeCredit?:false;reportedTo?:string[];recipientSessionId?:string;subjectSession?:{id:string;sessionId:string};retainUntilReconciled?:true}
 export interface RuntimeNotice {waitingOnFailure?:boolean}
-export interface RuntimeNotice {roomCompletionTurn?:string}
+export interface RuntimeNotice {roomCompletionTurn?:string;continuationCharge?:string}
+export interface RuntimeNotice {retryWake?:string}
 export interface RuntimeNotice {
+  detachedJoin?:{target:string;revision:number;needsQuiet?:boolean};
   subjectId?:string;effect?:EffectScope;
   attemptId?:string;attempts?:number;submissionOpen?:true;
+
+  conditionResolved?:true;
+
+  batchSize?:number;
 }
 export interface HealthStorage extends EffectStorage {
   setting<T>(key:string):T|undefined;
@@ -22,6 +28,7 @@ export interface HealthStorage extends EffectStorage {
   deliveryDependencySince?(pairId:string,recipientId:string):number|undefined;
 }
 export const deliveryHealthKey=(pairId:string,senderId:string)=>`turnHealthDelivery:${pairId}:${senderId}`;
+export const roomNoticeTurnKey=(recipient:string)=>'roomNoticeTurn:'+recipient;
 export const noticeScope=(pair:Pair,sender:Peer,partner:Peer,senderEpoch?:string,partnerEpoch?:string)=>JSON.stringify([pair.id,sender.id,sender.sessionId,senderEpoch,partner.id,partner.sessionId,partnerEpoch]);
 export const roomNoticeScope=(roomId:string|undefined,membershipId:string|null|undefined,sender:Peer,endpointEpoch?:string,bindingEpoch?:string)=>
   JSON.stringify([roomId,membershipId,sender.id,sender.sessionId,endpointEpoch,bindingEpoch]);

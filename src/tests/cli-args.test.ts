@@ -87,6 +87,16 @@ test('CLI 错误在交互终端直接输出可读多行文本，非 TTY 保持 J
   assert.ok(parsed.message.includes('C:\\work\\a'));
 });
 
+test('安装宿主不足或发布包不兼容时 CLI 的 JSON 错误只保留指定的中文状态提示',()=>{
+  const zh='请凑齐两种宿主后再运行 nxbridge setup。',message='安装宿主不足。';
+  const output=(code:string)=>{
+    const error=Object.assign(new Error(message),{code,status_text:{zh,internal:'内部诊断'}});
+    return JSON.parse(cliErrorOutput(error,{withModelMessage:false,tty:false}));
+  };
+  for(const code of ['setup_hosts_required','setup_host_subset_unsupported','launch_home_changed'])assert.deepEqual(output(code),{code,message,status_text:{zh}});
+  assert.deepEqual(output('preflight_failed'),{code:'preflight_failed',message});
+});
+
 test('内部入口、透传命令及已发布插件与包装脚本中的全部 CLI 调用不受帮助预检拦截',()=>{
   for(const [command,args] of [
     ['service',[]],
