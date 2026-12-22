@@ -56,6 +56,37 @@ for(const evidence of ['argv','transcript','both','neither'] as const)test('Clau
   assert.equal(f.store.cooperationFor(old.id)?.id,pair.id);
 });
 
+for(const paired of [false,true])test('Claude 两份日志都指向新会话，存在原搭档时由用户选择，已配对='+paired,async t=>{
+  const f=setup(t),recovery=f.recover();
+  for(const parent of [first,third]){
+    const source=f.store.register(f.input(parent,parent===first?10:30));
+    if(paired&&parent===first)f.store.pair(source.id,f.x.id);
+    writeFileSync(f.files(parent),JSON.stringify({type:'continued-in',continuedInSessionId:second})+'\n');
+  }
+  const next=await recovery.register(f.input(second,20));
+  assert.equal(recovery.status(next.id)?.state,paired?'needs_choice':undefined);
+  if(paired)assert.throws(()=>recovery.assertUnbound(next),{code:'lineage_choice'});
+  else recovery.assertUnbound(next);
+});
+
+test('Claude 无关的旧日志不可读也能凭已确认的续开记录接回原搭档',async t=>{
+  const f=setup(t),recovery=f.recover(),old=f.store.register(f.input(first,10));
+  f.store.pair(old.id,f.x.id);f.store.register(f.input(third,30));
+  mkdirSync(f.files(third));
+  writeFileSync(f.files(first),JSON.stringify({type:'continued-in',continuedInSessionId:second})+'\n');
+  assert.equal((await recovery.register(f.input(second,20))).id,old.id);
+});
+
+test('Claude 旧日志不可读时核验有期限，不计作仍在扫描',async t=>{
+  const f=setup(t),recovery=f.recover();
+  f.store.register(f.input(first,10));
+  mkdirSync(f.files(first));
+  const next=await recovery.register(f.input(second,20)),proof=recovery.status(next.id);
+  assert.equal(proof?.state,'verifying');
+  t.mock.timers.enable({apis:['Date'],now:proof!.proofDeadline!+1});
+  assert.equal(recovery.status(next.id)?.state,'needs_choice');
+});
+
 test('Claude 从其他 home 的同名日志分叉时保留原成员并阻止自动配对',async t=>{
   const f=setup(t),old=f.store.register(f.input(first,10)),pair=f.store.pair(old.id,f.x.id);
   const foreign=path.join(temporary(t),first+'.jsonl');

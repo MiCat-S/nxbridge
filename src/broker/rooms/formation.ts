@@ -552,11 +552,16 @@ export class RoomFormation {
 
   // First sends never attach a window. Commit the roster, launch reservations and message in one transaction.
   async sendToNewMembers(input:RoomSendRequest,draftRequestKey?:string):Promise<RoomFormationPlan&{pending_plan?:true;pending_draft?:true}>{
-    const {actor,...draft}=input,origin=this.origin(actor),affected=[origin.peer.id];
-    const defer=actor.formationCapability===2;
-    return this.ports.withRosterChange(affected,()=>this.store.transaction(()=>{
-      const current=this.origin(actor),{peer,scope}=current;
-      if(scope!==origin.scope)throw changed();
+    const origin=this.origin(input.actor);
+    return this.ports.withRosterChange([origin.peer.id],()=>this.store.transaction(()=>
+      this.commitFirstSend(input,draftRequestKey,{scope:origin.scope})));
+  }
+
+  // Held drafts already run inside the roster change and the selection receipt transaction.
+  commitFirstSend(input:RoomSendRequest,draftRequestKey:string|undefined,options:{scope?:string;accept?:RoomFormationPorts['acceptDraft']}){
+      const {actor,...draft}=input,current=this.origin(actor),{peer,scope}=current;
+      const defer=actor.formationCapability===2,affected=[peer.id];
+      if(options.scope!==undefined&&scope!==options.scope)throw changed();
       const callKey=planCallKey(current,actor),previous=this.recorded(callKey,{draft});
       if(previous&&previous.status!=='pending')return this.view(previous,defer);
       this.target(peer,'form');
@@ -594,13 +599,12 @@ export class RoomFormation {
       }
       try{
         this.commitRoster(peer,undefined,plan,this.selection(plan),affected,actor,commitKey(),undefined,
-          pending?.draft&&pending.id!==plan.id?pending.id:undefined);
+          pending?.draft&&pending.id!==plan.id?pending.id:undefined,options.accept);
       }catch(error){
         // A direct send has no saved draft to close. Return its own preflight error.
         throw error instanceof DraftRejection?error.cause:error;
       }
       return this.view(plan,defer);
-    }));
   }
 
   replayDraft(peer:Peer,input:RoomSendRequest){
@@ -1141,7 +1145,7 @@ export class RoomFormation {
   }
 
   private commitRoster(origin:Peer,target:Room|undefined,fresh:Plan,selected:ReturnType<RoomFormation['selection']>,
-    affected:string[],actor:Actor,key:string,restoredPermission?:PermissionClass,supersededDraftId?:string):RoomFormationReceipt{
+    affected:string[],actor:Actor,key:string,restoredPermission?:PermissionClass,supersededDraftId?:string,accept?:RoomFormationPorts['acceptDraft']):RoomFormationReceipt{
       const elected=selected.map(({slot,candidate})=>({slot,candidate,peer:candidate.observed?this.store.peer(candidate.observed.peerId):
         this.store.placeholder(slot.view.host,origin.cwd,roomMemberName({host:slot.view.host}))}));
       let formed=target??this.store.rooms.create([origin.id,...elected.map(item=>item.peer.id)]);
@@ -1173,7 +1177,7 @@ export class RoomFormation {
       let submitted:{message_id:string}|undefined;
       if(fresh.draft){
         if(this.origin(fresh.draft.actor).peer.id!==origin.id)throw changed();
-        try{submitted=this.ports.acceptDraft(fresh.draft);}
+        try{submitted=accept?accept(fresh.draft):this.ports.acceptDraft(fresh.draft);}
         catch(error){
           if(fresh.status==='pending'&&rejectedContent(error))throw new DraftRejection(error);
           throw error;

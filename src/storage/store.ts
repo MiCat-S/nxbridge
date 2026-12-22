@@ -790,6 +790,7 @@ export class Store {
       if('id'in message)this.transition(message.id,'unknown','目标对话切换，传输结果待核对');
       else this.roomLedger!.transition(message,'unknown',{evidence:'目标对话切换，传输结果待核对',expected:message});
     }
+    if(!options.continuation)this.selections.endDrafts(peerId,before.epoch);
     this.selections.invalidate(peerId);this.applyRotation?.(rotation);this.event('context.rotated',rotation);
     if(!rotation.continuation&&room&&this.roomLedger){
       const put=statement(this.db,'INSERT INTO context_notices(id,pair_id,recipient,recipient_membership_id,data) VALUES(?,?,?,?,?)');
@@ -994,6 +995,7 @@ export class Store {
         ...(binding.host==='claude'?{lifecycleBoundaryAt:endedAt,contextStartFloorAt:endedAt,contextEndAt:endedAt,
           contextFirstStartedAt:undefined,contextRecoveryStartedAt:undefined}:{})});
     }
+    if(binding&&reason!=='unknown')this.selections.endDrafts(peer.id,binding.epoch);
     this.selections.invalidate(peer.id);if(!preserveQuestions)this.applyContextEnd?.(peer.id);
     if(this.onContextEnd)this.afterCommit('context_ended',()=>this.onContextEnd?.(peer.id));
     return true;

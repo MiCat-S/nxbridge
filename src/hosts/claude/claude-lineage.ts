@@ -47,12 +47,17 @@ export class ClaudeLineage {
     return processArguments(identity,1500);
   }){}
 
-  private continued(file:string,deadline:number):Promise<TranscriptScan>{
-    const previous=this.reading.get(file);if(previous)return previous;
-    const next=this.scan(file,deadline).finally(()=>this.reading.delete(file));
+  private async continued(file:string):Promise<TranscriptScan>{
+    const previous=this.reading.get(file);
+    if(previous){
+      // The later window's continued-in record may have been appended after the first stat.
+      await previous;
+      const tail=this.reading.get(file);if(tail)return tail;
+    }
+    const next=this.scan(file).finally(()=>this.reading.delete(file));
     this.reading.set(file,next);return next;
   }
-  private async scan(file:string,deadline:number):Promise<TranscriptScan>{
+  private async scan(file:string):Promise<TranscriptScan>{
     const handle=await open(file,'r');
     try{
       const stat=await handle.stat(),identity=[stat.dev,stat.ino,stat.birthtimeMs].join(':');
@@ -62,11 +67,13 @@ export class ClaudeLineage {
         scan={identity,offset:0,pending:Buffer.alloc(0),discarding:false,targets:new Set(),size:stat.size,mtimeMs:stat.mtimeMs};
       this.scans.delete(file);this.scans.set(file,scan);
       const buffer=Buffer.allocUnsafe(256*1024);
-      while(scan.offset<stat.size&&performance.now()<deadline){
+      // Read only the snapshot taken on open. Each chunk yields to other broker work.
+      while(scan.offset<stat.size){
         const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,stat.size-scan.offset),scan.offset);
-        if(!bytesRead)break;
+        if(!bytesRead)throw new Error('扫描时原生日志已截短');
         scan.offset+=bytesRead;let start=0;
-        for(let index=0;index<bytesRead;index++)if(buffer[index]===10){
+        const chunk=buffer.subarray(0,bytesRead);
+        for(let index=chunk.indexOf(10);index!==-1;index=chunk.indexOf(10,start)){
           const part=buffer.subarray(start,index),line=scan.discarding?undefined:scan.pending.length?Buffer.concat([scan.pending,part]):part;
           if(line&&line.length<=64*1024&&line.includes('continued-in'))try{
             const record=JSON.parse(line.toString('utf8'));
@@ -97,10 +104,10 @@ export class ClaudeLineage {
     const args=await reading,fork=args&&claudeForkArgument(args,input.sessionId),parents=new Set<string>();
     if(fork&&!fork.file)parents.add(fork.id);
     if(!args)this.arguments.delete(key);
-    const home=await realpath(path.join(input.endpoint.configHome,'projects')).then(normalizedHome,()=>undefined);
+    const home=await realpath(path.join(input.endpoint.configHome,'projects')).then(normalizedHome,error=>error.code==='ENOENT'?undefined:null);
+    if(home===null&&!parents.size)return{parents:[],pending:true};
     if(!home)return{parents:[...parents],...(fork?.file?{pathUnverified:true}:{})};
     const requested=fork?.file?await realpath(path.resolve(input.cwd,fork.file)).then(normalizedHome,()=>undefined):undefined;
-    const deadline=performance.now()+75;
     let pending=false;
     const files=new Set<string>();
     for(const source of sources){
@@ -113,12 +120,9 @@ export class ClaudeLineage {
         files.add(resolved);
         if(fork?.id===source.sessionId&&resolved===requested)parents.add(fork.id);
 
-        const parent=parents.size===1&&fork&&parents.has(fork.id);
-        const known=this.scans.get(resolved);
-        const scan=parent&&!known?await this.continued(resolved,Math.min(deadline,performance.now()+10)):await this.continued(resolved,deadline);
+        const scan=await this.continued(resolved);
         if(scan.targets.has(input.sessionId))parents.add(source.sessionId);
-        if(!parent&&scan.offset<scan.size)pending=true;
-      }catch(error){if(!parents.size&&(error as NodeJS.ErrnoException).code!=='ENOENT')pending=true;}
+      }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')pending=true;}
     }
 
     if(this.scans.size>256)for(const [file,scan] of this.scans)if(!files.has(file)&&!this.reading.has(file)&&scan.offset===scan.size)this.scans.delete(file);

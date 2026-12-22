@@ -6,7 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Store } from '../../storage/store.js';
 import {BridgeError,describeError} from '../../shared/errors.js';
 import {validateMessageText} from '../../shared/message-content.js';
-import {hostLabel,legacyPartnerHost,otherHost,partnerOf,type Actor,type BridgeConfig,type Host,type Peer} from '../../types.js';
+import {hostLabel,legacyPartnerHost,otherHost,partnerOf,type Actor,type BridgeConfig,type Host,type Peer,type SessionBinding} from '../../types.js';
 import { candidateDescription, candidateLabel } from './pair-presentation.js';
 import { pairLossView, ownedPartnerRestoreState, restorableOwnedPartner, refreshRestoreObservations, partnerConfigHome } from './pair-restore.js';
 import { daemonCandidateNotice, daemonDelivery } from '../delivery/delivery-guidance.js';
@@ -45,6 +45,7 @@ interface Selection {
   status:'pending'|'committed'|'cancelled'|'expired';candidates:PairCandidate[];draft?:SendIntent;receipt?:unknown;reason?:'bootstrap_required'|'launch_precondition'|'lineage_unverified'|'lineage_choice'|'pair_lost'|'hosting';proofDeadline?:number;lineagePairId?:string;lineageMembershipId?:string;lossId?:string;currentPairId?:string;
   messageId?:string;hostingTarget?:{memberId:string;sessionId:string|null;home?:string;cwd:string};hostingApplied?:true;
   launchPrecondition?:{code:string;message:string};
+  lineageFirstSend?:true;
   lineageRouteRejection?:{code:string;message:string};
   attachOnly?:true;
   recoveryChoice?:string;
@@ -53,7 +54,14 @@ export interface SelectionChoice {selection_id:string;key?:string;action?:'choos
 
 const lineage=(reason:Selection['reason'])=>reason==='lineage_unverified'||reason==='lineage_choice';
 const recoverySelection="(COALESCE(json_extract(data,'$.reason'),'') IN ('lineage_unverified','lineage_choice') OR COALESCE(json_type(data,'$.recoveryChoice'),'')='text')";
-export const LINEAGE_DRAFT_HELD='这个窗口之前的搭档状态正在核验，消息已保存，核验完成后自动接着发送，不用重发。';
+const heldRows=`status IN ('pending','expired') AND ${legacySelectionRow}
+  AND json_extract(data,'$.reason') IN ('lineage_unverified','lineage_choice')
+  AND json_type(data,'$.draft')='object' AND json_type(data,'$.lineageRouteRejection') IS NULL`;
+// These conditions can clear on the next pump. Recheck the binding and membership before retrying.
+const temporaryHold=new Set(['context_changed','formation_changed','room_membership_changed','pair_changing','peer_releasing',
+  'starting','handoff_retry','formation_launch_pending','member_disabled','host_disabled','paused','room_paused','lineage_unverified']);
+const verifyingDraft=(s:Selection)=>s.reason==='lineage_unverified'&&(s.proofDeadline===undefined||Date.now()<s.proofDeadline);
+export const LINEAGE_DRAFT_HELD='消息已保存，核对完成后会自动发送，不用重发。可在成员状态里查看发送结果。';
 
 const codeEligible=(epoch:Selection['epoch'],reason:Selection['reason'])=>!!epoch&&(!reason||reason==='bootstrap_required');
 const publicCode=(selection:Selection)=>selection.status==='pending'&&!selection.recoveryChoice&&codeEligible(selection.epoch,selection.reason)?selection.code:null;
@@ -62,6 +70,9 @@ const invalidCode=()=>new BridgeError('pairing_code_invalid','配对码无效或
 
 export class PairSelections {
   constructor(private db:DatabaseSync,private store:Store){}
+  private waitingReceipts=new Set<string>();
+  formedBySend?:(actor:Actor,roomId:string)=>boolean;
+  onDraftSent?:(peerId:string,selectionId:string,messageId:string)=>void;
   private hostingView=(peer:Peer)=>hostingStatus(this.store,peer);
   setHostingView(view:(peer:Peer)=>ReturnType<typeof hostingStatus>):void{this.hostingView=view;}
   private save(s:Selection):void{
@@ -117,6 +128,10 @@ export class PairSelections {
         SELECT 1 FROM window_bindings b WHERE b.peer_id=pair_selections.peer_id AND b.active=1
           AND json_extract(b.data,'$.sessionId')=json_extract(pair_selections.data,'$.draft.actor.sessionId')
           AND json_extract(b.data,'$.epoch')=json_extract(pair_selections.data,'$.draft.actor.binding.epoch')))
+      AND NOT (status='expired' AND json_extract(data,'$.reason') IS 'lineage_unverified'
+        AND json_type(data,'$.lineageRouteRejection') IS NULL AND EXISTS (
+          SELECT 1 FROM peers p WHERE p.id=pair_selections.peer_id AND p.host='claude'
+            AND p.session_id=json_extract(pair_selections.data,'$.sessionId')))
       AND NOT EXISTS (SELECT 1 FROM settings s WHERE s.key='implicitPartner:'||pair_selections.peer_id
         AND CASE WHEN json_valid(s.value) THEN COALESCE(json_extract(s.value,'$.creationPending'),1)<>0
           AND json_extract(s.value,'$.sessionId')=json_extract(pair_selections.data,'$.sessionId')
@@ -136,29 +151,108 @@ export class PairSelections {
       statement(this.db,'UPDATE pair_selections SET peer_id=?,data=? WHERE id=?').run(to,JSON.stringify(selection),selection.id);
     }
   }
-  resumeHeld(peerId:string,send:(intent:SendIntent,selectionId:string)=>unknown):void{
+  async scanReceipt(held:unknown,done?:Promise<void>):Promise<unknown>{
+    if(!done)return held;
+    const id=(held as {selection_id:string}).selection_id;
+    this.waitingReceipts.add(id);
+    let timer:NodeJS.Timeout|undefined;
+    try{
+      await Promise.race([done,new Promise<void>(resolve=>{timer=setTimeout(resolve,2000);})]);
+      const selection=this.get(id);
+      if(selection.lineageRouteRejection)throw new BridgeError(selection.lineageRouteRejection.code,selection.lineageRouteRejection.message);
+      return selection.receipt??held;
+    }finally{clearTimeout(timer);this.waitingReceipts.delete(id);}
+  }
+  heldPeers():string[]{
+    return statement(this.db,`SELECT DISTINCT peer_id FROM pair_selections WHERE ${heldRows}`).all().map(row=>String(row.peer_id));
+  }
+  private held(peerId:string):Selection[]{
+    return statement(this.db,`SELECT data FROM pair_selections WHERE peer_id=? AND ${heldRows} ORDER BY rowid`)
+      .all(peerId).map(row=>JSON.parse(String(row.data)));
+  }
+  proofChanged(peerId:string,deadline:number,original?:ReturnType<Store['cooperationFor']>):void{
+    for(const selection of this.held(peerId))if(selection.reason==='lineage_unverified'){
+      selection.proofDeadline=deadline;
+      if(original&&!selection.lineagePairId){
+        selection.lineagePairId=original.id;selection.lineageMembershipId=original.membershipId??undefined;
+      }
+      this.save(selection);
+    }
+  }
+  private rejectDraft(selection:Selection,error:BridgeError):void{
+    selection.lineageRouteRejection={code:error.code,message:error.message};selection.status='expired';this.save(selection);
+    this.store.event('context.draft.route_rejected',{peerId:selection.peerId,selectionId:selection.id,code:error.code},[selection.peerId]);
+  }
+  endDrafts(peerId:string,epoch:string):void{
+    for(const selection of this.held(peerId))if(selection.epoch===epoch)
+      this.rejectDraft(selection,new BridgeError('stale_context','原对话已结束，保存的消息没有发出。'));
+  }
+  moveHeld(previous:SessionBinding,current:SessionBinding):void{
+    for(const selection of this.held(previous.peerId)){
+      if(selection.sessionId!==current.sessionId||selection.epoch!==previous.epoch)continue;
+      const actor=selection.draft!.actor;
+      selection.peerId=current.peerId;selection.epoch=current.epoch;
+      actor.memberId=current.peerId;actor.binding={key:current.key,epoch:current.epoch};
+      const group=this.store.cooperationFor(current.peerId);
+      if(group&&!selection.lineagePairId&&selection.lineageFirstSend){
+        // The new process may have been paired manually while the old one was exiting.
+        const joined=group.kind==='pair'?this.store.pairFor(current.peerId)!.createdAt:this.store.rooms.membership(group.id,current.peerId)!.joinedAt;
+        if(joined<=selection.createdAt||group.kind==='room'&&this.formedBySend?.(actor,group.id)){
+          selection.lineagePairId=group.id;selection.lineageMembershipId=group.membershipId??undefined;
+        }
+      }
+      statement(this.db,'UPDATE pair_selections SET peer_id=?,data=? WHERE id=?').run(current.peerId,JSON.stringify(selection),selection.id);
+      for(const ref of selection.draft!.image_refs??[])this.store.media.moveDraftImage(ref,previous,current);
+    }
+  }
+  needsFirstSend(peer:Peer):boolean{
+    const binding=this.store.bindings.current(peer.id);
+    return this.held(peer.id).some(s=>s.lineageFirstSend&&!s.lineagePairId&&s.epoch===binding?.epoch&&s.sessionId===peer.sessionId);
+  }
+  draftNotes(peer:Peer):{text:string}[]{
+    const rows=statement(this.db,`SELECT id,json_extract(data,'$.messageId') AS message,
+      json_extract(data,'$.lineageRouteRejection.code') AS error,json_extract(data,'$.lineageRouteRejection.message') AS detail
+      FROM pair_selections WHERE peer_id=? AND ${legacySelectionRow}
+      AND json_extract(data,'$.reason') IN ('lineage_unverified','lineage_choice')
+      AND (json_extract(data,'$.sessionId')=? OR json_extract(data,'$.lineageRouteRejection.code')='stale_context')
+      AND (message IS NOT NULL OR error IS NOT NULL) ORDER BY rowid`).all(peer.id,peer.sessionId);
+    return rows.length?[{text:rows.map(row=>'selection_id='+row.id+(row.message?' saved for delivery, message_id='+row.message:
+      ' NOT sent ('+row.error+'): '+row.detail)).join('\n')}]:[];
+  }
+  resumeHeld(peerId:string,send:(intent:SendIntent,selectionId:string)=>unknown,first?:(intent:SendIntent,selectionId:string)=>unknown):void{
     this.store.transaction(()=>{
-      for(const row of statement(this.db,"SELECT data FROM pair_selections WHERE peer_id=? AND status IN ('pending','expired') AND "+legacySelectionRow+' ORDER BY rowid').all(peerId)){
-        const selection=JSON.parse(row.data as string) as Selection;
-        if(!selection.draft||!lineage(selection.reason)||selection.lineageRouteRejection)continue;
-
-        const peer=this.store.getPeer(selection.peerId),binding=peer&&this.store.bindings.current(peer.id);
-        if(!peer||peer.sessionId!==selection.sessionId||binding?.epoch!==selection.epoch||binding?.transitioning
-          ||this.store.resolve(selection.draft.actor)?.id!==peer.id)continue;
-        const cooperation=this.store.cooperationFor(peer.id);
-        if(!cooperation||cooperation.id!==selection.lineagePairId||
-          (cooperation.kind==='room'&&cooperation.membershipId!==selection.lineageMembershipId))continue;
-        try{
-          selection.receipt=this.store.transaction(()=>send(selection.draft!,selection.id));
-        }catch(error){
-          if(!(error instanceof BridgeError)||!['invalid_room_route','unknown_room_member','ambiguous_room_member','ambiguous_reply','unknown_reply',
-            'required_responders_not_addressed','room_addressee_required','invalid_reply','reply_recipient_required',
-            'legacy_reply_use_resolves','resolution_address_reference','reply_resolution_unavailable','reply_body_required'].includes(error.code))throw error;
-          selection.lineageRouteRejection={code:error.code,message:error.message};this.save(selection);
-          this.store.event('context.draft.route_rejected',{peerId:peer.id,selectionId:selection.id,code:error.code},[peer.id]);
+      const peer=this.store.getPeer(peerId),binding=peer&&this.store.bindings.current(peerId);
+      if(!peer||binding?.transitioning)return;
+      const drafts=this.held(peerId).filter(s=>s.sessionId===peer.sessionId&&s.epoch===binding?.epoch);
+      for(const [index,selection] of drafts.entries()){
+        const draft=selection.draft!,cooperation=this.store.cooperationFor(peer.id);
+        const automatic=selection.lineageFirstSend&&!selection.lineagePairId;
+        if(!cooperation&&(!automatic||!first))continue;
+        if(cooperation&&(cooperation.id!==selection.lineagePairId||
+          cooperation.kind==='room'&&cooperation.membershipId!==selection.lineageMembershipId)){
+          this.rejectDraft(selection,new BridgeError('selection_expired','搭档或房间已改变，原消息未转发。'));
           continue;
         }
-        selection.status='committed';this.save(selection);
+        try{
+          selection.receipt=this.store.transaction(()=>cooperation?send(draft,selection.id):first!(draft,selection.id));
+        }catch(error){
+          if(!(error instanceof BridgeError)||error.code.startsWith('storage_'))throw error;
+          if(temporaryHold.has(error.code))return;
+          this.rejectDraft(selection,error);continue;
+        }
+        if(!cooperation){
+          // Pin the rest now so even a later retry can only deliver into this room.
+          const room=this.store.cooperationFor(peer.id)!;
+          for(const pending of drafts.slice(index+1))if(pending.lineageFirstSend&&!pending.lineagePairId){
+            pending.lineagePairId=room.id;pending.lineageMembershipId=room.membershipId??undefined;this.save(pending);
+          }
+        }
+        selection.status='committed';
+        if(!this.waitingReceipts.has(selection.id)){
+          selection.messageId=selectionMessageId(selection.receipt);
+          if(selection.messageId)this.onDraftSent?.(peer.id,selection.id,selection.messageId);
+        }
+        this.save(selection);
       }
     });
   }
@@ -345,7 +439,7 @@ export class PairSelections {
     }
     throw new BridgeError('selection_unavailable','有效配对码已满，请稍后重试。');
   }
-  create(peer:Peer,actor:Actor,config:BridgeConfig,draft?:SendIntent,reason?:Selection['reason'],proofDeadline?:number,lineagePairId?:string,lineageMembershipId?:string,recoveryChoice?:string):unknown{
+  create(peer:Peer,actor:Actor,config:BridgeConfig,draft?:SendIntent,reason?:Selection['reason'],proofDeadline?:number,lineagePairId?:string,lineageMembershipId?:string,recoveryChoice?:string,firstSend=false):unknown{
     return this.store.transaction(()=>{
       this.sweep();
       if(draft)validateMessageText(draft.message,!!draft.image_refs?.length);
@@ -369,7 +463,7 @@ export class PairSelections {
       if(recoveryChoice){
         s.recoveryChoice=recoveryChoice;
         s.candidates=s.candidates.filter(candidate=>this.liveAttachCandidate(candidate));
-      }else Object.assign(s,{reason,proofDeadline,lineagePairId,lineageMembershipId,lossId:pairLossView(this.store,peer)?.id});
+      }else Object.assign(s,{reason,proofDeadline,lineagePairId,lineageMembershipId,...(firstSend?{lineageFirstSend:true}:{}),lossId:pairLossView(this.store,peer)?.id});
       if(reason==='hosting'&&current){const target=this.store.peer(current.codex),hosting=this.hostingView(target);s.hostingTarget={memberId:target.id,sessionId:target.sessionId,home:hosting?.config_home,cwd:target.cwd};}
       this.save(s);return this.view(actor,s.id,config);
     });
@@ -391,6 +485,7 @@ export class PairSelections {
   view(actor:Actor,id:string,config:BridgeConfig):unknown{
     const s=this.get(id),peer=this.validate(s,actor);
     if(s.receipt)return s.receipt;
+    if(s.lineageRouteRejection)throw new BridgeError(s.lineageRouteRejection.code,s.lineageRouteRejection.message);
     if(s.reason==='launch_precondition'){
       const work=implicitPartnerWork(this.store,peer.id),held=work&&(work.awaitingIdentity||work.retiring)?implicitPartnerPending():undefined;
       const launchPrecondition=held?{code:held.code,message:held.message}:s.launchPrecondition;
@@ -413,7 +508,7 @@ export class PairSelections {
       if(!loss||loss.id!==s.lossId)throw new BridgeError('selection_expired','配对解除记录已经改变，请重新选择。');
       return{status:'selection_required',reason:'pair_lost',pair_lost:loss,selection_id:s.id,expires_at:s.expiresAt,candidates:s.candidates,allowed_actions:config.implicit==='never'?['choose','cancel']:['choose','create','cancel'],message:loss.reason==='session_deleted'&&loss.restore_state==='gone'?'former pair ended: partner session history missing, unavailable while missing; user may explicitly choose another partner'+(config.implicit==='never'?'':', create a new one')+', or cancel. Never choose for user.':'former pair ended ('+loss.reason+'); no new partner started; user may restore same session with '+loss.restore_command+', explicitly choose a new partner, or cancel. Never choose for user.'};
     }
-    if(s.reason==='lineage_unverified'&&Date.now()<(s.proofDeadline??0))return{status:'lineage_held',selection_id:s.id,persisted:true,allowed_actions:['cancel'],proof_deadline:s.proofDeadline,user_text:LINEAGE_DRAFT_HELD,message:'held: this window has an earlier partner whose state cant be verified yet; nxbridge retries, msg kept; still unverified -> user picks via nxbridge pair'};
+    if(verifyingDraft(s))return{status:'lineage_held',selection_id:s.id,persisted:true,allowed_actions:['cancel'],proof_deadline:s.proofDeadline,user_text:LINEAGE_DRAFT_HELD,message:'Saved during the session check. Sends automatically when resolved. Do not resend. Check ListAgents or status for the message_id or failure before ending your turn or if no reply arrives.'};
     if(lineage(s.reason))return{status:'selection_required',reason:s.reason,selection_id:s.id,expires_at:s.expiresAt,candidates:s.candidates,allowed_actions:['cancel'],message:s.reason==='lineage_choice'?'nothing sent: this conversation still runs in another window paired with your earlier partner (or several match); no new partner started. tell user to pick via nxbridge pair, or close the other window':'这个窗口之前的搭档状态无法确认，请用 nxbridge pair 选择要配对的窗口。'};
     const code=publicCode(s);
     if(s.attachOnly)return{status:'selection_required',selection_id:s.id,pairing_code:code,expires_at:s.expiresAt,host:otherHost(actor.host),
@@ -464,7 +559,7 @@ export class PairSelections {
         const pair=this.store.pairFor(peer.id)!,changes=settleChangedPair(this.store,pair,peer.id);this.store.unpair(pair.id);
         s.status='committed';s.receipt={status:'unpaired',pair_id:pair.id,...changes,message:'pair ended by user; no new partner started; old msgs not replayed'};this.save(s);return s.receipt;
       }
-      if(s.reason==='lineage_unverified'&&Date.now()<(s.proofDeadline??0))throw new BridgeError('lineage_unverified',LINEAGE_DRAFT_HELD);
+      if(verifyingDraft(s))throw new BridgeError('lineage_unverified',LINEAGE_DRAFT_HELD);
       if(lineage(s.reason))throw new BridgeError('lineage_choice','这个窗口之前的搭档状态无法确认，请用 nxbridge pair 选择要配对的窗口。');
       if(s.recoveryChoice&&!admitRecoveryChoice)throw new BridgeError('selection_expired','需要重新核验续接选择。');
       if(s.attachOnly&&action!=='choose')throw new BridgeError('lineage_choice','这个窗口之前的搭档状态无法确认，请用 nxbridge pair 选择要配对的窗口。');

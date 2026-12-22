@@ -12,11 +12,11 @@ import { hostingRecord, writeHosting } from './session-hosting.js';
 import {sameDirectory} from '../../shared/files.js';
 import {memberEnabled} from '../member-control.js';
 import path from 'node:path';
-import {ClaudeLineage} from '../../hosts/claude/claude-lineage.js';
+import {ClaudeLineage,type ClaudeLineageObservation} from '../../hosts/claude/claude-lineage.js';
 import {codexRolloutForkParent} from '../../hosts/codex/codex-lineage.js';
 import {explicitPairChoiceKey} from '../../storage/settings.js';
 
-interface PendingWindow {peerId:string;input:RegisterInput;state:'unverified'|'choice'|'coexisting';deadline:number;nextAt:number;continuation?:true}
+interface PendingWindow {peerId:string;input:RegisterInput;state:'scanning'|'unverified'|'choice'|'coexisting';deadline:number;nextAt:number;continuation?:true}
 interface WindowSource {peer:Peer;membership?:ReturnType<Store['cooperationFor']>;endpoints:Endpoint[];binding?:string;hostingHome?:string}
 interface ManagedConflict {memberId:string;sessionId:string;pairId:string;membershipId?:string|null;input:RegisterInput;detached:boolean;reason?:string}
 interface NativeContinuation {sessionId:string;home:string;parents:string[]}
@@ -30,6 +30,7 @@ export interface WindowRegistrationOptions {
   managedCodexChecked?:boolean;
   daemonForkParent?:string;
   established?:EstablishedWindow|null;
+  scanned?:ClaudeLineageObservation;
 }
 export interface ContinuationRepair {repair_command:string;previous_member:string;current_member:string;original_partner:string}
 export type RelationshipOperation=
@@ -55,11 +56,14 @@ const continuationProofMs=300000;
 const continuationKey=(id:string)=>'nativeContinuation:'+id;
 const repairKey=(id:string)=>'continuationRepair:'+id;
 const nativeForkSession=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-const verifying=(value:PendingWindow|undefined)=>value?.state==='unverified'&&Date.now()<value.deadline;
+const verifying=(value:PendingWindow|undefined)=>value?.state==='scanning'||value?.state==='unverified'&&Date.now()<value.deadline;
 const endpointIdentity=(endpoints:Endpoint[])=>JSON.stringify(endpoints.map(e=>JSON.stringify([e.epoch,e.mode,e.processKind,e.address,e.pid,e.procStart,e.configHome,e.configHomeExplicit,e.runtimeId,e.active,e.bindingEpoch,e.pendingContext,e.native?.pid,e.native?.procStart,e.daemon?.rootSessionId])).sort());
 
 
 export class WindowRecovery {
+  // The pending window survives a restart. Only the in-flight file reads are process local.
+  readonly scans=new Map<string,{epoch:string;reading:Promise<ClaudeLineageObservation>;done?:Promise<void>}>();
+
   constructor(private store:Store,private probe=probeProcesses,private managedConflict?:(peer:Peer,guard:()=>void)=>Promise<void>,private sessionState?:(peer:Peer)=>Promise<'alive'|'dead'|'unknown'>,private managedRejoin?:(input:RegisterInput)=>Peer|undefined|Promise<Peer|undefined>,private claudeLineage=new ClaudeLineage()){}
   private source(peer:Peer):WindowSource{
     const endpoints=this.store.endpoints(peer.id);
@@ -124,9 +128,14 @@ export class WindowRecovery {
   private forget(id:string):void{const all=this.pending();if(all[id]){delete all[id];this.store.setSetting(stateKey,all);}}
   private remember(peer:Peer,input:RegisterInput,state:PendingWindow['state'],continuation=false):void{
     const all=this.pending(),prior=all[peer.id],now=Date.now();
-    const same=prior?.input.sessionId===input.sessionId&&!!prior.continuation===continuation;
-    all[peer.id]={peerId:peer.id,input,state,deadline:same?prior.deadline:now+(continuation?continuationProofMs:proofWindowMs),nextAt:now+proofRetryMs,...(continuation?{continuation:true}:{})};
+    const same=prior?.input.sessionId===input.sessionId&&!!prior.continuation===continuation&&prior.state!=='scanning';
+    all[peer.id]={peerId:peer.id,input,state,deadline:same?prior.deadline:now+(continuation?continuationProofMs:proofWindowMs),nextAt:state==='scanning'?now:now+proofRetryMs,...(continuation?{continuation:true}:{})};
     this.store.setSetting(stateKey,all);
+    if(state!=='scanning'&&prior&&prior.state!==state){
+      const sources=continuation?this.continuationSources(peer):this.related(peer).map(binding=>this.store.peer(binding.peerId));
+      this.store.selections.proofChanged(peer.id,state==='unverified'?all[peer.id]!.deadline:now,
+        sources.length===1?this.store.cooperationFor(sources[0]!.id):undefined);
+    }
   }
   private continuation(peer:Peer,home:string):NativeContinuation|undefined{
     const link=this.store.setting<NativeContinuation>(continuationKey(peer.id));
@@ -286,7 +295,7 @@ export class WindowRecovery {
         throw new BridgeError('lineage_choice','这个窗口之前的搭档状态无法确认，请用 nxbridge pair 选择要配对的窗口。');
     }
   }
-  private async registerContinuation(input:RegisterInput,window:NonNullable<ReturnType<typeof registrationWindow>>,existing:string|undefined,sources:Map<string,WindowSource>,checkDestination:(sources:Iterable<WindowSource>)=>Peer|undefined):Promise<Peer|undefined>{
+  private async registerContinuation(input:RegisterInput,window:NonNullable<ReturnType<typeof registrationWindow>>,existing:string|undefined,sources:Map<string,WindowSource>,checkDestination:(sources:Iterable<WindowSource>)=>Peer|undefined,scanned?:ClaudeLineageObservation):Promise<Peer|undefined>{
     const {store}=this,home=window.configHome;
     const scope=()=>this.scope(input.host,input.cwd,home).filter(peer=>peer.id!==existing);
     const peers=scope(),before=existing?this.store.getPeer(existing):undefined,saved=before&&this.continuation(before,home);
@@ -296,13 +305,30 @@ export class WindowRecovery {
       !this.predecessors(saved.parents,peers,home).length)
       return store.register({...input,kind:'fork',parentId:before.parentId??undefined});
     for(const peer of peers)sources.set(peer.id,this.source(peer));
-    const observation=input.host==='claude'?await this.claudeLineage.observe(input,[...sources.values()].map(({peer,endpoints})=>{
+    const reading=!scanned&&input.host==='claude'?this.claudeLineage.observe(input,[...sources.values()].map(({peer,endpoints})=>{
       const oldPaths=endpoints.flatMap(ep=>ep.configHome&&normalizedHome(ep.configHome)===home&&ep.nativeSession?.transcriptPath?[ep.nativeSession.transcriptPath]:[]);
       const file=input.endpoint.nativeSession?.transcriptPath;
       if(file)oldPaths.push(path.join(path.dirname(file),peer.sessionId+'.jsonl'));
       return{sessionId:peer.sessionId!,transcripts:[...new Set(oldPaths)]};
-    })):await codexRolloutForkParent(input);
+    })):undefined;
+    let observation=scanned,timer:NodeJS.Timeout|undefined;
+    if(reading){
+      try{
+        observation=await Promise.race([reading,new Promise<undefined>(resolve=>{timer=setTimeout(()=>resolve(undefined),75);})]);
+      }finally{clearTimeout(timer);}
+    }else observation??=await codexRolloutForkParent(input);
     const joined=checkDestination(sources.values());if(joined)return joined;
+    if(!observation){
+      // Return to the native hook now. Do not infer a fork or start a proof deadline from scan time.
+      const peer=store.transaction(()=>{
+        const current=store.register(input);
+        const pending=this.pending()[current.id];
+        if(!pending?.continuation||pending.input.sessionId!==input.sessionId)this.remember(current,input,'scanning',true);
+        return current;
+      });
+      this.scans.set(peer.id,{epoch:store.bindings.current(peer.id)!.epoch,reading:reading!});
+      return peer;
+    }
     const parents=[...new Set([...(saved?.parents??[]),...observation.parents])],scoped=scope();
     const relevant=this.predecessors(parents,scoped.filter(peer=>peer.sessionId!==input.sessionId),home);
     const candidates=relevant.flatMap(peer=>sources.get(peer.id)??[]);
@@ -415,6 +441,7 @@ export class WindowRecovery {
     if(!peer)return;
     const proofDeadline=value?.input.sessionId===peer.sessionId?value.deadline:undefined;
     const continuation=value?.continuation===true&&value.input.sessionId===peer.sessionId;
+    if(continuation&&value.state==='scanning')return{state:'scanning' as const,continuation};
     if(proofDeadline!==undefined&&verifying(value))return{state:'verifying' as const,proofDeadline,continuation};
     if(continuation||this.continuationSources(peer).length||this.related(peer).length||this.unresolvedManaged(peer).length)
       return{state:'needs_choice' as const,proofDeadline,continuation};
@@ -501,15 +528,17 @@ export class WindowRecovery {
     };
     if(daemonParent)input={...input,kind:'fork',parentId:daemonParent};
     const registerCurrent=()=>daemonParent?this.store.transaction(()=>markDaemonParent(this.store.register(input))):this.store.register(input);
-    if(waiting?.continuation&&waiting.input.sessionId===input.sessionId&&waiting.nextAt>Date.now())return this.store.register({...input,kind:destination?.kind,parentId:destination?.parentId??undefined});
+    if(!options.scanned&&waiting?.continuation&&waiting.input.sessionId===input.sessionId&&
+      (waiting.nextAt>Date.now()||known&&this.scans.get(waiting.peerId)?.epoch===known.epoch))
+      return this.store.register({...input,kind:destination?.kind,parentId:destination?.parentId??undefined});
     if(nativeForkSession.test(input.sessionId)&&(input.host==='claude'||input.host==='codex'&&!endpoint.daemon&&endpoint.mode==='embedded'&&endpoint.processKind!=='app-server')&&
       (!destination||destination.sessionId===input.sessionId||!this.store.hasPairHistory(destination.id))){
       const sources=new Map<string,WindowSource>();
-      const continued=await this.registerContinuation(input,window,existing,sources,checkDestination);
+      const continued=await this.registerContinuation(input,window,existing,sources,checkDestination,options.scanned);
       if(continued)return continued;
       const joined=checkDestination(sources.values());if(joined)return joined;
     }
-    if(existing&&this.store.cooperationFor(existing))return registerCurrent();
+    if(existing&&this.store.cooperationFor(existing)){this.forget(existing);return registerCurrent();}
 
     if(existing&&this.store.hasPairHistory(existing)){this.forget(existing);return registerCurrent();}
     if(input.host==='codex'){
@@ -621,15 +650,16 @@ export class WindowRecovery {
     const managed=this.unresolvedManaged(peer),pending=this.pending()[peer.id];
     const reason=pending?.input.sessionId===peer.sessionId&&verifying(pending)?'lineage_unverified':'lineage_choice';
     const recoveryChoice=allowChoice&&input.actor.binding&&!input.actor.via?this.recoveryChoice(peer):undefined;
+    const lineage=this.continuationSources(peer);
     const hold=(predecessor?:Peer)=>{
       const cooperation=predecessor?this.store.cooperationFor(predecessor.id):undefined;
       const id=cooperation?.id??(predecessor?pairLoss(this.store,predecessor)?.pair_id:undefined);
-      return this.store.selections.create(peer,input.actor,config,input,reason,pending?.deadline,id,cooperation?.membershipId??undefined,recoveryChoice);
+      return this.store.selections.create(peer,input.actor,config,input,reason,pending?.state==='scanning'?undefined:pending?.deadline,id,cooperation?.membershipId??undefined,recoveryChoice,
+        !!pending?.continuation&&!lineage.length&&!predecessor&&reason==='lineage_unverified');
     };
-    const lineage=this.continuationSources(peer);
-    if(lineage.length||pending?.continuation&&pending.input.sessionId===peer.sessionId)return hold(lineage.length===1?lineage[0]:undefined);
+    if(lineage.length)return hold(lineage.length===1?lineage[0]:undefined);
     if(managed.length)return hold(managed.length===1?managed[0]:undefined);
-    const related=this.related(peer);if(!related.length)return;
+    const related=this.related(peer);if(!related.length)return pending?.continuation&&pending.input.sessionId===peer.sessionId?hold():undefined;
     return hold(related.length===1?this.store.peer(related[0]!.peerId):undefined);
   }
   assertUnbound(peer:Peer):void{
@@ -639,6 +669,51 @@ export class WindowRecovery {
     if(this.unresolvedManaged(peer).length)throw new BridgeError('lineage_choice','原后台仍有同一会话，请先选择继续使用哪个窗口。');
     if(pending?.continuation&&pending.input.sessionId===peer.sessionId||this.continuationSources(peer).length||this.related(peer).length)
       throw new BridgeError('lineage_choice','这个窗口之前的搭档状态无法确认，请用 nxbridge pair 选择要配对的窗口。');
+  }
+  // An unpaired SDK process can exit while its first send is still queued. It isn't in
+  // bindings.related(), which only looks up members with an existing relationship.
+  async retryProcessReplacement(previous:Peer):Promise<Peer|undefined>{
+    if(previous.host!=='claude'||!previous.sessionId||this.store.hasPairHistory(previous.id))return;
+    const matches=this.store.peersForSession(previous.host,previous.sessionId).filter(peer=>peer.id!==previous.id&&
+      peer.owner==='user'&&this.attachWindow(peer));
+    if(matches.length===1&&await this.recoverDrafts(matches[0]!))return matches[0];
+  }
+  async recoverDrafts(peer:Peer):Promise<true|undefined>{
+    if(peer.host!=='claude'||!peer.sessionId||peer.owner!=='user')return;
+    const current=this.store.bindings.current(peer.id);
+    if(!current||current.transitioning)return;
+    const others=this.store.peersForSession(peer.host,peer.sessionId).filter(old=>old.id!==peer.id);
+    if(!others.length)return;
+    const held=this.store.selections.heldPeers();
+    const previous=others.filter(old=>held.includes(old.id)&&
+      old.owner==='user'&&!this.store.hasPairHistory(old.id)&&sameDirectory(old.cwd,peer.cwd)).map(old=>this.recordedBinding(old))
+      .filter((binding):binding is SessionBinding=>!!binding&&binding.sessionId===peer.sessionId&&normalizedHome(binding.configHome)===normalizedHome(current.configHome));
+    if(previous.length!==1)return;
+    const old=previous[0]!,states=await this.probe([current,old]);
+    if(states[0]!=='alive'||states[1]!=='dead')return;
+    return this.store.transaction(()=>{
+      const before=this.store.bindings.get(old.key),after=this.store.bindings.current(peer.id);
+      if(before?.epoch!==old.epoch||after?.epoch!==current.epoch||after.transitioning||
+        this.store.hasPairHistory(old.peerId)||this.store.getPeer(old.peerId)?.sessionId!==peer.sessionId)return;
+      this.store.selections.moveHeld(old,after);return true as const;
+    });
+  }
+  private retryInput(value:PendingWindow,binding?:SessionBinding):RegisterInput{
+    if(!binding)return value.input;
+    const endpoint=this.store.endpoint(value.peerId),peer=this.store.peer(value.peerId);
+    // A new hook can have refreshed the endpoint while the log was read. Never replay the start event.
+    return{...value.input,state:peer.state,permission:peer.permission,name:peer.name,endpoint:endpoint??value.input.endpoint,
+      contextStart:false,boundaryStartedAt:undefined,expectedContextRecovery:undefined,
+      expectedBinding:{key:binding.key,epoch:binding.epoch}};
+  }
+  async finishScan(id:string):Promise<Peer|undefined>{
+    const scan=this.scans.get(id)!;
+    try{
+      const scanned=await scan.reading,value=this.pending()[id],binding=this.store.bindings.current(id);
+      if(this.scans.get(id)!==scan||!value?.continuation||binding?.epoch!==scan.epoch||binding.transitioning||
+        binding.sessionId!==value.input.sessionId||!memberEnabled(this.store,this.store.peer(id)))return;
+      return await this.register(this.retryInput(value,binding),{scanned});
+    }finally{if(this.scans.get(id)===scan)this.scans.delete(id);}
   }
   async retry(send:(input:SendIntent,selectionId:string)=>unknown):Promise<void>{
     const conflictFamily='managedSessionConflict',stagePrefix='managed_conflict:';
@@ -672,9 +747,11 @@ export class WindowRecovery {
       const window=registrationWindow(value.input),binding=window&&this.store.bindings.get(windowKey(window));
       if(window&&(!binding?.active||binding.peerId!==value.peerId||binding.sessionId!==value.input.sessionId)){this.forget(value.peerId);return;}
 
+      if(binding?.transitioning||this.scans.has(id))return;
       if(!verifying(value)&&(!value.continuation||value.state==='choice')||value.nextAt>Date.now())return;
-        const peer=await this.register({...value.input,...(binding?{expectedBinding:{key:binding.key,epoch:binding.epoch}}:{})});
-        if(peer.id!==value.peerId){this.forget(value.peerId);this.store.selections.resumeHeld(peer.id,send);}
+      const peer=await this.register(this.retryInput(value,binding));
+      if(peer.id!==value.peerId)this.forget(value.peerId);
+      if(this.store.cooperationFor(peer.id))this.store.selections.resumeHeld(peer.id,send);
       });
     }
   }

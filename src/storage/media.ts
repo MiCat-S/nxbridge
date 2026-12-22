@@ -1,3 +1,4 @@
+import type {SessionBinding} from '../types.js';
 import type {DatabaseSync} from 'node:sqlite';
 import type {ImageAsset,ImageOrigin,RoomAttachment} from '../shared/room-model.js';
 import {statement} from './sql-statements.js';
@@ -5,9 +6,10 @@ import {statement} from './sql-statements.js';
 type Row=Record<string,unknown>;
 type Transaction=<T>(fn:()=>T)=>T;
 const heldBy=(asset:string)=>`SELECT 1 FROM pair_selections s
-  JOIN window_bindings b ON b.peer_id=s.peer_id AND b.active=1
+  JOIN window_bindings b ON b.peer_id=s.peer_id AND (b.active=1 OR json_extract(s.data,'$.reason')='lineage_unverified' AND json_extract(s.data,'$.draft.actor.host')='claude')
   CROSS JOIN json_each(s.data,'$.draft.image_refs') r
   WHERE s.status IN ('pending','expired') AND r.value=${asset}.id
+    AND json_type(s.data,'$.lineageRouteRejection') IS NULL
     AND json_extract(s.data,'$.reason') IN ('lineage_unverified','lineage_choice')
     AND s.peer_id=${asset}.origin_peer_id AND json_extract(s.data,'$.sessionId')=${asset}.source_session_id
     AND json_extract(s.data,'$.epoch')=${asset}.source_epoch AND json_extract(b.data,'$.epoch')=${asset}.source_epoch
@@ -51,6 +53,11 @@ export class MediaLedger {
   rebindOrigin(from:string,to:string,sessionId:string,epoch:string):void{
     statement(this.db,'UPDATE image_assets SET origin_peer_id=? WHERE origin_peer_id=? AND source_session_id=? AND source_epoch=?')
       .run(to,from,sessionId,epoch);
+  }
+  moveDraftImage(id:string,previous:SessionBinding,current:SessionBinding):void{
+    statement(this.db,`UPDATE image_assets SET origin_peer_id=?,source_epoch=? WHERE id=?
+      AND origin_peer_id=? AND source_session_id=? AND source_epoch=?`)
+      .run(current.peerId,current.epoch,id,previous.peerId,current.sessionId,previous.epoch);
   }
   heldDraftAttachment(assetId:string,selectionId:string):boolean{
     return !!statement(this.db,`SELECT 1 FROM image_assets i WHERE i.id=? AND EXISTS(${heldBy('i')} AND s.id=?)`).get(assetId,selectionId);

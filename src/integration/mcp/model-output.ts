@@ -245,7 +245,9 @@ export function modelStatus(status:any):Record<string,unknown>{
   const questions=modelQuestions(status.questions??[],status.self.id,status.self.host);
   const outbound=status.delivery_admission?.outbound;
   const windowRecovery=status.window_recovery,pairLoss=status.pair_lost?pairLossClockView(status.pair_lost):undefined;
-  const continuationNotice=windowRecovery?.continuation?(windowRecovery.state==='verifying'?
+  const continuationNotice=windowRecovery?.state==='scanning'?
+    "Send as usual. nxbridge is checking session history. Messages are saved and sent automatically when the check finishes. Don't resend. Check status for message IDs or problems.":
+    windowRecovery?.continuation?(windowRecovery.state==='verifying'?
     "nxbridge is verifying whether this window continues an earlier session and its pairing. Drafts already saved for it are sent to the original partner once the window rejoins; don't resend them. Until verification finishes, don't create or pair members on your own; do so only on the user's explicit request.":
     status.problems?.find((problem:{code?:string})=>problem.code==='lineage_choice')?.en):undefined;
   const replacement=pairLoss?.replacement;

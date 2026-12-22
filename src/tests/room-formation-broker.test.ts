@@ -172,6 +172,188 @@ function lineageFixture(f:Awaited<ReturnType<typeof setup>>){
   return{previous,original,pair,next:input(child,20),recovery,changeState:(state:typeof parentState)=>{parentState=state;}};
 }
 
+function recoveryBroker(broker:Broker){
+  return broker as unknown as {windowRecovery:WindowRecovery;retryWindows():Promise<void>};
+}
+
+async function slowHistory(t:TestContext,continued=false){
+  const f=await setup(t,'claude'),history=lineageFixture(f);
+  const dir=path.join(f.home,'projects','old');
+  mkdirSync(dir,{recursive:true});
+  const file=(id:string)=>path.join(dir,id+'.jsonl');
+  history.next.endpoint.nativeSession={transcriptPath:file(history.next.sessionId),interactive:true};
+  const record=JSON.stringify({type:'continued-in',continuedInSessionId:history.next.sessionId});
+  await writeFile(file(history.previous.sessionId!),'x'.repeat(16*1024*1024)+'\n'+(continued?record+'\n':''));
+  let finish!:()=>void;
+  const pending=new Promise<void>(resolve=>finish=resolve);
+  const lineage=new ClaudeLineage(async()=>{await pending;return['claude'];});
+  const recovery=new WindowRecovery(f.store,async targets=>targets.map(({pid})=>pid===10?'dead':'alive'),
+    undefined,undefined,undefined,lineage);
+  recoveryBroker(f.broker).windowRecovery=recovery;
+  const live=await f.broker.dispatch('register',history.next) as Peer;
+  const scan=recovery.scans.get(live.id)!;
+  assert.equal(recovery.status(live.id)?.state,'scanning');
+  const send=(callId:string)=>f.broker.dispatch('send',{actor:f.actor(live,callId),message:callId}) as Promise<{status:string;message_id:string;selection_id:string}>;
+  return{...f,history,recovery,live,scan,send,finish};
+}
+
+for(const continued of [false,true])test('旧日志持续读取时先返回登记，扫到末尾后只发送一次，续开='+continued,async t=>{
+  const f=await slowHistory(t,continued);
+  const view=modelStatus(f.broker.status(f.actor(f.live,'状态')));
+  assert.match(String(view.notice),/Send as usual/);
+  t.mock.timers.enable({apis:['Date'],now:Date.now()+300001});
+  assert.equal(f.recovery.status(f.live.id)?.state,'scanning');
+  const original=f.send('任务一'),second=f.send('任务二');
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  assert.deepEqual(f.store.selections.heldPeers(),[f.live.id]);
+  assert.equal(f.store.cooperationFor(f.live.id),undefined);
+  f.finish();
+  const receipts=await Promise.all([original,second]);
+  await f.scan.done;
+  assert.deepEqual(f.store.faults.status(),[]);
+  const peer=continued?f.history.previous:f.live;
+  const room=f.store.cooperationFor(peer.id)!;
+  assert.equal(room.id===f.history.pair.id,continued);
+  const messages=f.store.rooms.history(room.id);
+  assert.deepEqual(messages.map(m=>m.body),['任务一','任务二']);
+  assert.deepEqual(receipts.map(value=>value.message_id),messages.map(m=>m.id));
+  assert.equal(f.store.selections.heldPeers().length,0);
+  const actor={...f.actor(peer,'任务一'),sessionId:f.live.sessionId!};
+  const retry=await f.broker.dispatch('send',{actor,message:'任务一'}) as {message_id:string};
+  assert.equal(retry.message_id,messages[0]!.id);
+  assert.equal(f.store.rooms.history(room.id).length,2);
+  assert.deepEqual(f.store.selections.draftNotes(f.store.peer(peer.id)),[]);
+  if(continued)assert.equal(f.store.getPeer(f.live.id),undefined);
+});
+
+test('扫描完成时后台仍在交接，原消息等下一轮发送并通知迟到的回执',async t=>{
+  const f=await slowHistory(t);
+  const {roomFormation}=f.broker as unknown as {roomFormation:RoomFormationService};
+  t.mock.method(roomFormation.formation,'commitFirstSend',()=>{throw new BridgeError('formation_launch_pending','正在交接');},{times:1});
+  const sending=f.send('交接中');
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  f.finish();
+  const held=await sending;
+  assert.equal(held.status,'lineage_held');
+  assert.equal(f.store.cooperationFor(f.live.id),undefined);
+  assert.deepEqual(f.store.selections.draftNotes(f.live),[]);
+  await recoveryBroker(f.broker).retryWindows();
+  const room=f.store.cooperationFor(f.live.id)!;
+  const messages=f.store.rooms.history(room.id);
+  assert.deepEqual(messages.map(m=>m.body),['交接中']);
+  assert.ok(f.store.selections.draftNotes(f.live)[0]!.text.includes(messages[0]!.id));
+  assert.equal((await f.send('交接中')).message_id,messages[0]!.id);
+  assert.deepEqual(f.store.faults.status(),[]);
+});
+
+test('长扫描先返回草稿，组队失败会显示原因，后续有效草稿和回执不丢',async t=>{
+  const f=await slowHistory(t);
+  const bad={actor:f.actor(f.live,'无效地址'),to:'absent',message:'不应发出'};
+  const [failed,held]=await Promise.all([f.broker.dispatch('send',bad) as Promise<{selection_id:string}>,f.send('有效消息')]);
+  assert.equal(held.status,'lineage_held');
+  f.finish();await f.scan.done;
+  const room=f.store.cooperationFor(f.live.id)!;
+  assert.deepEqual(f.store.rooms.history(room.id).map(m=>m.body),['有效消息']);
+  const replay=await f.send('有效消息');
+  const notes=JSON.stringify(modelStatus(f.broker.status(f.actor(f.live,'查回执'))).notes);
+  assert.ok(notes.includes(failed.selection_id)&&notes.includes('NOT sent'));
+  assert.ok(notes.includes(held.selection_id)&&notes.includes(replay.message_id));
+  const notices=(f.broker as unknown as {roomNotices(peer:Peer):{message:string}[]}).roomNotices(f.live);
+  assert.ok(notices.some(notice=>notice.message.includes(replay.message_id)));
+  await assert.rejects(f.broker.dispatch('send',bad),{code:'unknown_room_member'});
+});
+
+test('/clear 结束扫描中的草稿，旧扫描不能覆盖新会话',async t=>{
+  const f=await slowHistory(t);
+  const sending=f.send('只给原对话');
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  const actor=f.actor(f.live,'clear');
+  assert.equal(f.store.endContext(actor,'reset'),true);
+  const current=await f.broker.dispatch('register',{...f.history.next,sessionId:'after-clear',contextStart:true,contextReason:'reset'}) as Peer;
+  f.finish();
+  await assert.rejects(sending,{code:'stale_context'});
+  assert.equal(f.store.peer(current.id).sessionId,'after-clear');
+  assert.equal(f.store.cooperationFor(current.id),undefined);
+  assert.equal(f.store.selections.heldPeers().length,0);
+  assert.match(JSON.stringify(modelStatus(f.broker.status(f.actor(current,'查回执'))).notes),/stale_context/);
+});
+
+for(const host of ['claude','codex'] as const)test('核验期间重启协调器，未换成员也按序自动组房间，宿主='+host,async t=>{
+  const f=await setup(t,host,false,true);
+  const sessionId=randomUUID(),file=path.join(f.home,'sessions','rollout-test-'+sessionId+'.jsonl');
+  const next=registration(host,sessionId,{cwd:f.home,endpoint:{mode:host==='claude'?'claude-inbox':'embedded',
+    pid:22,procStart:'generation-22',address:'window',epoch:'restart',configHome:f.home,roomCapability:1,nativeSession:{transcriptPath:file}}});
+  const lineage=new ClaudeLineage(async()=>['claude']);
+  t.mock.method(lineage,'observe',async()=>({parents:[],pending:true}));
+  recoveryBroker(f.broker).windowRecovery=new WindowRecovery(f.store,async()=>['alive'],undefined,undefined,undefined,lineage);
+  const peer=await f.broker.dispatch('register',next) as Peer;
+  const requests=['一','二'].map(message=>({actor:{...f.actor(peer,message),formationCapability:2 as const},message}));
+  for(const request of requests)assert.equal((await f.broker.dispatch('send',request) as {status:string}).status,'lineage_held');
+  if(host==='claude'){
+    // Simulate a crash after verification committed, before the first room transaction.
+    t.mock.timers.enable({apis:['Date'],now:Date.now()+5001});
+    const cleared=new WindowRecovery(f.store,async()=>['alive'],undefined,undefined,undefined,new ClaudeLineage(async()=>['claude']));
+    await cleared.register(next);
+    assert.equal(cleared.status(peer.id),undefined);
+  }
+  await f.closeBroker();
+  if(host==='codex'){
+    mkdirSync(path.dirname(file),{recursive:true});
+    await writeFile(file,JSON.stringify({type:'session_meta',payload:{id:sessionId}})+'\n');
+  }
+  const store=new Store(f.db),broker=new Broker(store,f.config,{codex:f.codex,claude:new FakeAdapter(),agy:f.agy} as unknown as Adapters,f.home);
+  try{
+    t.mock.method(broker,'pump',async()=>{});broker.installRoomSupport();
+    const engine=recoveryBroker(broker);
+    engine.windowRecovery=new WindowRecovery(store,async()=>['alive'],undefined,undefined,undefined,new ClaudeLineage(async()=>['claude']));
+    if(host==='codex')t.mock.timers.enable({apis:['Date'],now:Date.now()+5001});
+    await engine.retryWindows();await engine.retryWindows();
+    assert.deepEqual(store.faults.status(),[]);
+    const room=store.cooperationFor(peer.id)!;
+    assert.deepEqual(store.rooms.history(room.id).map(m=>m.body),['一','二']);
+    const replay=await broker.dispatch('send',requests[0]) as {message_id:string};
+    assert.equal(replay.message_id,store.rooms.history(room.id)[0]!.id);
+  }finally{await broker.stop();store.close();}
+});
+
+for(const switched of [false,true])test('SDK 在核对期间更换进程，同一会话经核验接回原稿，改配其他窗口='+switched,async t=>{
+  const f=await setup(t,'claude'),history=lineageFixture(f);
+  const lineage=new ClaudeLineage(async()=>['claude']);
+  t.mock.method(lineage,'observe',async()=>({parents:[],pending:true}),{times:1});
+  let exited=false;
+  const recovery=new WindowRecovery(f.store,async targets=>targets.map(({pid})=>pid===20&&exited?'dead':'alive'),undefined,undefined,undefined,lineage);
+  recoveryBroker(f.broker).windowRecovery=recovery;
+  const original=await f.broker.dispatch('register',history.next) as Peer;
+  const actor={...f.actor(original,'sdk'),turnId:'turn'};
+  const image=f.store.media.add({id:randomUUID(),originPeerId:original.id,sourceSessionId:actor.sessionId,sourceEpoch:actor.binding!.epoch,
+    sourceTurnId:actor.turnId,sourceImageId:'sdk-image',label:'图片',mimeType:'image/png',variant:'host_prepared',
+    byteLength:12,width:1,height:1,createdAt:Date.now(),expiresAt:Date.now()+3600000});
+  const request={actor,message:'同一会话',image_refs:[image.id]};
+  assert.equal((await f.broker.dispatch('send',request) as {status:string}).status,'lineage_held');
+  f.store.endContext(request.actor,'unknown');
+  f.store.bindings.save({...f.store.bindings.current(original.id)!,active:false});
+  t.mock.timers.enable({apis:['Date'],now:Date.now()+3600001});
+  f.store.selections.maintain();
+  assert.deepEqual(f.store.media.unreferencedExpired(Date.now()),[]);
+  const current=await f.broker.dispatch('register',{...history.next,endpoint:{...history.next.endpoint,pid:30,procStart:'generation-30',epoch:'new'}}) as Peer;
+  assert.equal(f.store.cooperationFor(current.id),undefined);
+  if(switched)f.store.pair(current.id,f.add('codex','新选搭档').id);
+  exited=true;
+  await recoveryBroker(f.broker).retryWindows();
+  assert.deepEqual(f.store.faults.status(),[]);
+  const room=f.store.cooperationFor(current.id)!;
+  if(switched){
+    assert.deepEqual(f.store.rooms.history(room.id),[]);
+    assert.match(JSON.stringify(f.store.selections.draftNotes(current)),/NOT sent/);
+    return;
+  }
+  assert.deepEqual(f.store.rooms.history(room.id).map(m=>m.body),[request.message]);
+  const replay=await f.broker.dispatch('send',{...request,actor:f.actor(current,'sdk')}) as {message_id:string};
+  assert.equal(replay.message_id,f.store.rooms.history(room.id)[0]!.id);
+  assert.deepEqual(f.store.rooms.message(replay.message_id)?.attachments,[{ref:image.id}]);
+  assert.equal(f.store.cooperationFor(original.id),undefined);
+});
+
 test('核验时的旧计划不妨碍并存窗口重新选择，旧表单不能代为提交',async t=>{
   const f=await setup(t,'claude'),lineage=lineageFixture(f);
   f.config.implicit='on-demand';f.config.agyRooms=false;
