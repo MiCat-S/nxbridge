@@ -1,5 +1,5 @@
 {
   "name": "nxbridge",
-  "version": "0.1.19",
+  "version": "0.1.20",
   "description": "让 Gemini、Claude 和 Codex 在同一个房间里协作。"
 }
